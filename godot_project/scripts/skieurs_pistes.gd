@@ -18,7 +18,8 @@ var _axes: Array = []                     # PackedVector2Array par piste
 var _longs: Array = []                    # PackedFloat32Array : abscisse cumulée de chaque sommet
 var _ech_cases: Dictionary = {}           # Vector2i → [[piste, abscisse, point 2D], …]
 var _agents: Array = []                   # Dictionary par skieur actif
-var _mmi: Array = []                      # [corps casque, corps bonnet, skis]
+var _mmi: Array = []                      # [corps casque, corps bonnet, skis, cuisses, tibias] (jambes : 2 places par skieur)
+var _pose: Dictionary = {}                # bassin, hanches, longueurs (SkieurMesh.pose_chaussee)
 var _rng := RandomNumberGenerator.new()
 var _t_maj: float = 0.0
 var n_voulu: int = 0
@@ -75,20 +76,28 @@ func preparer(r: ReliefBuilder) -> void:
 			(_ech_cases[c] as Array).append([i, s, q])
 			s += PAS_ECH
 	var mat: ShaderMaterial = SkieurMesh.materiau()
+	# (corps sans jambes ; skis chaussés, cuisses et tibias posés comme ceux du joueur : SkieurMesh.poser_carve —
+	# demande d'utilisateur du 28/11/2026 : « le ski c'est beaucoup mieux, les skieurs auto peuvent faire pareil »)
 	var sq: Dictionary = SkieurMesh.squelette_glisse()
+	sq["sans_tibias"] = true
+	_pose = SkieurMesh.pose_chaussee(sq)
 	var maill: Array = [SkieurMesh.passager_squelette(sq, "skis", "casque", mat),
-		SkieurMesh.passager_squelette(sq, "skis", "bonnet", mat), SkieurMesh.skis_aux_pieds(mat)]
+		SkieurMesh.passager_squelette(sq, "skis", "bonnet", mat), SkieurMesh.skis_aux_pieds(mat, 0.0, true, true),
+		SkieurMesh.cuisse(mat), SkieurMesh.tibia(mat)]
 	var nm: int = n_max()
-	for k in range(3):
+	for k in range(maill.size()):
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
 		mm.mesh = maill[k]
-		mm.instance_count = nm
+		var ni: int = nm if k < 2 else 2 * nm
+		mm.instance_count = ni
 		var tp: PackedFloat32Array = PackedFloat32Array()
-		tp.resize(nm * 16)
-		for j in range(nm):
-			var cj: Color = Color(_rng.randf(), _rng.randf(), _rng.randf(), 1.0)
+		tp.resize(ni * 16)
+		var cj: Color = Color.WHITE
+		for j in range(ni):
+			if k < 2 or j % 2 == 0:
+				cj = Color(_rng.randf(), _rng.randf(), _rng.randf(), 1.0)
 			mm.set_instance_custom_data(j, cj)
 			tp[j * 16] = 1.0
 			tp[j * 16 + 5] = 1.0
@@ -203,7 +212,7 @@ func _process_corps(delta: float) -> void:
 	if _t_maj <= 0.0:
 		_t_maj = 2.0
 		n_voulu = mini(int(round(float(n_max()) * OccupationRemontees.affluence_pistes())),
-			(_mmi[2] as MultiMeshInstance3D).multimesh.instance_count)
+			(_mmi[0] as MultiMeshInstance3D).multimesh.instance_count)
 		if n_voulu == 0:
 			n_voulu = n_nocturnes()
 	# trop loin ou en trop : retirés ; manquants : ajoutés hors de la vue proche
@@ -219,7 +228,7 @@ func _process_corps(delta: float) -> void:
 		if not ag.is_empty():
 			_agents.append(ag)
 	# avance et dessin
-	var n_c: Array = [0, 0, 0]
+	var n_c: Array = [0, 0, 0]               # places prises : corps casque, corps bonnet, skieurs (jambes : × 2)
 	positions.clear()
 	var n_front: int = 0
 	var d_front: float = 160.0
@@ -258,13 +267,35 @@ func _process_corps(delta: float) -> void:
 		# gauche : il faut donc l'opposé (retour d'essai du 19/11/2026 : « tes skieurs automatiques ne s'inclinent pas
 		# du bon côté dans les virages » — ils penchaient vers l'extérieur)
 		var kappa: float = -float(ag2["amp"]) * w * w * sin(arg)
-		var roll: float = -clampf(atan(float(ag2["v"]) * float(ag2["v"]) * kappa / 9.81), -0.6, 0.6)
+		var roll: float = -clampf(atan(float(ag2["v"]) * float(ag2["v"]) * kappa / 9.81), -0.75, 0.75)
 		var pos: Vector3 = Vector3(p2.x, _hauteur(p2) + 0.02, p2.y)
-		var b: Basis = Basis(Vector3.UP, cap) * Basis(Vector3.BACK, roll)
+		# normale de la neige (relevée tous les 3 m) ; repère du skieur : d'aplomb à 70 %, comme le joueur
+		if not ag2.has("n") or (ag2["qn"] as Vector2).distance_to(p2) > 3.0:
+			ag2["n"] = relief.normale_sol(p2.x, p2.y, 2.0)
+			ag2["qn"] = p2
+		var n: Vector3 = ag2["n"]
+		if n.y < cos(deg_to_rad(50.0)):
+			n = Vector3(n.x, 0.0, n.z).normalized() * sin(deg_to_rad(50.0)) + Vector3.UP * cos(deg_to_rad(50.0))
+		var nb: Vector3 = Vector3.UP.slerp(n, 0.3).normalized()
+		var bv: Basis = Basis(Quaternion(Vector3.UP, nb)) * Basis(Vector3.UP, cap)
+		var bi: Basis = bv.inverse()
+		var tv: Transform3D = Transform3D(bv, pos)
+		var r: Dictionary = SkieurMesh.poser_carve(_pose, (bi * n).normalized(), (bi * Vector3.UP).normalized(), roll)
+		var tc: Transform3D = tv * (r["corps"] as Transform3D)
+		var b: Basis = tc.basis
 		var cle: int = 0 if bool(ag2["casque"]) else 1
-		_ecrire(_tampons[cle], n_c[cle], b, pos)
+		_ecrire(_tampons[cle], n_c[cle], tc.basis, tc.origin)
+		# (jambes à la couleur du corps : le pantalon vient de la graine de la place)
+		var ko: int = n_c[cle] * 16 + 12
+		for k5 in range(3):
+			for i5 in range(2):
+				var j5: int = n_c[2] * 2 + i5
+				var t5: Transform3D = tv * (r[["skis", "cuisses", "tibias"][k5]][i5] as Transform3D)
+				_ecrire(_tampons[2 + k5], j5, t5.basis, t5.origin)
+				if k5 > 0:
+					for c5 in range(4):
+						_tampons[2 + k5][j5 * 16 + 12 + c5] = _tampons[cle][ko + c5]
 		n_c[cle] += 1
-		_ecrire(_tampons[2], n_c[2], b, pos)
 		n_c[2] += 1
 		positions.append(pos)
 		# frontale des skieurs nocturnes (casque : à 1,72 m, un peu en avant)
@@ -275,7 +306,7 @@ func _process_corps(delta: float) -> void:
 				add_child(fr)
 				_frontales.append(fr)
 			var f: Frontale = _frontales[n_front]
-			f.global_transform = Transform3D(b, pos + b * Vector3(0.0, Frontale.HAUTEUR, -0.13))
+			f.global_transform = Transform3D(b, tc * Vector3(0.0, Frontale.HAUTEUR, -0.13))
 			f.allumer(true)
 			var dcam: float = pos.distance_to(pc)
 			if dcam < d_front:
@@ -290,11 +321,12 @@ func _process_corps(delta: float) -> void:
 			fj.eclaire = j == front_proche
 			if fj.lampe != null:
 				fj.lampe.visible = fj.eclaire and Frontale.lumiere_reelle()
-	for k3 in range(3):
+	for k3 in range(_mmi.size()):
 		var mm3: MultiMesh = (_mmi[k3] as MultiMeshInstance3D).multimesh
-		if n_c[k3] > 0:
+		var nk: int = n_c[k3] if k3 < 2 else 2 * n_c[2]
+		if nk > 0:
 			mm3.buffer = _tampons[k3]
-		mm3.visible_instance_count = n_c[k3]
+		mm3.visible_instance_count = nk
 
 
 ## Transformée de la place j dans un tampon de MultiMesh (lignes de la matrice 3 × 4).

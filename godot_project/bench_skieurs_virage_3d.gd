@@ -56,7 +56,7 @@ func _tick() -> void:
 	var tp: PackedFloat32Array = sp.get("_tampons")[2]
 	var cur: Array = []
 	for i in range(pos.size()):
-		var k: int = i * 16
+		var k: int = 2 * i * 16          # (skis chaussés : 2 places par skieur, le gauche roulé sur sa carre comme le bassin)
 		cur.append([pos[i], Vector3(tp[k + 1], tp[k + 5], tp[k + 9])])
 	if _prec.size() == 2:
 		for c in cur:

@@ -981,9 +981,17 @@ func _poulie_tkd_dans_le_plan(c: Vector3, e: Vector3, s: Vector3, y_bras: float,
 	axe = axe.normalized()
 	vers_centre = (vers_centre - axe * vers_centre.dot(axe)).normalized()
 	# (compression : centre au-dessus du câble, support : dessous — même si le coude est à peine marqué)
+	# (coude à l'envers : le câble ne fait qu'y reposer — creux sur une poulie porteuse, retour du 1er pylône aval de
+	# la Combe Folle. Le plan tiré de e × s y penchait l'axe de 26° du mauvais côté : « la dernière poulie […] est
+	# inclinée du mauvais côté », 28/11/2026. Plan du câble et de la verticale, penché seulement de son coude latéral,
+	# vers l'intérieur.)
 	if (vers_centre.y > 0.0) != dessus:
-		vers_centre = (Vector3.UP if dessus else Vector3.DOWN) - e * e.dot(Vector3.UP if dessus else Vector3.DOWN)
-		vers_centre = (vers_centre - axe * vers_centre.dot(axe)).normalized()
+		var t: Vector3 = (e + s).normalized()
+		var dn: Vector3 = Vector3.UP if dessus else Vector3.DOWN
+		dn = (dn - t * t.dot(dn)).normalized()
+		var lat: Vector3 = t.cross(Vector3.UP).normalized()
+		vers_centre = (dn + lat * lat.dot(s - e)).normalized()
+		axe = t.cross(vers_centre).normalized()
 	# repère de la poulie : X = axe, Y = du centre vers le point d'appui
 	var yv: Vector3 = -vers_centre
 	var zv: Vector3 = axe.cross(yv).normalized()

@@ -48,8 +48,12 @@ func preparer(r: Node, interdits: Array) -> void:
 	duree_ms = (Time.get_ticks_usec() - t0) / 1000.0
 
 
+## Relief sous la trace pour le niveau du couloir : celui qu'on verra en y skiant. PWA (maille à 50 m, fenêtre fine
+## autour de la caméra) : le relief à 25 m, que la fenêtre affiche en approchant — calé sur le relief à 50 m du
+## chargement, le couloir creusait une tranchée jusqu'à BORNE sous le sol fin une fois la fenêtre passée (7 m sous le
+## 1er pylône de la Combe Folle : « avec tes doubles sols on skie quasiment en haut du pylône », 28/11/2026).
 func _base(x: float, z: float) -> float:
-	return relief._hauteur_tri(x, z)
+	return relief.hauteur_sol_fenetre(x, z)
 
 
 func _preparer_ligne(D: Dictionary, interdits: Array) -> void:

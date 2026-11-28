@@ -5,6 +5,25 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## Prochaine version
+
+Retours d'essai sur la PWA (28/11/2026, après la 1.82.0) :
+
+- **Skieurs des pistes comme le joueur** (« le ski c'est beaucoup mieux, les skieurs auto peuvent faire pareil ») :
+  l'attitude en virage (skis sur la carre, chaussures dans les fixations, angle au bassin, buste droit, cinématique
+  inverse des jambes) passe dans `SkieurMesh.poser_carve`, commune au joueur et aux skieurs automatiques. Ces
+  derniers ont désormais corps sans jambes, skis, cuisses et tibias en MultiMesh, couleur du pantalon reprise de la
+  graine du corps, et suivent la normale de la neige (relevée tous les 3 m). Vérifié en capture.
+- **Doubles sols des TKD sur la PWA** (« avec tes doubles sols on skie quasiment en haut du pylône sur le TKD de la
+  Combe Folle ») : la trace damée (couloir) était calée sur le relief à 50 m du chargement. La fenêtre fine à 25 m,
+  une fois passée, la laissait en tranchée jusqu'à 7 m sous P1 de la Combe Folle, et les têtes de pylônes du
+  Chardonnet à 1,1 m de la neige. Désormais la trace et ses talus sont toujours redécoupés à 25 m (comme autour des
+  gares), et couloir comme ligne sont calculés sur ce sol. Sonde avec fenêtre à 800 m sur 4 TKD : toutes les
+  têtes à leur hauteur calculée (4,6 m), câble à 5,3 m des hanches au plus à la Combe Folle (8,8 m avant).
+- **Poulie du brin descendant au premier pylône aval de la Combe Folle penchée du mauvais côté** : le câble y fait
+  un léger creux sur une poulie porteuse, et le plan tiré du coude penchait l'axe de 26°. Dans ce cas, le plan
+  contient désormais le câble et la verticale, penché seulement par le coude latéral, vers l'intérieur.
+
 ## 1.82.0 — 28 novembre 2026
 
 Retours d'essai sur la PWA (28/11/2026) :

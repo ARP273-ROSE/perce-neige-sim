@@ -784,6 +784,91 @@ static func tibia(mat: Material) -> ArrayMesh:
 	return b.commit(mat)
 
 
+## Pose chaussée d'un squelette « sans_tibias » : bassin, hanches, longueurs de cuisse et de tibia (genou au haut de
+## la chaussure), écart des pieds, ouverture du chasse-neige.
+static func pose_chaussee(s1: Dictionary) -> Dictionary:
+	var po: Dictionary = {"bassin": s1["bassin"], "hanche": [s1["hanche_g"], s1["hanche_d"]], "l1": [], "l2": [],
+		"ecart": absf((s1["cheville_d"] as Vector3).x), "chasse": float(s1.get("chasse", 0.0)),
+		"genou": [s1["genou_g"], s1["genou_d"]]}
+	for c in ["g", "d"]:
+		var ge: Vector3 = s1["genou_" + c]
+		po["l1"].append((s1["hanche_" + c] as Vector3).distance_to(ge))
+		po["l2"].append(ge.distance_to((s1["cheville_" + c] as Vector3) + Vector3(0.0, 0.13, -0.01)))
+	return po
+
+
+## Attitude en virage (retours d'utilisateur du 28/11/2026 : « ton ski reste à plat dans les virages et la fixation a
+## l'air articulée, ce qui n'est pas le cas », puis « quand on carve, le buste reste droit, l'angle se fait au niveau
+## du bassin, et là y a que ton ski intérieur qui touche la neige ; il faut que la carre du ski extérieur touche
+## aussi, donc que la jambe extérieure se fléchisse moins pour que les deux skis touchent la neige tout le temps, et
+## t'adaptes en fonction de la phase du virage et de l'angle d'inclinaison » ; les skieurs des pistes pareil, 28/11) :
+##   - l'inclinaison φ (suivie de la vitesse × rotation du virage, donc de sa phase : nulle au changement de carres,
+##     au plus fort au milieu) incline les JAMBES et le BASSIN, de la neige au bassin ;
+##   - le BUSTE n'en garde que PART_BUSTE : l'angle se casse aux hanches (angulation) ;
+##   - chaque ski est posé sur la neige, sur sa carre (roulis ANGULATION × φ par rapport à la verticale), à son écart
+##     d'un pied à l'autre LE LONG DE LA NEIGE : les deux skis touchent, chacun sur sa carre ;
+##   - le bassin incliné met la hanche intérieure plus bas : la jambe intérieure plie davantage, l'extérieure reste
+##     plus tendue — cinématique inverse à deux segments (cuisse, tibia) de la hanche au haut de la chaussure,
+##     genou vers l'avant et un peu rentré dans le virage. Les chaussures font corps avec les skis.
+## Repère du corps (avant −z) : `nl` normale de la neige, `vl` verticale, `pose` de pose_chaussee. Rend les
+## transformées (même repère) du corps sans jambes, des deux skis chaussés, des cuisses et des tibias (tubes unité).
+const ANGULATION: float = 1.15
+const CARRE_MAX: float = deg_to_rad(62.0)
+const PART_BUSTE: float = 0.25
+const DEMI_LARGEUR_SKI: float = 0.045
+
+static func poser_carve(pose: Dictionary, nl: Vector3, vl: Vector3, phi: float) -> Dictionary:
+	var f: Vector3 = (Vector3.FORWARD - nl * nl.dot(Vector3.FORWARD)).normalized()
+	var lat: Vector3 = f.cross(nl).normalized()                      # à droite, le long de la neige
+	# skis : sur la carre, roulés par rapport à la verticale ; posés sur leur carre (relevés de la demi-largeur)
+	var carre: float = clampf(phi * ANGULATION, -CARRE_MAX, CARRE_MAX)
+	var u0: Vector3 = (vl - f * f.dot(vl)).normalized()
+	var u: Vector3 = u0.rotated(f, -carre)
+	var bski: Basis = Basis(u.cross(-f), u, -f)
+	var leve: float = DEMI_LARGEUR_SKI * sin(u.angle_to(nl))
+	# bassin et buste
+	var bassin: Vector3 = pose["bassin"]
+	var up_l: Vector3 = vl.rotated(f, -phi)
+	var bp: Basis = Basis(f, -phi)
+	var bt: Basis = Basis(f, -phi * PART_BUSTE)
+	var lh: float = (bassin.y + Y_CHAUSSURE) * (1.0 - 0.10 * minf(absf(phi), 1.0))
+	var P: Vector3 = up_l * lh - f * bassin.z
+	var ecart: float = float(pose["ecart"])
+	var chasse: float = float(pose["chasse"])
+	var skis: Array = []
+	var cuisses: Array = []
+	var tibias: Array = []
+	for i in range(2):
+		var sx: float = -1.0 if i == 0 else 1.0
+		var bs: Basis = bski * Basis(Vector3.UP, sx * chasse)
+		var F: Vector3 = lat * (sx * ecart) + nl * leve
+		skis.append(Transform3D(bs, F))
+		var A: Vector3 = F + bs * Vector3(0.0, TIBIA_BAS.y, TIBIA_BAS.z)
+		var H: Vector3 = P + bp * ((pose["hanche"][i] as Vector3) - bassin)
+		var l1: float = float(pose["l1"][i])
+		var l2: float = float(pose["l2"][i])
+		var ha: Vector3 = A - H
+		var d: float = clampf(ha.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.002)
+		var ua: Vector3 = ha.normalized()
+		var ca: float = clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+		# genou : vers l'avant, un peu rentré dans le virage (et vers l'intérieur au chasse-neige)
+		var pole: Vector3 = f - lat * (0.35 * clampf(phi, -1.0, 1.0)) - lat * (sx * (0.25 if chasse > 0.0 else 0.0))
+		var pp: Vector3 = (pole - ua * pole.dot(ua)).normalized()
+		var K: Vector3 = H + ua * (l1 * ca) + pp * (l1 * sqrt(maxf(1.0 - ca * ca, 0.0)))
+		cuisses.append(segment(K, H))
+		tibias.append(segment(A, K))
+	return {"corps": Transform3D(bt, P - bt * bassin), "skis": skis, "cuisses": cuisses, "tibias": tibias}
+
+
+## Transformée d'un tube de longueur 1 (le long de +y) tiré de a à b.
+static func segment(a: Vector3, b: Vector3) -> Transform3D:
+	var ax: Vector3 = b - a
+	var l: float = maxf(ax.length(), 0.01)
+	var y: Vector3 = ax / l
+	var x: Vector3 = (Vector3.RIGHT - y * y.x).normalized()
+	return Transform3D(Basis(x, y * l, x.cross(y)), a)
+
+
 ## Un bâton seul, debout du pied (0, 0, 0) à la poignée (0, 1,15, 0) :
 ## posé par le skieur jouable entre sa main et la neige.
 const LONG_BATON: float = 1.15

@@ -339,13 +339,7 @@ static func _calculer_apparence(d: Dictionary) -> void:
 		var s1: Dictionary = s0
 		s1["sans_tibias"] = true
 		chausses.append(SkieurMesh.passager_squelette(s1, "libre", "casque", mat))
-		var po: Dictionary = {"bassin": s1["bassin"], "hanche": [s1["hanche_g"], s1["hanche_d"]], "l1": [], "l2": [],
-			"ecart": absf((s1["cheville_d"] as Vector3).x), "chasse": float(s1.get("chasse", 0.0)),
-			"genou": [s1["genou_g"], s1["genou_d"]]}
-		for c in ["g", "d"]:
-			var ge: Vector3 = s1["genou_" + c]
-			po["l1"].append((s1["hanche_" + c] as Vector3).distance_to(ge))
-			po["l2"].append(ge.distance_to((s1["cheville_" + c] as Vector3) + Vector3(0.0, 0.13, -0.01)))
+		var po: Dictionary = SkieurMesh.pose_chaussee(s1)
 		genoux.append(po)
 	d["glisse"] = chausses[0]
 	d["schuss"] = chausses[1]
@@ -1657,25 +1651,7 @@ func _normale_bornee() -> Vector3:
 	return nv
 
 
-## Attitude en virage (retours d'utilisateur du 28/11/2026 : « ton ski reste à plat dans les virages et la fixation a
-## l'air articulée, ce qui n'est pas le cas », puis « quand on carve, le buste reste droit, l'angle se fait au niveau
-## du bassin, et là y a que ton ski intérieur qui touche la neige ; il faut que la carre du ski extérieur touche
-## aussi, donc que la jambe extérieure se fléchisse moins pour que les deux skis touchent la neige tout le temps, et
-## t'adaptes en fonction de la phase du virage et de l'angle d'inclinaison ») :
-##   - l'inclinaison φ (_penche, suivie de la vitesse × rotation du virage, donc de sa phase : nulle au changement
-##     de carres, au plus fort au milieu) incline les JAMBES et le BASSIN, de la neige au bassin ;
-##   - le BUSTE n'en garde que PART_BUSTE : l'angle se casse aux hanches (angulation) ;
-##   - chaque ski est posé sur la neige, sur sa carre (roulis ANGULATION × φ par rapport à la verticale), à son écart
-##     d'un pied à l'autre LE LONG DE LA NEIGE : les deux skis touchent, chacun sur sa carre ;
-##   - le bassin incliné met la hanche intérieure plus bas : la jambe intérieure plie davantage, l'extérieure reste
-##     plus tendue — cinématique inverse à deux segments (cuisse, tibia) de la hanche au haut de la chaussure,
-##     genou vers l'avant et un peu rentré dans le virage. Les chaussures font corps avec les skis.
-const ANGULATION: float = 1.15
-const CARRE_MAX: float = deg_to_rad(62.0)
-const PART_BUSTE: float = 0.25
-const DEMI_LARGEUR_SKI: float = 0.045
-
-
+## Attitude en virage : SkieurMesh.poser_carve (commune avec les skieurs des pistes).
 func _poser_jambes() -> void:
 	if _skis_ch == null:
 		return
@@ -1686,48 +1662,14 @@ func _poser_jambes() -> void:
 	_tibias.visible = debout
 	if not debout:
 		return
-	var pose: Dictionary = po
 	var bi: Basis = _visuel.basis.inverse()
 	var nl: Vector3 = (bi * _normale_bornee()).normalized()          # normale de la neige (repère du corps)
-	var vl: Vector3 = (bi * Vector3.UP).normalized()                 # verticale
-	var f: Vector3 = (Vector3.FORWARD - nl * nl.dot(Vector3.FORWARD)).normalized()
-	var lat: Vector3 = f.cross(nl).normalized()                      # à droite, le long de la neige
-	var phi: float = _penche
-	# skis : sur la carre, roulés par rapport à la verticale ; posés sur leur carre (relevés de la demi-largeur)
-	var carre: float = clampf(phi * ANGULATION, -CARRE_MAX, CARRE_MAX)
-	var u0: Vector3 = (vl - f * f.dot(vl)).normalized()
-	var u: Vector3 = u0.rotated(f, -carre)
-	var bski: Basis = Basis(u.cross(-f), u, -f)
-	var leve: float = DEMI_LARGEUR_SKI * sin(u.angle_to(nl))
-	# bassin et buste
-	var bassin: Vector3 = pose["bassin"]
-	var up_l: Vector3 = vl.rotated(f, -phi)
-	var bp: Basis = Basis(f, -phi)
-	var bt: Basis = Basis(f, -phi * PART_BUSTE)
-	var lh: float = (bassin.y + SkieurMesh.Y_CHAUSSURE) * (1.0 - 0.10 * minf(absf(phi), 1.0))
-	var P: Vector3 = up_l * lh - f * bassin.z
-	_corps.transform = Transform3D(bt, P - bt * bassin)
-	var ecart: float = float(pose["ecart"])
-	var chasse: float = float(pose["chasse"])
+	var r: Dictionary = SkieurMesh.poser_carve(po, nl, (bi * Vector3.UP).normalized(), _penche)
+	_corps.transform = r["corps"]
 	for i in range(2):
-		var sx: float = -1.0 if i == 0 else 1.0
-		var bs: Basis = bski * Basis(Vector3.UP, sx * chasse)
-		var F: Vector3 = lat * (sx * ecart) + nl * leve
-		_skis_ch.multimesh.set_instance_transform(i, Transform3D(bs, F))
-		var A: Vector3 = F + bs * Vector3(0.0, SkieurMesh.TIBIA_BAS.y, SkieurMesh.TIBIA_BAS.z)
-		var H: Vector3 = P + bp * ((pose["hanche"][i] as Vector3) - bassin)
-		var l1: float = float(pose["l1"][i])
-		var l2: float = float(pose["l2"][i])
-		var ha: Vector3 = A - H
-		var d: float = clampf(ha.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.002)
-		var ua: Vector3 = ha.normalized()
-		var ca: float = clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
-		# genou : vers l'avant, un peu rentré dans le virage (et vers l'intérieur au chasse-neige)
-		var pole: Vector3 = f - lat * (0.35 * clampf(phi, -1.0, 1.0)) - lat * (sx * (0.25 if chasse > 0.0 else 0.0))
-		var pp: Vector3 = (pole - ua * pole.dot(ua)).normalized()
-		var K: Vector3 = H + ua * (l1 * ca) + pp * (l1 * sqrt(maxf(1.0 - ca * ca, 0.0)))
-		_segment(_cuisses, i, K, H)
-		_segment(_tibias, i, A, K)
+		_skis_ch.multimesh.set_instance_transform(i, r["skis"][i])
+		_cuisses.multimesh.set_instance_transform(i, r["cuisses"][i])
+		_tibias.multimesh.set_instance_transform(i, r["tibias"][i])
 	# bâtons : la main suit le corps ; une pointe basse reste sur la neige
 	for k in range(2):
 		var m: Vector3 = _corps.transform * (_mains_b[k] as Vector3)
@@ -1736,17 +1678,6 @@ func _poser_jambes() -> void:
 		if pt.y < 0.05:
 			q -= nl * nl.dot(q)
 		_baton_vers(k, m, q)
-
-
-## Instance i d'un tube de longueur 1 (le long de +y) tirée de a à b.
-func _segment(mm: MultiMeshInstance3D, i: int, a: Vector3, b: Vector3) -> void:
-	var ax: Vector3 = b - a
-	var l: float = ax.length()
-	if l < 0.01:
-		return
-	var y: Vector3 = ax / l
-	var x: Vector3 = (Vector3.RIGHT - y * y.x).normalized()
-	mm.multimesh.set_instance_transform(i, Transform3D(Basis(x, y * l, x.cross(y)), a))
 
 
 ## Pose du skieur debout sur ses skis au sol en (sa position), cap `cap` : tiré par un téléski, en attente de perche.

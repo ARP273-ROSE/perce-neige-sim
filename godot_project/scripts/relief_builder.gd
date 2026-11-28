@@ -1427,6 +1427,12 @@ func _raffiner_gares() -> void:
 			var o: Vector2 = bout[0]
 			var vers: Vector2 = bout[1]               # vers l'arrière de la gare
 			_marquer_raffine(w, o - vers * 12.0, o + vers * (lg + 12.0), demi, exclus)
+		# TKD : toute la trace et ses talus à 25 m, quelle que soit la caméra. Le couloir (CouloirsTkd) est maillé une
+		# fois pour toutes sur le relief à 25 m ; à 50 m autour, ou fenêtre fine passée ou non selon la caméra, ses
+		# bords tombaient en falaises et la ligne sur un autre sol (« avec tes doubles sols on skie quasiment en haut
+		# du pylône » à la Combe Folle, PWA, 28/11/2026)
+		if String(D["famille"]) == "perche_debrayable":
+			_marquer_raffine(w, a, b, CouloirsTkd.DEMI_TRACE + CouloirsTkd.TALUS + RAFFINE_PLEIN, exclus)
 		# sous la ligne : la ligne est calée sur le sol à 25 m (hauteur_ligne) ; là où le sol affiché à 50 m
 		# passe au-dessus, la cabine frôle le sol (3S : 1,70 m de garde au lieu de 3 m). Redécoupé là seulement.
 		var L: float = a.distance_to(b)
@@ -2825,6 +2831,9 @@ func hauteur_ligne(x: float, z: float) -> float:
 	# (trace d'un TKD : le sol affiché, fin — là où la trace colle au relief (rien de relevé), le relief à 25 m passait
 	# jusqu'à 5 m au-dessus de la neige, des bosses fantômes sous le câble : pylônes relevés à 6,5 m et câble à 8-9 m
 	# des hanches au Chardonnet et à la Combe Folle, la perche ne tenait plus le skieur, 28/11/2026)
+	# (le sol affiché y est à 25 m quoi qu'il arrive — trace redécoupée, _raffiner_gares — : la fenêtre fine ne le change
+	# pas ; avant, à 50 m au calcul de la ligne puis à 25 m la fenêtre passée, les têtes des pylônes du Chardonnet
+	# sortaient de 1 à 3 m de la neige : « on skie quasiment en haut du pylône », 28/11/2026)
 	if couloirs != null and couloirs.sur_trace(x, z):
 		return hauteur_sol(x, z)
 	var h25: float = _tri_sur(_h25, x, z, 1)
@@ -2833,6 +2842,14 @@ func hauteur_ligne(x: float, z: float) -> float:
 		if not is_nan(hc2):
 			return hc2
 	return h25
+
+
+## Relief de base (sans couloir) sous les traces des TKD, tel qu'affiché : à 25 m (maille à 50 m : la trace y est
+## toujours redécoupée, _raffiner_gares), sinon le relief affiché (CouloirsTkd._base).
+func hauteur_sol_fenetre(x: float, z: float) -> float:
+	if _pas > 1 and not _h25.is_empty() and (fin == null or not fin.fine_ici(x, z)):
+		return _tri_sur(_h25, x, z, 1)
+	return _hauteur_tri(x, z)
 
 
 func hauteur_sol(x: float, z: float) -> float:
