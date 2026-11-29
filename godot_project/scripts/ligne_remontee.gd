@@ -3296,33 +3296,61 @@ func _quais_cabine(g: Node3D, aval: bool) -> void:
 		return
 	var s0: float = s_gare(aval, 0.0)
 	var l: float = longueur_zone(aval)
-	var y: float = 0.03
+	# (retour d'essai PC du 29/11/2026 : « le quai en gare, il faut qu'il soit en hauteur pour être au même niveau que
+	# le plancher des cabines, et il est recouvert d'un caoutchouc noir avec des trous ronds, truc standard ») : dessus
+	# au plancher intérieur des cabines à quai (0,20 m au-dessus du bas de la caisse : 0,15 m ici, mesuré en jeu), nez
+	# vertical jaune côté cabines, dalles de caoutchouc noir à pastilles, flanc extérieur ; collisions (une marche que
+	# le pas franchit, SkieurJoueur.MARCHE_MAX)
+	var y: float = H_CABLE_GARE - (VehiculeRemontee.H_SUSP_CABINE + 0.10 + 2.25) + 0.20
+	var faces: PackedVector3Array = PackedVector3Array()
 	var bandes: Array = [[QUAI_DEMI_CABINE + QUAI_JEU, QUAI_DEMI_CABINE + QUAI_JEU + QUAI_NEZ, "jaune_securite"],
-		[QUAI_DEMI_CABINE + QUAI_JEU + QUAI_NEZ, QUAI_DEMI_CABINE + QUAI_JEU + QUAI_LARGEUR, "beton"]]
+		[QUAI_DEMI_CABINE + QUAI_JEU + QUAI_NEZ, QUAI_DEMI_CABINE + QUAI_JEU + QUAI_LARGEUR, "caoutchouc_pastilles"]]
 	for bd in bandes:
 		var st: SurfaceTool = SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var prec: Array = []
 		var x: float = L_FREIN - 1.0
+		var interieur: bool = bd[2] == "jaune_securite"
 		while x <= l - L_FREIN + 1.01:
 			var p: Vector3 = _point_cable(s0 + x)[0]
 			var o: Vector3 = _dehors(s0 + x)
 			var a: Vector3 = Vector3(p.x, 0, p.z) + o * float(bd[0])
 			var b: Vector3 = Vector3(p.x, 0, p.z) + o * float(bd[1])
-			var e: Array = [Vector3(a.x, y, a.z), Vector3(b.x, y, b.z)]
+			var e: Array = [Vector3(a.x, y, a.z), Vector3(b.x, y, b.z), Vector3(a.x, 0.0, a.z), Vector3(b.x, 0.0, b.z)]
 			if not prec.is_empty():
-				for t in [[prec[0], e[0], e[1]], [prec[0], e[1], prec[1]]]:
-					var ordre: Array = t if ((t[1] as Vector3) - t[0]).cross((t[2] as Vector3) - t[0]).y < 0.0 else [t[0], t[2], t[1]]
-					for v in ordre:
-						st.set_normal(Vector3.UP)
-						st.add_vertex(v)
+				var quads: Array = [[prec[0], e[0], e[1], prec[1]]]
+				# nez (côté cabines) sur la bande jaune, flanc extérieur sur la bande de caoutchouc
+				quads.append([prec[2], e[2], e[0], prec[0]] if interieur else [prec[1], e[1], e[3], prec[3]])
+				for qd in quads:
+					for t in [[qd[0], qd[1], qd[2]], [qd[0], qd[2], qd[3]]]:
+						var nrm: Vector3 = ((t[1] as Vector3) - t[0]).cross((t[2] as Vector3) - t[0])
+						var ordre: Array = t
+						var vers: Vector3 = Vector3.UP if absf(nrm.y) > 0.5 * nrm.length() else o * (-1.0 if interieur else 1.0)
+						if nrm.dot(vers) > 0.0:
+							ordre = [t[0], t[2], t[1]]
+						for v in ordre:
+							st.set_normal(vers)
+							st.add_vertex(v)
+							faces.append(v)
 			prec = e
 			x += 0.5
 		var mi: MeshInstance3D = MeshInstance3D.new()
-		mi.name = "Quai" if bd[2] == "beton" else "NezQuai"
+		mi.name = "Quai" if not interieur else "NezQuai"
 		mi.mesh = MeshMerge.valider(st)
 		mi.material_override = RemonteeKit.mat(bd[2])
 		g.add_child(mi)
+	if not faces.is_empty():
+		var corps: StaticBody3D = StaticBody3D.new()
+		corps.name = "CollisionsQuai"
+		corps.collision_layer = CollisionsJeu.COUCHE_DECOR
+		corps.collision_mask = 0
+		var cs: CollisionShape3D = CollisionShape3D.new()
+		var cc: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
+		cc.set_faces(faces)
+		cc.backface_collision = true
+		cs.shape = cc
+		corps.add_child(cs)
+		g.add_child(corps)
 
 
 # --- plate-forme de gare -----------------------------------------------------------
@@ -4688,6 +4716,7 @@ func capacite_magasin() -> int:
 	return mini(int((s_lancement() - s_debrayage() - TeleskiGare.ECART_PREMIERE) / TeleskiGare.PAS_MAGASIN) + 1, 40)
 
 
+var retours_magasin: int = 0      # perches débrayées sur la glissière depuis la construction (son : SonsRemontees)
 var _tour_a_vide: Dictionary = {}   # TKD : perches restées embrayées faute de place au magasin (montent vides)
 
 
@@ -7298,6 +7327,7 @@ func _etape_gdscript(delta: float) -> void:
 				_au_magasin[i] = s_deb
 				_vehicules[i][1] = s_deb
 				_tour_a_vide.erase(i)
+				retours_magasin += 1
 				continue
 			_tour_a_vide[i] = true          # glissière pleine : elle refait un tour, sans skieur
 		_vehicules[i][1] = fposmod(s + ds, longueur_boucle)

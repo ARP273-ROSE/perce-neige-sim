@@ -199,15 +199,22 @@ func _sabot_segments(e: Dictionary, sx: float, y_c: Callable, m: String, i_debut
 		var c: Vector3 = Vector3(x0, y - 1.40, z)
 		var p: Vector3 = Vector3(x0 - sx * 1.0, y - 0.98, z)
 		rampe.append(Vector3(x0 - sx * 1.42, y + 0.10, z))
+		# joues : une plaque cintrée sous chaque porteur, de la poutre jusqu'à lui (il repose sur son chant) ; les
+		# galets du tracteur tournent ENTRE les deux, sur un axe d'une joue à l'autre — la charpente entoure les
+		# galets comme au sabot du téléphérique (retour d'essai PC du 29/11/2026 : « le support en métal est sous
+		# les poulies alors qu'il devrait être autour, comme au TPH » — avant, montants grêles et chapes sur la poutre)
+		var joues: Array = []
+		for k3 in [-0.5, 0.5]:
+			joues.append(Vector3(x0 + k3 * ecart_porteurs, y - 0.53, z))
 		if i > 0:
 			RemonteeKit.poutre(self, prec[0], c, 0.60, 0.85, m)
 			RemonteeKit.poutre(self, prec[1], p, 0.90, 0.04, "caillebotis")
+			for k4 in range(2):
+				RemonteeKit.poutre(self, prec[2][k4], joues[k4], 0.06, 0.92, m)
 		if i % 2 == 0:
-			# montants sous les porteurs, garde-corps
-			for k3 in [-0.5, 0.5]:
-				RemonteeKit.boite_en(self, Vector3(0.07, 0.86, 0.10), Vector3(x0 + k3 * ecart_porteurs, y - 0.54, z), m)
+			# garde-corps
 			RemonteeKit.barre(self, Vector3(x0 - sx * 1.42, y - 0.98, z), Vector3(x0 - sx * 1.42, y + 0.10, z), 0.02, "galva", 5)
-		prec = [c, p]
+		prec = [c, p, joues]
 	e["rampe"] = rampe
 	e["prec"] = prec
 
@@ -243,9 +250,10 @@ func _sabot_fin(e: Dictionary, y_c: Callable) -> void:
 		var y_cz: float = float(y_c.call(zg, montee))
 		var yg: float = y_cz + VehiculeRemontee.Y_TRACTEUR_3S + surhausse_tracteur - 0.03 - 0.21
 		RemonteeKit.galet(self, Vector3(x0, yg, zg), 0.21)
-		# chape : deux flasques du dessus de la poutre (y − 0,975) à l'axe du galet (12/11/2026)
-		for sxc in [-0.09, 0.09]:
-			RemonteeKit.boite_en(self, Vector3(0.02, yg - (y_cz - 0.975), 0.14), Vector3(x0 + sxc, (yg + y_cz - 0.975) * 0.5, zg), "galva_pylone")
+		# axe d'une joue à l'autre, moyeux contre les joues
+		RemonteeKit.cylindre(self, 0.03, 0.03, ecart_porteurs, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(x0, yg, zg)), "acier_noir", 8)
+		for sxc in [-0.5, 0.5]:
+			RemonteeKit.cylindre(self, 0.07, 0.07, 0.04, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(x0 + sxc * (ecart_porteurs - 0.10), yg, zg)), "galva_pylone", 10)
 
 
 ## Tête en T : traverse sous les poutres, centre qui monte au portique, haubans jusqu'à son bout.

@@ -589,6 +589,7 @@ func _ready() -> void:
 	noir.fill(Color(0, 0, 0))
 	_mat.set_shader_parameter("trous", ImageTexture.create_from_image(noir))
 	_mat.set_shader_parameter("piece", 1.0)
+	_mat.set_shader_parameter("perce_tkd", 1.0)          # (traces des TKD : ReliefBuilder._poser_masque_tkd)
 	_mat.set_shader_parameter("emprise", Vector4(zone.position.x, zone.position.y, zone.end.x, zone.end.y))
 	rel._mats_hiver.append(_mat)
 	rel._poser_volumes_sur(_mat)

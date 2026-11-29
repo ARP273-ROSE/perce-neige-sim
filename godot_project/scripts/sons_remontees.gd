@@ -23,6 +23,12 @@ const PAS_GALET: float = 0.52
 var _gares: Array = []                 # AudioStreamPlayer3D
 var _ligne: AudioStreamPlayer = null   # à bord : vent / intérieur
 var _lanceur: AudioStreamPlayer = null
+## Skis sur la neige, tiré par une perche (retour d'essai PC du 29/11/2026 : « le bruit des skis sur un TKD et un
+## TKE ») : boucle tools_sons_perche.py, force et hauteur selon la vitesse.
+var _skis: AudioStreamPlayer = null
+## Retour des perches en gare aval d'un TKD (« le bruit d'une perche qui rentre en gare du bas, à chaque retour de
+## perche ») : LigneRemontee.retours_magasin compté à chaque débrayage, joué à la glissière, en 3D.
+var _retours_vus: Dictionary = {}
 var _coups: Array = []                 # AudioStreamPlayer (à bord), en tourniquet
 var _coups3d: Array = []               # AudioStreamPlayer3D (pylône proche)
 var _arret: AudioStreamPlayer = null
@@ -60,7 +66,8 @@ const NOMS: Array = ["gare_debrayable", "gare_fixe", "lanceur", "ligne_siege", "
 	"tsf_ruisseau",
 	"tsd_forfait", "tsd_gare", "tsd_portillons", "tsd_embarquement", "tsd_pyl_cc", "tsd_pyl_s", "tsd_ligne", "tsd_arret", "tsd_arrete", "tsd_redemarrage", "tsd_arrivee", "tsd_debarquement", "tsd_gare_haut", "boisses_gare", "boisses_lanceur_acc", "boisses_ligne", "boisses_pyl_s", "boisses_lanceur_dec", "file_huees",
 	"tke_gare", "tke_depart", "tke_ligne", "tke_pyl_s", "tke_pyl_c", "tke_arrivee",
-	"tph_quai", "tph_ligne", "tph_croisement", "tph_arrivee", "tph_gare_marche", "tph_gare_ralenti", "tph_gm_ligne"]
+	"tph_quai", "tph_ligne", "tph_croisement", "tph_arrivee", "tph_gare_marche", "tph_gare_ralenti", "tph_gm_ligne",
+	"skis_teleski", "perche_retour"]
 
 
 ## Chargement d'avance, en tâche de fond, dès le démarrage (PC) : à l'entrée en skieur, load() les trouve prêts
@@ -77,7 +84,7 @@ func _ready() -> void:
 		var st: AudioStream = load(DOSSIER + nom + ".wav")
 		if st is AudioStreamWAV and nom in ["gare_debrayable", "gare_fixe", "lanceur", "ligne_siege", "ligne_cabine",
 				"ligne_3s", "teleski", "3s_gare", "3s_ligne", "3s_motrice", "tcd_gare", "tcd_ligne", "tkd_gare", "tkd_ligne", "tsf_motrice", "tsf_arrivee", "tsf_ligne", "tsf_ruisseau",
-				"tsd_gare", "tsd_ligne", "tsd_arrete", "tsd_gare_haut", "boisses_gare", "boisses_ligne", "tke_gare", "tke_ligne", "tph_quai", "tph_ligne", "tph_gare_marche", "tph_gm_ligne"]:
+				"tsd_gare", "tsd_ligne", "tsd_arrete", "tsd_gare_haut", "boisses_gare", "boisses_ligne", "tke_gare", "tke_ligne", "tph_quai", "tph_ligne", "tph_gare_marche", "tph_gm_ligne", "skis_teleski"]:
 			var w: AudioStreamWAV = (st as AudioStreamWAV).duplicate()
 			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			w.loop_begin = 0
@@ -104,6 +111,8 @@ func _ready() -> void:
 	_ligne = _joueur()
 	_lanceur = _joueur()
 	_lanceur.stream = _sons["lanceur"]
+	_skis = _joueur()
+	_skis.stream = _sons["skis_teleski"]
 	_arret = _joueur()
 	_arret.stream = _sons["arret_urgence"]
 	_coup3s = _joueur()
@@ -186,6 +195,7 @@ func _process_corps(delta: float) -> void:
 	_maj_gares(delta)
 	_maj_couverture(delta, sk)
 	_portiques(sk)
+	_retours_perches(sk)
 	_sonneries(sk)
 	_a_bord(delta)
 	_pylone_proche()
@@ -258,6 +268,7 @@ func _tout_couper() -> void:
 		(e[0] as AudioStreamPlayer3D).stop()
 	_ligne.stop()
 	_lanceur.stop()
+	_skis.stop()
 
 
 # --- gares ------------------------------------------------------------------------------
@@ -363,6 +374,23 @@ func _portiques(sk: Vector3) -> void:
 					_une_fois(str(lg.get_instance_id()) + str(aval), "tsd_portillons", 15.0)
 
 
+func _retours_perches(sk: Vector3) -> void:
+	for e in _gares:
+		if e[1] == null or not is_instance_valid(e[1]):
+			continue
+		var lg: LigneRemontee = e[1]
+		if lg.famille != "perche_debrayable":
+			continue
+		var cle: int = lg.get_instance_id()
+		var n: int = lg.retours_magasin
+		var n0: int = int(_retours_vus.get(cle, n))
+		_retours_vus[cle] = n
+		if n > n0:
+			var pos: Vector3 = lg.global_transform * lg.point(lg.s_debrayage())[0]
+			if pos.distance_to(sk) < 90.0:
+				_file.append([_t, "perche_retour", true, pos, randf_range(-2.0, 0.0), randf_range(0.94, 1.06)])
+
+
 func _une_fois(cle: Variant, nom: String, delai: float) -> void:
 	if _vus.has(cle) and _t - float(_vus[cle]) < delai:
 		_vus[cle] = _t
@@ -408,6 +436,16 @@ func _a_bord(delta: float) -> void:
 	elif tk_ici == null and _tk_prec != null and is_instance_valid(_tk_prec):
 		_coup(_tk_prec, "tkd_lacher" if _prises(_tk_prec) == "tkd" else "tke_arrivee")
 	_tk_prec = tk_ici
+	# skis sur la neige, tiré par la perche : la vitesse du câble
+	var v_tk: float = tk_ici.vitesse_reelle if tk_ici != null else 0.0
+	var c_skis: float = -60.0 if v_tk < 0.2 else -14.0 + 16.0 * log(clampf(v_tk / 3.0, 0.1, 1.5)) / log(10.0)
+	if v_tk >= 0.2 and not _skis.playing:
+		_skis.volume_db = -60.0
+		_skis.play(randf() * 5.0)
+	_skis.volume_db = move_toward(_skis.volume_db, c_skis, get_process_delta_time() * 40.0)
+	_skis.pitch_scale = clampf(0.8 + 0.08 * v_tk, 0.8, 1.2)
+	if v_tk < 0.2 and _skis.volume_db <= -59.0 and _skis.playing:
+		_skis.stop()
 	if ab.is_empty() or not is_instance_valid(ab[0]) or not (ab[0] as LigneRemontee).roule:
 		_ligne.volume_db = move_toward(_ligne.volume_db, -60.0, delta * 50.0)
 		_lanceur.volume_db = move_toward(_lanceur.volume_db, -60.0, delta * 50.0)
@@ -442,11 +480,26 @@ func _a_bord(delta: float) -> void:
 		_ligne.volume_db = -60.0
 		_ligne.play(randf() * 6.0)
 	# le vent et le roulement suivent la vitesse ; en gare, abrité
+	# (retour d'essai PC du 29/11/2026 : « tu simules le vent instantané, faut le répercuter en direct sur le son ») :
+	# en ligne, le souffle suit la vitesse de l'AIR par rapport au véhicule — vent du moment (rafales comprises,
+	# LigneRemontee.vent_monde) moins le déplacement le long du câble — : vent de face plus fort, dans le dos plus
+	# doux, rafales entendues à l'arrêt ; ~v² en puissance (20 log10 du rapport à la vitesse nominale)
 	var cible: float = -60.0 if vr < 0.02 else -10.0 + 20.0 * log(maxf(vr, 0.05)) / log(10.0)
+	var r_air: float = vr
+	if z[0] == "ligne":
+		var tg: Vector3 = lg._point_cable(s)[1]
+		var v_veh: Vector3 = (tg.normalized() if tg.length() > 1e-4 else Vector3.FORWARD) * v
+		var air: float = (lg._vent_local - v_veh).length()
+		r_air = air / maxf(lg.vitesse, 1.0)
+		var poids_air: float = 1.0 if son == "ligne_siege" else 0.5          # (cabine : le roulement compte autant)
+		var c_air: float = -60.0 if r_air < 0.05 else -10.0 + 20.0 * log(r_air) / log(10.0)
+		cible = maxf(cible, lerpf(cible, c_air, poids_air)) if vr >= 0.02 else c_air - (0.0 if son == "ligne_siege" else 6.0)
 	if z[0] != "ligne" and son == "ligne_siege":
 		cible -= 8.0
+	if (cible > -59.0) and not _ligne.playing:
+		_ligne.play(randf() * 6.0)
 	_ligne.volume_db = move_toward(_ligne.volume_db, cible, delta * 30.0)
-	_ligne.pitch_scale = lerpf(0.75, 1.05, clampf(vr, 0.0, 1.0))
+	_ligne.pitch_scale = lerpf(0.75, 1.10, clampf(maxf(vr, r_air * 0.8), 0.0, 1.2))
 	# lanceur : en gare d'un débrayable, pneus à la vitesse du véhicule
 	var pneus: bool = z[0] != "ligne" and not lg.fixe() and not lg.vaetvient() and v > 0.05
 	var c2: float = -9.0 if pneus else -60.0

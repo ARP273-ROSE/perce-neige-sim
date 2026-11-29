@@ -259,7 +259,8 @@ const RECULS_AMONT: Dictionary = {"tsd6_fontaine_froide": 28.0, "tcd8_brevieres"
 ## croisement, la ligne du dessous plafonnée, celle du dessus au moins
 ## ECART_CROISEMENT m plus haut (retour d'utilisateur, 25/10/2026 : « Pyramides
 ## passe au-dessus du Vallon, pylône à deux étages au croisement »).
-const CROISEMENTS: Array = [["tsd4_pyramides", "tcd10_vallon_iseran"]]
+## (Paquis / Tovière : retour d'essai PC du 29/11/2026, « faut que tu fasses un pylône à deux étages au croisement »)
+const CROISEMENTS: Array = [["tsd4_pyramides", "tcd10_vallon_iseran"], ["tsd6_paquis", "tcd10_toviere"]]
 const H_MAX_DESSOUS: float = 12.0
 const ECART_CROISEMENT: float = 7.0
 
@@ -281,7 +282,9 @@ func _croisements() -> void:
 		var t: float = (w.x * d2.y - w.y * d2.x) / den
 		var u: float = (w.x * d1.y - w.y * d1.x) / den
 		if t < 20.0 or t > hi.longueur_h() - 20.0 or u < 20.0 or u > lo.longueur_h() - 20.0:
+			print("[Croisement] %s / %s : pas de croisement en ligne (t %.0f, u %.0f)" % [c[0], c[1], t, u])
 			continue
+		print("[Croisement] %s à %.0f m, %s à %.0f m" % [c[0], t, c[1], u])
 		_pylone_impose(lo, u, 0.0, H_MAX_DESSOUS)
 		_pylone_impose(hi, t, H_MAX_DESSOUS + ECART_CROISEMENT, 999.0)
 
@@ -1480,7 +1483,12 @@ func _essayer_siege(lg: LigneRemontee, i: int, aval: bool, p: Vector3) -> bool:
 ## Pylônes tubulaires (PyloneRemontee) et en treillis (PyloneTreillis : 3S, téléphériques), même contrat.
 ## Appelée à chaque image (bouton GRIMPER) : les lignes dont on est loin sont écartées sur leur repère, sans
 ## parcourir leurs pylônes ni rien allouer.
+## Croisements (pylône à deux étages : un pylône de chaque ligne au même endroit) : l'échelle qui monte le plus haut
+## (retour d'essai PC du 29/11/2026 : « sur les pylônes à deux étages, on ne peut pas grimper jusqu'en haut » — la
+## première trouvée, souvent celle de l'étage bas, l'emportait).
 func echelle_proche(p: Vector3) -> Node3D:
+	var meilleur: Node3D = null
+	var y_meilleur: float = -INF
 	for e in lignes:
 		var lg: LigneRemontee = e[0]
 		if not lg.pret:
@@ -1491,12 +1499,18 @@ func echelle_proche(p: Vector3) -> Node3D:
 		for q in lg._pyl:
 			var py: PyloneRemontee = q[0]
 			if py.a_echelle and _echelle_a_portee(p, py.echelle_a_hauteur(p.y), 1.8):
-				return py
+				var yh: float = (py.global_transform * py.echelle_haut).y
+				if yh > y_meilleur:
+					meilleur = py
+					y_meilleur = yh
 		for py2 in lg._pyl_treillis:
 			var pt: PyloneTreillis = py2
 			if is_instance_valid(pt) and pt.a_echelle and _echelle_a_portee(p, pt.echelle_a_hauteur(p.y), PyloneTreillis.RAYON_ECHELLE):
-				return pt
-	return null
+				var yh2: float = (pt.global_transform * pt.echelle_haut).y
+				if yh2 > y_meilleur:
+					meilleur = pt
+					y_meilleur = yh2
+	return meilleur
 
 
 static func _echelle_a_portee(p: Vector3, b: Vector3, rayon: float) -> bool:

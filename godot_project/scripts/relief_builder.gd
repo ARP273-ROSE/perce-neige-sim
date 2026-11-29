@@ -48,6 +48,7 @@ uniform sampler2D masque_tkd : filter_nearest, repeat_disable;
 uniform vec4 tkd_axe[8];            // traces damées des TKD (CouloirsTkd) : origine x, z, direction x, z
 uniform vec4 tkd_dim[8];            // longueur, demi-largeur de la bande, rangées de l'atlas (v0, v1)
 uniform int n_tkd = 0;
+uniform float perce_tkd = 0.0;      // grille fine à 5 m (ReliefFin, une « pièce ») : percée aussi sous les traces des TKD
 uniform sampler2D masque_gares : filter_nearest, repeat_disable;
 uniform vec4 bloc_masque = vec4(0.0, 0.0, 1.0, 1.0);
 uniform float avec_masque = 0.0;
@@ -172,7 +173,11 @@ void fragment() {
 		if (avec_masque > 0.5 && texture(masque_gares, (pw.xz - bloc_masque.xy) / (bloc_masque.zw - bloc_masque.xy)).r > 0.5) {
 			discard;
 		}
-		// sous les traces damées des TKD (déblai) : le couloir prend la place
+	}
+	// sous les traces damées des TKD (déblai) : le couloir prend la place — relief, anneaux, et la grille fine du PC
+	// (retour d'essai PC du 29/11/2026 : « ces doubles sols sur les tracés des TKD, on est entre deux mondes » — la
+	// grille à 5 m, dessinée comme une pièce, n'était pas percée : relief fin et trace damée l'un dans l'autre)
+	if (piece < 0.5 || perce_tkd > 0.5) {
 		for (int i = 0; i < n_tkd; i++) {
 			vec2 o = pw.xz - tkd_axe[i].xy;
 			float sa = dot(o, tkd_axe[i].zw);
@@ -184,7 +189,8 @@ void fragment() {
 				}
 			}
 		}
-	} else if (texture(trous, (pw.xz - emprise.xy) / (emprise.zw - emprise.xy)).r > 0.5) {
+	}
+	if (piece > 0.5 && texture(trous, (pw.xz - emprise.xy) / (emprise.zw - emprise.xy)).r > 0.5) {
 		discard;
 	}
 	vec3 c = texture(ortho, UV).rgb;
@@ -2228,6 +2234,9 @@ func _poser_masque() -> void:
 	var mats: Array = [_mat_terrain]
 	if fin != null and fin.anneaux != null:
 		mats.append_array(fin.anneaux.get("_mats"))
+	if fin != null and fin._mat != null:
+		mats.append(fin._mat)
+		fin._mat.set_shader_parameter("perce_tkd", 1.0)
 	for m in mats:
 		(m as ShaderMaterial).set_shader_parameter("masque_gares", _tex_masque)
 		(m as ShaderMaterial).set_shader_parameter("bloc_masque", bloc)

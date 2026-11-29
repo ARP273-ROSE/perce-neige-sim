@@ -479,6 +479,7 @@ func basculer_ski(forcer: bool = false) -> String:
 	if chausse:
 		chausse = false
 		_v_ski = Vector3.ZERO
+		en_vol = false
 		velocity = Vector3.ZERO
 		_penche = 0.0
 		dernier_sol = global_position
@@ -503,6 +504,7 @@ func basculer_ski(forcer: bool = false) -> String:
 	_cap_ski = _cap
 	_pivot_vue = 0.0
 	_v_ski = Vector3.ZERO
+	en_vol = false
 	# le sol sous les pieds, quai de gare compris : sur le relief, on passait
 	# SOUS un quai surélevé et le siège ne nous prenait plus (Leissières en
 	# haut — retour d'utilisateur, 25/10/2026)
@@ -667,6 +669,7 @@ func _poser_batons(p: int) -> void:
 func _chuter() -> void:
 	chausse = false
 	_v_ski = Vector3.ZERO
+	en_vol = false
 	velocity = Vector3.ZERO
 	_penche = 0.0
 	dernier_sol = global_position
@@ -1539,7 +1542,62 @@ func _trouver_support() -> void:
 var frein_auto: float = 0.0
 
 
+## Sauts (retour d'essai PC du 29/11/2026 : « faut suivre la physique quand on skie : si j'arrive trop vite sur une
+## bosse, ça décolle avec les lois physiques ») : sur le sol, la vitesse est dans le plan de la pente ; si le point
+## balistique au bout du pas (p + v·dt − g·dt²/2) passe au-dessus du sol d'arrivée de plus de DECOLLAGE, la neige ne
+## peut plus le retenir (il faudrait une réaction négative : v² κ > g cos α) — il décolle avec sa vitesse. En l'air :
+## chute libre et freinage de l'air, cap tenu ; à l'atterrissage, la composante normale à la pente est absorbée par
+## les jambes, il repart avec la composante parallèle.
+const SAUTS_ACTIFS: bool = true
+const DECOLLAGE: float = 0.06            # m au-dessus du sol au bout d'un pas (sous ce seuil : les facettes du relief)
+const V_DECOLLAGE_MIN: float = 5.0       # m/s
+var en_vol: bool = false
+var _vy: float = 0.0
+var vols: int = 0                        # (bancs)
+var hauteur_vol_max: float = 0.0
+
+
+func _voler(delta: float, cmd: Vector2) -> void:
+	var p: Vector3 = global_position
+	var vh: Vector3 = Vector3(_v_ski.x, 0.0, _v_ski.z)
+	var vit: float = sqrt(vh.length_squared() + _vy * _vy)
+	vh *= maxf(0.0, 1.0 - K_AIR * vit * delta)
+	_vy -= G * delta
+	var q: Vector3 = p + vh * delta
+	q.y = p.y + _vy * delta
+	var mur: Vector3 = _mur_devant(p, Vector3(vh.x, 0.0, vh.z) * delta)
+	if mur != Vector3.ZERO and vh.dot(mur) < 0.0:
+		vh -= mur * vh.dot(mur)
+		q = Vector3(p.x, q.y, p.z) + vh * delta
+	if not relief.dans_le_bloc(q.x, q.z):
+		q = Vector3(p.x, q.y, p.z)
+		vh = Vector3.ZERO
+	var sol: Array = _sol_ski(q.x, q.z, p.y)
+	hauteur_vol_max = maxf(hauteur_vol_max, q.y - float(sol[0]))
+	var n2: Vector3 = sol[1]
+	if q.y <= float(sol[0]):
+		q.y = float(sol[0])
+		var V: Vector3 = Vector3(vh.x, _vy, vh.z)
+		V -= n2 * V.dot(n2)
+		en_vol = false
+		_vy = 0.0
+		_v_ski = V
+		velocity = V
+	else:
+		_v_ski = vh
+		velocity = Vector3(vh.x, _vy, vh.z)
+	global_position = q
+	_penche = lerpf(_penche, 0.0, minf(1.0, delta * 3.0))
+	_cap = _cap_ski
+	poser_skis(n2 if not en_vol else Vector3.UP, delta)
+	if not premiere_personne:
+		_visuel.visible = true
+
+
 func _glisser(delta: float, cmd: Vector2, schuss: bool) -> void:
+	if en_vol:
+		_voler(delta, cmd)
+		return
 	if frein_auto > 0.0:
 		frein_auto -= delta
 		if cmd.length() < 0.1:
@@ -1611,6 +1669,17 @@ func _glisser(delta: float, cmd: Vector2, schuss: bool) -> void:
 		q = p
 		v = Vector3.ZERO
 	var sol: Array = _sol_ski(q.x, q.z, p.y)
+	var y_b: float = p.y + v.y * delta - 0.5 * G * delta * delta
+	if SAUTS_ACTIFS and y_b > float(sol[0]) + DECOLLAGE and vit0 > V_DECOLLAGE_MIN and support == null:
+		en_vol = true
+		vols += 1
+		_vy = v.y - G * delta
+		q.y = y_b
+		global_position = q
+		_v_ski = Vector3(v.x, 0.0, v.z)
+		velocity = Vector3(v.x, _vy, v.z)
+		_cap = _cap_ski
+		return
 	q.y = sol[0]
 	global_position = q
 	# vitesse remise dans le plan de la pente d'arrivée

@@ -99,7 +99,27 @@ static func _mat(nom: String) -> StandardMaterial3D:
 		return _mats[nom]
 	var m: StandardMaterial3D = StandardMaterial3D.new()
 	m.resource_name = "remontee_" + nom
-	if nom == "vitre":
+	if nom == "caoutchouc_pastilles":
+		# dalles de caoutchouc noir à pastilles rondes des quais de télécabine (retour d'essai PC du 29/11/2026 : « il
+		# est recouvert d'un caoutchouc noir avec des trous ronds, truc standard ») : pastilles de 2,5 cm au pas de
+		# 5 cm, en coordonnées du monde (triplanaire), plus claires et moins rugueuses que le fond
+		var n: int = 32
+		var im: Image = Image.create(n, n, false, Image.FORMAT_RGB8)
+		for y in range(n):
+			for x in range(n):
+				var dx: float = (x + 0.5) / n - 0.5
+				var dy: float = (y + 0.5) / n - 0.5
+				var r: float = sqrt(dx * dx + dy * dy)
+				var v: float = 0.085 if r < 0.25 else (0.055 if r < 0.30 else 0.07)
+				im.set_pixel(x, y, Color(v, v, v))
+		im.generate_mipmaps()
+		m.albedo_texture = ImageTexture.create_from_image(im)
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3(20.0, 20.0, 20.0)
+		m.roughness = 0.85
+		m.metallic = 0.0
+	elif nom == "vitre":
 		m.albedo_color = Color(0.55, 0.68, 0.74, 0.35)
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.roughness = 0.05

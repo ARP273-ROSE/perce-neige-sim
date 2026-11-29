@@ -5,6 +5,46 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## Prochaine version
+
+Retours d'essai sur le PC (29/11/2026, après la 1.83.0) :
+
+- **Sièges fantômes en gare** (« des sièges fantômes immobiles en gare basse qu'on voit pas et qui empêchent
+  d'avancer jusqu'à la marque stop ») : avec le module C++, le corps de collision d'un véhicule n'était posé qu'à
+  moins de 60 m du point de vue et restait actif, invisible, à sa dernière place au-delà. Il est maintenant retiré
+  de la physique dès qu'il n'est plus posé (`NoyauRemontee.corps_veh`, `oublier_corps`). Nouveau banc
+  `bench_corps_fantomes_3d` : 276 corps fantômes relevés avant, 0 après.
+- **Câble dans les poulies de demi-tour** (« on voit pas le câble, il disparaît dans la roue ») : la garniture de la
+  gorge l'enfermait ; elle passe sous le câble, entre deux joues plus basses que lui (`_gorge_poulie`).
+- **TKD, gare de départ** : les poulies verticales tournent, entraînées par le câble ; l'escalier se monte (45° au
+  lieu de 55°, collisions des marches, du palier, de la passerelle et des garde-corps ; la perche ne se « prend »
+  plus depuis l'escalier) — banc `bench_escalier_tkd_3d`.
+- **Perches des TKD** : magasin plein au départ et, en plus, les perches de la ligne au débit nominal (Palet 48,
+  Chardonnet 38, Combe Folle 24 par brin) ; une perche qui revient sur une glissière pleine refait un tour, vide.
+- **Pylônes** : TKD, fût au milieu des deux brins ; télésièges et télécabines, plus de second étage de passerelles
+  pendu sous la tête, trains de compression accrochés au bout de la traverse comme les porteurs (plus suspendus au
+  portique) ; 3S, une joue sous chaque porteur, les galets du tracteur tournent entre les deux (comme au TPH).
+- **Croisement Paquis / Tovière** : pylône à deux étages, comme Pyramides / Vallon ; à un croisement, l'échelle
+  prise est celle qui monte le plus haut.
+- **Doubles sols des traces de TKD sur PC** (relief fin à 5 m) : la grille fine, dessinée comme une pièce, n'était
+  pas percée sous les traces damées ; elle l'est (`perce_tkd`).
+- **Carving** : bassin jusqu'à 30 % plus bas, virages plus serrés (8,5 m/s², expert 20 m/s², inclinaison
+  d'équilibre atan(a/g)).
+- **Sauts** (« si j'arrive trop vite sur une bosse, ça décolle avec les lois physiques ») : quand le point balistique
+  passe au-dessus du sol d'arrivée, le skieur décolle avec sa vitesse ; chute libre et freinage de l'air ; à
+  l'atterrissage, la composante normale à la pente est absorbée. Sonde : rupture de pente de rayon ~60 m, rien
+  sous 25 m/s (v² < g R), à 30 m/s un saut de 0,6 s et 1,2 m.
+- **Sons des téléskis** (calés sur deux vidéos désignées, analyse du signal, `tools_sons_perche.py`) : crissement
+  des skis sur la neige quand une perche tire, selon la vitesse ; claquements de la douille à chaque retour de
+  perche sur la glissière de la gare aval d'un TKD, en 3D.
+- **Vent** : le souffle à bord suit la vitesse de l'air par rapport au véhicule (vent du moment, rafales comprises,
+  moins le déplacement) ; rafales entendues même à l'arrêt.
+- **Quais des télécabines** au niveau du plancher des cabines (0,15 m, mesuré), nez jaune vertical, dalles de
+  caoutchouc noir à pastilles, collisions.
+- **TKD 3000** : plus de petits galets de virage de TKE au dernier pylône (la grande poulie dans le plan du câble
+  prend le virage).
+- Vitesses des TKD : celles des fiches (Palet et Chardonnet 4 m/s, Pays Désert 3,5, Combe Folle 2,8).
+
 ## 1.83.0 — 28 novembre 2026
 
 Retours d'essai sur la PWA (28/11/2026, après la 1.82.0) :
