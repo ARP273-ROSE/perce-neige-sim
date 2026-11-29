@@ -67,6 +67,8 @@ Retours d'essai sur le PC (29/11/2026, après la 1.83.0) :
   bord), la couche nuageuse (soleil voilé, ciel gris), la visibilité (brouillard des remontées et brume du relief,
   3 / visibilité), les flocons autour de la caméra, et l'exploitation : au-delà des seuils de rafales, vent fort
   (petite vitesse) puis arrêt. Bancs sans écran : inchangés (vent d'avant, pas d'effets).
+- **Guides des perches** à la gare motrice des TKD (schéma Poma) : deux tubes d'acier en U sous la roue, à 0,7 et
+  1,4 m, qui contournent le demi-tour juste en dehors des perches et se prolongent le long des brins.
 - Vitesses des TKD : celles des fiches (Palet et Chardonnet 4 m/s, Pays Désert 3,5, Combe Folle 2,8).
 
 ## 1.83.0 — 28 novembre 2026

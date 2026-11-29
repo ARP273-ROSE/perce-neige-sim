@@ -44,6 +44,7 @@ func construire(g: Node3D, aval: bool, znez: float, zc: float) -> void:
 		if aval:
 			_portique_tkd(g, zc)
 			_glissiere(g, zc)
+			_guides_tkd(g, zc)
 		elif lsp():
 			_arrivee_lsp(g, zc)
 			_anneau_guidage(g, zc)
@@ -314,6 +315,42 @@ func _collisions_escalier(y0: float, zc: float) -> Array:
 		for sx3 in [-1.0, 1.0]:
 			r.append([Vector3(0.05, 1.3, lz / n3 + 0.02), Vector3(cx + sx3 * 0.40, yk3 + 0.5, zk3)])
 	return r
+
+
+## Guides des perches au demi-tour de la gare motrice d'un TKD (schéma Poma de la gare, remontees-mecaniques.net tk24,
+## repères 9.1 et 9.2 : « tubes et câbles de guidage empêchent tout écart latéral des suspentes dès leur arrivée sous la
+## poulie motrice » ; retour d'essai PC du 29/11/2026 : « il faut des guides perches quand la perche fait demi-tour en
+## haut et en bas, pour ne pas partir dans tous les sens ») : deux tubes d'acier cintrés en U, horizontaux dans le plan
+## de la roue, à 0,7 et 1,4 m sous elle, qui en contournent l'arrière juste en dehors des perches (articulation à
+## TKD_X_ATTACHE du câble) et se prolongent le long des deux brins ; suspentes jusqu'à la charpente.
+func _guides_tkd(g: Node3D, zc: float) -> void:
+	var H: float = lg.H_CABLE_GARE
+	var Rp: float = LigneRemontee.R_POULIE_TKD
+	var cx: float = lg.x_poulie(true)
+	var sm: float = signf(lg._x_brin(true))
+	var th: float = atan(LigneRemontee.PENTE_TKD)
+	var b: Basis = Basis(Vector3.RIGHT, -th)
+	var c0: Vector3 = Vector3(cx, H + lg.dz_roue_tkd(), zc)
+	var r: float = Rp + VehiculeRemontee.TKD_X_ATTACHE + 0.22
+	var ex: Vector3 = b * Vector3.RIGHT
+	var ez: Vector3 = b * Vector3.BACK
+	for niv in [0.7, 1.4]:
+		var c: Vector3 = c0 - b * Vector3.UP * niv
+		var pts: PackedVector3Array = PackedVector3Array()
+		# brin montée (côté sm) : 1,5 m le long du brin ; demi-cercle derrière la roue ; brin retour : 3 m
+		var l_m: float = 1.5
+		var l_d: float = 3.0
+		pts.append(c + ex * (sm * r) - ez * l_m)
+		var n: int = 16
+		for k in range(n + 1):
+			var a: float = PI * float(k) / float(n)
+			pts.append(c + ex * (sm * r * cos(a)) + ez * (r * sin(a)))
+		pts.append(c - ex * (sm * r) - ez * l_d)
+		RemonteeKit.tube(g, pts, 0.03, "galva", 8)
+		# suspentes : aux bouts et au sommet du U, jusqu'au niveau du câble + 0,3 (charpente)
+		for q in [pts[0], pts[n / 2 + 1], pts[pts.size() - 1]]:
+			var qq: Vector3 = q
+			RemonteeKit.barre(g, qq, Vector3(qq.x, H + lg.dz_roue_tkd() * 0.5 + 0.3, qq.z), 0.018, "galva", 6)
 
 
 ## Point de la glissière à u (0 : débrayage, à la sortie de la roue ; 1 : déclencheur), repère de la ligne. Elle
