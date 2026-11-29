@@ -8422,6 +8422,21 @@ func _placer(i: int) -> void:
 	if famille == "perche_debrayable":
 		v.ecarter_tkd(ecart_guides_tkd(-(pt[0] as Vector3).z, signf((pt[0] as Vector3).x) == signf(_x_brin(true))) \
 			if z[0] == "ligne" and not au_rail else 0.0)
+		# perche sans skieur (retour, demi-tours) : pendule — menée par les guides, poussée dehors par la centrifuge
+		# dans le demi-tour, libre ensuite (VehiculeRemontee.balancer_perche)
+		var en_montee: bool = signf((pt[0] as Vector3).x) == signf(_x_brin(true)) and z[0] == "ligne"
+		if _dt > 0.0 and not au_rail and not en_montee and i != perche_joueur and not _tires_tendues.has(i):
+			var a_lat: float = 0.0
+			if z[0] != "ligne":
+				# courbure du chemin en plan (demi-tour : 1/R ; parties droites de la gare : 0)
+				var t0: Vector3 = _point_cable(s - 0.5)[1]
+				var t1: Vector3 = _point_cable(s + 0.5)[1]
+				t0.y = 0.0
+				t1.y = 0.0
+				var kappa: float = t0.normalized().angle_to(t1.normalized()) if t0.length() > 1e-4 and t1.length() > 1e-4 else 0.0
+				var vv: float = vitesse_en(s) * regime()
+				a_lat = vv * vv * kappa
+			v.balancer_perche(_dt, v.ecart_tkd, a_lat)
 	# la pince suit la pente du câble ; la partie suspendue balance
 	var d3: Vector3 = pt[1]
 	v.inclinaison(atan2(d3.y, Vector2(d3.x, d3.z).length()))

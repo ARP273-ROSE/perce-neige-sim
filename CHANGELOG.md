@@ -69,6 +69,9 @@ Retours d'essai sur le PC (29/11/2026, après la 1.83.0) :
   (petite vitesse) puis arrêt. Bancs sans écran : inchangés (vent d'avant, pas d'effets).
 - **Guides des perches** à la gare motrice des TKD (schéma Poma) : deux tubes d'acier en U sous la roue, à 0,7 et
   1,4 m, qui contournent le demi-tour juste en dehors des perches et se prolongent le long des brins.
+- **Perches qui redescendent** : pendule rigide de 3 m sous l'articulation (ω² = 3g/2L, période ~2,8 s, amortissement
+  faible), mené par les guides des pylônes et poussé dehors par la centrifuge dans les demi-tours ; lâché, il oscille
+  et s'amortit (sonde : 0,41 rad à la sortie d'un pylône, 0,34 puis 0,27, 0,23, 0,19 rad…).
 - Vitesses des TKD : celles des fiches (Palet et Chardonnet 4 m/s, Pays Désert 3,5, Combe Folle 2,8).
 
 ## 1.83.0 — 28 novembre 2026

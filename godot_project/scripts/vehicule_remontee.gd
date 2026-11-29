@@ -2834,6 +2834,40 @@ func ecarter_tkd(theta: float) -> void:
 	_bras.position = r * Vector3(TKD_X_ATTACHE, -TKD_ATTACHE, 0.02)
 
 
+## Balancement de la perche d'un TKD qui n'a pas de skieur (retour d'essai PC du 29/11/2026 : « respecte la physique
+## de la perche qui descend : elle oscille sur elle-même après un pylône, et après avoir été écartée en haut pour
+## passer la poulie ») : pendule rigide de PERCHE_L pendu à l'articulation, dans le plan perpendiculaire au câble
+## (angle φ vers l'extérieur de la boucle, X+). Équilibre : l'écart des guides de pylône (`guide`, rad : contact,
+## la perche est menée), sinon l'inclinaison de la résultante pesanteur + centrifuge (`a_lat`, m/s², vers
+## l'extérieur, dans le demi-tour d'une poulie). φ'' = −ω²·sin(φ − φ_éq) − 2ζω·φ', ω² = 3g / 2L (tige pendue par un
+## bout), ζ faible : à la sortie d'un pylône ou d'une poulie, elle oscille (~2,8 s de période) et s'amortit.
+const PERCHE_L: float = 3.0
+const PERCHE_ZETA: float = 0.06
+var _phi_perche: float = 0.0
+var _dphi_perche: float = 0.0
+
+
+func balancer_perche(dt: float, guide: float, a_lat: float) -> void:
+	if _bras == null or dt <= 0.0:
+		return
+	var w2: float = 3.0 * 9.81 / (2.0 * PERCHE_L)
+	var w: float = sqrt(w2)
+	var eq: float = atan(a_lat / 9.81)
+	var n: int = clampi(int(ceil(dt / 0.01)), 1, 8)
+	var h: float = dt / n
+	for k in range(n):
+		if guide > 0.01 and _phi_perche < guide:
+			# tenue par le guide (contact) : menée à son écart, sans rebond
+			_phi_perche = guide
+			_dphi_perche = maxf(_dphi_perche, 0.0)
+		var dd: float = -w2 * sin(_phi_perche - eq) - 2.0 * PERCHE_ZETA * w * _dphi_perche
+		_dphi_perche += dd * h
+		_phi_perche += _dphi_perche * h
+	_phi_perche = clampf(_phi_perche, -1.2, 1.2)
+	# (relativement à l'attache : quand les guides la font pivoter de ecart_tkd, la perche y est déjà tournée)
+	_bras.basis = Basis(Vector3.BACK, _phi_perche - ecart_tkd)
+
+
 func _suspente_tkd() -> void:
 	var axe_z: Basis = Basis(Vector3.RIGHT, PI * 0.5)
 	# (l'attache entière pivote autour du câble quand les guides des pylônes l'écartent : ecarter_tkd)
