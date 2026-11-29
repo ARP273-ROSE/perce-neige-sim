@@ -86,7 +86,7 @@ func tkd() -> bool:
 const L_PASSERELLE: float = 0.90     # largeur du caillebotis
 const DY_PASSERELLE: float = 0.22    # caillebotis au-dessus du câble du brin montée (niveau du rail)
 const Z_ESCALIER: float = 1.6        # haut de l'escalier (bout amont de la passerelle)
-const PENTE_ESCALIER: float = 1.45   # ~55°
+const PENTE_ESCALIER: float = 1.0    # 45° (55° avant le 29/11/2026 : infranchissable au pas du joueur)
 const Z_PORTIQUES: Array = [3.1, 5.4]
 
 
@@ -215,7 +215,7 @@ func _portique_tkd(g: Node3D, zc: float) -> void:
 	RemonteeKit.barre(g, pb + Vector3(0, 0, 0), pf + Vector3(0, 0, -0.5), 0.03, m, 6)       # échelle d'accès (montant)
 	# --- grande poulie de renvoi du brin retour, sur le flanc de la passerelle : chape et jambe de force ---
 	var pc: Vector3 = lg.poulie_retour_tkd() - Vector3(0, g.position.y, 0)
-	_poulie_verticale(g, pc, Rp)
+	_poulie_verticale(g, pc, Rp, -1.0)
 	var xl: float = cx - sm * dl
 	RemonteeKit.poutre(g, Vector3(xl, pc.y, pc.z), Vector3(pc.x - sm * 0.20, pc.y, pc.z), 0.12, 0.12, m)
 	RemonteeKit.poutre(g, Vector3(xl, _y_passerelle(pc.z) - 0.08, pc.z), Vector3(xl, pc.y + 0.06, pc.z), 0.10, 0.10, m)
@@ -242,14 +242,78 @@ func _portique_tkd(g: Node3D, zc: float) -> void:
 	lab.rotation = Vector3(0, PI, 0)
 
 
-## Grande poulie verticale (plan YZ), à voile plein (photos du Chardonnet) : jante, gorge garnie, voile, moyeu.
-func _poulie_verticale(g: Node3D, c: Vector3, R: float) -> void:
-	var ax: Basis = Basis(Vector3.BACK, PI * 0.5)
-	RemonteeKit.tube(g, RemonteeKit.arc(c, Vector3.BACK, Vector3.UP, R + 0.03, 0.0, TAU, 40), 0.045, "caoutchouc", 8)
-	for dx in [-0.09, 0.09]:
-		RemonteeKit.tube(g, RemonteeKit.arc(c + Vector3(dx, 0, 0), Vector3.BACK, Vector3.UP, R + 0.07, 0.0, TAU, 40), 0.025, "blanc_plaque", 6)
-	RemonteeKit.cylindre(g, R, R, 0.03, Transform3D(ax, c), "blanc_plaque", 40)
-	RemonteeKit.cylindre(g, 0.20, 0.20, 0.30, Transform3D(ax, c), "blanc_plaque", 16)
+## Grande poulie verticale (plan YZ), à voile plein (photos du Chardonnet) : jante, gorge garnie sous le câble, voile
+## percé, moyeu. Elle TOURNE (retour d'essai PC du 29/11/2026, « les poulies verticales en gare du bas ne tournent
+## pas ») : nœud à part, axe local Y couché sur X, entraîné par le câble qui passe dessous — `sens` +1 : le câble y
+## file vers −Z (brin montée), −1 vers +Z (brin retour) ; vitesse angulaire v / R (LigneRemontee._poulies_3s).
+func _poulie_verticale(g: Node3D, c: Vector3, R: float, sens: float = 1.0) -> void:
+	var roue: Node3D = Node3D.new()
+	roue.name = "PoulieVerticale"
+	roue.transform = Transform3D(Basis(Vector3.BACK, -PI * 0.5), c)     # local Y → monde +X
+	g.add_child(roue)
+	var o: Vector3 = Vector3.ZERO
+	var rc: float = lg.diametre_cable * 0.0005 if lg.diametre_cable < 30.0 else 0.008
+	RemonteeKit.tube(roue, RemonteeKit.arc(o, Vector3.RIGHT, Vector3.BACK, R - rc - 0.025, 0.0, TAU, 40), 0.025, "caoutchouc", 8)
+	for dy in [-1.0, 1.0]:
+		RemonteeKit.tube(roue, RemonteeKit.arc(o + Vector3(0, dy * (rc + 0.02), 0), Vector3.RIGHT, Vector3.BACK, R - 0.005, 0.0, TAU, 40),
+			0.016, "blanc_plaque", 6)
+	RemonteeKit.cylindre(roue, R - 0.05, R - 0.05, 0.03, Transform3D(Basis.IDENTITY, o), "blanc_plaque", 40)
+	# trous d'allègement et rayons peints : on voit la roue tourner
+	for k in range(5):
+		var a: float = TAU * k / 5.0
+		var q: Vector3 = Vector3(cos(a), 0, sin(a)) * R * 0.55
+		for dy2 in [-0.017, 0.017]:
+			RemonteeKit.cylindre(roue, R * 0.16, R * 0.16, 0.004, Transform3D(Basis.IDENTITY, q + Vector3(0, dy2, 0)), "noir_mat", 14)
+	RemonteeKit.cylindre(roue, 0.20 * minf(R / 0.8, 1.0), 0.20 * minf(R / 0.8, 1.0), 0.30, Transform3D(Basis.IDENTITY, o), "blanc_plaque", 16)
+	MeshMerge.merge(roue, [], "Roue")
+	lg._poulies_3s.append([roue, sens * lg.vitesse / maxf(R, 0.05)])
+
+
+## Escalier et passerelle de la gare de départ d'un TKD praticables à pied (retour d'essai PC du 29/11/2026 : « je
+## n'arrive pas à prendre l'escalier pour monter dans la gare du bas des TKD » — il n'avait aucune collision, et une
+## boîte au pied, sous le matelas, le barrait). Repère de la ligne, boîtes alignées : marches pleines jusqu'au sol
+## (contremarche de hesc / nm ≤ 0,22 m, sous SkieurJoueur.MARCHE_MAX), plancher de la passerelle en tronçons de
+## 0,4 m qui suivent sa pente, garde-corps des deux côtés et au bout, côtés de l'escalier. Le matelas est mou : rien.
+func _collisions_escalier(y0: float, zc: float) -> Array:
+	var r: Array = []
+	var cx: float = lg.x_poulie(true)
+	var dl: float = L_PASSERELLE * 0.5
+	var z0: float = Z_ESCALIER
+	var z1: float = _z_fin_passerelle(zc)
+	var ya: float = y0 + _y_passerelle(z0)
+	var ysol: float = lg._sol(cx, z0 - 2.5)
+	var hesc: float = ya - ysol
+	# (micro-marches de 5 cm : une rampe à 45° pour le pas du joueur, qui avance de RAYON + 6 cm à 40 cm au plus
+	# au-dessus de ses pieds — les vraies marches de 22 cm sur 22 le bloquaient sur la suivante)
+	var nm: int = int(ceil(hesc / 0.05))
+	if nm < 2:
+		return r
+	var dh: float = hesc / nm
+	var t: float = dh / PENTE_ESCALIER                   # giron
+	for k in range(1, nm):
+		var yk: float = ya - dh * k
+		var zk: float = z0 - t * k
+		var yb: float = minf(lg._sol(cx, zk), yk - 0.05)
+		r.append([Vector3(0.68, yk - yb, t + 0.005), Vector3(cx, (yk + yb) * 0.5, zk)])
+	# palier du haut de l'escalier, puis le caillebotis
+	var n_p: int = maxi(int(ceil((z1 - z0) / 0.4)), 1)
+	for k2 in range(n_p):
+		var za: float = lerpf(z0 - t * 0.5, z1, float(k2) / n_p)
+		var zb: float = lerpf(z0 - t * 0.5, z1, float(k2 + 1) / n_p)
+		var ym: float = y0 + _y_passerelle((za + zb) * 0.5)
+		r.append([Vector3(L_PASSERELLE, 0.10, zb - za + 0.02), Vector3(cx, ym - 0.05, (za + zb) * 0.5)])
+		for sx in [-1.0, 1.0]:
+			r.append([Vector3(0.05, 1.05, zb - za + 0.02), Vector3(cx + sx * (dl + 0.03), ym + 0.52, (za + zb) * 0.5)])
+	r.append([Vector3(L_PASSERELLE + 0.1, 1.05, 0.05), Vector3(cx, y0 + _y_passerelle(z1) + 0.52, z1 + 0.03)])
+	# côtés de l'escalier (mains courantes à 1 m, limons) : tronçons de 0,4 m qui suivent sa pente
+	var lz: float = hesc / PENTE_ESCALIER
+	var n3: int = maxi(int(ceil(lz / 0.4)), 1)
+	for k3 in range(n3):
+		var zk3: float = z0 - lz * (k3 + 0.5) / n3
+		var yk3: float = ya - hesc * (k3 + 0.5) / n3
+		for sx3 in [-1.0, 1.0]:
+			r.append([Vector3(0.05, 1.3, lz / n3 + 0.02), Vector3(cx + sx3 * 0.40, yk3 + 0.5, zk3)])
+	return r
 
 
 ## Point de la glissière à u (0 : débrayage, à la sortie de la roue ; 1 : déclencheur), repère de la ligne. Elle
@@ -723,9 +787,7 @@ func collisions(aval: bool) -> Array:
 		for zp in Z_PORTIQUES:
 			var ys3: float = lg._sol(cx, zp)
 			r.append([Vector3(L_PASSERELLE + 0.2, H - ys3 + y0, 0.3), Vector3(cx, (ys3 + y0 + H) * 0.5, zp)])
-		var ze: float = Z_ESCALIER - (H + DY_PASSERELLE) / PENTE_ESCALIER
-		var ys5: float = lg._sol(cx, ze + 0.8)
-		r.append([Vector3(1.0, 2.0, 1.6), Vector3(cx, ys5 + 1.0, ze + 0.8)])
+		r.append_array(_collisions_escalier(y0, zc))
 	elif lg.famille != "perche_debrayable" and montaval():
 		var pts3: Array = [Vector2(-(R + 0.9), zc + 1.2), Vector2(R + 0.9, zc + 1.2), Vector2(0.0, zc - 1.4)] if aval \
 			else [Vector2(0.0, zc - Z_COLONNES_ARRIVEE), Vector2(0.0, zc + Z_COLONNES_ARRIVEE)]

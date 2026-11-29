@@ -1765,7 +1765,9 @@ const RAYON_DEPART: float = 3.5
 
 func _prendre_perche(lg: LigneRemontee, p: Vector3) -> bool:
 	var q: Vector3 = lg.global_transform * lg.point_embarquement(true)
-	if Vector2(p.x - q.x, p.z - q.z).length() > RAYON_DEPART or absf(p.y - q.y) > 3.0:
+	# (au niveau de la neige : à 3 m près, on « prenait la perche » en montant l'escalier de la gare du TKD, juste à
+	# côté — retour d'essai PC du 29/11/2026, bench_escalier_tkd)
+	if Vector2(p.x - q.x, p.z - q.z).length() > RAYON_DEPART or absf(p.y - q.y) > 1.2:
 		return false
 	if lg.regime() < 0.3:
 		return false

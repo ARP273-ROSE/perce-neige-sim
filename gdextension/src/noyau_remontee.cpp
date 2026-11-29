@@ -194,6 +194,7 @@ void NoyauRemontee::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_vehicules", "vehicules", "pinces", "susps", "corps", "s", "phi", "psi"),
 			&NoyauRemontee::set_vehicules);
 	ClassDB::bind_method(D_METHOD("set_charges", "tires"), &NoyauRemontee::set_charges);
+	ClassDB::bind_method(D_METHOD("oublier_corps"), &NoyauRemontee::oublier_corps);
 	ClassDB::bind_method(D_METHOD("set_charge_joueur", "i", "psi0"), &NoyauRemontee::set_charge_joueur);
 	ClassDB::bind_method(D_METHOD("set_sieges_vides", "vides"), &NoyauRemontee::set_sieges_vides);
 	ClassDB::bind_method(D_METHOD("set_vent", "vent", "k_aire"), &NoyauRemontee::set_vent);
@@ -305,6 +306,12 @@ void NoyauRemontee::set_poids_vehicules(const PackedFloat32Array &p) {
 	poids_veh.assign(p.ptr(), p.ptr() + p.size());
 }
 
+// Les corps de collision ont été remis en place d'un coup côté GDScript (collisions_actives, fin de construction) :
+// l'état de chacun est à revoir à la prochaine étape.
+void NoyauRemontee::oublier_corps() {
+	std::fill(corps_veh.begin(), corps_veh.end(), (char)-1);
+}
+
 void NoyauRemontee::set_vehicules(const Array &p_vehicules, const Array &p_pinces, const Array &p_susps, const Array &p_corps,
 		const PackedFloat64Array &s, const PackedFloat32Array &p_phi, const PackedFloat32Array &p_psi) {
 	const int64_t n = p_vehicules.size();
@@ -332,6 +339,7 @@ void NoyauRemontee::set_vehicules(const Array &p_vehicules, const Array &p_pince
 	e_porte.assign(n, -1.0f);
 	pose_veh.assign(n, Transform3D());
 	loin_veh.assign(n, 0);
+	corps_veh.assign(n, -1);
 	for (int64_t i = 0; i < n; i++) {
 		vehicules[i] = noeud(p_vehicules, i);
 		pinces[i] = noeud(p_pinces, i);
@@ -725,6 +733,21 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 			const double dx = p.x - vue.x, dz = p.z - vue.z;
 			const double d2 = dx * dx + dz * dz;
 			proche = d2 < 60.0 * 60.0;
+		}
+		// Corps de collision : posé seulement près du point de vue ; au-delà, il restait actif à sa dernière place,
+		// invisible — « des sièges fantômes immobiles en gare basse qu'on voit pas et qui empêchent d'avancer
+		// jusqu'à la marque stop » (retour d'essai PC du 29/11/2026). Retiré de la physique dès qu'il n'est plus
+		// posé, remis quand il l'est (pose juste après, avant tout saut de ce véhicule).
+		if (corps[i] != nullptr && ligne != nullptr && i < corps_veh.size()) {
+			const char voulu = (corps_actifs && proche) ? 1 : 0;
+			if (corps_veh[i] != voulu) {
+				corps_veh[i] = voulu;
+				ligne->call("_corps_actif", (int64_t)i, voulu == 1);
+			}
+		}
+		if (vue_active) {
+			const double dx = p.x - vue.x, dz = p.z - vue.z;
+			const double d2 = dx * dx + dz * dz;
 			// au-delà de 700 m, seul le MultiMesh le dessine, jusqu'à sa portée : sa pose suit, une image sur quatre
 			if (d2 > 700.0 * 700.0) {
 				if (!(loin && d2 < mm_jusqua * mm_jusqua)) {

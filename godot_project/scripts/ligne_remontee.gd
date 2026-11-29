@@ -592,6 +592,8 @@ func _finir_construction() -> void:
 		for c in _corps:
 			if c != null:
 				(c[0] as StaticBody3D).collision_layer = CollisionsJeu.COUCHE_VEHICULE if collisions_actives else 0
+		if _noyau != null and _noyau.has_method("oublier_corps"):
+			_noyau.oublier_corps()
 	# en tranches (relevé du PC du 14/11/2026 : 103 ms d'un bloc à cette étape, VERS_DEPART)
 	RemonteeKit.vider_primitives()
 	await _pause("fin : primitives")
@@ -669,7 +671,7 @@ func places_vehicule() -> int:
 func passagers(i: int, montee: bool) -> int:
 	# (TKD : une perche ne part du magasin que pour un skieur — l'affluence règle la cadence des lancers)
 	if famille == "perche_debrayable":
-		return 1 if montee else 0
+		return 1 if montee and not _tour_a_vide.has(i) else 0
 	var e: Array = _pax_veh.get(i, [])
 	if e.is_empty() or bool(e[0]) != montee:
 		var tour: int = (int(e[1]) + 1) if not e.is_empty() else int(OccupationRemontees.heure() * 6.0)
@@ -3262,7 +3264,12 @@ func _gare(aval: bool) -> void:
 			RemonteeKit.boite_en(g, Vector3(0.10, 1.4, 0.10), Vector3(xd, H_CABLE_GARE + 0.86, zd), "galva_pylone")
 	# ligne d'embarquement (bande jaune) côté montée en aval, côté descente en amont
 	if teleski():
-		MeshMerge.merge(g, [g.get_node("Inclinaison") if g.has_node("Inclinaison") else g.get_node("Poulie")], "Gare")
+		# (et les poulies verticales des TKD, qui tournent : TeleskiGare._poulie_verticale)
+		var garder: Array = [g.get_node("Inclinaison") if g.has_node("Inclinaison") else g.get_node("Poulie")]
+		for c in g.get_children():
+			if String(c.name).begins_with("PoulieVerticale"):
+				garder.append(c)
+		MeshMerge.merge(g, garder, "Gare")
 		return
 	var xb: float = _x_brin(aval)
 	var l_th: float = 2.0 * l_gare + PI * voie * 0.5
@@ -4676,14 +4683,34 @@ func _maj_magasin(delta: float) -> void:
 
 ## TKD au départ : le magasin presque plein, quelques perches qui
 ## redescendent (lancées par les skieurs précédents).
+## Places sur la glissière du magasin (rideau serré de PAS_MAGASIN).
+func capacite_magasin() -> int:
+	return mini(int((s_lancement() - s_debrayage() - TeleskiGare.ECART_PREMIERE) / TeleskiGare.PAS_MAGASIN) + 1, 40)
+
+
+var _tour_a_vide: Dictionary = {}   # TKD : perches restées embrayées faute de place au magasin (montent vides)
+
+
+func _nb_au_magasin() -> int:
+	var n: int = 0
+	for v in _au_magasin:
+		if v >= 0.0:
+			n += 1
+	return n
+
+
+## Retour d'essai PC (29/11/2026, « augmente le nombre de perches dispos ») : le magasin est plein au départ, et la
+## ligne a EN PLUS ses perches, au débit nominal (débit × durée du trajet par brin : Palet 48, Chardonnet 38,
+## Combe Folle 24). Une perche qui revient quand la glissière est pleine reste embrayée et refait un tour.
 func _peupler_magasin() -> void:
 	var sl: float = s_lancement()
-	var cap: int = mini(int((sl - s_debrayage() - TeleskiGare.ECART_PREMIERE) / TeleskiGare.PAS_MAGASIN) + 1, 40)
-	var n_desc: int = mini(int(longueur_h() / (espacement * 3.0)), cap / 2)
+	var cap: int = capacite_magasin()
+	var t_trajet: float = longueur_h() / maxf(vitesse, 0.5)
+	var n_desc: int = clampi(int(round(debit / 3600.0 * t_trajet)), int(longueur_h() / (espacement * 3.0)), 80)
 	# (et autant sur la montée, chacune avec son skieur, selon l'affluence du moment)
-	var n_mont: int = mini(int(round(float(n_desc) * clampf(OccupationRemontees.taux(self, true) / 0.6, 0.0, 1.3))),
-		maxi(cap - n_desc - 4, 0)) if famille == "perche_debrayable" else 0
-	for k in range(cap - n_desc - n_mont):
+	var n_mont: int = int(round(float(n_desc) * clampf(OccupationRemontees.taux(self, true) / 0.6, 0.0, 1.0))) \
+		if famille == "perche_debrayable" else 0
+	for k in range(cap):
 		await _ajouter_vehicule(sl - TeleskiGare.recul_magasin(k), true)
 		await _pause("magasin")
 	var s_m0: float = sl + 8.0
@@ -4793,15 +4820,15 @@ func _poulie(g: Node3D, c: Vector3, R: float, aval: bool) -> void:
 	# (téléskis Montaval : poulie blanche, photos du TKE2 du Montet)
 	var m: String = "blanc_plaque" if teleski() and constructeur.to_lower().contains("montaval") else "jaune_poulie"
 	var n: int = 48
-	# gorge garnie (là où passe le câble) et ailes de la jante
-	RemonteeKit.tube(g, RemonteeKit.arc(c, Vector3.RIGHT, Vector3.BACK, R + 0.03, 0.0, TAU, n), 0.045, "caoutchouc", 8)
-	for dy in [-0.11, 0.11]:
-		RemonteeKit.tube(g, RemonteeKit.arc(c + Vector3(0, dy, 0), Vector3.RIGHT, Vector3.BACK, R + 0.07, 0.0, TAU, n), 0.025, m, 6)
+	# gorge garnie SOUS le câble (qui s'enroule au rayon R) et joues de la jante plus basses que lui : le câble reste
+	# visible dans le demi-tour (retour d'essai PC du 29/11/2026, « dans les grosses poulies de demi-tour on voit pas le
+	# câble, il disparaît dans la roue » — la garniture, à R + 3 cm, l'enfermait)
+	_gorge_poulie(g, c, R, m, n)
 	for k in range(n):
 		var a0: float = TAU * k / n
 		var a1: float = TAU * (k + 1) / n
-		var p0: Vector3 = c + Vector3(cos(a0), 0, sin(a0)) * (R + 0.12)
-		var p1: Vector3 = c + Vector3(cos(a1), 0, sin(a1)) * (R + 0.12)
+		var p0: Vector3 = c + Vector3(cos(a0), 0, sin(a0)) * (R - 0.13)
+		var p1: Vector3 = c + Vector3(cos(a1), 0, sin(a1)) * (R - 0.13)
 		RemonteeKit.poutre(g, p0, p1, 0.02, 0.24, m)                                   # âme de la jante
 	# huit rayons en caisson : semelles haute et basse, deux âmes, trous d'allègement
 	for k in range(8):
@@ -4809,7 +4836,7 @@ func _poulie(g: Node3D, c: Vector3, R: float, aval: bool) -> void:
 		var d3: Vector3 = Vector3(cos(a), 0, sin(a))
 		var t3: Vector3 = Vector3(-sin(a), 0, cos(a))
 		var p_in: Vector3 = c + d3 * 0.48
-		var p_out: Vector3 = c + d3 * (R + 0.10)
+		var p_out: Vector3 = c + d3 * (R - 0.13)
 		for dy in [-0.16, 0.16]:
 			RemonteeKit.poutre(g, p_in + Vector3(0, dy, 0), p_out + Vector3(0, dy * 0.6, 0), 0.24, 0.02, m)
 		for sx in [-0.10, 0.10]:
@@ -4839,6 +4866,18 @@ func _poulie(g: Node3D, c: Vector3, R: float, aval: bool) -> void:
 		RemonteeKit.cylindre(g, 0.45, 0.45, 1.6, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), c + Vector3(1.4, 2.1, 0)), "peinture_anthracite", 20)
 
 
+## Jante d'une poulie de demi-tour autour du câble enroulé au rayon R (rayon du câble ~2,4 cm) : garniture de
+## caoutchouc au fond de la gorge, juste sous le câble, joues de part et d'autre dont le bord reste 1 cm sous le
+## dessus du câble, et bandeau de jante plus à l'intérieur.
+func _gorge_poulie(g: Node3D, c: Vector3, R: float, m: String, n: int) -> void:
+	var rc: float = diametre_cable * 0.0005
+	RemonteeKit.tube(g, RemonteeKit.arc(c, Vector3.RIGHT, Vector3.BACK, R - rc - 0.03, 0.0, TAU, n), 0.03, "caoutchouc", 8)
+	for dy in [-1.0, 1.0]:
+		RemonteeKit.tube(g, RemonteeKit.arc(c + Vector3(0, dy * (rc + 0.022), 0), Vector3.RIGHT, Vector3.BACK,
+			R - 0.012, 0.0, TAU, n), 0.018, m, 6)
+	RemonteeKit.cylindre(g, R - 0.06, R - 0.06, 0.13, Transform3D(Basis.IDENTITY, c), m, n)
+
+
 ## Poulies des TKD selon le constructeur (photos RM.net) : Montaval bleue (Signal), Ingélo rouge (3000),
 ## Montaz-Mautino blanche (Pays Désert, Combe Folle), les autres anthracite.
 func _couleur_poulie_tkd() -> String:
@@ -4862,10 +4901,9 @@ func _couleur_poulie_tkd() -> String:
 ## sur le rail.
 func _poulie_debrayable(g: Node3D, c: Vector3, R: float, aval: bool) -> void:
 	var m: String = _couleur_poulie_tkd()
-	RemonteeKit.tube(g, RemonteeKit.arc(c, Vector3.RIGHT, Vector3.BACK, R + 0.03, 0.0, TAU, 56), 0.045, "caoutchouc", 8)
+	_gorge_poulie(g, c, R, m, 56)
 	for dy in [-0.10, 0.10]:
-		RemonteeKit.tube(g, RemonteeKit.arc(c + Vector3(0, dy, 0), Vector3.RIGHT, Vector3.BACK, R + 0.07, 0.0, TAU, 56), 0.025, m, 6)
-		RemonteeKit.cylindre(g, R, R - 0.25, 0.02, Transform3D(Basis.IDENTITY, c + Vector3(0, dy * 1.4, 0)), m, 56)
+		RemonteeKit.cylindre(g, R - 0.10, R - 0.30, 0.02, Transform3D(Basis.IDENTITY, c + Vector3(0, dy * 1.4, 0)), m, 56)
 	# trous d'allègement (deux couronnes), vus comme des disques sombres sur les flasques
 	for couronne in [[0.62, 10, 0.32], [0.36, 6, 0.20]]:
 		for k in range(int(couronne[1])):
@@ -5301,6 +5339,8 @@ var collisions_actives: bool = true:
 			if c != null:
 				var ok: bool = v and not construction_cachee and (i >= _lod_niv.size() or _lod_niv[i] == 0)
 				((c as Array)[0] as StaticBody3D).collision_layer = CollisionsJeu.COUCHE_VEHICULE if ok else 0
+		if _noyau != null and _noyau.has_method("oublier_corps"):
+			_noyau.oublier_corps()          # (le noyau revoit chaque corps : seuls les proches restent dans la physique)
 
 
 func _tourner_pneus(delta: float) -> void:
@@ -7254,9 +7294,12 @@ func _etape_gdscript(delta: float) -> void:
 		# sur la glissière du magasin
 		var s_deb: float = s_debrayage()
 		if tkd and fposmod(s_deb - s, longueur_boucle) <= ds:
-			_au_magasin[i] = s_deb
-			_vehicules[i][1] = s_deb
-			continue
+			if _nb_au_magasin() < capacite_magasin():
+				_au_magasin[i] = s_deb
+				_vehicules[i][1] = s_deb
+				_tour_a_vide.erase(i)
+				continue
+			_tour_a_vide[i] = true          # glissière pleine : elle refait un tour, sans skieur
 		_vehicules[i][1] = fposmod(s + ds, longueur_boucle)
 	if tkd:
 		_maj_magasin(delta)

@@ -102,6 +102,7 @@ class NoyauRemontee : public RefCounted {
 	double mm_seuil = 0.0, mm_jusqua = 0.0;
 	std::vector<Transform3D> pose_veh;   // dernière pose (repère de la ligne)
 	std::vector<char> loin_veh;          // 1 : dessiné en MultiMesh
+	std::vector<char> corps_veh;         // corps de collision : 1 actif et posé, 0 retiré, −1 à revoir
 	std::vector<float> mm_buf;
 	std::vector<double> z_xa;
 	std::vector<int> passages_derniers;
@@ -139,6 +140,7 @@ public:
 	void set_constantes(const Dictionary &c);
 	void set_poids_vehicules(const PackedFloat32Array &p);
 	void set_temps(const PackedFloat32Array &p_tab_s);
+	void oublier_corps();
 	void set_vehicules(const Array &p_vehicules, const Array &p_pinces, const Array &p_susps, const Array &p_corps,
 			const PackedFloat64Array &s, const PackedFloat32Array &p_phi, const PackedFloat32Array &p_psi);
 	void set_charges(const PackedFloat32Array &p_tires);

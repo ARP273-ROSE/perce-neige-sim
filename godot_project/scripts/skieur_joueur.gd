@@ -128,7 +128,7 @@ const A_PIVOT: float = 16.0              # m/s² (1,6 g) : au-delà de 16 m/s, l
 const OMEGA_MARCHE: float = deg_to_rad(100.0)
 const ECART_VUE_TAU: float = 0.8         # s : retour de la vue derrière les skis après une rotation à la main
 var _pivot_vue: float = 0.0              # pivot commandé des skis depuis l'image précédente (la vue tourne d'autant)
-const A_VIRAGE: float = 6.5             # m/s² : accélération latérale d'un virage coupé
+const A_VIRAGE: float = 8.5             # m/s² : accélération latérale d'un virage coupé (40°, 29/11/2026 : plus bas, plus serré)
 const ADHERENCE: float = 5.0            # 1/s : la carre absorbe la vitesse en travers
 const DEC_CHASSE: float = 3.2           # m/s² : chasse-neige à fond
 const V_PAS: float = 3.0                # m/s : pas de patineur sur le plat (retour d'utilisateur : 3-4 m/s au départ)
@@ -150,7 +150,7 @@ var _vue_libre: float = 99.0            # s depuis le dernier glissé de la vue
 ## les courbes à venir jusqu'à ~100 km/h, freinage en dérapage, posture de
 ## glisse inclinée ou de schuss, jamais le chasse-neige.
 var pilote_expert: bool = false
-const A_VIRAGE_EXPERT: float = 16.0      # m/s² (1,6 g, virage coupé de géant)
+const A_VIRAGE_EXPERT: float = 20.0      # m/s² (2 g, virage coupé de géant, bassin au ras de la neige)
 const ADHERENCE_EXPERT: float = 9.0
 const DEC_DERAPAGE: float = 4.5          # m/s² : freinage en dérapage contrôlé
 const V_EXPERT: float = 27.5             # m/s (≈ 100 km/h)
@@ -1621,8 +1621,9 @@ func _glisser(delta: float, cmd: Vector2, schuss: bool) -> void:
 		v = v.normalized() * m
 	# penché dans le virage (accélération latérale v·ω)
 	# (expert : angulation jusqu'à ~57°, comme en géant)
-	var lim_p: float = 1.0 if expert else 0.6
-	var cible: float = clampf(-cmd.x * omega * m / G, -lim_p, lim_p)
+	# (inclinaison d'équilibre : atan(a / g), la résultante poids + centrifuge passe par les carres)
+	var lim_p: float = 1.12 if expert else 0.72
+	var cible: float = clampf(atan(-cmd.x * omega * m / G), -lim_p, lim_p)
 	_penche = lerpf(_penche, cible, minf(1.0, delta * 6.0))
 	_v_ski = v
 	velocity = v

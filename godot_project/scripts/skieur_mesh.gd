@@ -813,7 +813,7 @@ static func pose_chaussee(s1: Dictionary) -> Dictionary:
 ## Repère du corps (avant −z) : `nl` normale de la neige, `vl` verticale, `pose` de pose_chaussee. Rend les
 ## transformées (même repère) du corps sans jambes, des deux skis chaussés, des cuisses et des tibias (tubes unité).
 const ANGULATION: float = 1.15
-const CARRE_MAX: float = deg_to_rad(62.0)
+const CARRE_MAX: float = deg_to_rad(70.0)
 const PART_BUSTE: float = 0.25
 const DEMI_LARGEUR_SKI: float = 0.045
 
@@ -831,7 +831,8 @@ static func poser_carve(pose: Dictionary, nl: Vector3, vl: Vector3, phi: float) 
 	var up_l: Vector3 = vl.rotated(f, -phi)
 	var bp: Basis = Basis(f, -phi)
 	var bt: Basis = Basis(f, -phi * PART_BUSTE)
-	var lh: float = (bassin.y + Y_CHAUSSURE) * (1.0 - 0.10 * minf(absf(phi), 1.0))
+	# (29/11/2026 : « tu peux faire descendre le bassin encore plus bas en carving ») — jusqu'à 30 % plus bas
+	var lh: float = (bassin.y + Y_CHAUSSURE) * (1.0 - 0.30 * pow(minf(absf(phi) / 1.1, 1.0), 1.3))
 	var P: Vector3 = up_l * lh - f * bassin.z
 	var ecart: float = float(pose["ecart"])
 	var chasse: float = float(pose["chasse"])
