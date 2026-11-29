@@ -7,6 +7,14 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
 ## Prochaine version
 
+- **Palafour, P14 et P15** (« à vérifier et refaire ») : le sol bombe juste avant l'arrivée, plus haut que celui de la
+  gare ; P15, tiré à 8 m du nez et ramené à 3,6 m, laissait P14 en pointe (22° de déviation) et prenait 10° en
+  compression sur des galets support — trains en éventail. P15 reste à sa place (sur la bosse) ; profil à déviations
+  égales de P12 à la gare (SageMath) : 10,9° à P13, P14 et P15, garde au sol tenue partout, batterie du nez de gare
+  pour l'entrée (LigneRemontee.TETES_IMPOSEES).
+- **TCD de la Daille, P1 à P3** (« le lancement doit déjà avoir la même courbe, trois compressions qui se suivent ») :
+  la garde des traces GPS perchait P3 à 30 m en porteur. Profil en creux régulier : 5,7° au nez de gare, puis à P1, P2
+  et P3, tous trois en compression (P3 porteur dans les données : RemonteesDomaine.COMPOS_IMPOSEES), P4 inchangé.
 - **Pinces qui montent et descendent sur le câble, PC** (« à 1 Hz ») : le module C++ posait encore les pinces sur
   le segment entre sommets FIXES du câble dessiné (règle du 19/11), alors que le nuanceur fait glisser depuis le 24/11
   le sommet le plus proche sous chaque charge — la PWA (GDScript) avait la bonne règle depuis le 27/11, pas le PC.

@@ -254,6 +254,10 @@ const AVANCES_AVAL: Dictionary = {"tcd10_vallon_iseran": 42.0}
 ## z 987-1020).
 ## Distance au nez d'un pylône dont la position tombe dans une gare déplacée.
 const PYLONE_SORTIE_GARE: float = 12.0
+## Compositions de galets corrigées (rang dans les données → [[n, type]]), sur retour d'essai : TCD de la Daille, P3 en
+## compression comme P1 et P2 (« trois compressions qui se suivent sur trois pylônes espacés », 29/11/2026 ; les données
+## le donnaient porteur). Profil associé : LigneRemontee.TETES_IMPOSEES.
+const COMPOS_IMPOSEES: Dictionary = {"tcd10_daille": {2: [[6, "C"]]}}
 const RECULS_AMONT: Dictionary = {"tsd6_fontaine_froide": 28.0, "tcd8_brevieres": 32.0}
 ## Croisements [dessus, dessous] : un pylône à deux étages au point de
 ## croisement, la ligne du dessous plafonnée, celle du dessus au moins
@@ -578,6 +582,11 @@ func _poser(D: Dictionary) -> void:
 			for sens in ["montee", "descente"]:
 				if q.has(sens):
 					q[sens] = PyloneRemontee.compo_mini(q[sens])
+		# (compositions corrigées sur retour d'essai : voir COMPOS_IMPOSEES)
+		var ci: Dictionary = COMPOS_IMPOSEES.get(cle_l, {})
+		if ci.has(kp):
+			q["montee"] = (ci[kp] as Array).duplicate(true)
+			q["descente"] = (ci[kp] as Array).duplicate(true)
 		var w: Vector2 = a0 + u0 * (float(p["d"]) * L0 / maxf(Ld, 1.0))
 		q["d"] = (w - a).dot(dirh)
 		# tombé dans une gare reportée : gardé juste au sortir de celle-ci, sinon le pylône manque et tout

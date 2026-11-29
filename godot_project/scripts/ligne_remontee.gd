@@ -512,6 +512,7 @@ func _construire_corps() -> void:
 	# (les nez des gares bougent les premières et dernières portées : le pylône de compression qui les suit était
 	# creux au calcul des têtes et saillant une fois les nez posés — P2 du TCD de la Daille, +1°)
 	_compressions_appuyees()
+	_imposer_tetes()
 	if teleski() or tricable():
 		await _construire_boucle(true)       # (magasin, départ, quais du 3S se posent dessus)
 	await _gare(true)
@@ -1923,22 +1924,52 @@ func _compressions_nez_tsf(L: float) -> void:
 			_tetes.append(y_gare)
 
 
+## Têtes imposées (altitude dans le repère de la ligne, origine au sol de la gare aval : la même avec le relief à 25 m et
+## le relief fin), par rang dans les données (« k ») : profils réglés à la main là où le
+## calcul ne trouve pas seul. Un pylône d'extrémité imposé n'est pas un pylône de nez (il reste à sa place).
+## Palafour (retour d'essai PC du 29/11/2026 : « pylônes 15 et 14 de Palafour à vérifier et refaire ») : le sol bombe à
+## 466,6 m vers 1 205 m, plus haut que celui de la gare d'arrivée (464,5 m) ; P15 était tiré à 8 m du nez et ramené à
+## 3,6 m, P14 relevé en pointe (déviation 22°, 25° avant), P15 en compression de 10° sur des galets support. Profil à
+## déviations égales (SageMath) de P12 à la gare, P15 à sa place des données sur la bosse : 10,9° à P13, P14 et P15,
+## pentes 25,2° / 14,3° / 3,4° / −7,4° vers la gare.
+## TCD de la Daille (retour d'essai PC du 29/11/2026 : « pylônes 1, 2, 3 à refaire, le lancement doit déjà avoir la
+## même courbe, et trois compressions qui se suivent sur trois pylônes espacés ») : la garde des traces GPS (16 à 21 m,
+## altitude GPS à ±10 m) perchait P3 à 30 m en porteur. Profil en creux régulier (SageMath) : 5,7° de déviation au nez
+## de gare puis à P1, P2, P3, tous trois en compression ; pentes 5,7° / 11,5° / 17,2° / 22,9° jusqu'à P4 (inchangé,
+## porteur, −5,5°).
+const TETES_IMPOSEES: Dictionary = {"tsd6_palafour": {12: 460.75, 13: 471.76, 14: 472.60},
+	"tcd10_daille": {0: 5.81, 1: 22.65, 2: 68.10}}
+
+
+func _imposer_tetes() -> void:
+	var imp: Dictionary = TETES_IMPOSEES.get(String(name), {})
+	if imp.is_empty() or _tetes.size() != pylones.size():
+		return
+	for ii in range(pylones.size()):
+		var kk: int = int(pylones[ii].get("k", -1))
+		if imp.has(kk):
+			_tetes[ii] = float(imp[kk])
+
+
 func _pylones_de_nez(L: float) -> void:
 	_nez_par_pylone = [false, false]
 	if pylones.is_empty() or _tetes.size() != pylones.size():
 		return
+	var imp: Dictionary = TETES_IMPOSEES.get(String(name), {})
+	_imposer_tetes()
 	_compressions_nez_tsf(L)
 	var n: int = pylones.size() - 1
 	# (un pylône de compression en première ou dernière place fait le raccord, même plus loin : c'est lui
 	# le P1 du schéma, la batterie sans numéro à côté décalait la lecture de la ligne)
-	if float(pylones[0]["d"]) < NEZ_PYLONE or (_compression(pylones[0]) and float(pylones[0]["d"]) < NEZ_PYLONE_C):
+	if not imp.has(int(pylones[0].get("k", -1))) and (float(pylones[0]["d"]) < NEZ_PYLONE or (_compression(pylones[0]) and float(pylones[0]["d"]) < NEZ_PYLONE_C)):
 		_nez_par_pylone[0] = true
 		_caler_pylone_nez(0, 0.0)
-	if n > 0 and (L - float(pylones[n]["d"]) < NEZ_PYLONE or (_compression(pylones[n]) and L - float(pylones[n]["d"]) < NEZ_PYLONE_C)):
+	if n > 0 and not imp.has(int(pylones[n].get("k", -1))) and (L - float(pylones[n]["d"]) < NEZ_PYLONE or (_compression(pylones[n]) and L - float(pylones[n]["d"]) < NEZ_PYLONE_C)):
 		_nez_par_pylone[1] = true
 		_caler_pylone_nez(n, L)
 	if _nez_par_pylone[0] or _nez_par_pylone[1]:
 		_garde_au_sol(true)                # (la portée voisine ne doit pas y laisser sa garde)
+	_imposer_tetes()                       # (la garde ne les relève pas)
 
 
 func _galets_batterie(dev: float) -> int:
