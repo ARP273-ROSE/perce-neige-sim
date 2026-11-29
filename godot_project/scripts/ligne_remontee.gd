@@ -1927,18 +1927,12 @@ func _compressions_nez_tsf(L: float) -> void:
 ## Têtes imposées (altitude dans le repère de la ligne, origine au sol de la gare aval : la même avec le relief à 25 m et
 ## le relief fin), par rang dans les données (« k ») : profils réglés à la main là où le
 ## calcul ne trouve pas seul. Un pylône d'extrémité imposé n'est pas un pylône de nez (il reste à sa place).
-## Palafour (retour d'essai PC du 29/11/2026 : « pylônes 15 et 14 de Palafour à vérifier et refaire ») : le sol bombe à
-## 466,6 m vers 1 205 m, plus haut que celui de la gare d'arrivée (464,5 m) ; P15 était tiré à 8 m du nez et ramené à
-## 3,6 m, P14 relevé en pointe (déviation 22°, 25° avant), P15 en compression de 10° sur des galets support. Profil à
-## déviations égales (SageMath) de P12 à la gare, P15 à sa place des données sur la bosse : 10,9° à P13, P14 et P15,
-## pentes 25,2° / 14,3° / 3,4° / −7,4° vers la gare.
 ## TCD de la Daille (retour d'essai PC du 29/11/2026 : « pylônes 1, 2, 3 à refaire, le lancement doit déjà avoir la
 ## même courbe, et trois compressions qui se suivent sur trois pylônes espacés ») : la garde des traces GPS (16 à 21 m,
 ## altitude GPS à ±10 m) perchait P3 à 30 m en porteur. Profil en creux régulier (SageMath) : 5,7° de déviation au nez
 ## de gare puis à P1, P2, P3, tous trois en compression ; pentes 5,7° / 11,5° / 17,2° / 22,9° jusqu'à P4 (inchangé,
 ## porteur, −5,5°).
-const TETES_IMPOSEES: Dictionary = {"tsd6_palafour": {12: 460.75, 13: 471.76, 14: 472.60},
-	"tcd10_daille": {0: 5.81, 1: 22.65, 2: 68.10}}
+const TETES_IMPOSEES: Dictionary = {"tcd10_daille": {0: 5.81, 1: 22.65, 2: 68.10}}
 
 
 func _imposer_tetes() -> void:

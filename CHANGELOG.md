@@ -11,11 +11,10 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
   le seuil de la bouche ouest. Sol remis au niveau du seuil, mesuré en jeu (le même avec tous les reliefs), sur
   l'emprise de l'arrivée et jusqu'à la tête du tunnel, raccord de 8 m ; tranchée ouest au même niveau. Bancs du tunnel,
   des charges, des garde-fous, du sol sans trou, des téléskis, des profils et de l'escalier des TKD au vert.
-- **Palafour, P14 et P15** (« à vérifier et refaire ») : le sol bombe juste avant l'arrivée, plus haut que celui de la
-  gare ; P15, tiré à 8 m du nez et ramené à 3,6 m, laissait P14 en pointe (22° de déviation) et prenait 10° en
-  compression sur des galets support — trains en éventail. P15 reste à sa place (sur la bosse) ; profil à déviations
-  égales de P12 à la gare (SageMath) : 10,9° à P13, P14 et P15, garde au sol tenue partout, batterie du nez de gare
-  pour l'entrée (LigneRemontee.TETES_IMPOSEES).
+- **Palafour, P15** (« c'était le pylône en compression avec le câble au-dessus des poulies ») : juste avant
+  l'arrivée, le câble redescend de la bosse et repasse à plat sous P15 (10,6° en creux) ; les données lui donnaient
+  des galets support, le câble passait dessus. Galets de compression (12 en montée, 10 en descente :
+  RemonteesDomaine.COMPOS_IMPOSEES). P14 reste le sommet (porteur).
 - **TCD de la Daille, P1 à P3** (« le lancement doit déjà avoir la même courbe, trois compressions qui se suivent ») :
   la garde des traces GPS perchait P3 à 30 m en porteur. Profil en creux régulier : 5,7° au nez de gare, puis à P1, P2
   et P3, tous trois en compression (P3 porteur dans les données : RemonteesDomaine.COMPOS_IMPOSEES), P4 inchangé.
