@@ -2824,13 +2824,16 @@ func _boucle_ligne(pauses: bool, L: float, xm: float, xd: float, yb: float, R: f
 			if pauses and n_m % 8 == 0:
 				await _pause("boucle : tracé")
 	_ajouter(Vector3(xm, yb, -L))
-	# 3. gare amont
+	# 3. gare amont (TKD : dans le plan incliné du câble qui arrive — pente_arrivee_tkd — : pas d'angle au nez)
 	var s1: float = _longueur()
-	_ajouter(Vector3(xm, yb, -L - l_gare))
+	var pa: float = pente_arrivee_tkd()
+	var tha: float = atan(pa)
+	var yc: float = yb + pa * l_gare
+	_ajouter(Vector3(xm, yc, -L - l_gare))
 	for k in range(1, 24):
 		var a2: float = PI * float(k) / 24.0
-		_ajouter(Vector3(cos(a2) * R * signf(xm), yb, -L - l_gare - sin(a2) * R))
-	_ajouter(Vector3(xd, yb, -L - l_gare))
+		_ajouter(Vector3(cos(a2) * R * signf(xm), yc + sin(a2) * R * sin(tha), -L - l_gare - sin(a2) * R * cos(tha)))
+	_ajouter(Vector3(xd, yc, -L - l_gare))
 	_ajouter(Vector3(xd, yb, -L))
 	_zones.append([s1, _longueur(), "gare_amont"])
 	# 4. brin descente, jusqu'au nez de la gare aval (le point de départ)
@@ -2950,6 +2953,26 @@ const PENTE_TKD: float = 0.25
 
 
 ## Dénivelé de la roue motrice d'un TKD au-dessus du câble au nez de la gare.
+## Arrivée d'un TKD (retour d'essai PC du 29/11/2026 : « les arrivées des TKD, refais-les d'après des photos, et ne mets
+## pas d'angle fantôme du câble ») : sur les photos et le schéma Poma (poulie flottante, remontees-mecaniques.net), la
+## roue d'arrivée est inclinée dans le plan des deux brins qui arrivent. Pente (m/m, > 0 : le câble monte vers l'amont)
+## du câble au nez de la gare amont, moyenne des deux brins (chaînettes du dernier pylône au nez : pas de raccord aux
+## téléskis) ; le câble la garde dans la gare jusqu'à la roue, inclinée d'autant. Bornée à ±0,4.
+func pente_arrivee_tkd() -> float:
+	if famille != "perche_debrayable":
+		return 0.0
+	var L: float = longueur_h()
+	var e: float = minf(3.0, L * 0.25)
+	var pm: float = (y_cable(L) - y_cable(L - e)) / e
+	var pd: float = (y_cable(L, false) - y_cable(L - e, false)) / e
+	return clampf((pm + pd) * 0.5, -0.4, 0.4)
+
+
+## Hauteur de la roue d'arrivée d'un TKD au-dessus de la hauteur de câble en gare (m).
+func dz_arrivee_tkd() -> float:
+	return pente_arrivee_tkd() * l_gare
+
+
 func dz_roue_tkd() -> float:
 	return PENTE_TKD * l_gare
 
@@ -3230,10 +3253,15 @@ func _gare(aval: bool) -> void:
 	var cp: Vector3 = Vector3(x_poulie(aval), H_CABLE_GARE, zc)
 	var pivot: Node3D = g
 	var bas_roue: Basis = Basis.IDENTITY
-	if aval and famille == "perche_debrayable":
-		# TKD : roue haute, inclinée vers l'avant dans l'axe du brin montée
-		cp.y += dz_roue_tkd()
-		bas_roue = Basis(Vector3.RIGHT, -atan(PENTE_TKD))
+	if famille == "perche_debrayable":
+		if aval:
+			# TKD : roue haute, inclinée vers l'avant dans l'axe du brin montée
+			cp.y += dz_roue_tkd()
+			bas_roue = Basis(Vector3.RIGHT, -atan(PENTE_TKD))
+		else:
+			# arrivée : roue dans le plan du câble qui arrive (pente_arrivee_tkd), comme la poulie flottante Poma
+			cp.y += dz_arrivee_tkd()
+			bas_roue = Basis(Vector3.RIGHT, atan(pente_arrivee_tkd()))
 		pivot = Node3D.new()
 		pivot.name = "Inclinaison"
 		pivot.transform = Transform3D(bas_roue, cp)

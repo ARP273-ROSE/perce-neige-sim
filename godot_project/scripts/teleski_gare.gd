@@ -393,7 +393,7 @@ func lsp() -> bool:
 
 func _arrivee_lsp(g: Node3D, zc: float) -> void:
 	var R: float = lg.voie * 0.5
-	var H: float = lg.H_CABLE_GARE
+	var H: float = lg.H_CABLE_GARE + lg.dz_arrivee_tkd()          # (roue d'arrivée dans le plan du câble)
 	var y0: float = _gy(g, 0.0, zc)
 	# fût blanc sous la poulie, mousse rouge au pied
 	RemonteeKit.boite_en(g, Vector3(1.0, 0.4, 1.0), Vector3(0, y0 - 0.1, zc), "beton")
@@ -473,7 +473,7 @@ func rail_local(s: float) -> Vector3:
 
 ## Mât Poma : fût rond sous la poulie, massif de béton, mousse jaune au pied.
 func _mat_poma(g: Node3D, aval: bool, zc: float) -> void:
-	var H: float = lg.H_CABLE_GARE
+	var H: float = lg.H_CABLE_GARE + (lg.dz_arrivee_tkd() if not aval and tkd() else 0.0)
 	var y0: float = _gy(g, 0.0, zc)
 	var h: float = H - 0.30 - y0
 	RemonteeKit.boite_en(g, Vector3(1.6, 0.6, 1.6), Vector3(0, y0 - 0.15, zc), "beton")
@@ -502,7 +502,7 @@ func _mat_poma(g: Node3D, aval: bool, zc: float) -> void:
 ## sol, en arrière de la poulie, jusqu'à un cadre en tête qui la relie au fût ; contrepoids de tension (bloc
 ## de béton entre deux glissières) le long du fût. Cotes estimées sur photo.
 func _jambe_et_contrepoids(g: Node3D, zc: float, y0: float) -> void:
-	var H: float = lg.H_CABLE_GARE
+	var H: float = lg.H_CABLE_GARE + lg.dz_arrivee_tkd()          # (roue d'arrivée dans le plan du câble)
 	var sg: float = -1.0                                # arrière de la gare amont (−z)
 	var zj: float = zc + sg * (lg.voie * 0.5 + 3.5)
 	var yj: float = _gy(g, 0.0, zj)
@@ -524,7 +524,7 @@ func _jambe_et_contrepoids(g: Node3D, zc: float, y0: float) -> void:
 ## Anneau de guidage de la gare amont Poma : les perches tournent avec le
 ## câble autour de la poulie, l'anneau les tient à l'écart du mât.
 func _anneau_guidage(g: Node3D, zc: float) -> void:
-	var H: float = lg.H_CABLE_GARE
+	var H: float = lg.H_CABLE_GARE + lg.dz_arrivee_tkd()          # (roue d'arrivée dans le plan du câble)
 	var R: float = lg.voie * 0.5
 	var c: Vector3 = Vector3(0, H - 0.9, zc)
 	RemonteeKit.tube(g, RemonteeKit.arc(c, Vector3.RIGHT, Vector3.BACK, R + 0.55, 0.0, TAU, 48), 0.04, "galva", 8)
@@ -834,7 +834,8 @@ func collisions(aval: bool) -> Array:
 	elif lg.famille == "perche_debrayable":
 		var ys: float = lg._sol(0.0, zc)
 		var lt: float = 0.84                            # mât de l'arrivée (le départ : poteaux de la charpente, plus haut)
-		r.append([Vector3(lt, H - ys + y0, lt), Vector3(0, (ys + y0 + H) * 0.5, zc)])
+		var Ha: float = H + lg.dz_arrivee_tkd()
+		r.append([Vector3(lt, Ha - ys + y0, lt), Vector3(0, (ys + y0 + Ha) * 0.5, zc)])
 	else:
 		for sx in [-1.0, 1.0]:
 			var ys2: float = lg._sol(sx * (R + 0.9), zc)

@@ -72,6 +72,9 @@ Retours d'essai sur le PC (29/11/2026, après la 1.83.0) :
 - **Perches qui redescendent** : pendule rigide de 3 m sous l'articulation (ω² = 3g/2L, période ~2,8 s, amortissement
   faible), mené par les guides des pylônes et poussé dehors par la centrifuge dans les demi-tours ; lâché, il oscille
   et s'amortit (sonde : 0,41 rad à la sortie d'un pylône, 0,34 puis 0,27, 0,23, 0,19 rad…).
+- **Arrivées des TKD sans angle fantôme** (photos et schéma Poma de la poulie flottante) : le câble garde dans la
+  gare la pente qu'il a en y arrivant (moyenne des deux brins), la roue d'arrivée est inclinée dans ce plan, mât,
+  jambe, contrepoids, anneau de guidage et collisions suivent sa hauteur.
 - Vitesses des TKD : celles des fiches (Palet et Chardonnet 4 m/s, Pays Désert 3,5, Combe Folle 2,8).
 
 ## 1.83.0 — 28 novembre 2026
