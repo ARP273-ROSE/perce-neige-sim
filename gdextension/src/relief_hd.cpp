@@ -970,7 +970,22 @@ Array ReliefHD::foret(const String &chemin, const PackedFloat32Array &hn, int nj
 		PackedFloat32Array tampon;
 	};
 	std::vector<Resultat> res(n);
+	// pistes damées (masque OSM, set_pistes) : pas d'arbre en pleine piste — on skie entre les arbres, pas dedans
+	// (retour d'essai PC du 29/11/2026 : « enlève les arbres en plein milieu des pistes en bas »)
+	const int64_t pmw = masque_largeur;
+	const int64_t pmh = pmw > 0 ? masque_pistes.size() / pmw : 0;
+	const uint8_t *ppist = (pmw > 1 && pmh > 1) ? masque_pistes.ptr() : nullptr;
 	const auto libre = [&](float x, float z) {
+		if (ppist != nullptr) {
+			const double fj = (x - x0) / px, fi = (z - z0) / pz;
+			if (fj >= 0.0 && fi >= 0.0 && fj < nj && fi < ni) {
+				const int64_t mx = std::min<int64_t>(int64_t(fj * pmw / nj), pmw - 1);
+				const int64_t my = std::min<int64_t>(int64_t(fi * pmh / ni), pmh - 1);
+				if (ppist[my * pmw + mx] > 127) {
+					return false;
+				}
+			}
+		}
 		for (int64_t q = 0; q + 5 < capsules.size(); q += 6) {
 			const float ax = capsules[q], az = capsules[q + 1], bx = capsules[q + 2], bz = capsules[q + 3], r0 = capsules[q + 4];
 			if (x < std::min(ax, bx) - r0 || x > std::max(ax, bx) + r0 || z < std::min(az, bz) - r0 || z > std::max(az, bz) + r0) {

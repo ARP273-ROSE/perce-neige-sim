@@ -5,6 +5,12 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## Prochaine version
+
+- **Pas d'arbres en pleine piste** (retour d'essai PC du 29/11/2026 : « enlève les arbres en plein milieu des pistes
+  en bas, que je skie entre les arbres et pas dedans ») : la forêt du pack HD écarte les arbres là où le masque des
+  pistes damées (OSM) dit piste — 2 831 arbres de moins sur 199 927 (ReliefHD.foret).
+
 ## 1.84.0 — 29 novembre 2026
 
 Retours d'essai sur le PC (29/11/2026, après la 1.83.0) :
