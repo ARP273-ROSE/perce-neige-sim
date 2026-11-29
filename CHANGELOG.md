@@ -7,6 +7,10 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
 ## Prochaine version
 
+- **TKD 3000, accès à plat au tunnel** (« il lui manque 5 m » ; « accès à plat au tunnel ») : l'arrivée était 3,2 m sous
+  le seuil de la bouche ouest. Sol remis au niveau du seuil, mesuré en jeu (le même avec tous les reliefs), sur
+  l'emprise de l'arrivée et jusqu'à la tête du tunnel, raccord de 8 m ; tranchée ouest au même niveau. Bancs du tunnel,
+  des charges, des garde-fous, du sol sans trou, des téléskis, des profils et de l'escalier des TKD au vert.
 - **Palafour, P14 et P15** (« à vérifier et refaire ») : le sol bombe juste avant l'arrivée, plus haut que celui de la
   gare ; P15, tiré à 8 m du nez et ramené à 3,6 m, laissait P14 en pointe (22° de déviation) et prenait 10° en
   compression sur des galets support — trains en éventail. P15 reste à sa place (sur la bosse) ; profil à déviations

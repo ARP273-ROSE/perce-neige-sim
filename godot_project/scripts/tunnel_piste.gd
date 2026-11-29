@@ -101,15 +101,40 @@ func amenagement_relief(rel: ReliefBuilder) -> Dictionary:
 	# (3 m dans chaque tête, sous le relief déjà retiré au-dessus du tube : la grille de la pièce, à 2 m, montait sinon
 	# de la tranchée au toit de l'arête en un pas — un pan raide juste devant la bouche est, sous lequel on sortait
 	# « sous terre », et un ressaut de 2 m au seuil ; retour d'essai PWA du 29/11/2026, « côté est je tombe »)
+	# (tranchée ouest au niveau du seuil de la bouche : accès à plat depuis l'arrivée du TKD du 3000, ci-dessous)
+	var y_seuil: float = _axe(u_a).y - 0.05
 	for bout in [[u_ouest, u_a + 3.0], [u_b - 3.0, u_est]]:
 		var u0: float = bout[0]
+		var ouest: bool = float(bout[1]) <= u_a + 3.01
 		while u0 < float(bout[1]) - 0.05:
 			var u1: float = minf(u0 + 1.0, bout[1])
 			var p0: Vector3 = a + t * u0
 			var p1: Vector3 = a + t * u1
+			var y_r: float = minf(y_seuil, _axe(clampf(u0, 0.0, longueur)).y - 0.05) if ouest and u0 >= u_a else \
+				(y_seuil if ouest else _axe(clampf(u0, 0.0, longueur)).y - 0.05)
 			rabots.append([PackedVector2Array([xz.call(p0 - r * w), xz.call(p0 + r * w),
-				xz.call(p1 + r * w), xz.call(p1 - r * w)]), _axe(clampf(u0, 0.0, longueur)).y - 0.05, 1.5])
+				xz.call(p1 + r * w), xz.call(p1 - r * w)]), y_r, 1.5])
 			u0 = u1
+	# accès à plat depuis l'arrivée du TKD du 3000 (RemonteesDomaine._amont_impose, 10 m devant la bouche ouest, 9 m sur
+	# le côté) : sol mis au niveau du seuil de la bouche sur l'emprise de la gare et jusqu'à la tête (retour d'essai du
+	# 29/11/2026 : « il lui manque 5 m », l'arrivée était 3,2 m sous le seuil ; « accès à plat au tunnel »)
+	var plats: Array = []
+	var ll3: Vector2 = RemonteesDomaine._amont_impose("tkd_3000")
+	if ll3 != Vector2.INF:
+		var w3: Vector2 = RemonteesDomaine.monde(ll3.x, ll3.y)
+		var rel3: Vector3 = Vector3(w3.x - a.x, 0.0, w3.y - a.z)
+		var uw: float = rel3.dot(t)
+		var vw: float = rel3.dot(r)
+		var u0p: float = minf(uw - 12.0, -2.0)
+		var u1p: float = u_a + 0.5
+		var v0p: float = minf(vw - 10.0, -w)
+		var v1p: float = maxf(vw + 10.0, w)
+		var coin := func(uu: float, vv: float) -> Vector2:
+			var pc: Vector3 = a + t * uu + r * vv
+			return Vector2(pc.x, pc.z)
+		plats.append([PackedVector2Array([coin.call(u0p, v0p), coin.call(u1p, v0p), coin.call(u1p, v1p), coin.call(u0p, v1p)]),
+			y_seuil, 8.0])
+		print("[TunnelPiste] accès à plat du TKD du 3000 : u %.0f..%.0f, travers %.0f..%.0f, sol %.2f" % [u0p, u1p, v0p, v1p, y_seuil])
 	# relief retiré au-dessus du tube près des têtes (là où le fondu du
 	# rabot et la pente de l'arête passeraient dans la voûte)
 	var trous: Array = []
@@ -129,7 +154,7 @@ func amenagement_relief(rel: ReliefBuilder) -> Dictionary:
 			xz.call(q1 + r * (R_TUBE + 0.4)), xz.call(q1 - r * (R_TUBE + 0.4))]))
 	var bb: Rect2 = Rect2(xz.call(a), Vector2.ZERO).expand(xz.call(b))
 	print("[TunnelPiste] %.0f m, têtes à %.1f et %.1f m, sol %.1f → %.1f m" % [longueur, u_a, u_b, a.y, b.y])
-	return {"rect": bb.grow(40.0), "trous": trous, "rabots": rabots}
+	return {"rect": bb.grow(40.0), "trous": trous, "rabots": rabots, "plats": plats}
 
 
 ## Triangle posé avec sa normale, dans le sens horaire vu du côté de la
