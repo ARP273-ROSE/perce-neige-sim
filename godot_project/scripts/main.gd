@@ -1042,6 +1042,35 @@ func _maj_bandeau(delta: float) -> void:
 	if _t_bandeau <= 0.0:
 		_t_bandeau = 1.0
 		_bandeau.text = Meteo.bandeau()
+		_placer_bandeau()
+
+
+## Le bandeau descend sous les boutons et panneaux qu'il chevaucherait (retour d'essai PWA du 29/11/2026 : « tes infos
+## d'heure et de météo sont masquées par les boutons » — rangées de boutons tactiles en haut à gauche et à droite).
+func _placer_bandeau() -> void:
+	var y: float = 2.0
+	var vh: float = get_viewport().get_visible_rect().size.y
+	var obstacles: Array = []
+	for c in get_tree().root.find_children("*", "BaseButton", true, false) \
+			+ get_tree().root.find_children("*", "PanelContainer", true, false) \
+			+ get_tree().root.find_children("*", "Panel", true, false):
+		var ct: Control = c
+		# (pas les grands panneaux : menus, cartes ouvertes — le bandeau passerait sous l'écran)
+		if ct.is_visible_in_tree() and ct != _bandeau and ct.get_global_rect().size.y < 0.3 * vh:
+			obstacles.append(ct.get_global_rect())
+	var w: float = _bandeau.get_combined_minimum_size().x
+	var vw: float = get_viewport().get_visible_rect().size.x
+	var x0: float = (vw - w) * 0.5
+	for _passe in range(4):
+		var r: Rect2 = Rect2(x0, y, w, 18.0)
+		var y2: float = y
+		for o in obstacles:
+			if (o as Rect2).intersects(r):
+				y2 = maxf(y2, (o as Rect2).end.y + 4.0)
+		if y2 == y:
+			break
+		y = y2
+	_bandeau.position.y = minf(y, 0.5 * vh)
 
 
 # ---------------------------------------------------------------------------
@@ -1368,12 +1397,14 @@ func _suite_process(delta: float) -> void:
 		if _env != null:
 			var k_f: float = (clampf(15.0 / cabin.orbit_dist, 0.0, 1.0) if vue_ext else 0.12) if ext else 1.0
 			_env.fog_density = 0.004 * k_f
-			# (dehors : la visibilité du moment — neige, brouillard, Meteo — : brouillard exponentiel, 5 % de contraste
-			# à la visibilité, densité 3 / visibilité ; jamais plus léger qu'avant)
+			# (dehors : la visibilité du moment — neige, brouillard, Meteo — : brouillard exponentiel, 1 % de contraste
+			# à la visibilité, densité 4,6 / visibilité ; jamais plus léger qu'avant. Retour d'essai du 29/11/2026 en
+			# jour de neige : « on voit les ombres des montagnes au loin » — à 3 / visibilité il en restait 5 %)
 			if ext and Meteo.actif:
-				_env.fog_density = maxf(_env.fog_density, 3.0 / Meteo.visibilite() * (0.7 if vue_ext else 1.0))
+				_env.fog_density = maxf(_env.fog_density, Meteo.DENSITE_VIS / Meteo.visibilite() * (0.7 if vue_ext else 1.0))
 			_env.volumetric_fog_density = 0.008 * k_f if k_f > 0.3 else 0.0
-			_env.fog_sky_affect = 0.0 if ext else 0.5    # ciel bleu dehors
+			# ciel bleu dehors ; couvert, le brouillard voile aussi le ciel (sinon les crêtes lointaines s'y découpent)
+			_env.fog_sky_affect = (Meteo.couverture() if ext else 0.5)
 			# sous l'horizon du ciel : gris roche en vue extérieure (caméra
 			# sous la montagne : on voit « la roche », pas un vide clair)
 			var etat_sol: int = (2 if dehors else 1) if ext else 0
@@ -3491,9 +3522,13 @@ func _maj_jour(delta: float, dehors: bool) -> void:
 		elif _compat:
 			pn_jour = Vector3(pow(decor.r, 0.78), pow(decor.g, 0.78), pow(decor.b, 0.78))
 		RenderingServer.global_shader_parameter_set("pn_jour", pn_jour)
-		# brume du temps sur le relief et la forêt (leurs nuanceurs n'ont pas le brouillard de Godot) : 3 / visibilité
-		RenderingServer.global_shader_parameter_set("pn_meteo", Vector4(3.0 / Meteo.visibilite() if Meteo.actif else 0.0,
-			0.80, 0.82, 0.86))
+		# brume du temps sur le relief et la forêt (leurs nuanceurs n'ont pas le brouillard de Godot) : 4,6 / visibilité,
+		# couleur de l'horizon du moment (le nuanceur la multiplie ensuite par pn_jour : on l'en divise)
+		var hz_m: Color = etat_jour["ciel_horizon"]
+		var brume_m: Vector3 = Vector3(hz_m.r / maxf(pn_jour.x, 0.05), hz_m.g / maxf(pn_jour.y, 0.05), hz_m.b / maxf(pn_jour.z, 0.05))
+		brume_m = brume_m.clamp(Vector3.ZERO, Vector3(1.5, 1.5, 1.5)).lerp(Vector3(0.80, 0.82, 0.86), 1.0 - Meteo.couverture())
+		RenderingServer.global_shader_parameter_set("pn_meteo", Vector4(Meteo.DENSITE_VIS / Meteo.visibilite() if Meteo.actif else 0.0,
+			brume_m.x, brume_m.y, brume_m.z))
 		# matériaux non éclairés à couleurs de sommets (véhicules lointains, lignes cuites de la PWA)
 		var sous_funi: bool = camera_souterrain_funival()
 		var ext_vue: bool = (dehors and not sous_funi) or (cabin != null and cabin.view_mode == Cabin.ViewMode.EXTERIOR)
@@ -3536,6 +3571,9 @@ func _maj_jour(delta: float, dehors: bool) -> void:
 		# brouillard : sa lumière suit le décor dehors (vue extérieure ou skieur), pas dans le tunnel
 		if _env != null:
 			_env.fog_light_color = FOG_COULEUR * (dsol if ext_vue else Color(1, 1, 1))
+			# ciel couvert dehors : le brouillard prend la couleur de l'horizon gris (même teinte que la brume du relief)
+			if ext_vue and Meteo.couverture() > 0.0:
+				_env.fog_light_color = _env.fog_light_color.lerp(etat_jour["ciel_horizon"] as Color, Meteo.couverture())
 		# lumière du skieur dehors : le Soleil, sinon la Lune ; ses ombres portées
 		var es: float = etat_jour["energie_soleil"]
 		var el: float = etat_jour["energie_lune"]

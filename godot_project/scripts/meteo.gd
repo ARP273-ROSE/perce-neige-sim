@@ -17,6 +17,8 @@ const URL: String = "https://api.open-meteo.com/v1/forecast?latitude=45.4519&lon
 	+ "&current=temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,snowfall,visibility" \
 	+ "&wind_speed_unit=ms&timezone=Europe%2FParis"
 const PERIODE_S: float = 900.0
+## Densité du brouillard × visibilité : 1 % de contraste à la visibilité (e^-4,6)
+const DENSITE_VIS: float = 4.6
 const MODES: Array = ["reelle", "beau", "neige"]
 const LIBELLES: Dictionary = {"reelle": "METEO REELLE", "beau": "GRAND BEAU", "neige": "JOUR DE NEIGE"}
 
@@ -66,7 +68,7 @@ static func choisir(m: String) -> void:
 
 static func _calculer() -> void:
 	if mode == "neige":
-		cond = {"temp": -6.0, "vent": 7.0, "rafales": 13.0, "dir": 300.0, "nuages": 1.0, "neige": 2.0, "visibilite": 350.0,
+		cond = {"temp": -6.0, "vent": 7.0, "rafales": 13.0, "dir": 300.0, "nuages": 1.0, "neige": 2.0, "visibilite": 2000.0,
 			"code": 73, "source": "jour de neige"}
 	elif mode == "reelle" and not _reel.is_empty():
 		cond = _reel.duplicate()

@@ -7359,7 +7359,14 @@ func _lod_pose(i: int) -> Transform3D:
 	dirh.y = 0.0
 	if dirh.length() < 0.001:
 		dirh = Vector3.FORWARD
-	return Transform3D(Basis.looking_at(dirh.normalized(), Vector3.UP), pt[0])
+	# (comme _placer : véhicule en miroir sur les lignes « Gauche », perches du magasin sur la glissière — retour
+	# d'essai PWA du 29/11/2026 : « la perche quitte le câble vers le bas et y revient d'un coup »)
+	var b: Basis = Basis.looking_at(dirh.normalized(), Vector3.UP)
+	if not sens_droite:
+		b = b * Basis.from_scale(Vector3(-1, 1, 1))
+	if not _au_magasin.is_empty() and _au_magasin[i] >= 0.0:
+		pt[0] = vers_ligne_aval(TeleskiGare.new(self).rail_local(s)) + Vector3(0, 0.10, 0)
+	return Transform3D(b, pt[0])
 
 
 var _temps_s: PackedFloat64Array = PackedFloat64Array()
@@ -8399,6 +8406,9 @@ const GUIDE_TKD_L: float = 1.3
 const GUIDE_TKD_X0: float = 0.06
 const GUIDE_TKD_X1: float = 0.20
 const GUIDE_TKD_Y: Array = [0.22, 0.42]
+## Écart maximal (rad) d'une perche contre le tube bas des guides en U de la gare motrice : tube à 1,4 m sous le
+## câble, à 0,22 m dehors de l'articulation (0,45 m sous le câble), moins les rayons du tube et de la perche.
+const PLAFOND_GUIDE_TKD: float = 0.195
 var _d_guides: Array = []          # [montée, descente] : abscisses des pylônes à grande poulie
 
 
@@ -8494,7 +8504,11 @@ func _placer(i: int) -> void:
 				var kappa: float = t0.normalized().angle_to(t1.normalized()) if t0.length() > 1e-4 and t1.length() > 1e-4 else 0.0
 				var vv: float = vitesse_en(s) * regime()
 				a_lat = vv * vv * kappa
-			v.balancer_perche(_dt, v.ecart_tkd, a_lat)
+			# gare motrice (aval) : les guides en U sous la roue (TeleskiGare._guides_tkd, tube du bas à 1,4 m sous
+			# le câble, 0,22 m dehors de l'articulation) retiennent la perche que la centrifuge pousse dehors (retour
+			# d'essai PC du 29/11/2026 : « le guide du demi-tour ne marche pas, les perches dépassent »)
+			var plafond: float = PLAFOND_GUIDE_TKD if z[0] == "gare_aval" else 1.2
+			v.balancer_perche(_dt, v.ecart_tkd, a_lat, plafond)
 	# la pince suit la pente du câble ; la partie suspendue balance
 	var d3: Vector3 = pt[1]
 	v.inclinaison(atan2(d3.y, Vector2(d3.x, d3.z).length()))

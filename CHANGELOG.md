@@ -9,6 +9,20 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
 - **Retour de perche en gare aval des TKD** (retour d'essai PWA : « on dirait un xylophone ») : le claquement
   synthétisé est remplacé par l'enregistrement réel, extrait d'une des vidéos fournies, débruité (0,85 s).
+- **Glisse des skis sous une perche** : l'enregistrement réel aussi (6 s en boucle raccordée, coupé sous 150 Hz).
+- **Guides du demi-tour des TKD** (« le guide du demi-tour ne marche pas, les perches dépassent ») : les guides en U
+  de la gare motrice n'étaient qu'un dessin ; la perche que la centrifuge pousse dehors s'appuie maintenant sur le
+  tube du bas (au plus 0,195 rad, 11°).
+- **PWA, perches et sièges lointains** (« la perche quitte le câble et y revient d'un coup ») : la pose allégée
+  (au-delà de 60 m) ne mettait pas en miroir les véhicules des lignes montées à gauche ni les perches du magasin sur
+  leur glissière ; elle suit la pose complète.
+- **Jour de neige** : visibilité 2 km ; brouillard à 1 % de contraste à la visibilité (au lieu de 5 %), couleur de
+  l'horizon gris pour le relief comme pour le brouillard, ciel voilé — les crêtes lointaines ne se découpent plus sur le
+  ciel ; flocons qui tombent jusqu'au sol (nés plus haut, durée de vie 14 s au lieu de 6).
+- **Bandeau heure et météo** : il descend sous les boutons et panneaux qu'il chevaucherait (PWA tactile).
+- **Langue** : piques, défis et pannes toujours en français, comme le reste de l'interface (ils suivaient la langue
+  de l'appareil et se mélangeaient aux boutons français). Les annonces sonores gardent la langue de l'appareil.
+- **Tunnel de la piste** : les tranchées d'accès vont jusqu'à ce que le terrain retombe au niveau du sol du tube.
 
 ## 1.84.1 — 29 novembre 2026
 

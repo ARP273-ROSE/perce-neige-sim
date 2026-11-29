@@ -2847,7 +2847,8 @@ var _phi_perche: float = 0.0
 var _dphi_perche: float = 0.0
 
 
-func balancer_perche(dt: float, guide: float, a_lat: float) -> void:
+## plafond : écart maximal vers l'extérieur (guides en U du demi-tour de la gare motrice : la perche s'y appuie).
+func balancer_perche(dt: float, guide: float, a_lat: float, plafond: float = 1.2) -> void:
 	if _bras == null or dt <= 0.0:
 		return
 	var w2: float = 3.0 * 9.81 / (2.0 * PERCHE_L)
@@ -2860,6 +2861,10 @@ func balancer_perche(dt: float, guide: float, a_lat: float) -> void:
 			# tenue par le guide (contact) : menée à son écart, sans rebond
 			_phi_perche = guide
 			_dphi_perche = maxf(_dphi_perche, 0.0)
+		if _phi_perche > plafond:
+			# contre le tube du guide : appuyée, sans rebond
+			_phi_perche = plafond
+			_dphi_perche = minf(_dphi_perche, 0.0)
 		var dd: float = -w2 * sin(_phi_perche - eq) - 2.0 * PERCHE_ZETA * w * _dphi_perche
 		_dphi_perche += dd * h
 		_phi_perche += _dphi_perche * h

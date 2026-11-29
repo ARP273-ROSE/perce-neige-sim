@@ -85,7 +85,15 @@ func amenagement_relief(rel: ReliefBuilder) -> Dictionary:
 	var w: float = R_TUBE + 0.8
 	# tranchées d'accès : rabotées au niveau du sol, mètre par mètre
 	var rabots: Array = []
-	for bout in [[-10.0, u_a], [u_b, longueur + 10.0]]:
+	# (jusqu'à ce que le terrain retombe au niveau du sol du tube, 40 m au plus : la tranchée est, arrêtée à 10 m de
+	# la bouche, finissait contre un talus de 4,7 m — retour d'essai PWA du 29/11/2026, « à la sortie du tunnel »)
+	var u_ouest: float = -10.0
+	while u_ouest > -40.0 and _dessus(u_ouest) > _axe(u_ouest).y + 0.3:
+		u_ouest -= 1.0
+	var u_est: float = longueur + 10.0
+	while u_est < longueur + 40.0 and _dessus(u_est) > _axe(u_est).y + 0.3:
+		u_est += 1.0
+	for bout in [[u_ouest, u_a], [u_b, u_est]]:
 		var u0: float = bout[0]
 		while u0 < float(bout[1]) - 0.05:
 			var u1: float = minf(u0 + 1.0, bout[1])

@@ -1,9 +1,9 @@
-"""Sons des téléskis (29/11/2026), synthétisés — régénérables :
-    python3 tools_sons_perche.py
-      → godot_project/sounds/remontees/skis_teleski.wav
-    (perche_retour.wav n'est plus synthétisé : c'est l'enregistrement réel d'un retour de perche en gare aval,
-    extrait d'une des deux vidéos fournies avec l'accord de leur auteur, débruité ; la synthèse ci-dessous, en sinus
-    amortis, sonnait « xylophone » — retour d'essai PWA du 29/11/2026.)
+"""Sons des téléskis (29/11/2026) — HISTORIQUE, plus utilisé.
+
+skis_teleski.wav et perche_retour.wav sont maintenant les enregistrements réels, extraits des deux vidéos fournies
+avec l'accord de leur auteur (glisse : 6 s en boucle raccordée, coupé sous 150 Hz ; retour de perche : 0,85 s,
+débruité). La synthèse ci-dessous sonnait « xylophone » pour la perche (retour d'essai PWA du 29/11/2026) ;
+elle est gardée pour mémoire et n'écrit plus rien.
 
 Retour d'essai PC du 29/11/2026 : « le bruit des skis sur un TKD et un TKE », « le bruit d'une perche qui rentre en
 gare du bas, à chaque retour de perche ». Calés sur deux vidéos désignées par l'utilisateur (analyse du signal, pas
@@ -97,4 +97,5 @@ def perche_retour():
 
 
 if __name__ == "__main__":
-    ecrire("skis_teleski", skis_teleski(), -6.0)
+    # Les deux sons sont désormais des enregistrements réels (voir plus haut) : ne rien écraser.
+    print("skis_teleski.wav et perche_retour.wav sont des enregistrements : rien à générer.")

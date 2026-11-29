@@ -3,8 +3,8 @@
 class_name MeteoNeige
 extends CPUParticles3D
 
-const N_MAX: int = 2600
-const N_MAX_WEB: int = 900
+const N_MAX: int = 5200                 # (durée de vie doublée : même densité qu'avant)
+const N_MAX_WEB: int = 1800
 var main: Node = null
 var _t: float = 0.0
 
@@ -13,11 +13,14 @@ func _ready() -> void:
 	name = "MeteoNeige"
 	emitting = false
 	amount = N_MAX_WEB if OS.has_feature("web") else N_MAX
-	lifetime = 6.0
-	preprocess = 4.0
+	# (retour d'essai du 29/11/2026 : « la neige ne tombe pas longtemps » — nés 10 m au-dessus de la caméra, ils
+	# mouraient au bout de 6 s, à hauteur des yeux : ils naissent maintenant dans une couche de 8 à 14 m au-dessus et
+	# vivent 14 s, assez pour tomber jusqu'à ~10 m sous la caméra)
+	lifetime = 14.0
+	preprocess = 10.0
 	local_coords = false
 	emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	emission_box_extents = Vector3(18.0, 1.0, 18.0)
+	emission_box_extents = Vector3(22.0, 3.0, 22.0)
 	direction = Vector3.DOWN
 	spread = 12.0
 	initial_velocity_min = 0.8
@@ -56,7 +59,7 @@ func _process(delta: float) -> void:
 	var voulu: int = maxi(100, int(round(n_max * (0.15 + 0.85 * k) / 100.0)) * 100)
 	if absi(voulu - amount) >= 100:
 		amount = voulu
-	global_position = cam.global_position + Vector3(0, 10.0, 0)
+	global_position = cam.global_position + Vector3(0, 11.0, 0)
 	_t -= delta
 	if _t <= 0.0:
 		_t = 0.25

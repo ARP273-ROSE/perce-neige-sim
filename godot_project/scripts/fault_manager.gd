@@ -236,8 +236,9 @@ func _ready() -> void:
 
 
 func _detect_lang() -> void:
-	var loc: String = OS.get_locale().to_lower()
-	lang = "fr" if loc.begins_with("fr") else "en"
+	# (affichage toujours en français, comme le reste de l'interface : retour d'essai PWA du 29/11/2026, « l'anglais et le
+	# français sont mélangés » sur un appareil réglé en anglais)
+	lang = "fr"
 
 
 func set_physics(p: TrainPhysics) -> void:

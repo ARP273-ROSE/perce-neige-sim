@@ -51,8 +51,10 @@ var _doors_quip_t: float = -100.0
 
 
 func _ready() -> void:
-	var loc: String = OS.get_locale().to_lower()
-	lang = "fr" if loc.begins_with("fr") else "en"
+	# (toujours en français, comme le reste de l'interface : sur un appareil réglé en anglais, piques et défis passaient
+	# en anglais au milieu des boutons français — retour d'essai PWA du 29/11/2026, « l'anglais et le français sont
+	# mélangés »)
+	lang = "fr"
 	best = _load_best()
 	set_process(true)
 
