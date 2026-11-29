@@ -22,7 +22,12 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 - **Bandeau heure et météo** : il descend sous les boutons et panneaux qu'il chevaucherait (PWA tactile).
 - **Langue** : piques, défis et pannes toujours en français, comme le reste de l'interface (ils suivaient la langue
   de l'appareil et se mélangeaient aux boutons français). Les annonces sonores gardent la langue de l'appareil.
-- **Tunnel de la piste** : les tranchées d'accès vont jusqu'à ce que le terrain retombe au niveau du sol du tube.
+- **Tunnel de la piste, sortie est** (retour d'essai PWA : « côté est je tombe ») : la grille de la pièce de terrain
+  (2 m) montait de la tranchée au toit de l'arête en un seul pas, juste devant la bouche — un pan raide sous lequel on
+  sortait « sous terre », et un ressaut de 2 m au seuil ; et la tranchée, arrêtée à 10 m, finissait contre une bosse de
+  4 m (relief à 25 m). Les tranchées commencent 3 m sous chaque tête et vont jusqu'à ce que le terrain retombe au niveau
+  du sol du tube (84 m à l'est) : sonde sans module C++ au cran 6, skieur à moins de 0,15 m du sol de bout en bout ;
+  bancs du tunnel, des charges, des garde-fous et du sol sans trou au vert.
 
 ## 1.84.1 — 29 novembre 2026
 

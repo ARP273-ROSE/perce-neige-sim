@@ -87,13 +87,21 @@ func amenagement_relief(rel: ReliefBuilder) -> Dictionary:
 	var rabots: Array = []
 	# (jusqu'à ce que le terrain retombe au niveau du sol du tube, 40 m au plus : la tranchée est, arrêtée à 10 m de
 	# la bouche, finissait contre un talus de 4,7 m — retour d'essai PWA du 29/11/2026, « à la sortie du tunnel »)
+	# (terrain lu aussi à 25 m quand le relief est maillé à 50 m : c'est lui que la pièce dessine)
+	var dessus_max := func(u: float) -> float:
+		var p: Vector3 = a + t * u
+		return maxf(relief.hauteur(p.x, p.z), relief.hauteur_sol_fenetre(p.x, p.z))
 	var u_ouest: float = -10.0
-	while u_ouest > -40.0 and _dessus(u_ouest) > _axe(u_ouest).y + 0.3:
+	while u_ouest > -40.0 and float(dessus_max.call(u_ouest)) > _axe(u_ouest).y + 0.3:
 		u_ouest -= 1.0
 	var u_est: float = longueur + 10.0
-	while u_est < longueur + 40.0 and _dessus(u_est) > _axe(u_est).y + 0.3:
+	while u_est < longueur + 40.0 and float(dessus_max.call(u_est)) > _axe(u_est).y + 0.3:
 		u_est += 1.0
-	for bout in [[u_ouest, u_a], [u_b, u_est]]:
+	print("[TunnelPiste] tranchées de %.0f à %.0f m" % [u_ouest, u_est])
+	# (3 m dans chaque tête, sous le relief déjà retiré au-dessus du tube : la grille de la pièce, à 2 m, montait sinon
+	# de la tranchée au toit de l'arête en un pas — un pan raide juste devant la bouche est, sous lequel on sortait
+	# « sous terre », et un ressaut de 2 m au seuil ; retour d'essai PWA du 29/11/2026, « côté est je tombe »)
+	for bout in [[u_ouest, u_a + 3.0], [u_b - 3.0, u_est]]:
 		var u0: float = bout[0]
 		while u0 < float(bout[1]) - 0.05:
 			var u1: float = minf(u0 + 1.0, bout[1])
