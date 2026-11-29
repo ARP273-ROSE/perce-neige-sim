@@ -75,6 +75,9 @@ Retours d'essai sur le PC (29/11/2026, après la 1.83.0) :
 - **Arrivées des TKD sans angle fantôme** (photos et schéma Poma de la poulie flottante) : le câble garde dans la
   gare la pente qu'il a en y arrivant (moyenne des deux brins), la roue d'arrivée est inclinée dans ce plan, mât,
   jambe, contrepoids, anneau de guidage et collisions suivent sa hauteur.
+- **TKD 3000, gare de départ dans l'axe de la montée** : la gare (nœud, boucle du câble, glissière du magasin,
+  collisions, point de départ) tourne autour de son nez dans l'axe de la première portée (12°) : les brins en sortent
+  sans angle.
 - Vitesses des TKD : celles des fiches (Palet et Chardonnet 4 m/s, Pays Désert 3,5, Combe Folle 2,8).
 
 ## 1.83.0 — 28 novembre 2026

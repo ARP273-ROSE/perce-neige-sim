@@ -34,9 +34,17 @@ func _init(l: LigneRemontee) -> void:
 	lg = l
 
 
-## Sol réel sous (x, z) du repère de la ligne, dans le repère de la gare g.
+## Sol sous (x, z) du repère de la GARE (gare aval d'un TKD coudé : tournée de LigneRemontee.rot_aval autour du nez).
+func _sol_g(x: float, z: float) -> float:
+	if lg.rot_aval != 0.0 and z > -lg.longueur_h() * 0.5:
+		var q: Vector3 = lg.vers_ligne_aval(Vector3(x, 0, z))
+		return lg._sol(q.x, q.z)
+	return lg._sol(x, z)
+
+
+## Sol réel sous (x, z) du repère de la gare g, dans ce repère.
 func _gy(g: Node3D, x: float, z: float) -> float:
-	return lg._sol(x, z) - g.position.y
+	return _sol_g(x, z) - g.position.y
 
 
 func construire(g: Node3D, aval: bool, znez: float, zc: float) -> void:
@@ -282,7 +290,7 @@ func _collisions_escalier(y0: float, zc: float) -> Array:
 	var z0: float = Z_ESCALIER
 	var z1: float = _z_fin_passerelle(zc)
 	var ya: float = y0 + _y_passerelle(z0)
-	var ysol: float = lg._sol(cx, z0 - 2.5)
+	var ysol: float = _sol_g(cx, z0 - 2.5)
 	var hesc: float = ya - ysol
 	# (micro-marches de 5 cm : une rampe à 45° pour le pas du joueur, qui avance de RAYON + 6 cm à 40 cm au plus
 	# au-dessus de ses pieds — les vraies marches de 22 cm sur 22 le bloquaient sur la suivante)
@@ -294,7 +302,7 @@ func _collisions_escalier(y0: float, zc: float) -> Array:
 	for k in range(1, nm):
 		var yk: float = ya - dh * k
 		var zk: float = z0 - t * k
-		var yb: float = minf(lg._sol(cx, zk), yk - 0.05)
+		var yb: float = minf(_sol_g(cx, zk), yk - 0.05)
 		r.append([Vector3(0.68, yk - yb, t + 0.005), Vector3(cx, (yk + yb) * 0.5, zk)])
 	# palier du haut de l'escalier, puis le caillebotis
 	var n_p: int = maxi(int(ceil((z1 - z0) / 0.4)), 1)
@@ -711,7 +719,7 @@ func _tension_ou_motrice(g: Node3D, aval: bool, zc: float) -> void:
 ## Départ : tapis au point de départ, couloir d'attente entre deux filets
 ## bleus derrière lui, panneau, cabane du perchman à côté.
 func _depart(g: Node3D, znez: float, zc: float) -> void:
-	var q: Vector3 = lg.point_depart_teleski()
+	var q: Vector3 = lg.vers_gare_aval(lg.point_depart_teleski())
 	var xb: float = q.x
 	var sx: float = signf(xb)
 	var y: float = _gy(g, xb, q.z)
@@ -822,31 +830,35 @@ func collisions(aval: bool) -> Array:
 	if tkd() and aval:
 		var cx: float = lg.x_poulie(true)                     # poteaux des deux portiques, pied de l'escalier
 		for zp in Z_PORTIQUES:
-			var ys3: float = lg._sol(cx, zp)
+			var ys3: float = _sol_g(cx, zp)
 			r.append([Vector3(L_PASSERELLE + 0.2, H - ys3 + y0, 0.3), Vector3(cx, (ys3 + y0 + H) * 0.5, zp)])
 		r.append_array(_collisions_escalier(y0, zc))
 	elif lg.famille != "perche_debrayable" and montaval():
 		var pts3: Array = [Vector2(-(R + 0.9), zc + 1.2), Vector2(R + 0.9, zc + 1.2), Vector2(0.0, zc - 1.4)] if aval \
 			else [Vector2(0.0, zc - Z_COLONNES_ARRIVEE), Vector2(0.0, zc + Z_COLONNES_ARRIVEE)]
 		for p3 in pts3:
-			var ys4: float = lg._sol(p3.x, p3.y)
+			var ys4: float = _sol_g(p3.x, p3.y)
 			r.append([Vector3(0.75, 2.4, 0.75), Vector3(p3.x, ys4 + 1.2, p3.y)])
 	elif lg.famille == "perche_debrayable":
-		var ys: float = lg._sol(0.0, zc)
+		var ys: float = _sol_g(0.0, zc)
 		var lt: float = 0.84                            # mât de l'arrivée (le départ : poteaux de la charpente, plus haut)
 		var Ha: float = H + lg.dz_arrivee_tkd()
 		r.append([Vector3(lt, Ha - ys + y0, lt), Vector3(0, (ys + y0 + Ha) * 0.5, zc)])
 	else:
 		for sx in [-1.0, 1.0]:
-			var ys2: float = lg._sol(sx * (R + 0.9), zc)
+			var ys2: float = _sol_g(sx * (R + 0.9), zc)
 			r.append([Vector3(0.62, 2.4, 0.62), Vector3(sx * (R + 0.9), ys2 + 1.2, zc)])
 	var c: Vector3
 	var xb: float = lg._x_brin(true)
 	if aval:
-		var q: Vector3 = lg.point_depart_teleski()
+		var q: Vector3 = lg.vers_gare_aval(lg.point_depart_teleski())
 		c = Vector3(q.x + signf(q.x) * x_cabane(), 0, q.z + 2.5)
 	else:
 		c = Vector3(-signf(xb) * (lg.voie * 0.5 + 3.0), 0, zc + 3.0)
-	var yc: float = lg._sol(c.x, c.z)
+	var yc: float = _sol_g(c.x, c.z)
 	r.append([Vector3(2.0, 2.6, 2.4), Vector3(c.x, yc + 1.3, c.z)])
+	# (gare aval tournée : boîtes posées dans le repère de la ligne)
+	if aval and lg.rot_aval != 0.0:
+		for e in r:
+			e[1] = lg.vers_ligne_aval(e[1])
 	return r

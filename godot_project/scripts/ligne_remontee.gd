@@ -2730,6 +2730,7 @@ const L_EVASE: float = 6.0
 ## `pauses` : une pause tous les 64 points de la ligne (premier tracé, avant le précalcul des hauteurs du câble :
 ## 20 ms d'un bloc à l'Olympique, relevé du 10/11/2026).
 func _construire_boucle(pauses: bool = false) -> void:
+	_calculer_rot_aval()
 	_preparer_raccords()
 	if pauses:
 		await _pause("boucle : raccords")
@@ -2760,19 +2761,19 @@ func _construire_boucle(pauses: bool = false) -> void:
 		_ajouter(Vector3(xr, y_cable(0.0, false), 0.0))
 		for k in range(0, 7):
 			var a1: float = lerpf(a_in, th, float(k) / 6.0)
-			_ajouter(Vector3(xr, pc.y - cos(a1) * Rp, pc.z + sin(a1) * Rp))
+			_ajouter(vers_ligne_aval(Vector3(xr, pc.y - cos(a1) * Rp, pc.z + sin(a1) * Rp)))
 		# montée vers la roue, puis demi-tour dans le plan incliné (l'arrière plus haut)
-		_ajouter(Vector3(xr, yr, l_gare))
+		_ajouter(vers_ligne_aval(Vector3(xr, yr, l_gare)))
 		for k in range(1, 24):
 			var a0: float = PI * float(k) / 24.0
 			var r: float = sin(a0) * Rp
-			_ajouter(Vector3(cx - cos(a0) * Rp * sm, yr + r * sin(th), l_gare + r * cos(th)))
-		_ajouter(Vector3(xm, yr, l_gare))
+			_ajouter(vers_ligne_aval(Vector3(cx - cos(a0) * Rp * sm, yr + r * sin(th), l_gare + r * cos(th))))
+		_ajouter(vers_ligne_aval(Vector3(xm, yr, l_gare)))
 		# brin montée : droit, le long du magasin, jusqu'au nez
 		var nb: int = 14
 		for k in range(1, nb + 1):
 			var z: float = l_gare * (1.0 - float(k) / nb)
-			_ajouter(Vector3(xm, ya + PENTE_TKD * z, z))
+			_ajouter(vers_ligne_aval(Vector3(xm, ya + PENTE_TKD * z, z)))
 		_zones.append([s0, _longueur(), "gare_aval"])
 	else:
 		_boucle_gare_aval(xm, xd, ya, R)
@@ -2953,6 +2954,33 @@ const PENTE_TKD: float = 0.25
 
 
 ## Dénivelé de la roue motrice d'un TKD au-dessus du câble au nez de la gare.
+## Gare de départ d'un TKD coudé tournée dans l'axe de sa première portée (TKD du 3000, retour d'essai PC du
+## 29/11/2026 : « faut que tu mettes la gare de départ dans l'axe de la ligne de montée ») : le premier pylône est
+## décalé de x1 à d1, la gare tourne de rot_aval autour de son nez (origine du repère) — sa boucle (sauf le point
+## d'entrée du retour, qui reste celui de la ligne), son nœud, ses collisions, la glissière du magasin.
+var rot_aval: float = 0.0
+
+
+func _calculer_rot_aval() -> void:
+	rot_aval = 0.0
+	if famille != "perche_debrayable" or pylones.is_empty() or not (pylones[0] as Dictionary).has("x"):
+		return
+	var d1: float = float(pylones[0]["d"])
+	var x1: float = decalage_montee(d1)
+	if absf(x1) < 2.0 or d1 < 10.0:
+		return
+	rot_aval = -atan2(x1, d1)
+
+
+## Point (ou vecteur) du repère de la gare aval vers celui de la ligne, et l'inverse.
+func vers_ligne_aval(p: Vector3) -> Vector3:
+	return p if rot_aval == 0.0 else Basis(Vector3.UP, rot_aval) * p
+
+
+func vers_gare_aval(p: Vector3) -> Vector3:
+	return p if rot_aval == 0.0 else Basis(Vector3.UP, -rot_aval) * p
+
+
 ## Arrivée d'un TKD (retour d'essai PC du 29/11/2026 : « les arrivées des TKD, refais-les d'après des photos, et ne mets
 ## pas d'angle fantôme du câble ») : sur les photos et le schéma Poma (poulie flottante, remontees-mecaniques.net), la
 ## roue d'arrivée est inclinée dans le plan des deux brins qui arrivent. Pente (m/m, > 0 : le câble monte vers l'amont)
@@ -3198,6 +3226,8 @@ func _gare(aval: bool) -> void:
 	var zc: float = l_gare if aval else -L - l_gare     # axe de la poulie
 	var znez: float = 0.0 if aval else -L
 	g.position = Vector3(0, y0, 0)
+	if aval and rot_aval != 0.0:
+		g.rotation.y = rot_aval
 	_enfant(g)
 	var dz: float = zc - znez
 	var zm: float = (zc + znez) * 0.5 + signf(dz) * 4.0
@@ -4684,7 +4714,7 @@ func s_lancement() -> float:
 func point_depart_teleski() -> Vector3:
 	var sl: float = s_lancement()
 	var p: Vector3 = _point_cable(sl)[0]
-	p.z += 0.6
+	p += vers_ligne_aval(Vector3(0, 0, 0.6))
 	p.y = _sol(p.x, p.z) + 0.02
 	return p
 
@@ -8445,7 +8475,7 @@ func _placer(i: int) -> void:
 		bv = b * Basis.from_scale(Vector3(-1, 1, 1))
 	var au_rail: bool = not _au_magasin.is_empty() and _au_magasin[i] >= 0.0
 	if au_rail:
-		pt[0] = TeleskiGare.new(self).rail_local(s) + Vector3(0, 0.10, 0)
+		pt[0] = vers_ligne_aval(TeleskiGare.new(self).rail_local(s)) + Vector3(0, 0.10, 0)
 	v.transform = Transform3D(bv, pt[0])
 	if famille == "perche_debrayable":
 		v.ecarter_tkd(ecart_guides_tkd(-(pt[0] as Vector3).z, signf((pt[0] as Vector3).x) == signf(_x_brin(true))) \
