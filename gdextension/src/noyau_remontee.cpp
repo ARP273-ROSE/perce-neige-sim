@@ -228,8 +228,12 @@ void NoyauRemontee::set_boucle(const PackedVector3Array &p_boucle, const PackedF
 	boucle = p_boucle;
 	cumul = p_cumul;
 	longueur = p_longueur;
-	sommets[0].clear();
-	sommets[1].clear();
+	for (int b = 0; b < 2; b++) {
+		sommets[b].clear();
+		sommets_y[b].clear();
+		sommets_pente[b].clear();
+		sommets_demi[b].clear();
+	}
 }
 
 // (le nuanceur ne déplace que les sommets du tube, tous les 3 m en ligne, et la carte graphique trace un segment droit
@@ -238,24 +242,55 @@ void NoyauRemontee::set_boucle(const PackedVector3Array &p_boucle, const PackedF
 // 19/11/2026. Même calcul que LigneRemontee._fleche_affichee.)
 double NoyauRemontee::fleche_affichee(double d, bool montee, double onde_amp, double onde_t, double a_montee) {
 	if (sommets[0].empty() && sommets[1].empty()) {
+		std::vector<Vector3> l[2];
 		for (int64_t k = 0; k < boucle.size(); k++) {
 			const Vector3 q = boucle[k];
 			if (std::abs(q.x) > 0.01) {
-				sommets[signe(q.x) == signe_montee ? 0 : 1].push_back(-q.z);
+				l[signe(q.x) == signe_montee ? 0 : 1].push_back(q);
 			}
 		}
-		std::sort(sommets[0].begin(), sommets[0].end());
-		std::sort(sommets[1].begin(), sommets[1].end());
+		for (int b = 0; b < 2; b++) {
+			std::sort(l[b].begin(), l[b].end(), [](const Vector3 &u, const Vector3 &v) { return -u.z < -v.z; });
+			const size_t n = l[b].size();
+			for (size_t i = 0; i < n; i++) {
+				const Vector3 q = l[b][i];
+				const size_t ip = i > 0 ? i - 1 : 0;
+				const size_t isu = i + 1 < n ? i + 1 : n - 1;
+				const double dz = -(double)l[b][isu].z + (double)l[b][ip].z;
+				double hh = 0.0, pp = 0.0;
+				if (ip != i && isu != i && std::abs(dz) >= 0.05 && std::abs((double)l[b][isu].x - (double)l[b][ip].x) <= 0.2 * std::abs(dz)) {
+					hh = 0.5 * std::min(std::abs((double)q.z - (double)l[b][ip].z), std::abs((double)l[b][isu].z - (double)q.z));
+					pp = ((double)l[b][isu].y - (double)l[b][ip].y) / dz;
+				}
+				sommets[b].push_back(-(double)q.z);
+				sommets_y[b].push_back((double)q.y);
+				sommets_pente[b].push_back(pp);
+				sommets_demi[b].push_back(hh);
+			}
+		}
 	}
-	const std::vector<double> &t = sommets[montee ? 0 : 1];
+	const int b = montee ? 0 : 1;
+	const std::vector<double> &t = sommets[b];
 	const auto it = std::lower_bound(t.begin(), t.end(), d);
 	const size_t j = (size_t)(it - t.begin());
 	if (j == 0 || j >= t.size() || t[j] - t[j - 1] < 1e-4) {
 		return fleche(d, montee, onde_amp, onde_t, a_montee);
 	}
+	// sommet accroché sous la charge (le plus proche, à moins d'un demi-pas) : y dessiné = y_sommet + pente × (d − d_sommet)
+	// − flèche(d) ; la pince part de point(s), interpolé linéairement entre les sommets de la boucle. Même calcul que
+	// LigneRemontee._fleche_affichee (retour d'essai PC du 29/11/2026 : « les pinces montent et descendent à 1 Hz sur le
+	// câble » — le module gardait la règle du 19/11, segment entre sommets FIXES, quand le nuanceur les fait glisser)
+	const size_t jp = std::abs(t[j] - d) < std::abs(d - t[j - 1]) ? j : j - 1;
+	const double hj = sommets_demi[b][jp];
+	const double u = (d - t[j - 1]) / (t[j] - t[j - 1]);
+	if (hj > 0.0 && std::abs(t[jp] - d) < hj) {
+		const double yd = sommets_y[b][jp] + sommets_pente[b][jp] * (d - t[jp]) - fleche(d, montee, onde_amp, onde_t, a_montee);
+		const double ys = sommets_y[b][j - 1] + (sommets_y[b][j] - sommets_y[b][j - 1]) * u;
+		return ys - yd;
+	}
 	const double f0 = fleche(t[j - 1], montee, onde_amp, onde_t, a_montee);
 	const double f1 = fleche(t[j], montee, onde_amp, onde_t, a_montee);
-	return f0 + (f1 - f0) * (d - t[j - 1]) / (t[j] - t[j - 1]);
+	return f0 + (f1 - f0) * u;
 }
 
 void NoyauRemontee::set_zones(const PackedFloat32Array &debut, const PackedFloat32Array &fin, const PackedInt32Array &code,

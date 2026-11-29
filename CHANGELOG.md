@@ -7,6 +7,11 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
 ## Prochaine version
 
+- **Pinces qui montent et descendent sur le câble, PC** (« à 1 Hz ») : le module C++ posait encore les pinces sur
+  le segment entre sommets FIXES du câble dessiné (règle du 19/11), alors que le nuanceur fait glisser depuis le 24/11
+  le sommet le plus proche sous chaque charge — la PWA (GDScript) avait la bonne règle depuis le 27/11, pas le PC.
+  Même calcul dans les deux (NoyauRemontee.fleche_affichee) ; sonde au Grattalu : écart pince / câble dessiné de
+  2,8 cm en dents de scie avant, 0 après.
 - **Retour de perche en gare aval des TKD** (retour d'essai PWA : « on dirait un xylophone ») : le claquement
   synthétisé est remplacé par l'enregistrement réel, extrait d'une des vidéos fournies, débruité (0,85 s).
 - **Glisse des skis sous une perche** : l'enregistrement réel aussi (6 s en boucle raccordée, coupé sous 150 Hz).

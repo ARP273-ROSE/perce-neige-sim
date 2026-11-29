@@ -124,6 +124,9 @@ class NoyauRemontee : public RefCounted {
 	// flèche du câble TEL QU'IL EST DESSINÉ : interpolée entre les sommets du tube (abscisses relevées sur la boucle)
 	double fleche_affichee(double d, bool montee, double onde_amp, double onde_t, double a_montee);
 	std::vector<double> sommets[2];       // abscisses d des sommets du câble, brin montant / descendant, croissantes
+	// (même ordre) hauteur y du sommet, pente locale et demi-pas : le nuanceur fait glisser le sommet le plus proche
+	// d'une charge jusque sous elle (accrocher, depuis le 24/11/2026)
+	std::vector<double> sommets_y[2], sommets_pente[2], sommets_demi[2];
 
 protected:
 	static void _bind_methods();
