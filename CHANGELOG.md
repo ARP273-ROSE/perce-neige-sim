@@ -20,11 +20,11 @@ Retours d'essai sur le PC (29/11/2026, après la 1.83.0) :
   lieu de 55°, collisions des marches, du palier, de la passerelle et des garde-corps ; la perche ne se « prend »
   plus depuis l'escalier) — banc `bench_escalier_tkd_3d`.
 - **Perches des TKD** : magasin plein au départ et, en plus, les perches de la ligne au débit nominal (Palet 48,
-  Chardonnet 38, Combe Folle 24 par brin) ; une perche qui revient sur une glissière pleine refait un tour, vide.
+  Chardonnet 38, Combe Folle 24 par brin) ; au retour, la file se serre sur la glissière.
 - **Pylônes** : TKD, fût au milieu des deux brins ; télésièges et télécabines, plus de second étage de passerelles
   pendu sous la tête, trains de compression accrochés au bout de la traverse comme les porteurs (plus suspendus au
   portique) ; 3S, une joue sous chaque porteur, les galets du tracteur tournent entre les deux (comme au TPH).
-- **Croisement Paquis / Tovière** : pylône à deux étages, comme Pyramides / Vallon ; à un croisement, l'échelle
+- **Croisement Paquis / Tovière** : pylône à deux étages, comme Pyramides / Vallon (voir plus bas) ; à un croisement, l'échelle
   prise est celle qui monte le plus haut.
 - **Doubles sols des traces de TKD sur PC** (relief fin à 5 m) : la grille fine, dessinée comme une pièce, n'était
   pas percée sous les traces damées ; elle l'est (`perce_tkd`).
@@ -43,6 +43,22 @@ Retours d'essai sur le PC (29/11/2026, après la 1.83.0) :
   caoutchouc noir à pastilles, collisions.
 - **TKD 3000** : plus de petits galets de virage de TKE au dernier pylône (la grande poulie dans le plan du câble
   prend le virage).
+- **Perche des TKD redessinée** d'après la documentation Poma (remontees-mecaniques.net, vue éclatée de l'attache,
+  coupe de la perche, photos) : douille courte sur le câble, support plus long avec son téton, levier plat à lumière,
+  trois anneaux ; ressort freiné ; le FÛT, gros tube, est en BAS et la tige fine sort par son HAUT ; crosse en S
+  avant la sellette noire, horizontale.
+- **TKD 3000** : l'arrivée, posée sur l'arête que traverse le tunnel de la piste (16 m au-dessus de sa bouche : on
+  basculait sur l'autre versant), est déplacée devant la bouche ouest, côté montée, sur le côté pour ne pas la
+  boucher ; ligne de 308 m, deux pylônes (les deux du haut tombaient au-delà de la gare). Bancs du tunnel, de la charge
+  et des garde-fous au vert.
+- **Doubles sols à pied** (maille à 50 m avec le module C++) : le bord des pièces de collision (gares, traces des TKD)
+  était triangulé à 50 m là où le sol du ski est à 25 m (sous les lignes, autour des gares) — jusqu'à 2,6 m d'écart
+  sous un TKE et 3,7 m sur une trace de TKD ; recalculé sur le sol du ski (sonde : < 0,3 m presque partout).
+- **Croisement Paquis / Tovière** : Tovière passe au-dessus (dans l'autre sens, les pylônes voisins cassaient le
+  câble à l'envers, bench_profil_lignes).
+- **À pied** : accélération ramenée de 7 à 2,5 m/s² (16 km/h en 1,8 s), freinage à 4 m/s², direction qui suit vite
+  la commande ; l'allure est gardée en montant une marche.
+- **Magasin des TKD** : la file se serre sur la glissière quand il y a plus de perches que de places.
 - Vitesses des TKD : celles des fiches (Palet et Chardonnet 4 m/s, Pays Désert 3,5, Combe Folle 2,8).
 
 ## 1.83.0 — 28 novembre 2026

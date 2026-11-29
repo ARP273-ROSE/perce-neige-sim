@@ -671,7 +671,7 @@ func places_vehicule() -> int:
 func passagers(i: int, montee: bool) -> int:
 	# (TKD : une perche ne part du magasin que pour un skieur — l'affluence règle la cadence des lancers)
 	if famille == "perche_debrayable":
-		return 1 if montee and not _tour_a_vide.has(i) else 0
+		return 1 if montee else 0
 	var e: Array = _pax_veh.get(i, [])
 	if e.is_empty() or bool(e[0]) != montee:
 		var tour: int = (int(e[1]) + 1) if not e.is_empty() else int(OccupationRemontees.heure() * 6.0)
@@ -4690,9 +4690,13 @@ func _maj_magasin(delta: float) -> void:
 			file.append(i)
 	file.sort_custom(func(a: int, b: int) -> bool: return _au_magasin[a] > _au_magasin[b])
 	var sl: float = s_lancement()
+	# (plus de perches que de places au pas nominal : la file se serre sur la glissière, douille contre douille)
+	var serre: float = 1.0
+	if file.size() > capacite_magasin():
+		serre = (sl - s_debrayage() - TeleskiGare.ECART_PREMIERE) / maxf(float(file.size() - 1) * TeleskiGare.PAS_MAGASIN, 0.01)
 	for k in range(file.size()):
 		var i: int = file[k]
-		var cible: float = maxf(sl - TeleskiGare.recul_magasin(k), s_debrayage())
+		var cible: float = maxf(sl - (TeleskiGare.recul_magasin(k) if k == 0 else TeleskiGare.ECART_PREMIERE + (k - 1) * TeleskiGare.PAS_MAGASIN * serre), s_debrayage())
 		var s2: float = move_toward(_au_magasin[i], cible, 1.2 * delta)
 		_au_magasin[i] = s2
 		_vehicules[i][1] = s2
@@ -4717,7 +4721,6 @@ func capacite_magasin() -> int:
 
 
 var retours_magasin: int = 0      # perches débrayées sur la glissière depuis la construction (son : SonsRemontees)
-var _tour_a_vide: Dictionary = {}   # TKD : perches restées embrayées faute de place au magasin (montent vides)
 
 
 func _nb_au_magasin() -> int:
@@ -4730,17 +4733,23 @@ func _nb_au_magasin() -> int:
 
 ## Retour d'essai PC (29/11/2026, « augmente le nombre de perches dispos ») : le magasin est plein au départ, et la
 ## ligne a EN PLUS ses perches, au débit nominal (débit × durée du trajet par brin : Palet 48, Chardonnet 38,
-## Combe Folle 24). Une perche qui revient quand la glissière est pleine reste embrayée et refait un tour.
+## Combe Folle 24). Au retour, la file du magasin se serre sur la glissière (_maj_magasin).
 func _peupler_magasin() -> void:
 	var sl: float = s_lancement()
 	var cap: int = capacite_magasin()
 	var t_trajet: float = longueur_h() / maxf(vitesse, 0.5)
 	var n_desc: int = clampi(int(round(debit / 3600.0 * t_trajet)), int(longueur_h() / (espacement * 3.0)), 80)
 	# (et autant sur la montée, chacune avec son skieur, selon l'affluence du moment)
+	# (nombre TOTAL fixe, cap + 2 n_desc : seule la part montée / magasin suit l'affluence — en réseau, chaque joueur
+	# construit la ligne avec l'affluence de son instant et les véhicules doivent avoir les mêmes indices, bench_reseau)
 	var n_mont: int = int(round(float(n_desc) * clampf(OccupationRemontees.taux(self, true) / 0.6, 0.0, 1.0))) \
 		if famille == "perche_debrayable" else 0
-	for k in range(cap):
-		await _ajouter_vehicule(sl - TeleskiGare.recul_magasin(k), true)
+	var n_mag: int = cap + n_desc - n_mont
+	var serre: float = 1.0
+	if n_mag > cap:
+		serre = (sl - s_debrayage() - TeleskiGare.ECART_PREMIERE) / maxf(float(n_mag - 1) * TeleskiGare.PAS_MAGASIN, 0.01)
+	for k in range(n_mag):
+		await _ajouter_vehicule(sl - (TeleskiGare.recul_magasin(k) if k == 0 else TeleskiGare.ECART_PREMIERE + (k - 1) * TeleskiGare.PAS_MAGASIN * serre), true)
 		await _pause("magasin")
 	var s_m0: float = sl + 8.0
 	var s_m1: float = float(_zones[1][0]) - 5.0
@@ -7323,13 +7332,10 @@ func _etape_gdscript(delta: float) -> void:
 		# sur la glissière du magasin
 		var s_deb: float = s_debrayage()
 		if tkd and fposmod(s_deb - s, longueur_boucle) <= ds:
-			if _nb_au_magasin() < capacite_magasin():
-				_au_magasin[i] = s_deb
-				_vehicules[i][1] = s_deb
-				_tour_a_vide.erase(i)
-				retours_magasin += 1
-				continue
-			_tour_a_vide[i] = true          # glissière pleine : elle refait un tour, sans skieur
+			_au_magasin[i] = s_deb
+			_vehicules[i][1] = s_deb
+			retours_magasin += 1
+			continue
 		_vehicules[i][1] = fposmod(s + ds, longueur_boucle)
 	if tkd:
 		_maj_magasin(delta)

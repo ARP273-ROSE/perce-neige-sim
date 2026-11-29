@@ -269,7 +269,9 @@ func _tick() -> void:
 				_yaw_aval = sk.cam_yaw
 			sk.touches_ext = 1
 			sk.cam_yaw = _yaw_aval
-			if _t > 12.0:
+			# (14 s : depuis le 29/11/2026, un piéton accélère à 2,5 m/s² — SkieurJoueur.ACCEL —, 12 s ne suffisaient plus
+			# qu'à 20 cm près)
+			if _t > 14.0:
 				sk.touches_ext = 0
 				var loc4: Vector3 = _lg.global_transform.affine_inverse() * sk.global_position
 				var h4: float = (_lg.global_transform.affine_inverse() * sk.global_position).y - _lg.sol_batiment()

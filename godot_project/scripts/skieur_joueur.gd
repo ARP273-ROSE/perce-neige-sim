@@ -33,7 +33,11 @@ const GRIMPE_MAX: float = 1.25          # à pied hors des gares (`grimpe`) : on
                                         # deux rails »)
 const V_MARCHE: float = 1.45
 const V_COURSE: float = 16.0 / 3.6     # 16 km/h (demande d'utilisateur du 24/11/2026 ; 3,3 m/s avant)
-const ACCEL: float = 7.0
+## Accélération à pied (retour d'essai PC du 29/11/2026 : « l'accélération à pied est toujours beaucoup trop forte » ;
+## 7 m/s² avant : 16 km/h en 0,6 s) : un piéton en chaussures de ski démarre à ~2,5 m/s² (1,45 m/s en 0,6 s, 16 km/h
+## en 1,8 s) et s'arrête plus vite qu'il ne démarre.
+const ACCEL: float = 2.5
+const DECEL: float = 4.0
 const G: float = 9.81
 const Y_YEUX: float = 1.62
 const DIST_MIN: float = 1.2
@@ -1152,7 +1156,19 @@ func _marcher_pas(delta: float, dir: Vector3, vite: bool) -> void:
 		return
 	var v_cible: Vector3 = dir * ((V_COURSE if sol_terrain and support == null and not approche_bati else V_COURSE_BATI)
 		if vite else V_MARCHE)
-	var vh: Vector3 = Vector3(velocity.x, 0.0, velocity.z).move_toward(v_cible, ACCEL * delta)
+	var vh0: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
+	# la vitesse (norme) monte à ACCEL et descend à DECEL ; la direction suit la commande vite (un piéton tourne sur
+	# place, il ne dérape pas) ; demi-tour : il freine d'abord
+	var s0: float = vh0.length()
+	var s1: float = v_cible.length()
+	var vh: Vector3
+	if s0 < 0.05 or s1 < 0.05:
+		vh = vh0.move_toward(v_cible, (ACCEL if s1 > s0 else DECEL) * delta)
+	elif vh0.dot(v_cible) < -0.3 * s0 * s1:
+		vh = vh0.move_toward(Vector3.ZERO, DECEL * delta)
+	else:
+		var u: Vector3 = (vh0 / s0).slerp(v_cible / s1, minf(1.0, 10.0 * delta))
+		vh = u * move_toward(s0, s1, (ACCEL if s1 > s0 else DECEL) * delta)
 	velocity.x = vh.x
 	velocity.z = vh.z
 	if is_on_floor():
@@ -1190,7 +1206,13 @@ func _marcher_pas(delta: float, dir: Vector3, vite: bool) -> void:
 		# le flanc bombé de la caisse et restait coincé devant chaque marche (retour
 		# d'utilisateur, 12/10/2026). Plus de condition « contre un mur » : la tête
 		# qui touche ne compte pas comme un mur, et il s'arrêtait net (02/11/2026)
-		if not _monter_marche_au_mieux(voulu) \
+		var monte: bool = _monter_marche_au_mieux(voulu)
+		if monte:
+			# (la contremarche heurtée avait annulé la vitesse : marche montée, on garde l'allure — sans quoi, avec
+			# l'accélération d'un piéton, chaque marche repartait de zéro)
+			velocity.x = v_cible.x
+			velocity.z = v_cible.z
+		if not monte \
 				and not (grimpe and support == null and not chausse and _monter_marche(voulu, GRIMPE_MAX, 0.6)):
 			# pas une marche : on glisse le long du mur (porte-skis abordé
 			# presque de face, contremarche, chambranle) — move_and_slide

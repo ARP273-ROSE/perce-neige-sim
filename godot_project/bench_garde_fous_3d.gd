@@ -18,7 +18,7 @@ var _total: int = 0
 var _pn: int = 0
 var _n_pn: int = 0
 ## Aucun bord toléré. Ne comptent pas : les talus de neige de la gare sondée, le sol d'une autre remontée, le bord de
-## quai du Funival sur sa voie.
+## quai du Funival sur sa voie, le dessus du portail du tunnel de la piste.
 var _tolere: int = 0
 var _filtre: PackedStringArray = PackedStringArray()
 var _liste: bool = false
@@ -155,6 +155,8 @@ func _sonder_repere(xf: Transform3D, c: Vector3, titre: String, talus: PackedVec
 		var rp: Dictionary = esp.intersect_ray(PhysicsRayQueryParameters3D.create(ps + Vector3.UP * 0.4, ps - Vector3.UP * 0.4, CollisionsJeu.COUCHE_DECOR))
 		if not rp.is_empty() and (rp["collider"] as Node).get_parent() is LigneRemontee and not titre.begins_with(String((rp["collider"] as Node).get_parent().name) + " "):
 			continue                          # sol d'une autre remontée (son talus) : elle a sa propre sonde
+		if not rp.is_empty() and (rp["collider"] as Node).get_parent() != null and String((rp["collider"] as Node).get_parent().name) == "TunnelPiste":
+			continue                          # dessus du portail du tunnel de la piste (gare du TKD du 3000 à côté depuis le 29/11/2026)
 		var large: bool = true
 		for dq in [bx * 0.3, -bx * 0.3, bz * 0.3, -bz * 0.3]:
 			var sv: Variant = _sol(esp, ps + dq, 0.4, 0.4, CollisionsJeu.COUCHE_DECOR)

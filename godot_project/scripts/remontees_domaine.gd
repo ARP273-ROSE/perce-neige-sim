@@ -260,7 +260,7 @@ const RECULS_AMONT: Dictionary = {"tsd6_fontaine_froide": 28.0, "tcd8_brevieres"
 ## ECART_CROISEMENT m plus haut (retour d'utilisateur, 25/10/2026 : « Pyramides
 ## passe au-dessus du Vallon, pylône à deux étages au croisement »).
 ## (Paquis / Tovière : retour d'essai PC du 29/11/2026, « faut que tu fasses un pylône à deux étages au croisement »)
-const CROISEMENTS: Array = [["tsd4_pyramides", "tcd10_vallon_iseran"], ["tsd6_paquis", "tcd10_toviere"]]
+const CROISEMENTS: Array = [["tsd4_pyramides", "tcd10_vallon_iseran"], ["tcd10_toviere", "tsd6_paquis"]]
 const H_MAX_DESSOUS: float = 12.0
 const ECART_CROISEMENT: float = 7.0
 
@@ -344,6 +344,70 @@ func _geometrie_fin() -> Dictionary:
 			if lu is Dictionary:
 				_geo_fin = lu
 	return _geo_fin
+
+
+## Gares amont déplacées à un point imposé (lat, lon) : TKD du 3000 devant la bouche ouest du tunnel de la piste
+## (TunnelPiste.A_LL) (retour d'essai PC du 29/11/2026 : « le TKD 3000 arrive trop
+## haut, on est jeté de l'autre côté », « le tunnel en haut, j'arrive pas à rentrer dedans » — l'arrivée des données
+## était sur la crête, 15 m au-dessus de la bouche et 30 m à côté). Les pylônes gardent leur place au sol : d et x
+## recalculés sur le nouvel axe.
+static func _amont_impose(cle: String) -> Vector2:
+	if cle == "tkd_3000":
+		# devant la bouche OUEST du tunnel, côté de la montée : 10 m dehors et 9 m sur le côté (pas dans l'axe du tube) ;
+		# l'arrivée des données était sur l'arête que le tunnel traverse, 16 m plus haut, et l'on basculait sur l'autre
+		# versant ; posée devant la bouche est, au-delà de l'arête, le câble passait dans la bosse (bench_charge)
+		var wa: Vector2 = monde(TunnelPiste.A_LL.x, TunnelPiste.A_LL.y)
+		var wb: Vector2 = monde(TunnelPiste.B_LL.x, TunnelPiste.B_LL.y)
+		var t: Vector2 = (wb - wa).normalized()
+		var n: Vector2 = Vector2(-t.y, t.x)
+		var D: Dictionary = {}
+		for e in LIGNES_BRUTES:
+			if String(e["cle"]) == cle:
+				D = e
+		if not D.is_empty():
+			var w0: Vector2 = monde(float(D["amont"][0]), float(D["amont"][1]))
+			if (w0 - wa).dot(n) < 0.0:
+				n = -n
+		var w: Vector2 = wa - t * 10.0 + n * 9.0
+		return monde_inverse(w)
+	return Vector2.INF
+
+
+## (lat, lon) d'un point du monde (inverse de monde).
+static func monde_inverse(w: Vector2) -> Vector2:
+	var m_lon: float = M_LAT * cos(deg_to_rad(LAT_O))
+	return Vector2(LAT_O - w.y / M_LAT, LON_O + w.x / m_lon)
+
+
+static var LIGNES_BRUTES: Array = []
+
+
+static func _deplacer_amont(D: Dictionary, ll: Vector2) -> Dictionary:
+	var D2: Dictionary = D.duplicate(true)
+	var a0: Vector2 = monde(float(D["aval"][0]), float(D["aval"][1]))
+	var b0: Vector2 = monde(float(D["amont"][0]), float(D["amont"][1]))
+	var L0: float = (b0 - a0).length()
+	var u0: Vector2 = (b0 - a0) / maxf(L0, 1.0)
+	var l0: Vector2 = Vector2(-u0.y, u0.x)
+	var Ld: float = float(D["profil"][D["profil"].size() - 1][0])
+	var b1: Vector2 = monde(ll.x, ll.y)
+	var L1: float = (b1 - a0).length()
+	var u1: Vector2 = (b1 - a0) / maxf(L1, 1.0)
+	var l1: Vector2 = Vector2(-u1.y, u1.x)
+	D2["amont"] = [ll.x, ll.y]
+	# (pylônes au-delà de la nouvelle gare : retirés)
+	var gardes: Array = []
+	for p0 in D2["pylones"]:
+		var w0: Vector2 = a0 + u0 * (float(p0["d"]) * L0 / maxf(Ld, 1.0)) + l0 * float(p0.get("x", 0.0))
+		if (w0 - a0).dot(u1) < L1 - 20.0:
+			gardes.append(p0)
+	D2["pylones"] = gardes
+	for p in D2["pylones"]:
+		var w: Vector2 = a0 + u0 * (float(p["d"]) * L0 / maxf(Ld, 1.0)) + l0 * float(p.get("x", 0.0))
+		p["d"] = (w - a0).dot(u1) * Ld / maxf(L1, 1.0)
+		if bool(D.get("axe_coude", false)) or p.has("x"):
+			p["x"] = (w - a0).dot(l1)
+	return D2
 
 
 func _poser(D: Dictionary) -> void:

@@ -975,6 +975,16 @@ func _faces_piece(relief: ReliefBuilder, pr: Rect2) -> PackedVector3Array:
 			var hc: PackedFloat32Array = ct[0]
 			for k in (ct[1] as PackedInt32Array):
 				hc[k] = relief._hauteur_tri(rp.position.x + (k % (nx + 1)) * pas, rp.position.y + (k / (nx + 1)) * pas)
+			# maille à 50 m (crans bas) : le module triangule la grille au pas affiché, sans voir les mailles redécoupées
+			# à 25 m autour des gares, sous les lignes et sur les traces des TKD — là, le sol du ski (hauteur_sol) est à
+			# 25 m : jusqu'à 2,6 m d'écart sous un TKE, 3,7 m sur une trace de TKD (retour d'essai du 29/11/2026 : « ces
+			# doubles sols sur les tracés des TKD et TKE, on est entre deux mondes » ; sonde _sonde_sols)
+			if relief._pas > 1 and not relief._raffine.is_empty():
+				for k2 in (g[2] as PackedInt32Array):
+					var xk: float = rp.position.x + (k2 % (nx + 1)) * pas
+					var zk: float = rp.position.y + (k2 / (nx + 1)) * pas
+					if relief.raffine_ici(xk, zk):
+						hc[k2] = relief._hauteur_tri(xk, zk)
 			if relief.couloirs != null:
 				relief.couloirs.relever_grille(rp, pas, nx, nz, hc)
 			faces.append_array(nd.piece_faces(rp, pas, nx, nz, hc, g[1]))

@@ -1547,6 +1547,9 @@ const DEBLAI_PART: float = 0.35
 const DEBLAI_TALUS: float = 1.0        # hauteur par mètre, autour de l'emprise
 # bâtiments existants ; 3S : machinerie en fosse, gare posée à son niveau (creux de 10 m, PC 03/11/2026)
 const DEBLAI_NON: Array = ["tph_grande_motte", "olympique"]
+## Gares amont sans déblai : TKD du 3000, posée devant la bouche est du tunnel de la piste (RemonteesDomaine
+## ._amont_impose) — son déblai creusait la bouche de 7 m (bench_tunnel_piste, 29/11/2026).
+const DEBLAI_NON_AMONT: Array = []
 
 
 ## Maille à 50 m : le déblai couvre des mailles entières, plus large qu'à 25 m (4 m de trop au pied de
@@ -1590,7 +1593,7 @@ func _creuser_gares_corps() -> void:
 			var demi: float = float(D["voie"]) * 0.5 + 1.5
 			var lg: float = LigneRemontee.l_gare_pour(String(D["famille"])) + 2.0
 			for bout in [[true, a, -dirh], [false, b, dirh]]:
-				if interieur.has([cle, bout[0]]) or _sur_replat(cle, bout[0]):
+				if interieur.has([cle, bout[0]]) or _sur_replat(cle, bout[0]) or (not bool(bout[0]) and cle in DEBLAI_NON_AMONT):
 					continue
 				_creuser_gare(bout[1], bout[2], demi, lg)
 	_araser_cretes()

@@ -2814,7 +2814,7 @@ func _perche() -> void:
 ##   3. la CANNE TÉLESCOPIQUE (amortisseur pneumatique) : tube gris, coulissant(s) qui en sortent, bout cintré ;
 ##   4. la SELLETTE (assiette) noire au bout.
 const TKD_ATTACHE: float = 0.45                 # de l'axe du câble à l'articulation sous les anneaux
-const TKD_X_ATTACHE: float = 0.10               # support de douille : décalage vers l'extérieur de la boucle (X+)
+const TKD_X_ATTACHE: float = 0.15               # support de douille : décalage vers l'extérieur de la boucle (X+)
 const TKD_RESSORT_ETIRE: float = 0.22           # allongement maxi du ressort freiné (butée des tringles)
 var _ressort_tkd: Node3D = null                 # spires du ressort (étirées en y)
 var _bas_tkd: Node3D = null                     # embout bas, canne et coulissants (descendent avec le ressort)
@@ -2841,30 +2841,39 @@ func _suspente_tkd() -> void:
 	att.name = "Attache"
 	add_child(att)
 	_attache_tkd = att
-	# 1. douille : manchon sur le câble, bagues aux bouts, deux goupilles élastiques
-	RemonteeKit.cylindre(att, 0.030, 0.030, 0.11, Transform3D(axe_z, Vector3.ZERO), "galva", 12)
-	for zb in [-0.05, 0.05]:
-		RemonteeKit.cylindre(att, 0.036, 0.036, 0.014, Transform3D(axe_z, Vector3(0, 0, zb)), "acier", 12)
-	for zg in [-0.025, 0.025]:
-		RemonteeKit.cylindre(att, 0.005, 0.005, 0.075, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, zg)), "acier_noir", 6)
-	# support de douille : bras moulé vers l'extérieur et le bas, téton au bout (pris par les rails de gare)
+	# 1. ATTACHE, d'après la vue éclatée Poma (remontees-mecaniques.net, tk4 ; retour d'essai PC du 29/11/2026 :
+	# « redessine bien la douille de la perche ») : la DOUILLE, manchon court sur le câble (bagues aux bouts, deux
+	# goupilles) ; le SUPPORT, bras moulé plus long (≈ 2,5 diamètres de douille), qui s'épaissit vers son bout ; au bout,
+	# le TÉTON parallèle au câble (pris par les rails de gare) ; dessous, le LEVIER plat, long, percé d'une lumière ;
+	# puis trois ANNEAUX de chaîne et l'embout de la perche
+	RemonteeKit.cylindre(att, 0.032, 0.032, 0.10, Transform3D(axe_z, Vector3.ZERO), "galva", 14)
+	RemonteeKit.cylindre(att, 0.0135, 0.0135, 0.104, Transform3D(axe_z, Vector3.ZERO), "noir_mat", 10)      # alésage
+	for zb in [-0.046, 0.046]:
+		RemonteeKit.cylindre(att, 0.037, 0.037, 0.012, Transform3D(axe_z, Vector3(0, 0, zb)), "acier", 14)
+	for zg in [-0.022, 0.022]:
+		RemonteeKit.cylindre(att, 0.0045, 0.0045, 0.075, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, zg)), "acier_noir", 6)
 	var xs: float = TKD_X_ATTACHE
-	RemonteeKit.barre(att, Vector3(0.02, -0.01, 0), Vector3(xs - 0.01, -0.035, 0), 0.016, "galva", 8)
-	RemonteeKit.boite_en(att, Vector3(0.05, 0.06, 0.09), Vector3(xs, -0.05, 0), "galva")
-	RemonteeKit.cylindre(att, 0.012, 0.012, 0.06, Transform3D(axe_z, Vector3(xs, -0.035, -0.07)), "acier", 8)
-	RemonteeKit.cylindre(att, 0.017, 0.017, 0.012, Transform3D(axe_z, Vector3(xs, -0.035, -0.10)), "acier", 8)
-	# levier plat ajouré (deux flasques et la lumière entre elles), un peu en arrière vers le skieur
-	var y_l0: float = -0.08
-	var y_l1: float = -0.31
-	for dz in [-0.017, 0.017]:
-		RemonteeKit.boite_en(att, Vector3(0.012, y_l0 - y_l1, 0.012), Vector3(xs, (y_l0 + y_l1) * 0.5, 0.02 + dz), "galva")
-	RemonteeKit.boite_en(att, Vector3(0.014, 0.03, 0.05), Vector3(xs, y_l1 - 0.01, 0.02), "galva")
+	# support : du flanc de la douille au bout, un peu remontant, section qui grossit
+	RemonteeKit.poutre(att, Vector3(0.028, -0.004, 0), Vector3(xs - 0.02, 0.004, 0), 0.032, 0.034, "galva")
+	RemonteeKit.boite_en(att, Vector3(0.05, 0.05, 0.06), Vector3(xs, -0.004, 0), "galva")
+	RemonteeKit.boite_en(att, Vector3(0.03, 0.02, 0.05), Vector3(xs - 0.02, 0.025, 0), "galva")              # bossage
+	# téton : goujon parallèle au câble, côté skieur, rondelle au bout
+	RemonteeKit.cylindre(att, 0.011, 0.011, 0.07, Transform3D(axe_z, Vector3(xs + 0.01, 0.0, 0.065)), "acier", 8)
+	RemonteeKit.cylindre(att, 0.016, 0.016, 0.010, Transform3D(axe_z, Vector3(xs + 0.01, 0.0, 0.10)), "acier", 8)
+	# levier plat (35 × 10 mm) pendu sous le bout du support, lumière longue au milieu
+	var y_l0: float = -0.02
+	var y_l1: float = -0.30
+	for dzl in [-0.0135, 0.0135]:
+		RemonteeKit.boite_en(att, Vector3(0.010, y_l0 - y_l1, 0.008), Vector3(xs, (y_l0 + y_l1) * 0.5, 0.02 + dzl), "galva")
+	for yl in [y_l0 - 0.015, y_l1 + 0.02]:
+		RemonteeKit.boite_en(att, Vector3(0.010, 0.03, 0.035), Vector3(xs, yl, 0.02), "galva")
+	RemonteeKit.cylindre(att, 0.007, 0.007, 0.05, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(xs, y_l0 - 0.012, 0.02)), "acier", 6)
 	# trois anneaux en chaîne, alternés
-	var y_a: float = y_l1 - 0.035
+	var y_a: float = y_l1 - 0.005
 	for k in range(3):
 		var u: Vector3 = Vector3.BACK if k % 2 == 0 else Vector3.RIGHT
-		RemonteeKit.tube(att, RemonteeKit.arc(Vector3(xs, y_a - 0.028, 0.02), u, Vector3.UP, 0.028, 0.0, TAU, 12), 0.006, "acier", 5)
-		y_a -= 0.042
+		RemonteeKit.tube(att, RemonteeKit.arc(Vector3(xs, y_a - 0.026, 0.02), u, Vector3.UP, 0.026, 0.0, TAU, 12), 0.0065, "acier", 5)
+		y_a -= 0.045
 	_bras = Node3D.new()
 	_bras.name = "Bras"
 	_bras.position = Vector3(xs, -TKD_ATTACHE, 0.02)
@@ -2896,41 +2905,40 @@ func _suspente_tkd() -> void:
 	# embout bas en chape, axe et goupille fendue
 	RemonteeKit.cylindre(_bas_tkd, 0.016, 0.016, 0.07, Transform3D(Basis.IDENTITY, Vector3(0, -TKD_BOITIER + 0.035, 0)), "galva", 8)
 	RemonteeKit.cylindre(_bas_tkd, 0.007, 0.007, 0.05, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(0, -TKD_BOITIER + 0.012, 0)), "acier", 6)
-	# 3. canne télescopique (retour d'utilisateur du 28/11/2026 : « une douille en haut, puis un ressort, puis un fût
-	# dans lequel coulisse le piston, mais le bout ne dépasse pas par le ressort en haut » — l'élément coulissant de
-	# 3,20 m remontait au repos au-dessus de l'articulation, à travers le ressort) : FÛT gris épais sous le ressort,
-	# bague noire à sa sortie ; dedans, le tube intermédiaire, et dans celui-ci le PISTON. Chaque élément est plus
-	# court que son logement : rentré, son haut reste dedans (sous le haut du fût, sous le haut du tube).
-	RemonteeKit.barre(_bas_tkd, Vector3(0, -TKD_BOITIER, 0), Vector3(0, -TKD_FIXE, 0), 0.026, "galva", 10)
-	RemonteeKit.cylindre(_bas_tkd, 0.030, 0.030, 0.035, Transform3D(Basis.IDENTITY, Vector3(0, -TKD_BOITIER - 0.0175, 0)), "noir_mat", 10)
-	RemonteeKit.cylindre(_bas_tkd, 0.031, 0.031, 0.06, Transform3D(Basis.IDENTITY, Vector3(0, -TKD_FIXE + 0.03, 0)), "noir_mat", 10)
+	# 3. canne télescopique, d'après la coupe Poma et les photos (remontees-mecaniques.net, tk3 / tk6 ; retour d'essai
+	# PC du 29/11/2026 : « le fût et le piston de la perche, c'est l'inverse : ça sort par le haut et pas par le bas, et
+	# il y a un arrondi de la perche en bas avant la pièce ronde ») : le FÛT gris, le plus gros, est EN BAS, côté
+	# skieur, et porte la crosse et l'assiette ; de son haut sortent le tube intermédiaire puis la TIGE fine, pendue au
+	# ressort. Éléments à plat sous _bas_tkd, posés par _telescoper (rentrés, leur bas reste dans le fût).
 	_coulisses.clear()
-	var parent: Node3D = _bas_tkd
 	var n: int = nb_coulisses_tkd()
-	for k in range(n):
+	for k in range(n + 1):
 		var c := Node3D.new()
-		c.name = "Coulisse%d" % (k + 1)
-		parent.add_child(c)
-		var r: float = 0.020 - 0.0045 * float(k)
-		var lk: float = longueur_coulisse_tkd(k)
-		RemonteeKit.barre(c, Vector3(0, 0, 0), Vector3(0, -lk, 0), r, "galva" if k < n - 1 else "acier", 8)
-		if k < n - 1:
-			RemonteeKit.cylindre(c, r + 0.004, r + 0.004, 0.05, Transform3D(Basis.IDENTITY,
-				Vector3(0, -lk + 0.025, 0)), "noir_mat", 8)
+		c.name = "Fut" if k == 0 else ("Tige" if k == n else "Coulisse%d" % k)
+		_bas_tkd.add_child(c)
+		var lk: float = TKD_FUT if k == 0 else longueur_coulisse_tkd(k - 1)
+		var r: float = 0.025 if k == 0 else maxf(0.019 - 0.0045 * float(k - 1), 0.010)
+		RemonteeKit.barre(c, Vector3(0, 0, 0), Vector3(0, -lk, 0), r, "galva" if k < n else "acier", 10 if k == 0 else 8)
+		# bague noire de guidage au haut de chaque logement (fût, tubes)
+		if k < n:
+			RemonteeKit.cylindre(c, r + 0.005, r + 0.005, 0.045, Transform3D(Basis.IDENTITY, Vector3(0, -0.0225, 0)), "noir_mat", 10)
+		else:
+			# embout haut de la tige dans la chape du ressort
+			RemonteeKit.cylindre(c, r + 0.003, r + 0.003, 0.04, Transform3D(Basis.IDENTITY, Vector3(0, -0.02, 0)), "galva", 8)
 		_coulisses.append(c)
-		parent = c
-	# 4. bout cintré vers le skieur (+Z, derrière la pince) et sellette noire
+	# 4. crosse en S sous le fût (le bas se déporte d'environ un diamètre d'assiette vers le skieur, +Z) et sellette
+	# noire horizontale au bout d'un court segment vertical
 	_assiette = Node3D.new()
 	_assiette.name = "Assiette"
-	parent.add_child(_assiette)
-	_assiette.position = Vector3(0, -longueur_coulisse_tkd(n - 1), 0)
+	_bas_tkd.add_child(_assiette)
 	var cint: PackedVector3Array = PackedVector3Array()
-	for k2 in range(7):
-		var a2: float = float(k2) / 6.0 * deg_to_rad(35.0)
-		cint.append(Vector3(0, 0.22 - sin(a2) * 0.30, (1.0 - cos(a2)) * 0.30))
-	RemonteeKit.tube(_assiette, cint, 0.014, "galva", 6)
-	var bout: Vector3 = cint[cint.size() - 1]
-	RemonteeKit.cylindre(_assiette, 0.10, 0.085, 0.05, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(35.0)), bout + Vector3(0, -0.02, 0.01)), "noir_mat", 18)
+	for k2 in range(13):
+		var t2: float = float(k2) / 12.0
+		var dz: float = TKD_DEPORT * (0.5 - 0.5 * cos(PI * t2))
+		cint.append(Vector3(0, TKD_CROSSE - TKD_CROSSE * t2, dz))
+	RemonteeKit.tube(_assiette, cint, 0.022, "galva", 8)
+	RemonteeKit.cylindre(_assiette, 0.10, 0.09, 0.045, Transform3D(Basis.IDENTITY, Vector3(0, -0.02, TKD_DEPORT)), "noir_mat", 20)
+	RemonteeKit.cylindre(_assiette, 0.028, 0.028, 0.03, Transform3D(Basis.IDENTITY, Vector3(0, 0.012, TKD_DEPORT)), "acier_noir", 10)
 	_telescoper(TKD_REPOS)
 
 
@@ -2957,24 +2965,27 @@ func deroule(t: float) -> void:
 	_perche_tige.position = Vector3(0, -l, 0)
 
 
-## Perche télescopique du TKD (16/11/2026 : toute la tige était étirée en y — à 3×, boîtier et assiette
-## déformés). Ressort freiné de 0,80 m, FÛT gris de 1,90 m (1,30 m mesuré au Chardonnet : trop court pour loger
-## une course qui suive le câble à 6 m des hanches), assiette de ~20 cm ; 3,02 m de l'articulation à l'assiette au
-## repos. Dans le fût coulisse un tube, dans le tube le piston (longueur_coulisse_tkd : 5 cm de moins que leur
-## logement, ils y rentrent en entier — rien ne remonte dans le ressort), chacun sortant au plus de sa longueur
-## − TKD_RECOUVREMENT ; leur nombre suit la longueur maximale (3,25 × PERCHE_TKD_MAX). Rien n'est mis à l'échelle.
-const TKD_TUBE: float = 1.90
+## Perche télescopique du TKD : ressort freiné de 0,80 m sous l'articulation ; en bas, le FÛT (1,72 m) et la crosse
+## (0,45 m, déport TKD_DEPORT) ; entre les deux, la tige et le(s) tube(s) intermédiaire(s) qui sortent du HAUT du fût
+## (29/11/2026, voir _suspente_tkd). 3,02 m de l'articulation à l'assiette au repos, rien n'est mis à l'échelle.
+## Chaque élément sort au plus de sa longueur − TKD_RECOUVREMENT ; leur nombre suit la longueur maximale
+## (3,25 × PERCHE_TKD_MAX).
+const TKD_FUT: float = 1.72
+const TKD_CROSSE: float = 0.45
+const TKD_DEPORT: float = 0.18
 const TKD_BOITIER: float = 0.80
-const TKD_FIXE: float = TKD_TUBE + TKD_BOITIER
+const TKD_FIXE: float = TKD_FUT + TKD_BOITIER + TKD_CROSSE
 const TKD_REPOS: float = 3.02                    # (articulation 0,45 m sous le câble : assiette au repos où elle était)
 const TKD_RECOUVREMENT: float = 0.30
-var _coulisses: Array = []                 # éléments emboîtés, du boîtier vers l'assiette (copiés : LISTES)
+const TKD_SORTIE_MIN: float = 0.05               # tige visible au repos, sous la chape du ressort
+var _coulisses: Array = []                 # [fût, tubes…, tige] (copiés : LISTES)
 var _assiette: Node3D = null
 var longueur_tkd: float = TKD_REPOS
 
 
+## Éléments qui coulissent hors du fût (tubes intermédiaires et tige).
 static func nb_coulisses_tkd() -> int:
-	var reste: float = 3.25 * PERCHE_TKD_MAX - TKD_FIXE
+	var reste: float = 3.25 * PERCHE_TKD_MAX - TKD_FIXE - TKD_SORTIE_MIN
 	var k: int = 0
 	while reste > 0.001 and k < 6:
 		reste -= longueur_coulisse_tkd(k) - TKD_RECOUVREMENT
@@ -2982,9 +2993,9 @@ static func nb_coulisses_tkd() -> int:
 	return maxi(1, k)
 
 
-## Élément k (0 : celui qui sort du fût) : 5 cm de moins que son logement, pour y rentrer en entier.
+## Élément k qui coulisse (0 : celui qui sort du fût) : 5 cm de moins que son logement, pour y rentrer en entier.
 static func longueur_coulisse_tkd(k: int) -> float:
-	return TKD_TUBE - 0.05 * float(k + 1)
+	return TKD_FUT - 0.05 * float(k + 1)
 
 
 ## Longueur de l'articulation à l'assiette (m), bornée au repos et à la longueur maximale.
@@ -2999,20 +3010,25 @@ func _telescoper(l: float) -> void:
 		_bas_tkd.position = Vector3(0, -etire, 0)
 	l = clampf(l, TKD_REPOS, lmax)
 	longueur_tkd = l + etire
-	var e_tot: float = l - TKD_FIXE
-	# (la tige du bout sort d'abord, puis l'élément qui la porte, etc.)
+	# repère de _bas_tkd : bas du ressort à −TKD_BOITIER ; assiette à −l
+	var y_ass: float = -l
+	_assiette.position = Vector3(0, y_ass, 0)          # (crosse de +TKD_CROSSE à 0, sellette dessous)
+	var y_fut: float = y_ass + TKD_CROSSE + TKD_FUT          # haut du fût
+	(_coulisses[0] as Node3D).position = Vector3(0, y_fut, 0)
+	# sortie totale à répartir, de la tige (qui sort d'abord) vers le fût
+	var n: int = _coulisses.size() - 1
+	var e_tot: float = maxf(-TKD_BOITIER - y_fut, 0.0)
 	var sorties: Array = []
-	sorties.resize(_coulisses.size())
-	for k in range(_coulisses.size() - 1, -1, -1):
-		var e: float = minf(e_tot, longueur_coulisse_tkd(k) - TKD_RECOUVREMENT)
+	sorties.resize(n)
+	sorties.fill(0.0)
+	for k in range(n - 1, -1, -1):
+		var e: float = minf(e_tot, longueur_coulisse_tkd(k) - TKD_RECOUVREMENT) if k > 0 else e_tot
 		sorties[k] = e
 		e_tot -= e
-	for k2 in range(_coulisses.size()):
-		var c: Node3D = _coulisses[k2]
-		# l'élément sort de son parent (le boîtier, ou l'élément précédent) de `sorties` : son bas est à
-		# la sortie du parent − sortie
-		var y_sortie: float = -TKD_FIXE if k2 == 0 else -longueur_coulisse_tkd(k2 - 1)
-		c.position = Vector3(0, y_sortie - float(sorties[k2]) + longueur_coulisse_tkd(k2), 0)
+	var y_haut: float = y_fut
+	for k2 in range(n):
+		y_haut += float(sorties[k2])
+		(_coulisses[k2 + 1] as Node3D).position = Vector3(0, y_haut, 0)
 
 
 ## Assiette dans le monde (bancs, skieurs tirés).
