@@ -5,6 +5,11 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## Prochaine version
+
+- **Retour de perche en gare aval des TKD** (retour d'essai PWA : « on dirait un xylophone ») : le claquement
+  synthétisé est remplacé par l'enregistrement réel, extrait d'une des vidéos fournies, débruité (0,85 s).
+
 ## 1.84.1 — 29 novembre 2026
 
 - **Pas d'arbres en pleine piste** (retour d'essai PC du 29/11/2026 : « enlève les arbres en plein milieu des pistes
