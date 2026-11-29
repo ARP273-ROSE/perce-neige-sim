@@ -5,7 +5,7 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
-## Prochaine version
+## 1.85.0 — 30 novembre 2026
 
 - **TKD 3000, accès à plat au tunnel** (« il lui manque 5 m » ; « accès à plat au tunnel ») : l'arrivée était 3,2 m sous
   le seuil de la bouche ouest. Sol remis au niveau du seuil, mesuré en jeu (le même avec tous les reliefs), sur
