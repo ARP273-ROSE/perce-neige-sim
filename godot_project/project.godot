@@ -102,6 +102,10 @@ pn_jour={
 "type": "vec3",
 "value": Vector3(1, 1, 1)
 }
+pn_meteo={
+"type": "vec4",
+"value": Vector4(0, 0.8, 0.82, 0.86)
+}
 pn_lampes_n={
 "type": "int",
 "value": 0

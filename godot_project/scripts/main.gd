@@ -1002,6 +1002,46 @@ func _build_hud() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	hud.set_physics(physics)
+	_build_meteo()
+
+
+## Météo du jeu (Meteo : relevés réels, grand beau, jour de neige), flocons, et bandeau permanent en haut de l'écran :
+## heure réelle à Tignes, heure de jeu, météo (demande d'un utilisateur du 29/11/2026).
+var meteo_dehors: bool = false
+var _bandeau: Label = null
+var _t_bandeau: float = 0.0
+
+
+func _build_meteo() -> void:
+	add_child(Meteo.new())
+	var mn: MeteoNeige = MeteoNeige.new()
+	mn.main = self
+	add_child(mn)
+	var cl: CanvasLayer = CanvasLayer.new()
+	cl.name = "BandeauHeureMeteo"
+	cl.layer = 90
+	add_child(cl)
+	_bandeau = Label.new()
+	_bandeau.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_bandeau.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_bandeau.position.y = 2.0
+	_bandeau.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bandeau.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bandeau.add_theme_font_size_override("font_size", 13)
+	_bandeau.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
+	_bandeau.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_bandeau.add_theme_constant_override("outline_size", 4)
+	cl.add_child(_bandeau)
+	_bandeau.text = Meteo.bandeau()
+
+
+func _maj_bandeau(delta: float) -> void:
+	if _bandeau == null:
+		return
+	_t_bandeau -= delta
+	if _t_bandeau <= 0.0:
+		_t_bandeau = 1.0
+		_bandeau.text = Meteo.bandeau()
 
 
 # ---------------------------------------------------------------------------
@@ -1328,6 +1368,10 @@ func _suite_process(delta: float) -> void:
 		if _env != null:
 			var k_f: float = (clampf(15.0 / cabin.orbit_dist, 0.0, 1.0) if vue_ext else 0.12) if ext else 1.0
 			_env.fog_density = 0.004 * k_f
+			# (dehors : la visibilité du moment — neige, brouillard, Meteo — : brouillard exponentiel, 5 % de contraste
+			# à la visibilité, densité 3 / visibilité ; jamais plus léger qu'avant)
+			if ext and Meteo.actif:
+				_env.fog_density = maxf(_env.fog_density, 3.0 / Meteo.visibilite() * (0.7 if vue_ext else 1.0))
 			_env.volumetric_fog_density = 0.008 * k_f if k_f > 0.3 else 0.0
 			_env.fog_sky_affect = 0.0 if ext else 0.5    # ciel bleu dehors
 			# sous l'horizon du ciel : gris roche en vue extérieure (caméra
@@ -3428,12 +3472,14 @@ func _envoyer_remontee(delta: float) -> void:
 ## étoilée. De jour (Soleil à +10° et plus), couleurs et intensités sont celles d'avant ; seule la direction du
 ## Soleil est la vraie.
 func _maj_jour(delta: float, dehors: bool) -> void:
+	_maj_bandeau(delta)
 	_t_jour -= delta
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if _t_jour <= 0.0 or etat_jour.is_empty():
 		_t_jour = 0.25
 		var t: float = HeureJeu.unix_utc()
 		etat_jour = CycleJour.etat(t)
+		Meteo.modifier_etat(etat_jour)          # (nuages : soleil voilé, ciel gris — météo du jeu)
 		var decor: Color = etat_jour["decor"]
 		RenderingServer.global_shader_parameter_set("pn_soleil", etat_jour["dir_lumiere"])
 		# (rendu de compatibilité : ses nuanceurs relèvent les tons par γ = 0,625 au lieu de la courbe sRGB, bien plus
@@ -3445,9 +3491,13 @@ func _maj_jour(delta: float, dehors: bool) -> void:
 		elif _compat:
 			pn_jour = Vector3(pow(decor.r, 0.78), pow(decor.g, 0.78), pow(decor.b, 0.78))
 		RenderingServer.global_shader_parameter_set("pn_jour", pn_jour)
+		# brume du temps sur le relief et la forêt (leurs nuanceurs n'ont pas le brouillard de Godot) : 3 / visibilité
+		RenderingServer.global_shader_parameter_set("pn_meteo", Vector4(3.0 / Meteo.visibilite() if Meteo.actif else 0.0,
+			0.80, 0.82, 0.86))
 		# matériaux non éclairés à couleurs de sommets (véhicules lointains, lignes cuites de la PWA)
 		var sous_funi: bool = camera_souterrain_funival()
 		var ext_vue: bool = (dehors and not sous_funi) or (cabin != null and cabin.view_mode == Cabin.ViewMode.EXTERIOR)
+		meteo_dehors = not sous_funi and ((dehors and lieu_lumiere != 2) or (cabin != null and cabin.view_mode == Cabin.ViewMode.EXTERIOR))
 		var teinte: Color = Color(decor.r, decor.g, decor.b).linear_to_srgb()
 		# (sous terre, ces couleurs cuites sont celles d'un tunnel éclairé, sans heure : tube et rames du Funival)
 		if (lieu_lumiere == 2 and not ext_vue) or sous_funi:
@@ -3568,6 +3618,13 @@ func _appliquer_ciel(decor: Color, ext_vue: bool) -> void:
 		var pz: Color = PROC_HORIZON_JOUR.srgb_to_linear()
 		ps.sky_top_color = Color(ph.r * rh.r, ph.g * rh.g, ph.b * rh.b).linear_to_srgb()
 		ps.sky_horizon_color = Color(pz.r * rz.r, pz.g * rz.g, pz.b * rz.b).linear_to_srgb()
+		# ciel couvert (Meteo) : les rapports gardaient le bleu du ciel procédural — gris de la couche nuageuse
+		var kn: float = Meteo.couverture()
+		if kn > 0.01:
+			var lz: float = ps.sky_horizon_color.get_luminance()
+			var gris: Color = Color(0.86, 0.88, 0.91) * clampf(lz * 1.1, 0.0, 1.0)
+			ps.sky_top_color = ps.sky_top_color.lerp(gris * 0.95, kn)
+			ps.sky_horizon_color = ps.sky_horizon_color.lerp(gris, kn)
 	elif mat is PhysicalSkyMaterial:
 		(mat as PhysicalSkyMaterial).energy_multiplier = clampf(decor.g, 0.02, 1.0)
 

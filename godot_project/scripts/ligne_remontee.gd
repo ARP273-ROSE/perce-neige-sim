@@ -996,6 +996,9 @@ static var vent_actif: bool = true
 static func vent_monde(t: float) -> Vector3:
 	if not vent_actif:
 		return Vector3.ZERO
+	# (météo du jeu, Meteo : réelle, grand beau ou neige ; bancs sans écran : le vent d'avant, ci-dessous)
+	if Meteo.actif:
+		return Meteo.vent_monde(t)
 	var v: float = 6.0 + 2.5 * sin(0.13 * t) + 1.5 * sin(0.71 * t + 1.0) + 1.0 * sin(1.9 * t + 2.0)
 	var cap: float = deg_to_rad(120.0 + 15.0 * sin(0.021 * t))     # vers le sud-est
 	return Vector3(sin(cap), 0.0, -cos(cap)) * maxf(v, 0.0)

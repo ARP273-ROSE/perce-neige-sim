@@ -49,6 +49,9 @@ static func etiquette(texte: String, taille: int) -> Label:
 	return l
 
 
+var _b_meteo: Dictionary = {}
+
+
 func _init() -> void:
 	name = "PanneauHeure"
 	add_theme_constant_override("separation", 10)
@@ -88,6 +91,23 @@ func _init() -> void:
 		_acc.add_item("x%d" % int(a))
 	_ligne.add_child(etiquette("  temps", 14))
 	_ligne.add_child(_acc)
+	# météo du jeu (Meteo) : réelle, grand beau, jour de neige — appliquée tout de suite
+	Meteo._init_une_fois()
+	add_child(etiquette("METEO (vent, ciel, visibilite, neige)", 14))
+	var rm: HBoxContainer = HBoxContainer.new()
+	rm.alignment = BoxContainer.ALIGNMENT_CENTER
+	rm.add_theme_constant_override("separation", 14)
+	add_child(rm)
+	for m in Meteo.MODES:
+		var bm: Button = bouton(String(Meteo.LIBELLES[m]), Vector2(190, 50))
+		bm.set_pressed_no_signal(Meteo.mode == m)
+		_b_meteo[m] = bm
+		var mm: String = m
+		bm.pressed.connect(func() -> void:
+			Meteo.choisir(mm)
+			for k in _b_meteo:
+				(_b_meteo[k] as Button).set_pressed_no_signal(k == mm))
+		rm.add_child(bm)
 	relire()
 
 

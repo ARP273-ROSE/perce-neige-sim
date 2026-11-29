@@ -59,6 +59,14 @@ Retours d'essai sur le PC (29/11/2026, après la 1.83.0) :
 - **À pied** : accélération ramenée de 7 à 2,5 m/s² (16 km/h en 1,8 s), freinage à 4 m/s², direction qui suit vite
   la commande ; l'allure est gardée en montant une marche.
 - **Magasin des TKD** : la file se serre sur la glissière quand il y a plus de perches que de places.
+- **Heure et météo** (demande d'un utilisateur : « affiche en permanence l'heure réelle, l'heure du jeu et la météo
+  réelle, et simule tout avec ») : bandeau permanent en haut de l'écran (heure réelle à Tignes, heure de jeu, ciel,
+  température, vent et rafales, mode) ; trois modes au panneau HEURE (MÉTÉO RÉELLE, GRAND BEAU, JOUR DE NEIGE),
+  `--meteo=` en ligne de commande. Météo réelle : Open-Meteo (service libre, sans clé, la requête ne porte que les
+  coordonnées du domaine), relevée toutes les 15 min. Elle commande le vent des remontées (balancement, souffle à
+  bord), la couche nuageuse (soleil voilé, ciel gris), la visibilité (brouillard des remontées et brume du relief,
+  3 / visibilité), les flocons autour de la caméra, et l'exploitation : au-delà des seuils de rafales, vent fort
+  (petite vitesse) puis arrêt. Bancs sans écran : inchangés (vent d'avant, pas d'effets).
 - Vitesses des TKD : celles des fiches (Palet et Chardonnet 4 m/s, Pays Désert 3,5, Combe Folle 2,8).
 
 ## 1.83.0 — 28 novembre 2026

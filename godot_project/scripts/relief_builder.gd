@@ -62,7 +62,8 @@ uniform float leger = 0.0;          // crans ≥ 3 : sans grain ni détail de pr
 uniform sampler2D pistes : filter_linear, repeat_disable;
 uniform float avec_pistes = 0.0;
 global uniform vec3 pn_soleil;      // vers la lumière du décor : Soleil ou Lune (main._maj_jour)
-global uniform vec3 pn_jour;        // teinte du jour, de l'aube, du crépuscule et de la nuit (CycleJour)
+global uniform vec3 pn_jour;
+global uniform vec4 pn_meteo;      // brume du temps (Meteo) : x densité (1/m), yzw couleur        // teinte du jour, de l'aube, du crépuscule et de la nuit (CycleJour)
 #define soleil pn_soleil
 varying vec3 nw;
 void vertex() {
@@ -203,7 +204,7 @@ void fragment() {
 		c *= 0.45;                     // dessous du relief (caméra sous la surface)
 	}
 	float d = distance(pw, CAMERA_POSITION_WORLD);
-	ALBEDO = pow(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)) * pn_jour, vec3(gamma));
+	ALBEDO = pow(mix(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)), pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));
 }
 """
 ## Flancs du bloc détaillé : prolongent sa bordure (couleur de l'orthophoto
@@ -219,6 +220,7 @@ void vertex() {
 }
 uniform vec4 bloc;                 // emprise du bloc détaillé
 global uniform vec3 pn_jour;
+global uniform vec4 pn_meteo;      // brume du temps (Meteo) : x densité (1/m), yzw couleur
 void fragment() {
 	// caméra dans le bloc (sous la montagne) : on les verrait de l'intérieur
 	vec3 cam = CAMERA_POSITION_WORLD;
@@ -226,7 +228,7 @@ void fragment() {
 		discard;
 	}
 	float d = distance(pw, cam);
-	ALBEDO = pow(mix(texture(ortho, UV).rgb * 0.85, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)) * pn_jour,
+	ALBEDO = pow(mix(mix(texture(ortho, UV).rgb * 0.85, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)), pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour,
 		vec3(gamma));
 }
 """
@@ -242,7 +244,8 @@ uniform float leger = 0.0;          // crans ≥ 3 : sans grain ni détail de pr
 uniform sampler2D pistes : filter_linear, repeat_disable;
 uniform float avec_pistes = 0.0;
 global uniform vec3 pn_soleil;      // vers la lumière du décor : Soleil ou Lune (main._maj_jour)
-global uniform vec3 pn_jour;        // teinte du jour, de l'aube, du crépuscule et de la nuit (CycleJour)
+global uniform vec3 pn_jour;
+global uniform vec4 pn_meteo;      // brume du temps (Meteo) : x densité (1/m), yzw couleur        // teinte du jour, de l'aube, du crépuscule et de la nuit (CycleJour)
 #define soleil pn_soleil
 varying vec3 nw;
 void vertex() {
@@ -296,7 +299,7 @@ void fragment() {
 		c *= 0.45;
 	}
 	float d = distance(pw, CAMERA_POSITION_WORLD);
-	ALBEDO = pow(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)) * pn_jour, vec3(gamma));
+	ALBEDO = pow(mix(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)), pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));
 }
 """
 ## Trait du tunnel : ruban tourné vers la caméra le long de l'axe (sommets
@@ -2739,7 +2742,7 @@ func _hiver_mat(m: ShaderMaterial, pistes_ok: bool) -> void:
 ## Ombres portées sur la neige (PC, cran 0) : le relief garde son aspect, sans éclairage ; une
 ## part de sa couleur passe en albédo, et le soleil dédié ne rend que cette part, sauf à l'ombre.
 const OMBRE_FORCE: float = 0.45
-const _ALBEDO_TERRAIN: String = "ALBEDO = pow(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)) * pn_jour, vec3(gamma));"
+const _ALBEDO_TERRAIN: String = "ALBEDO = pow(mix(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)), pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));"
 var _shaders_ombres: Dictionary = {}     # shader d'origine → version qui reçoit l'ombre
 var _ombres_permises: bool = false
 var _ombres_force: float = 0.0
@@ -2755,7 +2758,7 @@ func _shader_ombres(sh: Shader) -> Shader:
 	code = code.replace("render_mode unshaded, fog_disabled, cull_disabled;",
 		"render_mode fog_disabled, cull_disabled, ambient_light_disabled, specular_disabled;
 uniform float ombre_k = 0.0;")
-	code = code.replace(_ALBEDO_TERRAIN, "vec3 c_fin = pow(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)) * pn_jour, vec3(gamma));
+	code = code.replace(_ALBEDO_TERRAIN, "vec3 c_fin = pow(mix(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)), pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));
 	ALBEDO = c_fin * ombre_k;
 	EMISSION = c_fin * (1.0 - ombre_k);
 	ROUGHNESS = 1.0;")
