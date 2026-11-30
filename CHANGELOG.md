@@ -5,7 +5,7 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
-## Prochaine version
+## 1.85.1 — 30 novembre 2026
 
 - **TKD 3000, retour en ligne droite** (point 24-bis ; « fini retour tkd3000 ») : la montée suit le virage, le retour
   va droit de gare à gare, porté par ses propres pylônes (plus d'axe coudé que les deux brins suivaient) : à chaque
