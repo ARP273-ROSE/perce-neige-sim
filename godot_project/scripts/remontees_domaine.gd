@@ -261,7 +261,8 @@ const PYLONE_SORTIE_GARE: float = 12.0
 ## compression avec câble au-dessus des poulies », 29/11/2026 : les données le donnaient porteur, le câble passait sur
 ## ses galets support du mauvais côté).
 const COMPOS_IMPOSEES: Dictionary = {"tcd10_daille": {2: [[6, "C"]]},
-	"tsd6_palafour": {14: {"montee": [[12, "C"]], "descente": [[10, "C"]]}}}
+	"tsd6_palafour": {14: {"montee": [[12, "C"]], "descente": [[10, "C"]]}},
+	"tcd10_vallon_iseran": {1: [[12, "S"]]}}
 const RECULS_AMONT: Dictionary = {"tsd6_fontaine_froide": 28.0, "tcd8_brevieres": 32.0}
 ## Croisements [dessus, dessous] : un pylône à deux étages au point de
 ## croisement, la ligne du dessous plafonnée, celle du dessus au moins
