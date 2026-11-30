@@ -5,7 +5,7 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
-## Prochaine version
+## 1.85.2 — 30 novembre 2026
 
 - **TCD du Vallon de l'Iseran, P2 remonté** (« c'était le pylône 2 Vallon ») : entre P1 et P2, les cabines passaient
   jusqu'à 2,1 m sous le sol à la descente. P2 à 11,9 m (tête +7,1 m, galets passés en support), P1 +0,8 m : garde au
