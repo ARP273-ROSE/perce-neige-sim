@@ -5,6 +5,15 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## Prochaine version
+
+- **TKD 3000, retour en ligne droite** (point 24-bis ; « fini retour tkd3000 ») : la montée suit le virage, le retour
+  va droit de gare à gare, porté par ses propres pylônes (plus d'axe coudé que les deux brins suivaient) : à chaque
+  emplacement, un pylône de montée (galets de virage) et un pylône de retour. Bancs des téléskis, du tunnel, des
+  charges, des garde-fous, de l'escalier, des profils, des galets et du réseau au vert.
+- **TCD de la Daille, P2 remonté** (« ça rentre dans le sol à la descente entre 2 et 1 ») : P2 à 19 m (+5 m), P1
+  +0,5 m ; trois compressions conservées (7,3°, 1,0°, 6,6°).
+
 ## 1.85.0 — 30 novembre 2026
 
 - **TKD 3000, accès à plat au tunnel** (« il lui manque 5 m » ; « accès à plat au tunnel ») : l'arrivée était 3,2 m sous

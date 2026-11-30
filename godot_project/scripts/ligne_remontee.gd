@@ -1932,7 +1932,7 @@ func _compressions_nez_tsf(L: float) -> void:
 ## altitude GPS à ±10 m) perchait P3 à 30 m en porteur. Profil en creux régulier (SageMath) : 5,7° de déviation au nez
 ## de gare puis à P1, P2, P3, tous trois en compression ; pentes 5,7° / 11,5° / 17,2° / 22,9° jusqu'à P4 (inchangé,
 ## porteur, −5,5°).
-const TETES_IMPOSEES: Dictionary = {"tcd10_daille": {0: 5.81, 1: 22.65, 2: 68.10}}
+const TETES_IMPOSEES: Dictionary = {"tcd10_daille": {0: 6.30, 1: 27.65, 2: 68.10}}
 
 
 func _imposer_tetes() -> void:

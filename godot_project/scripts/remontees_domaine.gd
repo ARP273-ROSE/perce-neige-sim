@@ -388,6 +388,8 @@ static func monde_inverse(w: Vector2) -> Vector2:
 
 
 static var LIGNES_BRUTES: Array = []
+## Téléskis dont le retour va droit malgré le virage de la montée (voir _deplacer_amont)
+const RETOUR_DROIT: Array = ["tkd_3000"]
 
 
 static func _deplacer_amont(D: Dictionary, ll: Vector2) -> Dictionary:
@@ -415,6 +417,11 @@ static func _deplacer_amont(D: Dictionary, ll: Vector2) -> Dictionary:
 		p["d"] = (w - a0).dot(u1) * Ld / maxf(L1, 1.0)
 		if bool(D.get("axe_coude", false)) or p.has("x"):
 			p["x"] = (w - a0).dot(l1)
+	# TKD du 3000 : la montée suit le virage (pylônes décalés), le RETOUR va droit de gare à gare, porté par ses propres
+	# pylônes (retour d'essai du 29/11/2026, point 24-bis : « retour en ligne droite avec son pylône à lui » ; « fini
+	# retour tkd3000 », 30/11) — plus d'axe coudé, que les deux brins suivaient
+	if String(D["cle"]) in RETOUR_DROIT:
+		D2["axe_coude"] = false
 	return D2
 
 
