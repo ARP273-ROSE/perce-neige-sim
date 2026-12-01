@@ -304,6 +304,8 @@ func _choisir_gares(sk: Vector3) -> void:
 			son = "gare_fixe" if bool(cand[k][3]) else "funi_machines"
 		elif _prises(lg2) == "tsd":
 			son = "tsd_gare" if bool(cand[k][3]) else "tsd_gare_haut"
+		elif _prises(lg2) == "boisses":
+			son = "tcd_gare"             # (gares des Boisses : l'ambiance des Brévières ; voir PREF_GARE)
 		elif _prises(lg2) != "":
 			son = _prises(lg2) + "_gare"
 		if p3.stream != _sons[son]:
@@ -648,14 +650,17 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 	# coups : freinage en entrant en gare, accélération au début du lanceur de sortie
 	var x: float = z[1] if z[0] != "ligne" else -1.0
 	var l: float = z[2] if z[0] != "ligne" else 0.0
+	# gares des Boisses : la même ambiance qu'aux Brévières (retour d'essai PC/PWA du 01/12/2026 : « aux Boisses
+	# c'est merdique ») — la ligne et ses pylônes gardent leurs prises
+	var pg: String = "tcd" if pref == "boisses" else pref
 	if _zone3s == "ligne" and zone != "ligne":
-		_coup(lg, pref + "_lanceur_dec")
+		_coup(lg, pg + "_lanceur_dec")
 	if x >= 0.0 and _x3s_prec >= 0.0 and _x3s_prec < l - LigneRemontee.L_FREIN - 1.0 and x >= l - LigneRemontee.L_FREIN - 1.0:
-		_coup(lg, pref + "_lanceur_acc")
+		_coup(lg, pg + "_lanceur_acc")
 	_x3s_prec = x
 	_zone3s = zone
 	# boucle d'ambiance : changement de prise en fondu ; abaissée pendant les coups
-	var son: String = pref + "_" + zone
+	var son: String = (pg if zone != "ligne" else pref) + "_" + zone
 	var cible: float = -4.0 + GAIN_AMBIANCE
 	if _coup3s.playing or _coup3s_b.playing:
 		cible = -18.0 + GAIN_AMBIANCE

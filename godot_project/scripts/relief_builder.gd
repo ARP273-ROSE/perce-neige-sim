@@ -1548,6 +1548,16 @@ func _tri_sur(grille: PackedFloat32Array, x: float, z: float, pas: int = 0) -> f
 ## affiché, la collision et le profil des lignes (lu sur hauteur_sol) suivent.
 const DEBLAI_PART: float = 0.35
 const DEBLAI_TALUS: float = 1.0        # hauteur par mètre, autour de l'emprise
+## Couloir de sortie, devant le nez, dans l'axe de la ligne (retour d'essai PC/PWA du 01/12/2026 : « Tovière, au départ
+## en bas, les cabines traînent par terre » — le talus de 1 m par mètre devant le nez montait plus vite que le câble :
+## bas des cabines 0,1 à 0,3 m sous le sol sur les 10 premiers mètres) : sol au niveau du quai sur SORTIE_PLAT m, puis
+## en pente douce, jusqu'à SORTIE_L m du nez ; sur la largeur de la voie et un peu plus. Télécabines seulement.
+const SORTIE_PLAT: float = 8.0
+const SORTIE_PENTE: float = 0.25
+const SORTIE_L: float = 40.0
+## (télécabines seulement : les cabines roulent en gare entre des quais surélevés, leur bas sous le niveau du quai ;
+## dehors, le sol du couloir est d'autant plus bas)
+const SORTIE_FOSSE: float = 1.2
 # bâtiments existants ; 3S : machinerie en fosse, gare posée à son niveau (creux de 10 m, PC 03/11/2026)
 const DEBLAI_NON: Array = ["tph_grande_motte", "olympique"]
 ## Gares amont sans déblai : TKD du 3000, posée devant la bouche est du tunnel de la piste (RemonteesDomaine
@@ -1598,7 +1608,7 @@ func _creuser_gares_corps() -> void:
 			for bout in [[true, a, -dirh], [false, b, dirh]]:
 				if interieur.has([cle, bout[0]]) or _sur_replat(cle, bout[0]) or (not bool(bout[0]) and cle in DEBLAI_NON_AMONT):
 					continue
-				_creuser_gare(bout[1], bout[2], demi, lg)
+				_creuser_gare(bout[1], bout[2], demi, lg, SORTIE_FOSSE if _telecabine(String(D["famille"])) else 0.0)
 	_araser_cretes()
 	_poser_replats()
 
@@ -1786,7 +1796,14 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 				tg += 3.0
 			# rectangle de la pièce de la gare seule (règle d'origine : emprise de la gare, premier arrivé)
 			var pn: Rect2 = Rect2(o + vers * t0n, Vector2.ZERO).expand(o + vers * t0n + lat * hln).expand(o + vers * t0n - lat * hln) 				.expand(o + vers * t1n + lat * hln).expand(o + vers * t1n - lat * hln)
-			cands.append({"rect": bb.grow(fondu + 6.0), "plat": [poly, y_plat, fondu], "seul": seul, "y_gare": y_gare, "replat": not is_nan(y_rp),
+			# télécabines : couloir de sortie rasé sous le quai devant le nez (voir SORTIE_FOSSE)
+			var rabot: Array = []
+			if _telecabine(fam):
+				var hs: float = float(D["voie"]) * 0.5 + 1.5
+				rabot = [PackedVector2Array([o - vers * 0.5 - lat * hs, o - vers * 0.5 + lat * hs,
+					o - vers * (SORTIE_PLAT + 2.0) + lat * hs, o - vers * (SORTIE_PLAT + 2.0) - lat * hs]),
+					y_plat - SORTIE_FOSSE, 6.0]
+			cands.append({"rect": bb.grow(fondu + 6.0), "plat": [poly, y_plat, fondu], "seul": seul, "y_gare": y_gare, "replat": not is_nan(y_rp), "rabot": rabot,
 				"r_seule": pn.grow(fondu + 6.0),
 				"nom": "%-26s %-5s sol %.1f à %.1f m → %.1f, raccord %.0f m" % [cle, "aval" if aval else "amont", mn, mx, y_plat, fondu]})
 	# pas sur un aménagement déjà posé (palier du Fornet à côté du départ des Pyramides : le socle du Vallon se
@@ -1890,7 +1907,10 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 			for c in membres:
 				print("PLAIN_PIED %s%s" % [c["nom"], "" if membres.size() == 1 else " (groupe de %d)" % membres.size()])
 		if membres.size() == 1:
-			amenagements.append({"rect": membres[0]["rect"], "plats": [membres[0]["plat"]], "masque": true})
+			var am_s: Dictionary = {"rect": membres[0]["rect"], "plats": [membres[0]["plat"]], "masque": true}
+			if not (membres[0]["rabot"] as Array).is_empty():
+				am_s["rabots"] = [membres[0]["rabot"]]       # (clé absente sinon : elle empêche les fusions de pièces)
+			amenagements.append(am_s)
 			gares_plain_pied += 1
 			n_pieces += 1
 			continue
@@ -1934,11 +1954,21 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 				if not bool(c["seul"]) or poses.any(func(r0: Rect2) -> bool: return r0.grow(GRANDI_PIECE).intersects(c["rect"])):
 					continue
 				poses.append(c["rect"])
-				amenagements.append({"rect": c["rect"], "plats": [c["plat"]], "masque": true})
+				var am_c: Dictionary = {"rect": c["rect"], "plats": [c["plat"]], "masque": true}
+				if not (c["rabot"] as Array).is_empty():
+					am_c["rabots"] = [c["rabot"]]
+				amenagements.append(am_c)
 				gares_plain_pied += 1
 				n_pieces += 1
 			continue
-		amenagements.append({"rect": r_g, "plats": plats, "masque": true, "melange": true})
+		var rabots_g: Array = []
+		for c in membres:
+			if not (c["rabot"] as Array).is_empty():
+				rabots_g.append(c["rabot"])
+		var am_g: Dictionary = {"rect": r_g, "plats": plats, "masque": true, "melange": true}
+		if not rabots_g.is_empty():
+			am_g["rabots"] = rabots_g
+		amenagements.append(am_g)
 		gares_plain_pied += membres.size()
 		n_pieces += 1
 		pieces_groupees += 1
@@ -2109,7 +2139,12 @@ func _araser(a: Vector2, u: Vector2, ar: Array) -> void:
 			_h[k] = lerpf(_h[k], y0, poids)
 
 
-func _creuser_gare(o: Vector2, u: Vector2, demi: float, long_g: float) -> void:
+## Télécabine débrayable (couloir de sortie des gares) : ni téléphérique, ni 3S, ni funiculaire.
+static func _telecabine(fam: String) -> bool:
+	return fam.begins_with("cabine") and not fam in ["cabine_tph", "cabine_3s", "cabine_funi"]
+
+
+func _creuser_gare(o: Vector2, u: Vector2, demi: float, long_g: float, fosse_sortie: float = 0.0) -> void:
 	for am in amenagements:
 		if (am["rect"] as Rect2).grow(30.0).has_point(o):
 			return                         # gare du funiculaire
@@ -2124,12 +2159,12 @@ func _creuser_gare(o: Vector2, u: Vector2, demi: float, long_g: float) -> void:
 			mi = minf(mi, h)
 			ma = maxf(ma, h)
 		t += 3.0
-	if ma - mi < 1.0:
-		return
+	# (gare sur le plat : pas de déblai, mais le couloir de sortie, si le terrain monte devant le nez)
+	var plat: bool = ma - mi < 1.0
 	var y: float = mi + (ma - mi) * DEBLAI_PART
 	var n: int = ReliefDonnees.NX
 	var m_c: float = maxf(_dx, _dz) * _pas
-	var r: float = long_g + demi + m_c * 2.0 + (ma - y) / DEBLAI_TALUS
+	var r: float = maxf(long_g + demi + m_c * 2.0 + (ma - y) / DEBLAI_TALUS, SORTIE_L + demi + m_c * 2.0)
 	var j0: int = clampi(int((o.x - r - ReliefDonnees.X_OUEST) / _dx), 0, n - 1)
 	var j1: int = clampi(int((o.x + r - ReliefDonnees.X_OUEST) / _dx) + 1, 0, n - 1)
 	var i0: int = clampi(int((o.y - r - ReliefDonnees.Z_NORD) / _dz), 0, ReliefDonnees.NZ - 1)
@@ -2145,7 +2180,13 @@ func _creuser_gare(o: Vector2, u: Vector2, demi: float, long_g: float) -> void:
 			# toute la maille qui touche l'emprise, puis le talus
 			var dist: float = maxf(Vector2(dt, dx).length() - m_c, 0.0)
 			var k: int = i * n + j
-			_h[k] = minf(_h[k], y - 0.3 + dist * DEBLAI_TALUS)
+			if not plat:
+				_h[k] = minf(_h[k], y - 0.3 + dist * DEBLAI_TALUS)
+			var devant: float = -2.0 - tv
+			if fosse_sortie > 0.0 and devant > 0.0 and devant < SORTIE_L:
+				var dxs: float = maxf(maxf(absf(xv) - demi - 1.0, 0.0) - m_c, 0.0)
+				_h[k] = minf(_h[k], y - 0.3 - fosse_sortie + maxf(devant - SORTIE_PLAT, 0.0) * SORTIE_PENTE + dxs * DEBLAI_TALUS) \
+					if absf(xv) < demi + 1.0 + m_c + 8.0 else _h[k]
 
 
 ## Distance d'un point à un polygone (0 dedans).

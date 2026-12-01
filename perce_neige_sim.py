@@ -9337,6 +9337,16 @@ class GameWidget(QWidget):
             # menus), on la cache et la vue procédurale reprend dessous.
             self._sync_godot_overlay_visibility()
             _g_running = self._godot_bridge.is_running()
+            # Fenêtre 3D fermée par l'utilisateur (sortie normale, code 0 — pas un arrêt voulu par le sim, qui remet
+            # le processus à None, ni un gel) : on ferme tout le simulateur. Sinon, quand la 3D n'avait pas pu être
+            # embarquée (fenêtre séparée), il restait une seconde fenêtre qu'on n'arrivait plus à fermer (retour
+            # d'essai PC du 01/12/2026 : « quand on ferme la première qui est Godot, impossible de fermer la deuxième »).
+            if (not _g_running and not getattr(self, "_fermeture_3d_vue", False)
+                    and self._godot_bridge.code_sortie() == 0
+                    and getattr(self, "_godot_mort_motif", "") != "gel"):
+                self._fermeture_3d_vue = True
+                print("[GodotBridge] fenêtre 3D fermée — fermeture du simulateur")
+                QTimer.singleShot(0, self.window().close)
             # Watchdog : le viewer EMBARQUÉ est mort (crash driver GPU…) →
             # libérer l'embed et retomber sur la vue procédurale plutôt que
             # de laisser une zone noire figée jusqu'au prochain cycle F4.

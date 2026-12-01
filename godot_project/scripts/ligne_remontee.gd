@@ -588,6 +588,7 @@ func _construire_corps() -> void:
 
 func _finir_construction() -> void:
 	pret = true
+	_numeroter_vehicules()
 	if construction_cachee:
 		construction_cachee = false
 		visible = true
@@ -6465,6 +6466,34 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 		v.psi = v.psi0_tire
 		if v._susp != null:
 			v._susp.rotation.z = v.psi
+
+
+## Numéros des véhicules (retour d'essai PC/PWA du 01/12/2026 : « tu mélanges les numéros de siège alors qu'ils se
+## suivent dans l'ordre croissant, sauf Bollin–Fresse qui mélange tout, et Lanches et Vanoise qui les rangent dans un
+## ordre aléatoire ») : 1, 2, 3… dans l'ordre où ils passent en gare ; mélangés (tirage fixe par ligne) sur
+## NUMEROS_MELANGES. Bancs à numéros fixes : tous 1.
+const NUMEROS_MELANGES: Array = ["tsd6_bollin", "tsd6_fresse", "tsd4_lanches", "tsd4_vanoise"]
+
+
+func _numeroter_vehicules() -> void:
+	if VehiculeRemontee.NUMEROS_FIXES or vaetvient() or tricable() and _vehicules.size() < 2:
+		return
+	var n: int = _vehicules.size()
+	var nos: Array = range(1, n + 1)
+	if String(name) in NUMEROS_MELANGES:
+		var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+		rng.seed = hash(String(name))
+		for k in range(n - 1, 0, -1):
+			var j: int = rng.randi_range(0, k)
+			var t: Variant = nos[k]
+			nos[k] = nos[j]
+			nos[j] = t
+	for i in range(n):
+		var v: VehiculeRemontee = _vehicules[i][0]
+		# (les véhicules sont posés le long de la boucle dans le sens de la marche : le suivant à passer en gare est le
+		# précédent de la liste — numéros croissants au défilé)
+		if is_instance_valid(v):
+			v.poser_numero(int(nos[n - 1 - i]))
 
 
 func nombre_vehicules() -> int:

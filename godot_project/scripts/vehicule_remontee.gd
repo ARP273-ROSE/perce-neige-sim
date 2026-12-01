@@ -219,11 +219,26 @@ func _debut_construction() -> String:
 				l.append(randi() % {"siege_bartholet_6": 81, "cabine_3s": 24}.get(famille, 120) + 1)
 			_numeros[ty] = l
 		numero = (_numeros[ty] as Array).pick_random()
-	var cle: String = "%s|%d" % [_type(), numero]
+	# (le numéro n'entre plus dans le modèle : il est posé à part, véhicule par véhicule — poser_numero)
+	var cle: String = "%s|%d" % [_type(), 0]
 	if _modeles.has(cle):
 		_copier(_modeles[cle])
 		return ""
 	return cle
+
+
+## Numéro du véhicule sur ses plaques (retour d'essai PC/PWA du 01/12/2026 : « les numéros de siège se suivent dans
+## l'ordre croissant », la ligne les distribue : LigneRemontee._numeroter_vehicules) : les maillages de texte marqués
+## par _numero, hors fusion, refaits au nouveau numéro (partagés par texte et taille).
+func poser_numero(n: int) -> void:
+	numero = n
+	var pile: Array = [self]
+	while not pile.is_empty():
+		var nd: Node = pile.pop_back()
+		pile.append_array(nd.get_children())
+		if nd is MeshInstance3D and nd.has_meta("numero_format"):
+			var tp: Array = nd.get_meta("numero_taille")
+			(nd as MeshInstance3D).mesh = RemonteeKit.maillage_texte(String(nd.get_meta("numero_format")) % n, int(tp[0]), float(tp[1]), 2.0)
 
 
 ## Copie détachée des pièces, et où retrouver les références.
@@ -559,7 +574,8 @@ func _tige_guidage() -> void:
 ## Numéro lisible À L'ENDROIT : une étiquette d'un seul côté (vue de dos,
 ## elle s'effaçait en miroir — retour d'utilisateur, 23/10/2026), contre-
 ## inversée sur les véhicules en miroir ; `rot` oriente sa face (autour de Y).
-func _numero(parent: Node3D, texte: String, pos: Vector3, rot: float, taille: int, px: float, coul: Color, incl: float = 0.0) -> void:
+func _numero(parent: Node3D, texte: String, pos: Vector3, rot: float, taille: int, px: float, coul: Color, incl: float = 0.0,
+		format_no: String = "") -> void:
 	# maillage de texte (TextMesh), partagé par texte et taille, fusionné avec
 	# le véhicule : des centaines de Label3D qui bougent coûtaient ~25 ms par
 	# image au pied de Solaise
@@ -575,6 +591,12 @@ func _numero(parent: Node3D, texte: String, pos: Vector3, rot: float, taille: in
 		# inverse le texte : une seconde symétrie en x le remet à l'endroit
 		mi.scale = Vector3(-1, 1, 1)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if format_no != "":
+		# numéro du véhicule : hors de la fusion et du modèle partagé, il est reposé par véhicule (poser_numero)
+		mi.set_meta("numero_format", format_no)
+		mi.set_meta("numero_taille", [taille, px])
+		mi.set_meta(MeshMerge.SANS_FUSION, true)
+		mi.visibility_range_end = 70.0
 	parent.add_child(mi)
 
 
@@ -1349,8 +1371,8 @@ func _siege_bmf() -> void:
 	# (81 sièges sur la ligne) ; plaque des deux côtés de la tôle
 	var no: String = str(numero)
 	RemonteeKit.boite_en(siege, Vector3(0.20, 0.10, 0.01), Vector3(0.0, (yb0 + yb1) * 0.5, zb + ep * 0.5 + 0.006), "blanc_plaque")
-	_numero(siege, no, Vector3(0.0, (yb0 + yb1) * 0.5, zb - ep * 0.5 - 0.013), PI, 64, 0.0018, Color(0.05, 0.05, 0.06))
-	_numero(siege, no, Vector3(0.0, (yb0 + yb1) * 0.5, zb + ep * 0.5 + 0.013), 0.0, 64, 0.0018, Color(0.05, 0.05, 0.06))
+	_numero(siege, no, Vector3(0.0, (yb0 + yb1) * 0.5, zb - ep * 0.5 - 0.013), PI, 64, 0.0018, Color(0.05, 0.05, 0.06), 0.0, "%d")
+	_numero(siege, no, Vector3(0.0, (yb0 + yb1) * 0.5, zb + ep * 0.5 + 0.013), 0.0, 64, 0.0018, Color(0.05, 0.05, 0.06), 0.0, "%d")
 	RemonteeKit.boite_en(siege, Vector3(0.16, 0.08, 0.10), Vector3(0.0, yb1 + 0.04, zb), m_alu)
 	# cadres latéraux en tube rond : ils sortent horizontalement sous le bout
 	# de la poutre, plongent en grand rayon derrière le dossier, puis se
@@ -1469,8 +1491,8 @@ func _ossature_moderne(siege: Node3D, W: float, m: String) -> void:
 	RemonteeKit.coussin(siege, Vector3(2.0 * xb, 0.12, 0.16), Transform3D(Basis.IDENTITY, Vector3(0, yh, zh)), m, 0.03)
 	RemonteeKit.boite_en(siege, Vector3(0.16, 0.30, 0.14), Vector3(0.10, yh + 0.18, zh), m)
 	RemonteeKit.boite_en(siege, Vector3(0.18, 0.09, 0.01), Vector3(0.0, yh, zh - 0.085), "blanc_plaque")
-	_numero(siege, str(numero), Vector3(0.0, yh, zh - 0.092), PI, 52, 0.0016, Color(0.05, 0.05, 0.06))
-	_numero(siege, str(numero), Vector3(0.0, yh, zh + 0.092), 0.0, 52, 0.0016, Color(0.05, 0.05, 0.06))
+	_numero(siege, str(numero), Vector3(0.0, yh, zh - 0.092), PI, 52, 0.0016, Color(0.05, 0.05, 0.06), 0.0, "%d")
+	_numero(siege, str(numero), Vector3(0.0, yh, zh + 0.092), 0.0, 52, 0.0016, Color(0.05, 0.05, 0.06), 0.0, "%d")
 	# cadres latéraux en boucle arrondie
 	var r: float = 0.14
 	for sx in [-1.0, 1.0]:
@@ -1860,7 +1882,7 @@ func _cabine() -> void:
 	# (cadre noir entre le toit et le haut des vitres, au-dessus des portes)
 	for f in [[Vector3(0, -0.16, 0.515), 0.0], [Vector3(0, -0.16, -0.515), PI], [Vector3(1.005, -0.16, 0.0), PI * 0.5],
 			[Vector3(-1.005, -0.16, 0.0), -PI * 0.5]]:
-		_numero(cab, no, f[0], f[1], 56, 0.0018, Color(1, 1, 1))
+		_numero(cab, no, f[0], f[1], 56, 0.0018, Color(1, 1, 1), 0.0, "%02d")
 	if famille == "cabine_diamond":
 		# porte-skis extérieurs sur la face opposée aux portes : deux paniers
 		for sz in [-1.0, 1.0]:
@@ -2085,7 +2107,7 @@ func _zeta_caisse() -> void:
 	var no: String = "%d" % numero
 	for f in [[Vector3(-0.55, -1.13, 1.415), 0.0], [Vector3(0.55, -1.13, -1.415), PI], [Vector3(1.465, -1.13, 0.55), PI * 0.5],
 			[Vector3(-1.465, -1.13, -0.55), -PI * 0.5]]:
-		_numero(cab, no, f[0], f[1], 56, 0.0034, Color(1, 1, 1))
+		_numero(cab, no, f[0], f[1], 56, 0.0034, Color(1, 1, 1), 0.0, "%d")
 	_baies_zeta(cab)
 
 

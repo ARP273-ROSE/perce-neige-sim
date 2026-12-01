@@ -57,6 +57,19 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
   chasse-neige, lents ; skieurs à terre, couchés sur le flanc, skis posés à côté. 26 piques (fr/en) quand on en croise
   un à moins de 16 m, une toutes les 25 s au plus.
 - **TKE du Lavachet** : 2,5 m/s (fiche RM.net), pas 3. Les autres vitesses des remontées sont celles des fiches.
+- **TCD de Tovière, départ** (« au départ en bas les cabines traînent par terre ») : bas des cabines 0,1 à 0,3 m SOUS le
+  sol sur les 10 premiers mètres (le terrain de la gare, au niveau du quai, remontait devant le nez). Devant le nez de
+  chaque gare de télécabine, le terrain est rasé 1,2 m sous le quai sur 10 m (les cabines roulent en gare entre des
+  quais surélevés) : au moins 0,64 m sous les cabines.
+- **Numéros des véhicules** (« ils se suivent dans l'ordre croissant, sauf Bollin–Fresse qui mélange tout, et Lanches et
+  Vanoise qui les rangent dans un ordre aléatoire ») : 1, 2, 3… dans l'ordre où ils passent en gare ; mélangés à
+  Bollin, Fresse, aux Lanches et à la Vanoise. Le numéro n'est plus dans le modèle partagé (huit numéros tirés au
+  hasard par type) : il est posé véhicule par véhicule.
+- **Sons des gares des Boisses** (« mets la même ambiance sonore de gare qu'aux Brévières, aux Boisses c'est
+  merdique ») : ambiance de gare, freinage et lanceur des Brévières ; la ligne et les pylônes gardent leurs prises.
+- **PC, deux fenêtres** (« quand on ferme la première, qui est Godot, impossible de fermer la deuxième ») : fermer la
+  fenêtre 3D ferme le simulateur. (La 3D devrait être intégrée à la fenêtre du simulateur : quand elle reste à part,
+  le journal %TEMP%\perce_neige_3d.log dit pourquoi.)
 - **PWA, arrivée du 3S** (plantage signalé) : banc du 3S en mode PWA jusqu'au bout sans erreur de script ; erreur répétée
   des phares du Funival hors de l'arbre corrigée (main.gd) ; mémoire +200 Mo à l'approche de l'arrivée, à suivre.
 
