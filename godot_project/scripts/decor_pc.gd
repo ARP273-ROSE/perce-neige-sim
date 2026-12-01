@@ -1,0 +1,379 @@
+class_name DecorPC
+extends Node3D
+## Décors détaillés du PC (point 42 de la feuille de route : « routes, barrage du Chevril, bâtiments 3D des villes,
+## selon les perfs ») : bâtiments, routes et barrages de l'IGN BD TOPO (tools_decor.py → data/decor/decor.bin,
+## Licence Ouverte Etalab 2.0), posés sur le relief, par carrés de CARRE m (une surface par matière et par carré,
+## portée de vue réglée). Chalets : soubassement de pierre, murs de mélèze, fenêtres, toit à deux pans enneigé ;
+## immeubles et hôtels : crépi, bandeaux de fenêtres à chaque étage, toit plat ou à deux pans ; routes déneigées ;
+## barrage du Chevril en béton, parapet sur la crête. Pas dans la PWA (fichier hors du paquet web).
+
+const FICHIER: String = "res://data/decor/decor.bin"
+const CARRE: float = 600.0
+const PORTEE_BATI: float = 2600.0
+const PORTEE_ROUTES: float = 1600.0
+const H_ETAGE: float = 2.9
+
+var relief: ReliefBuilder = null
+var pret: bool = false
+var _mats: Dictionary = {}
+
+
+static func disponible() -> bool:
+	return not OS.has_feature("web") and FileAccess.file_exists(FICHIER)
+
+
+func _mat(nom: String) -> Material:
+	if not _mats.has(nom):
+		match nom:
+			"route":
+				var m := StandardMaterial3D.new()
+				m.albedo_color = Color(0.20, 0.20, 0.21)
+				m.roughness = 0.95
+				_mats[nom] = m
+			"bord_neige":
+				var m2 := StandardMaterial3D.new()
+				m2.albedo_color = Color(0.93, 0.94, 0.97)
+				m2.roughness = 0.9
+				_mats[nom] = m2
+			_:
+				_mats[nom] = RemonteeKit.mat(nom)
+	return _mats[nom]
+
+
+func construire(r: ReliefBuilder) -> void:
+	relief = r
+	var f: FileAccess = FileAccess.open(FICHIER, FileAccess.READ)
+	if f == null:
+		return
+	var tete: PackedByteArray = f.get_buffer(20)
+	if tete.slice(0, 4).get_string_from_ascii() != "PNDC":
+		return
+	var nb: int = tete.decode_u32(8)
+	var nr: int = tete.decode_u32(12)
+	var nba: int = tete.decode_u32(16)
+	var carres: Dictionary = {}           # Vector2i → {matière → SurfaceTool}
+	var t0: int = Time.get_ticks_msec()
+	for i in range(nb):
+		var h: PackedByteArray = f.get_buffer(6)
+		var n: int = h[0]
+		var style: int = h[1]
+		var hm: float = float(h.decode_u16(2)) * 0.1
+		var ht: float = float(h.decode_u16(4)) * 0.1
+		var pts: PackedVector2Array = _suite(f, n)
+		var c: Vector2 = _centre(pts)
+		_batiment(_sts(carres, c), pts, style, hm, ht)
+		if Time.get_ticks_msec() - t0 > 4:
+			await get_tree().process_frame
+			t0 = Time.get_ticks_msec()
+	var routes: Dictionary = {}
+	for i2 in range(nr):
+		var h2: PackedByteArray = f.get_buffer(4)
+		var n2: int = h2.decode_u16(0)
+		var larg: float = float(h2[2]) * 0.2
+		var pts2: PackedVector2Array = _suite(f, n2)
+		_route(routes, pts2, larg)
+		if Time.get_ticks_msec() - t0 > 4:
+			await get_tree().process_frame
+			t0 = Time.get_ticks_msec()
+	for i3 in range(nba):
+		var n3: int = f.get_buffer(1)[0]
+		var pts3: PackedVector2Array = _suite(f, n3)
+		_barrage(_sts(carres, _centre(pts3)), pts3)
+	_poser(carres, "Bati", PORTEE_BATI)
+	_poser(routes, "Routes", PORTEE_ROUTES)
+	pret = true
+	print("[Decor] %d bâtiments, %d tronçons de route, %d barrages, %d carrés" % [nb, nr, nba, carres.size()])
+
+
+func _suite(f: FileAccess, n: int) -> PackedVector2Array:
+	var b: PackedByteArray = f.get_buffer(8 + 4 * (n - 1))
+	var x: int = b.decode_s32(0)
+	var z: int = b.decode_s32(4)
+	var out: PackedVector2Array = PackedVector2Array([Vector2(x, z) * 0.1])
+	for k in range(n - 1):
+		x += b.decode_s16(8 + 4 * k)
+		z += b.decode_s16(10 + 4 * k)
+		out.append(Vector2(x, z) * 0.1)
+	return out
+
+
+static func _centre(pts: PackedVector2Array) -> Vector2:
+	var c: Vector2 = Vector2.ZERO
+	for p in pts:
+		c += p
+	return c / float(maxi(pts.size(), 1))
+
+
+func _sts(carres: Dictionary, c: Vector2) -> Dictionary:
+	var k: Vector2i = Vector2i(floori(c.x / CARRE), floori(c.y / CARRE))
+	if not carres.has(k):
+		carres[k] = {}
+	return carres[k]
+
+
+func _st(d: Dictionary, nom: String) -> SurfaceTool:
+	if not d.has(nom):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		d[nom] = st
+	return d[nom]
+
+
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	var n: Vector3 = (b - a).cross(c - a).normalized()
+	for v in [a, b, c, a, c, d]:
+		st.set_normal(n)
+		st.add_vertex(v)
+
+
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, vers_haut: bool = false) -> void:
+	var n: Vector3 = (b - a).cross(c - a).normalized()
+	if vers_haut and n.y < 0.0:
+		# (dessus : toujours tourné vers le ciel, quel que soit le sens de l'emprise)
+		var t: Vector3 = b
+		b = c
+		c = t
+		n = -n
+	for v in [a, b, c]:
+		st.set_normal(n)
+		st.add_vertex(v)
+
+
+func _sol(p: Vector2) -> float:
+	return relief.hauteur_sol(p.x, p.y)
+
+
+## Sens trigonométrique vu de dessus (repère x est, z sud) : pour des faces tournées vers l'extérieur.
+static func _orienter(pts: PackedVector2Array) -> PackedVector2Array:
+	var s: float = 0.0
+	for i in range(pts.size()):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % pts.size()]
+		s += a.x * b.y - b.x * a.y
+	if s > 0.0:
+		var r: PackedVector2Array = pts.duplicate()
+		r.reverse()
+		return r
+	return pts
+
+
+## Bâtiment : murs extrudés sur l'emprise (soubassement, étage), fenêtres sur les longs murs, toit.
+func _batiment(d: Dictionary, pts0: PackedVector2Array, style: int, hm: float, ht: float) -> void:
+	var pts: PackedVector2Array = _orienter(pts0)
+	var n: int = pts.size()
+	var y_min: float = INF
+	var y_max: float = -INF
+	for p in pts:
+		var y: float = _sol(p)
+		y_min = minf(y_min, y)
+		y_max = maxf(y_max, y)
+	var y0: float = y_min - 0.4
+	var toit_pente: bool = ht > 0.8 and style != 3
+	var mur: float = maxf(hm - (ht if toit_pente else 0.0), 2.4)
+	var y1: float = y_max + mur
+	var mat_bas: String = "pierre" if style == 0 else ("beton" if style == 3 else "crepi")
+	var mat_haut: String = "bois_meleze" if style == 0 else ("bois_fonce" if style == 3 else "crepi")
+	var y_soub: float = minf(y_max + 1.2, y1 - 0.5) if style == 0 else y0
+	for i in range(n):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % n]
+		var lg: float = a.distance_to(b)
+		if lg < 0.05:
+			continue
+		if style == 0:
+			_quad(_st(d, mat_bas), Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(b.x, y_soub, b.y), Vector3(a.x, y_soub, a.y))
+		_quad(_st(d, mat_haut), Vector3(a.x, y_soub, a.y), Vector3(b.x, y_soub, b.y), Vector3(b.x, y1, b.y), Vector3(a.x, y1, a.y))
+		# fenêtres : une tous les 3 m sur les murs de plus de 3 m, à chaque étage
+		if lg >= 3.0 and style != 3:
+			var t: Vector2 = (b - a) / lg
+			var o: Vector2 = Vector2(t.y, -t.x) * 0.04        # (devant le mur, vers l'extérieur)
+			var nf: int = int(lg / 3.0)
+			var etages: int = maxi(1, int((y1 - y_max - 0.6) / H_ETAGE))
+			for e in range(etages):
+				var yb: float = y_max + 0.9 + float(e) * H_ETAGE + (0.4 if style == 0 else 0.0)
+				if yb + 1.3 > y1 - 0.2:
+					break
+				for k in range(nf):
+					var u: float = (float(k) + 0.5) * lg / float(nf)
+					var w: float = 0.55 if style == 0 else 0.7
+					var p0: Vector2 = a + t * (u - w) + o
+					var p1: Vector2 = a + t * (u + w) + o
+					_quad(_st(d, "vitre_teintee"), Vector3(p0.x, yb, p0.y), Vector3(p1.x, yb, p1.y), Vector3(p1.x, yb + 1.3, p1.y), Vector3(p0.x, yb + 1.3, p0.y))
+	if toit_pente:
+		_toit_deux_pans(d, pts, y1, ht, style)
+	else:
+		_toit_plat(d, pts, y1)
+
+
+## Rectangle orienté de l'emprise (axe du plus long côté) : [centre, demi-longueur, demi-largeur, axe].
+static func _rect_oriente(pts: PackedVector2Array) -> Array:
+	var best: float = 0.0
+	var ax: Vector2 = Vector2.RIGHT
+	for i in range(pts.size()):
+		var e: Vector2 = pts[(i + 1) % pts.size()] - pts[i]
+		if e.length() > best:
+			best = e.length()
+			ax = e.normalized()
+	var ext: Array = _etendues(pts, ax)
+	if float(ext[3]) - float(ext[2]) > float(ext[1]) - float(ext[0]):
+		# (le faîtage suit la plus grande dimension)
+		ax = Vector2(-ax.y, ax.x)
+		ext = _etendues(pts, ax)
+	var nr: Vector2 = Vector2(-ax.y, ax.x)
+	var c: Vector2 = ax * (float(ext[0]) + float(ext[1])) * 0.5 + nr * (float(ext[2]) + float(ext[3])) * 0.5
+	return [c, (float(ext[1]) - float(ext[0])) * 0.5, (float(ext[3]) - float(ext[2])) * 0.5, ax]
+
+
+static func _etendues(pts: PackedVector2Array, ax: Vector2) -> Array:
+	var nr: Vector2 = Vector2(-ax.y, ax.x)
+	var a0: float = INF
+	var a1: float = -INF
+	var b0: float = INF
+	var b1: float = -INF
+	for p in pts:
+		a0 = minf(a0, p.dot(ax))
+		a1 = maxf(a1, p.dot(ax))
+		b0 = minf(b0, p.dot(nr))
+		b1 = maxf(b1, p.dot(nr))
+	return [a0, a1, b0, b1]
+
+
+## Toit à deux pans sur le rectangle orienté, débord de 0,7 m, faîtage selon la longueur ; neige dessus, rives
+## sombres, pignons de mélèze (chalets) ou crépi.
+func _toit_deux_pans(d: Dictionary, pts: PackedVector2Array, y1: float, ht: float, style: int) -> void:
+	var r: Array = _rect_oriente(pts)
+	var c: Vector2 = r[0]
+	var hl: float = float(r[1]) + 0.7
+	var hw: float = float(r[2]) + 0.7
+	var ax: Vector2 = r[3]
+	var nr: Vector2 = Vector2(-ax.y, ax.x)
+	var yr: float = y1 + ht
+	var ye: float = y1 - 0.7 * ht / maxf(float(r[2]), 0.5)        # bas du pan au débord
+	var P := func(u: float, v: float, y: float) -> Vector3:
+		var q: Vector2 = c + ax * u + nr * v
+		return Vector3(q.x, y, q.y)
+	for s in [-1.0, 1.0]:
+		var a: Vector3 = P.call(-hl, s * hw, ye)
+		var b: Vector3 = P.call(hl, s * hw, ye)
+		var cc: Vector3 = P.call(hl, 0.0, yr)
+		var dd: Vector3 = P.call(-hl, 0.0, yr)
+		var n_haut: Vector3 = Vector3(0, 0.25, 0)
+		# neige (dessus), tôle sombre (dessous et tranche)
+		if s > 0.0:
+			_quad(_st(d, "neige_damee"), a + n_haut, dd + n_haut, cc + n_haut, b + n_haut)
+			_quad(_st(d, "toit_brun"), a, b, cc, dd)
+		else:
+			_quad(_st(d, "neige_damee"), a + n_haut, b + n_haut, cc + n_haut, dd + n_haut)
+			_quad(_st(d, "toit_brun"), a, dd, cc, b)
+		_quad(_st(d, "toit_brun"), a, a + n_haut, b + n_haut, b)
+	# pignons (triangles du mur jusqu'au faîtage)
+	var mat_p: String = "bois_meleze" if style == 0 else "crepi"
+	for su in [-1.0, 1.0]:
+		var u0: float = su * float(r[1])
+		var g0: Vector3 = P.call(u0, -float(r[2]), y1)
+		var g1: Vector3 = P.call(u0, float(r[2]), y1)
+		var g2: Vector3 = P.call(u0, 0.0, yr)
+		if su > 0.0:
+			_tri(_st(d, mat_p), g0, g2, g1)
+		else:
+			_tri(_st(d, mat_p), g0, g1, g2)
+
+
+## Toit plat : dalle enneigée sur l'emprise (éventail depuis le centre), acrotère.
+func _toit_plat(d: Dictionary, pts: PackedVector2Array, y1: float) -> void:
+	var c: Vector2 = _centre(pts)
+	var n: int = pts.size()
+	for i in range(n):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % n]
+		_tri(_st(d, "neige_damee"), Vector3(c.x, y1 + 0.3, c.y), Vector3(b.x, y1 + 0.3, b.y), Vector3(a.x, y1 + 0.3, a.y), true)
+		_quad(_st(d, "toit_bardeaux"), Vector3(a.x, y1, a.y), Vector3(b.x, y1, b.y), Vector3(b.x, y1 + 0.35, b.y), Vector3(a.x, y1 + 0.35, a.y))
+
+
+## Route : ruban posé sur le relief (échantillonné tous les 3 m), chaussée déneigée, accotements de neige tassée.
+func _route(routes: Dictionary, pts: PackedVector2Array, larg: float) -> void:
+	var fin: PackedVector2Array = PackedVector2Array()
+	for k in range(pts.size() - 1):
+		var a: Vector2 = pts[k]
+		var b: Vector2 = pts[k + 1]
+		var n: int = maxi(1, int(ceil(a.distance_to(b) / 3.0)))
+		for i in range(n):
+			fin.append(a.lerp(b, float(i) / float(n)))
+	fin.append(pts[pts.size() - 1])
+	var demi: float = maxf(larg, 3.5) * 0.5
+	for k2 in range(fin.size() - 1):
+		var a2: Vector2 = fin[k2]
+		var b2: Vector2 = fin[k2 + 1]
+		var t: Vector2 = (b2 - a2).normalized()
+		if t == Vector2.ZERO:
+			continue
+		var o: Vector2 = Vector2(-t.y, t.x)
+		var d: Dictionary = _sts(routes, (a2 + b2) * 0.5)
+		var ya: float = _sol(a2) + 0.10
+		var yb: float = _sol(b2) + 0.10
+		for e in [[0.0, demi, "route", 0.10], [demi, demi + 1.2, "bord_neige", 0.18]]:
+			for s in [-1.0, 1.0]:
+				var i0: float = float(e[0]) * s
+				var i1: float = float(e[1]) * s
+				var dy: float = float(e[3]) - 0.10
+				var p0: Vector2 = a2 + o * i0
+				var p1: Vector2 = a2 + o * i1
+				var p2: Vector2 = b2 + o * i1
+				var p3: Vector2 = b2 + o * i0
+				var q := [Vector3(p0.x, ya + dy * 0.3, p0.y), Vector3(p1.x, ya + dy, p1.y), Vector3(p2.x, yb + dy, p2.y), Vector3(p3.x, yb + dy * 0.3, p3.y)]
+				if s > 0.0:
+					_quad(_st(d, String(e[2])), q[0], q[3], q[2], q[1])
+				else:
+					_quad(_st(d, String(e[2])), q[0], q[1], q[2], q[3])
+
+
+## Barrage : voile de béton extrudé sur son emprise, du fond de la vallée à la crête (le relief est un MNT : la
+## retenue et le parement aval y sont du terrain), dessus en route de crête, parapets.
+func _barrage(d: Dictionary, pts0: PackedVector2Array) -> void:
+	var pts: PackedVector2Array = _orienter(pts0)
+	var y_min: float = INF
+	var y_max: float = -INF
+	for p in pts:
+		y_min = minf(y_min, _sol(p))
+		y_max = maxf(y_max, _sol(p))
+	var y1: float = y_max + 1.5
+	var n: int = pts.size()
+	for i in range(n):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % n]
+		_quad(_st(d, "beton"), Vector3(a.x, minf(_sol(a), y_min) - 2.0, a.y), Vector3(b.x, minf(_sol(b), y_min) - 2.0, b.y),
+			Vector3(b.x, y1, b.y), Vector3(a.x, y1, a.y))
+		_quad(_st(d, "beton"), Vector3(a.x, y1, a.y), Vector3(b.x, y1, b.y), Vector3(b.x, y1 + 1.1, b.y), Vector3(a.x, y1 + 1.1, a.y))
+	_toit_plat(d, pts, y1)
+
+
+func _poser(carres: Dictionary, nom: String, portee: float) -> void:
+	for k in carres:
+		var mi := MeshInstance3D.new()
+		mi.name = "%s_%d_%d" % [nom, (k as Vector2i).x, (k as Vector2i).y]
+		# (sommets relatifs au centre du carré : la portée de vue se mesure depuis l'origine de l'instance)
+		var c: Vector3 = Vector3((float((k as Vector2i).x) + 0.5) * CARRE, 0.0, (float((k as Vector2i).y) + 0.5) * CARRE)
+		var am := ArrayMesh.new()
+		var y_moy: float = 0.0
+		for m in carres[k]:
+			var st: SurfaceTool = carres[k][m]
+			var arr: Array = st.commit_to_arrays()
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			if vs.is_empty():
+				continue
+			if y_moy == 0.0:
+				y_moy = vs[0].y
+				c.y = y_moy
+			for iv in range(vs.size()):
+				vs[iv] -= c
+			arr[Mesh.ARRAY_VERTEX] = vs
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			am.surface_set_material(am.get_surface_count() - 1, _mat(String(m)))
+		if am.get_surface_count() == 0:
+			continue
+		mi.mesh = am
+		mi.position = c
+		mi.visibility_range_end = portee
+		mi.visibility_range_end_margin = 100.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if nom == "Bati" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)

@@ -152,6 +152,10 @@ var _t_piste_nuit: float = 0.0
 var _atlas_ombres: int = 0
 var pn_jour: Vector3 = Vector3.ONE    # dernière teinte du décor publiée (bancs)
 var villages: LumieresVillages = null
+## Décors détaillés du PC (bâtiments 3D, routes, barrage : DecorPC), construits une fois le relief prêt.
+var decor: DecorPC = null
+var horizon: HorizonLointain = null
+var _t_decor: float = 6.0
 var _prechauffe: Node3D = null
 var _prechauffe_n: int = 0
 const FOG_COULEUR: Color = Color(0.55, 0.58, 0.65)
@@ -3729,6 +3733,20 @@ func _maj_nuit(delta: float, dehors: bool) -> void:
 		dameuses.niveau_feux = ecl
 		# (PWA : pas de vraies lumières, voir Frontale.lumiere_reelle ; les phares éclairent la neige par LampesDecor)
 		dameuses.phares_max = (1 if PerfManager.allege else 2) if Frontale.lumiere_reelle() else 0
+	# horizon lointain (mont Blanc), PC et PWA
+	if horizon == null and relief != null and relief.pret and HorizonLointain.disponible():
+		horizon = HorizonLointain.new()
+		horizon.name = "HorizonLointain"
+		add_child(horizon)
+		horizon.construire()
+	# décors détaillés du PC (point 42), quelques secondes après le relief (le relief fin du pack HD arrive ensuite)
+	if decor == null and relief != null and relief.pret and DecorPC.disponible():
+		_t_decor -= delta
+		if _t_decor <= 0.0:
+			decor = DecorPC.new()
+			decor.name = "DecorPC"
+			add_child(decor)
+			decor.construire(relief)
 	# fenêtres des villages et des chalets
 	if villages == null and ecl > 0.0:
 		villages = LumieresVillages.new()
