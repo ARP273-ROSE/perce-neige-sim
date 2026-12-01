@@ -4215,7 +4215,13 @@ func _gare_3s(g: Node3D, znez: float, zc: float, aval: bool) -> void:
 	for sx2 in [-1.0, 1.0]:
 		var xa: float = rp3 + 1.3
 		RemonteeKit.boite_en(g, Vector3(hx - xa, hr, 0.3), Vector3(sx2 * (xa + hx) * 0.5, hr * 0.5, z_cl), "pierre")
-	RemonteeKit.boite_en(g, Vector3(2.0 * (rp3 + 1.3), hr - H_CABLE_GARE - 1.4, 0.3), Vector3(0, hr - (hr - H_CABLE_GARE - 1.4) * 0.5, z_cl), "pierre")
+	# (imposte au-dessus des grandes poulies bleues de renvoi, à cheval sur la cloison côté aval : elles tournaient
+	# dans l'imposte — retour d'essai PC/PWA du 01/12/2026 : « les poulies bleues en bas du 3S tournent dans le
+	# plafond » ; sommet des poulies à y_plafond − 1,05, imposte 0,25 m au-dessus)
+	var y_imp: float = H_CABLE_GARE + 1.4
+	if aval:
+		y_imp = maxf(y_imp, hr - 0.2 - Machinerie3S.H_RENVOIS + 0.25)
+	RemonteeKit.boite_en(g, Vector3(2.0 * (rp3 + 1.3), hr - y_imp, 0.3), Vector3(0, hr - (hr - y_imp) * 0.5, z_cl), "pierre")
 	# fronton côté ligne, au-dessus du passage des cabines
 	var h_pass: float = H_CABLE_GARE + 1.6
 	RemonteeKit.boite_en(g, Vector3(2.0 * hx, hr - h_pass, 0.5), Vector3(0, h_pass + (hr - h_pass) * 0.5, z_av), "pierre")
@@ -4240,7 +4246,10 @@ func _gare_3s(g: Node3D, znez: float, zc: float, aval: bool) -> void:
 	var d_bout: float = NEZ_3S + 1.0
 	var ext: Array = []
 	var e_p: float = VehiculeRemontee.E_PORTEURS_3S * 0.5
-	var h_j: float = 0.8
+	# (joues amincies par le bas, le dessus et sa gorge inchangés — retour d'essai PC/PWA du 01/12/2026 : « le support
+	# des câbles du 3S est trop épais, réduis son épaisseur par le bas mais garde le haut qui est bien dessiné » ;
+	# 0,8 m avant ; les galets du tracteur pendent dessous dans des chapes)
+	var h_j: float = 0.45
 	for sx3 in [-1.0, 1.0]:
 		var xb: float = sx3 * voie * 0.5
 		var montee3: bool = sx3 == signf(_x_brin(true))
@@ -4264,7 +4273,14 @@ func _gare_3s(g: Node3D, znez: float, zc: float, aval: bool) -> void:
 				var yg: float = pm.y + VehiculeRemontee.Y_TRACTEUR_3S - diametre_cable * 0.0005 - 0.15
 				RemonteeKit.galet(g, Vector3(xb, yg, pm.z), 0.15)
 				RemonteeKit.cylindre(g, 0.02, 0.02, 2.0 * e_p, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(xb, yg, pm.z)), "acier_noir", 8)
-				RemonteeKit.boite_en(g, Vector3(2.0 * e_p + 0.24, 0.10, 0.20), Vector3(xb, pm.y - 0.03 - h_j + 0.05, pm.z), "peinture_gris")
+				var y_bas_j: float = pm.y - 0.03 - h_j
+				if yg - 0.05 < y_bas_j:
+					# chapes : sous chaque joue, une plaque descend jusqu'à l'axe du galet
+					for side2 in [-1.0, 1.0]:
+						var hc: float = y_bas_j - (yg - 0.06)
+						RemonteeKit.boite_en(g, Vector3(0.04, hc, 0.26), Vector3(xb + side2 * e_p, y_bas_j - hc * 0.5, pm.z), "peinture_gris")
+				else:
+					RemonteeKit.boite_en(g, Vector3(2.0 * e_p + 0.24, 0.10, 0.20), Vector3(xb, y_bas_j + 0.05, pm.z), "peinture_gris")
 		ext.append(pts[pts.size() - 1])
 		# béquilles depuis le sol ENTRE les deux voies (retour d'utilisateur,
 		# 27/10/2026 : posées de part et d'autre de chaque voie, on les
@@ -4276,12 +4292,13 @@ func _gare_3s(g: Node3D, znez: float, zc: float, aval: bool) -> void:
 			# bras horizontal sous le caisson
 			var xs: float = xb - sx3 * minf(voie * 0.5 - 0.6, 2.0)
 			var ys4: float = _sol(xs, zp4) - g.position.y
-			var y_bras: float = (p4 as Vector3).y - 0.45
+			var y_bras: float = (p4 as Vector3).y + 0.55 - 0.03 - h_j - 0.14
 			RemonteeKit.poutre(g, Vector3(xs, ys4, zp4), Vector3(xs, y_bras, zp4), 0.32, 0.32, "galva_pylone")
 			RemonteeKit.poutre(g, Vector3(xs, y_bras, zp4), Vector3(xb, y_bras, zp4), 0.28, 0.28, "galva_pylone")
 			RemonteeKit.boite_en(g, Vector3(0.9, 0.5, 0.9), Vector3(xs, ys4 - 0.1, zp4), "beton")
 	# entretoise entre les deux voies, au bout
-	RemonteeKit.poutre(g, (ext[0] as Vector3) - Vector3(0, 0.45, 0), (ext[1] as Vector3) - Vector3(0, 0.45, 0), 0.35, 0.5, "galva_pylone")
+	var y_ent: float = 0.55 - 0.03 - h_j - 0.25
+	RemonteeKit.poutre(g, (ext[0] as Vector3) + Vector3(0, y_ent, 0), (ext[1] as Vector3) + Vector3(0, y_ent, 0), 0.35, 0.5, "galva_pylone")
 
 
 ## Pignon triangulaire (x0..x1 à la base y, sommet + h au milieu), plan z.

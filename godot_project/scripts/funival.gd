@@ -1381,6 +1381,31 @@ func _butoir_et_poulie() -> void:
 ## cinq rayons et garniture cuivre, réducteurs bleu marine et moteurs à courant continu bleu clair, freins rouges sur
 ## poutres noires, sol vert, murs blancs à soubassement rouge. Visible du bout de la salle amont par une grande vitre
 ## (« visible depuis des vitres dans les couloirs d'accès et de sortie »). Dimensions estimées sur la vidéo.
+## Fosse ouverte sur la machinerie, au milieu du bâtiment (retour d'essai PC/PWA du 01/12/2026 : « je ne vois
+## absolument pas sa machinerie ; normalement chaque quai sort de son côté et toute la machinerie est visible entre
+## les deux » ; vidéo de visite : poulies vues d'en haut, garde-corps galvanisés) : le plancher est ouvert sur
+## ±FOSSE_X, de FOSSE_D0 à FOSSE_D1 au-delà du bout de la voie ; les deux couloirs de sortie la longent, vitrés.
+const FOSSE_X: float = 3.4
+const FOSSE_D0: float = 0.35
+const FOSSE_D1: float = 9.3
+
+
+## Dalle horizontale (dessus à y_haut, épaisseur ep) sur [x0, x1] × [z0, z1] (z0 < z1), percée de la fosse.
+func _dalle_trouee(g: Node3D, y_haut: float, ep: float, x0: float, x1: float, z0: float, z1: float, mat: String) -> void:
+	var L: float = longueur_h()
+	var fz0: float = -(L + FOSSE_D1)
+	var fz1: float = -(L + FOSSE_D0)
+	var morceaux: Array = [[x0, -FOSSE_X, z0, z1], [FOSSE_X, x1, z0, z1], [-FOSSE_X, FOSSE_X, z0, minf(fz0, z1)],
+		[-FOSSE_X, FOSSE_X, maxf(fz1, z0), z1]]
+	for m in morceaux:
+		var a0: float = maxf(float(m[0]), x0)
+		var a1: float = minf(float(m[1]), x1)
+		var b0: float = float(m[2])
+		var b1: float = float(m[3])
+		if a1 - a0 > 0.01 and b1 - b0 > 0.01:
+			RemonteeKit.boite_en(g, Vector3(a1 - a0, ep, b1 - b0), Vector3((a0 + a1) * 0.5, y_haut - ep * 0.5, (b0 + b1) * 0.5), mat)
+
+
 const R_DEV_MACH: float = 1.6         # poulies de déviation
 const R_MOT_MACH: float = 2.0         # poulies motrices (Ø ~4 m sur la vidéo)
 const X_DEV_MACH: float = 0.2         # demi-écart des deux poulies de déviation
@@ -1531,7 +1556,7 @@ func _machinerie_amont() -> void:
 		RemonteeKit.boite_en(g, Vector3(0.3, h_mur - 1.6, lz), Vector3(sx2 * (hx + 0.15), y_sol + 1.6 + (h_mur - 1.6) * 0.5, zm), "crepi")
 	RemonteeKit.boite_en(g, Vector3(2.0 * hx, 1.6, 0.3), Vector3(0, y_sol + 0.8, z1 - 0.15), "rouge_val")
 	RemonteeKit.boite_en(g, Vector3(2.0 * hx, h_mur - 1.6, 0.3), Vector3(0, y_sol + 1.6 + (h_mur - 1.6) * 0.5, z1 - 0.15), "crepi")
-	RemonteeKit.boite_en(g, Vector3(2.0 * hx + 0.6, 0.15, lz), Vector3(0, y_dalle + 0.05, zm), "crepi")
+	_dalle_trouee(g, y_dalle + 0.125, 0.15, -hx - 0.3, hx + 0.3, z1, z0, "crepi")
 	# mur de face, sous la voie : du sol de la salle au bas du mur vitré du bout de la salle amont
 	RemonteeKit.boite_en(g, Vector3(2.0 * hx, yr - 0.6 - y_sol, 0.3), Vector3(0, (yr - 0.6 + y_sol) * 0.5, -(L - 0.35)), "beton")
 	# passerelle de visite en caillebotis le long du mur de droite, garde-corps galvanisé
@@ -1541,7 +1566,8 @@ func _machinerie_amont() -> void:
 	RemonteeKit.boite_en(g, Vector3(0.05, 0.05, lz - 0.6), Vector3(hx - 1.2, yr - 0.5, zm), "galva")
 	# éclairage de la salle (néons sous la dalle)
 	for zl in [zm - lz * 0.3, zm + lz * 0.3]:
-		RemonteeKit.boite_en(g, Vector3(2.4, 0.06, 0.2), Vector3(0, y_dalle - 0.05, zl), "blanc_plaque")
+		for sxn in [-1.0, 1.0]:
+			RemonteeKit.boite_en(g, Vector3(1.6, 0.06, 0.2), Vector3(sxn * (FOSSE_X + 1.2), y_dalle - 0.05, zl), "blanc_plaque")
 	var lum: OmniLight3D = OmniLight3D.new()
 	lum.position = Vector3(0, y_dalle - 1.0, zm)
 	lum.omni_range = 16.0
@@ -1836,7 +1862,7 @@ func _gare_amont() -> void:
 	# pignon aval 1 m au-delà du bout de la voie : le nez arrondi du véhicule à quai dépassait dans le bâtiment (PC, lot 14)
 	var zs: float = -(L + 11.0)
 	# dalle du rez-de-chaussée (le sol était la neige du relief)
-	RemonteeKit.boite_en(g, Vector3(2.0 * hx + 1.4, 0.3, 21.7), Vector3(0, ys_sol - 0.15, zs), "beton")
+	_dalle_trouee(g, ys_sol, 0.3, -(hx + 0.7), hx + 0.7, zs - 10.85, zs + 10.85, "beton")
 	pignon.call(0.0, zs, 2.0 * hx + 2.0, 22.0, 8.0, 3.2, true)
 	murs.call(0.0, zs, 2.0 * hx + 2.1, 22.1, 0.9, ys + 5.75, "vitrage_sombre", false)     # bandeau sous le toit
 	pignon.call(hx + 7.0, zs - 12.0, 12.0, 16.0, 4.5, 2.2, false)
@@ -1938,7 +1964,35 @@ func _amenager_batiment(g: Node3D, ys: float, ys_sol: float, zs: float, hx: floa
 	for sxl in [-1.0, 0.0, 1.0]:
 		b.call(Vector3(0.12, 0.25, 21.0), Vector3(sxl * (xi - 3.5), yp - 0.55, zs), "acier_noir")     # pannes
 	# sol : chemin de sortie en caoutchouc noir, des escaliers aux deux portes
-	b.call(Vector3(3.0, 0.02, 21.0), Vector3(0, y0 + 0.01, zs), "toit_bardeaux")
+	# chemins de sortie : un couloir de chaque côté de la fosse de la machinerie, depuis le débouché de chaque quai,
+	# puis au milieu jusqu'à la porte du fond
+	var L: float = longueur_h()
+	var zf0: float = -(L + FOSSE_D0)
+	var zf1: float = -(L + FOSSE_D1)
+	var xcl: float = (FOSSE_X + xi) * 0.5
+	for sxc2 in [-1.0, 1.0]:
+		b.call(Vector3(2.4, 0.02, za - zf1), Vector3(sxc2 * xcl, y0 + 0.01, (za + zf1) * 0.5), "toit_bardeaux")
+	b.call(Vector3(3.0, 0.02, zf1 - zf), Vector3(0, y0 + 0.01, (zf1 + zf) * 0.5), "toit_bardeaux")
+	# garde-corps de la fosse : poteaux et main courante galvanisés, panneaux de verre (on voit les poulies d'en haut)
+	var verre: Material = mat_funi("verre_porte")
+	var bords: Array = [[Vector3(-FOSSE_X, y0, zf0), Vector3(-FOSSE_X, y0, zf1)], [Vector3(FOSSE_X, y0, zf0), Vector3(FOSSE_X, y0, zf1)],
+		[Vector3(-FOSSE_X, y0, zf1), Vector3(FOSSE_X, y0, zf1)]]
+	for bd in bords:
+		var a: Vector3 = bd[0]
+		var e: Vector3 = bd[1]
+		var lb: float = a.distance_to(e)
+		var le_x: bool = absf(e.x - a.x) > absf(e.z - a.z)
+		var cm: Vector3 = (a + e) * 0.5
+		b.call(Vector3(lb, 0.06, 0.08) if le_x else Vector3(0.08, 0.06, lb), cm + Vector3(0, 1.08, 0), "galva")
+		b.call(Vector3(lb, 0.10, 0.10) if le_x else Vector3(0.10, 0.10, lb), cm + Vector3(0, 0.05, 0), "galva")
+		bm.call(Vector3(lb, 0.9, 0.02) if le_x else Vector3(0.02, 0.9, lb), cm + Vector3(0, 0.58, 0), verre)
+		var np: int = maxi(1, int(round(lb / 1.5)))
+		for kp2 in range(np + 1):
+			var pp: Vector3 = a.lerp(e, float(kp2) / np)
+			b.call(Vector3(0.06, 1.1, 0.06), pp + Vector3(0, 0.55, 0), "galva")
+	var plq: MeshInstance3D = RemonteeKit.texte_fige(g, "MACHINERIE  ·  4 POULIES MOTRICES", 40, 0.005, Color(0.95, 0.95, 0.95))
+	plq.transform = Transform3D(Basis.IDENTITY, Vector3(0, y0 + 1.25, zf1 + 0.06))
+	garder.append(plq)
 	b.call(Vector3(xi, 0.02, 3.0), Vector3(-xi * 0.5, y0 + 0.012, zs), "toit_bardeaux")
 	# portes vitrées à cadre noir (ouvertes : cadres, imposte et vantaux repliés contre les tableaux)
 	var porte := func(c: Vector3, le_long_x: bool, larg: float) -> void:
@@ -1955,8 +2009,8 @@ func _amenager_batiment(g: Node3D, ys: float, ys_sol: float, zs: float, hx: floa
 	porte.call(Vector3(-xi + 0.15, y0, zs), false, 3.0)
 	# portillons de contrôle pour la descente, à gauche en allant vers les escaliers ; couloirs à lisses galvanisées
 	var zp: float = zs + 6.5
-	for kp in range(5):
-		var xp: float = -xi + 1.2 + float(kp) * 1.15
+	for kp in range(2):
+		var xp: float = -xi + 1.0 + float(kp) * 1.15
 		b.call(Vector3(0.28, 1.0, 0.55), Vector3(xp, y0 + 0.5, zp), "peinture_gris")
 		b.call(Vector3(0.20, 0.14, 0.02), Vector3(xp, y0 + 0.92, zp - 0.28), "noir_mat")
 		bm.call(Vector3(0.05, 0.05, 0.02), Vector3(xp + 0.07, y0 + 1.03, zp - 0.28), mat_funi("voyant_vert"))
@@ -2125,21 +2179,26 @@ func _percer_portail() -> void:
 ## _amenager_relief_amont et gardait le terrain d'origine, remonté au plancher du bâtiment sur ses 10 m de fondu,
 ## jusqu'à 1,5 m au-dessus des marches sur les 14 m du haut du quai. Tronçons de la coupe verticale de la salle
 ## (celle de _extruder : x ±hx, de 0,6 m sous la voie à 6,5 m au-dessus), parallélépipèdes cisaillés sur la pente.
-const N_VOLUMES_SALLE: int = 4
+const N_VOLUMES_SALLE: int = 5          # 4 tranches de la salle, la fosse de la machinerie
 func _volumes_salle() -> Array:
 	var xf: Transform3D = global_transform
 	var L: float = longueur_h()
 	var hx: float = VehiculeFunival.DEMI_LARGEUR + 0.05 + 4.2 - 0.02
 	var l: Array = []
-	for k in range(N_VOLUMES_SALLE):
-		var d: float = lerpf(L - L_HALL, L, float(k) / float(N_VOLUMES_SALLE)) - 0.02
-		var d2: float = lerpf(L - L_HALL, L, float(k + 1) / float(N_VOLUMES_SALLE)) + 0.02
+	for k in range(N_VOLUMES_SALLE - 1):
+		var d: float = lerpf(L - L_HALL, L, float(k) / float(N_VOLUMES_SALLE - 1)) - 0.02
+		var d2: float = lerpf(L - L_HALL, L, float(k + 1) / float(N_VOLUMES_SALLE - 1)) + 0.02
 		var y1: float = y_voie(d)
 		var y2: float = y_voie(d2)
 		var bs: Basis = Basis(Vector3(hx, 0.0, 0.0), Vector3(0.0, (6.5 + 0.6) * 0.5, 0.0),
 			Vector3(0.0, (y2 - y1) * 0.5, -(d2 - d) * 0.5))
 		var c: Vector3 = Vector3(0.0, (y1 + y2) * 0.5 + (6.5 - 0.6) * 0.5, -(d + d2) * 0.5)
 		l.append(xf * Transform3D(bs, c))
+	# fosse de la machinerie, ouverte sous le plancher du bâtiment (le terrain rasé y passait à hauteur de dalle)
+	var y_bas: float = y_voie(L) - 7.4
+	var y_haut: float = sol_batiment() + 0.3
+	l.append(xf * Transform3D(Basis(Vector3(FOSSE_X - 0.02, 0, 0), Vector3(0, (y_haut - y_bas) * 0.5, 0),
+		Vector3(0, 0, (FOSSE_D1 - FOSSE_D0) * 0.5 - 0.02)), Vector3(0, (y_bas + y_haut) * 0.5, -(L + (FOSSE_D0 + FOSSE_D1) * 0.5))))
 	return l
 
 
@@ -2643,6 +2702,12 @@ func _collisions_funi() -> void:
 	boite.call(Vector3(2.0 * hx + 1.4, y_jupe1 - y_jupe0, 0.3), Vector3(0, (y_jupe0 + y_jupe1) * 0.5, -(L - 0.95)))
 	for m in _murs_bat:
 		boite.call(m[0], m[1])
+	# garde-corps de la fosse de la machinerie (le plancher reste plein pour les collisions : on ne tombe pas dedans)
+	var yf: float = sol_batiment() + 0.55
+	var lf: float = FOSSE_D1 - FOSSE_D0
+	for sxf in [-1.0, 1.0]:
+		boite.call(Vector3(0.12, 1.1, lf), Vector3(sxf * FOSSE_X, yf, -(L + (FOSSE_D0 + FOSSE_D1) * 0.5)))
+	boite.call(Vector3(2.0 * FOSSE_X, 1.1, 0.12), Vector3(0, yf, -(L + FOSSE_D1)))
 	for pc in _perron_col:
 		var csp: CollisionShape3D = CollisionShape3D.new()
 		var bxp: BoxShape3D = BoxShape3D.new()
