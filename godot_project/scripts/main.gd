@@ -2640,6 +2640,15 @@ func _poser_domaine() -> void:
 	domaine = DomaineSkiable.new()
 	domaine.name = "DomaineSkiable"
 	add_child(domaine)
+	# piques quand on croise un moniteur ESF et ses élèves, un compétiteur, un débutant, un skieur à terre
+	domaine.skieur_croise.connect(func(t: String) -> void:
+		if not mode_skieur or commandes_skieur == null:
+			return
+		var paire: Array = PiquesSkieurs.pique(t)
+		if paire.is_empty():
+			return
+		var lang: String = challenge.lang if challenge != null else "fr"
+		commandes_skieur.pique(String(paire[1]) if lang == "en" else String(paire[0])))
 	# emprise de la gare du haut (relief évidé sous le bâtiment) : les
 	# itinéraires à ski l'évitent — la BOUCLE partie de la terrasse y
 	# tombait (retour d'utilisateur, 13/10/2026) ; posée avant la construction, qui en prépare le graphe

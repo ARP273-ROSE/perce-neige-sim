@@ -49,6 +49,14 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
   dans le sens de sa trace, et l'arrivée est au bout de sa trace (Val Claret pour les cinq du glacier).
 - **TPH de la Grande Motte** (« le pylône est trop bas, la cabine rase le sol ») : câble à 29,4 m au pylône (19,6 m
   avant) ; bas de cabine à 21 m au droit du pylône, plus de 23 m au-delà.
+- **Skieurs des pistes** (« fais des filles et des garçons, des compétiteurs, des moniteurs ESF rouges avec des élèves
+  qui suivent en serpent, des gens pas très doués en chasse-neige ou tombés par terre déchaussés ; les phrases
+  sarcastiques quand on les croise ») : filles (queue de cheval, mèches) et garçons ; compétiteurs en combinaison
+  d'une couleur, épaules blanches, rapides et très inclinés (pistes rouges et noires) ; moniteurs ESF tout en rouge
+  suivis de 3 à 6 élèves, plus petits, dossard jaune, à 5 m l'un de l'autre dans sa trace ; débutants en
+  chasse-neige, lents ; skieurs à terre, couchés sur le flanc, skis posés à côté. 26 piques (fr/en) quand on en croise
+  un à moins de 16 m, une toutes les 25 s au plus.
+- **TKE du Lavachet** : 2,5 m/s (fiche RM.net), pas 3. Les autres vitesses des remontées sont celles des fiches.
 - **PWA, arrivée du 3S** (plantage signalé) : banc du 3S en mode PWA jusqu'au bout sans erreur de script ; erreur répétée
   des phares du Funival hors de l'arbre corrigée (main.gd) ; mémoire +200 Mo à l'approche de l'arrivée, à suivre.
 

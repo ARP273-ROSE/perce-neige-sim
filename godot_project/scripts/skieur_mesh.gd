@@ -425,6 +425,9 @@ static func squelette_chasse() -> Dictionary:
 
 ## Passager sur un squelette donné (cf. squelette()).
 static func passager_squelette(s: Dictionary, pose: String, coiffe: String, mat: Material) -> ArrayMesh:
+	# (« casque_f », « bonnet_f » : une fille — queue de cheval, cheveux longs ; retour d'essai PC/PWA du 01/12/2026)
+	var fille: bool = coiffe.ends_with("_f")
+	coiffe = coiffe.trim_suffix("_f")
 	var b: Bati = Bati.new()
 	var k: float = s.k
 	var assis: bool = pose == "assis"
@@ -541,6 +544,15 @@ static func passager_squelette(s: Dictionary, pose: String, coiffe: String, mat:
 		_bande(b, cl, 0.098 * kt, 0.112 * kt, deg_to_rad(-60.0), deg_to_rad(60.0), 0.036 * kt, P_ECRAN, tang, 0.03)
 		_bande(b, cl + tang * Vector3(0.0, 0.022 * kt, 0.0), 0.097 * kt, 0.111 * kt, deg_to_rad(-62.0),
 			deg_to_rad(62.0), 0.007 * kt, P_MASQUE, tang)
+	if fille:
+		# queue de cheval qui sort sous le casque (ou le bonnet) et tombe dans le dos, mèches sur les côtés
+		_tube(b, [T.call(tete + Vector3(0.0, -0.010, 0.095) * kt), T.call(tete + Vector3(0.0, -0.090, 0.135) * kt),
+			T.call(tete + Vector3(0.0, -0.200, 0.140) * kt), T.call(tete + Vector3(0.0, -0.290, 0.120) * kt)],
+			[0.030 * kt, 0.036 * kt, 0.030 * kt, 0.014 * kt], [0.026 * kt, 0.030 * kt, 0.024 * kt, 0.012 * kt],
+			P_CHEVEUX, tang * Vector3.RIGHT, false, true)
+		for sxh2 in [-1.0, 1.0]:
+			_ellipsoide(b, T.call(tete + Vector3(sxh2 * 0.078, -0.080, 0.030) * kt), Vector3(0.022, 0.060, 0.040) * kt,
+				tang, P_CHEVEUX)
 	if pose == "telephone":
 		var ph: Vector3 = (s.main_d + s.main_g) * 0.5 + Vector3(0.0, 0.012, 0.0)
 		var rot_ph: Basis = Basis(Vector3.RIGHT, deg_to_rad(-52.0))

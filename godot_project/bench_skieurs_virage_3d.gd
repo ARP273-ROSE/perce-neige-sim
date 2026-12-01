@@ -53,7 +53,7 @@ func _tick() -> void:
 		return
 	var sp: SkieursPistes = dom.skieurs
 	var pos: PackedVector3Array = sp.positions
-	var tp: PackedFloat32Array = sp.get("_tampons")[2]
+	var tp: PackedFloat32Array = sp.get("_tampons")[SkieursPistes.MM_SKIS]
 	var cur: Array = []
 	for i in range(pos.size()):
 		var k: int = 2 * i * 16          # (skis chaussés : 2 places par skieur, le gauche roulé sur sa carre comme le bassin)

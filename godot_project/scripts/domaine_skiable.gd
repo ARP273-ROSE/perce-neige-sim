@@ -39,6 +39,8 @@ const R_ARRIVEE_TRACE: float = 50.0
 
 var relief: ReliefBuilder = null
 var fantome: FantomeSki = null
+## Un skieur particulier croisé sur les pistes (SkieursPistes.croise) : main en fait une pique.
+signal skieur_croise(type: String)
 var skieurs: SkieursPistes = null
 var _construit: bool = false
 ## Construction finie (avec écran, elle s'étale sur plusieurs images : 100 ms d'un bloc à l'entrée en skieur,
@@ -222,6 +224,7 @@ func construire(r: ReliefBuilder) -> void:
 	skieurs.name = "SkieursPistes"
 	skieurs.preparer(relief)
 	add_child(skieurs)
+	skieurs.croise.connect(func(t: String) -> void: skieur_croise.emit(t))
 	print("[Domaine] %d jalons, %d panneaux, %d fantômes" % [n, n_panneaux, FantomesDonnees.DESCENTES.size()])
 	pret = true
 	# (graphe des itinéraires de la BOUCLE, en fond : il coûtait 80 ms d'un bloc au départ de la descente)
