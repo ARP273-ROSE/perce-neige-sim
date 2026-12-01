@@ -2715,6 +2715,110 @@ func _rail_contour() -> void:
 		# suspentes du rail au carénage
 		for k in range(0, pts.size(), 10):
 			RemonteeKit.barre(n, pts[k], pts[k] + Vector3(0, Y_CAPOT + 0.9, 0), 0.03, "acier", 5)
+		# convoyeur à pneus sur le contour (croquis de l'utilisateur, point 37 : « en bas, convoyeur à pneus au
+		# demi-tour + aiguillages ») : là où le contour est tout à fait écarté ; aiguillages à l'écart et à la jonction
+		var chemin: PackedVector3Array = PackedVector3Array()
+		var dehors: Array = []
+		x = 0.0
+		var x_ecart: float = -1.0
+		var x_jonc: float = -1.0
+		while x <= l:
+			var w2: float = _w_contour(x, l)
+			if w2 > 0.05 and x_ecart < 0.0:
+				x_ecart = x
+			if w2 < 0.05 and x_ecart >= 0.0 and x_jonc < 0.0:
+				x_jonc = x
+			if w2 > 0.9:
+				var s3: float = s0 + x
+				var o3: Vector3 = _dehors(s3)
+				chemin.append(point(s3)[0] + o3 * (DECAL_CONTOUR * w2))
+				dehors.append(o3)
+			x += 0.31
+		_convoyeur(n, chemin, dehors)
+		for xa in [x_ecart, x_jonc]:
+			if xa >= 0.0:
+				var s4: float = s0 + xa
+				var pt4: Array = point(s4)
+				_aiguillage(n, (pt4[0] as Vector3), (pt4[1] as Vector3), _dehors(s4), xa == x_jonc)
+		MeshMerge.merge(n, _pneus_conv_noeuds(), "Contour")
+		_poser_pneus_conv()
+
+
+## Pneus des convoyeurs (contour extérieur, traversée) : transformées au repos ; dessinés en UNE MultiMesh
+## (_pneus_conv_mm, un appel par pièce) et tournés d'un bloc près de la gare (300 nœuds sinon, ~600 appels).
+var _pneus_conv: Array = []
+var _pneus_conv_mm: MultiMesh = null
+var _pneus_conv_a: float = 0.0
+
+
+func _pneus_conv_noeuds() -> Array:
+	return []
+
+
+## MultiMesh des pneus des convoyeurs (après le contour et la traversée).
+func _poser_pneus_conv() -> void:
+	if _pneus_conv.is_empty():
+		return
+	var tmp: Node3D = Node3D.new()
+	RemonteeKit.cylindre(tmp, R_PNEU, R_PNEU, 0.10, Transform3D.IDENTITY, "caoutchouc", 14)
+	RemonteeKit.cylindre(tmp, 0.12, 0.12, 0.16, Transform3D.IDENTITY, "galva_pylone", 10)
+	var am: ArrayMesh = ArrayMesh.new()
+	for c in tmp.get_children():
+		var mi: MeshInstance3D = c
+		var arr: Array = mi.mesh.surface_get_arrays(0)
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		am.surface_set_material(am.get_surface_count() - 1, mi.material_override)
+	tmp.free()
+	var old: Node = get_node_or_null("PneusConvoyeurs")
+	if old != null:
+		old.free()
+	_pneus_conv_mm = MultiMesh.new()
+	_pneus_conv_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_pneus_conv_mm.mesh = am
+	_pneus_conv_mm.instance_count = _pneus_conv.size()
+	for i in range(_pneus_conv.size()):
+		_pneus_conv_mm.set_instance_transform(i, _pneus_conv[i])
+	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mmi.name = "PneusConvoyeurs"
+	mmi.multimesh = _pneus_conv_mm
+	_enfant(mmi)
+
+
+## Convoyeur à pneus le long d'un chemin de véhicules (points tous les ~0,31 m, côté `dehors` de chaque point) : un
+## pneu tous les 0,62 m, sous sa fourche, comme aux lanceurs, et une poutre haute.
+func _convoyeur(n: Node3D, chemin: PackedVector3Array, dehors: Array) -> void:
+	var haut: PackedVector3Array = PackedVector3Array()
+	for k in range(0, chemin.size(), 2):
+		var p: Vector3 = chemin[k]
+		var o: Vector3 = dehors[k]
+		var t: Vector3 = (chemin[mini(k + 1, chemin.size() - 1)] - chemin[maxi(k - 1, 0)])
+		t.y = 0.0
+		if t.length() < 1e-4:
+			continue
+		t = t.normalized()
+		var c: Vector3 = p + o * _x_plaque() + Vector3(0, _y_plaque() + R_PNEU, 0)
+		_pneus_conv.append(Transform3D(Basis(t, o, t.cross(o)).orthonormalized(), c))
+		for sy in [-0.09, 0.09]:
+			RemonteeKit.poutre(n, c + o * sy, c + o * sy + Vector3(0, R_PNEU + 0.16, 0), 0.05, 0.012, "galva_pylone", o)
+		haut.append(c + Vector3(0, R_PNEU + 0.16, 0))
+	if haut.size() >= 2:
+		RemonteeKit.tube(n, haut, 0.07, "galva_pylone", 6)
+
+
+## Aiguillage du rail des pinces : deux lames effilées qui s'écartent sur 3 m (vers `o` à l'écart, depuis `o` à la
+## jonction), moteur rouge et sa tringle sur le côté.
+func _aiguillage(n: Node3D, p: Vector3, t: Vector3, o: Vector3, jonction: bool) -> void:
+	t.y = 0.0
+	t = t.normalized()
+	var r: Vector3 = p + o * VehiculeRemontee.A108_X_GALET + Vector3(0, VehiculeRemontee.A108_Y_GALET - VehiculeRemontee.A108_R_GALET - 0.047, 0)
+	var sens: float = -1.0 if jonction else 1.0
+	var bout_droit: Vector3 = r + t * 3.0 * sens
+	var bout_devie: Vector3 = r + t * 3.0 * sens + o * 0.35
+	RemonteeKit.barre(n, r, bout_droit, 0.035, "acier", 6)
+	RemonteeKit.barre(n, r + o * 0.02, bout_devie, 0.03, "acier_noir", 6)
+	var m: Vector3 = r + t * 1.2 * sens + o * 0.75
+	RemonteeKit.boite_en(n, Vector3(0.45, 0.30, 0.55), m, "rouge_val")
+	RemonteeKit.barre(n, m - o * 0.2, r + t * 1.2 * sens + o * 0.1, 0.02, "acier", 5)
 
 
 ## Rail de la traversée de l'intermédiaire (posé quand les deux tronçons
@@ -2732,6 +2836,74 @@ func rail_traversee() -> void:
 	RemonteeKit.tube(n, pts, 0.045, "acier", 6)
 	for k in range(0, pts.size(), 3):
 		RemonteeKit.barre(n, pts[k], pts[k] + Vector3(0, Y_CAPOT + 0.9, 0), 0.03, "acier", 5)
+	# convoyeur à pneus sur toute la traversée, aiguillages au départ et à l'arrivée, et une charpente couverte qui
+	# relie les deux gares (croquis de l'utilisateur, point 37 : « à l'intermédiaire, structure de gare continue,
+	# deux grandes poulies, débarquement Bollin, aiguillage vers Fresse »)
+	var chemin: PackedVector3Array = PackedVector3Array()
+	var dehors: Array = []
+	var tot: float = _trav_cum[_trav_cum.size() - 1]
+	var o_prec: Vector3 = Vector3.ZERO
+	var u: float = 0.0
+	while u <= tot:
+		var p0: Vector3 = _sur_traversee(u / tot)
+		var p1: Vector3 = _sur_traversee(minf(u + 0.5, tot) / tot)
+		var t: Vector3 = Vector3(p1.x - p0.x, 0, p1.z - p0.z)
+		if t.length() < 1e-3:
+			u += 0.31
+			continue
+		t = t.normalized()
+		var o: Vector3 = Vector3(t.z, 0, -t.x)
+		if o_prec != Vector3.ZERO and o.dot(o_prec) < 0.0:
+			o = -o
+		elif o_prec == Vector3.ZERO:
+			# (côté des pneus : celui du lanceur d'où partent les sièges)
+			var s_n: float = s_gare(role == "bas", 0.0) if role == "haut" else s_gare(false, 0.0)
+			if o.dot(_dehors(s_n)) < 0.0:
+				o = -o
+		o_prec = o
+		chemin.append(p0)
+		dehors.append(o)
+		u += 0.31
+	_convoyeur(n, chemin, dehors)
+	if chemin.size() > 4:
+		var t0: Vector3 = (chemin[2] - chemin[0]).normalized()
+		var t1: Vector3 = (chemin[chemin.size() - 1] - chemin[chemin.size() - 3]).normalized()
+		_aiguillage(n, chemin[0], t0, dehors[0], false)
+		_aiguillage(n, chemin[chemin.size() - 1], t1, dehors[dehors.size() - 1], true)
+		# charpente couverte : portiques tous les 3 m, toiture au-dessus du rail, d'une gare à l'autre
+		var k2: int = 0
+		var toit: PackedVector3Array = PackedVector3Array()
+		while k2 < chemin.size():
+			var c: Vector3 = chemin[k2]
+			var oo: Vector3 = dehors[k2]
+			var y_h: float = c.y + Y_CAPOT + 1.1
+			var y_b: float = minf(_sol(c.x, c.z), c.y - 0.5)
+			for sx in [-1.0, 1.0]:
+				var pied: Vector3 = c + oo * (sx * 2.6)
+				RemonteeKit.poutre(n, Vector3(pied.x, y_b, pied.z), Vector3(pied.x, y_h, pied.z), 0.22, 0.22, "galva_pylone", oo)
+			RemonteeKit.poutre(n, c - oo * 2.7 + Vector3(0, y_h - c.y, 0), c + oo * 2.7 + Vector3(0, y_h - c.y, 0), 0.25, 0.35, "galva_pylone", Vector3.UP)
+			toit.append(c + Vector3(0, y_h - c.y + 0.25, 0))
+			k2 += 10
+		if toit.size() >= 2:
+			var st: SurfaceTool = SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for k3 in range(toit.size() - 1):
+				var a: Vector3 = toit[k3]
+				var b2: Vector3 = toit[k3 + 1]
+				var ob: Vector3 = Vector3((b2 - a).z, 0, -(b2 - a).x).normalized() * 3.0
+				for tri in [[a - ob, b2 - ob, b2 + ob], [a - ob, b2 + ob, a + ob]]:
+					for v in tri:
+						st.set_normal(Vector3.UP)
+						st.add_vertex(v)
+			var mi: MeshInstance3D = MeshInstance3D.new()
+			mi.name = "ToitTraversee"
+			mi.mesh = MeshMerge.valider(st)
+			var m: StandardMaterial3D = (RemonteeKit.mat("cabine_blanche") as StandardMaterial3D).duplicate()
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mi.material_override = m
+			n.add_child(mi)
+	MeshMerge.merge(n, _pneus_conv_noeuds(), "Traversee")
+	_poser_pneus_conv()
 
 
 ## Contour extérieur de la gare du bas : il s'écarte après le freinage,
@@ -5691,6 +5863,13 @@ func _tourner_pneus(delta: float) -> void:
 	if not (pres_aval or pres_amont):
 		return
 	var reg: float = regime()
+	# (convoyeurs du jumelage : ~1,2 m/s en gare, tous d'un bloc)
+	if _pneus_conv_mm != null and reg > 0.01:
+		_pneus_conv_a = fmod(_pneus_conv_a + 1.2 * reg * delta / R_PNEU, TAU)
+		var rot: Basis = Basis(Vector3.UP, _pneus_conv_a)
+		for i in range(_pneus_conv.size()):
+			var xf0: Transform3D = _pneus_conv[i]
+			_pneus_conv_mm.set_instance_transform(i, Transform3D(xf0.basis * rot, xf0.origin))
 	if _pn_lots.is_empty() and _noyau != null and _noyau_valide() and _noyau.has_method("tourner_pneus"):
 		_pneus_noyau(delta, reg, pres_aval, pres_amont)
 		return
