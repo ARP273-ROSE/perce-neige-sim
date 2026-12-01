@@ -367,7 +367,19 @@ func _vautour(gr: Dictionary, delta: float) -> void:
 		gr["vu_en"] = p
 
 
-# --- maillages procéduraux (couleurs de sommets) ---------------------------------------------------------------
+# --- maillages procéduraux (couleurs de sommets, lumière cuite) ----------------------------------------------
+## Retour d'essai PC/PWA du 01/12/2026 (« drôle de tronche ton dahu ; fais des trucs beaucoup plus jolis et détaillés ») :
+## corps, cous et têtes en SECTIONS successives (ellipses le long d'une ligne de dos, lissées), pattes en trois
+## segments effilés (cuisse, canon, sabot), cornes en tubes cintrés, plumages en rémiges séparées. Couleur par
+## section, ventre éclairci par la normale ; lumière cuite (soleil haut, ombre dessous).
+
+const LUM: Vector3 = Vector3(0.35, 0.85, 0.40)
+
+
+static func _teinte(c: Color, n: Vector3) -> Color:
+	var l: float = 0.55 + 0.45 * maxf(n.dot(LUM.normalized()), 0.0) - 0.15 * maxf(-n.y, 0.0)
+	return Color(c.r * l, c.g * l, c.b * l, c.a)
+
 
 static func _ajout(st: SurfaceTool, m: Mesh, xf: Transform3D, c: Color) -> void:
 	var arr: Array = m.surface_get_arrays(0)
@@ -382,17 +394,104 @@ static func _ajout(st: SurfaceTool, m: Mesh, xf: Transform3D, c: Color) -> void:
 			ordre[i] = i
 	for i in ordre:
 		var n: Vector3 = (nb * ns[i]).normalized()
-		# lumière cuite : soleil haut, un peu de côté ; dessous dans l'ombre
-		var l: float = 0.55 + 0.45 * maxf(n.dot(Vector3(0.35, 0.85, 0.40).normalized()), 0.0) - 0.15 * maxf(-n.y, 0.0)
-		st.set_color(Color(c.r * l, c.g * l, c.b * l, c.a))
+		st.set_color(_teinte(c, n))
 		st.set_normal(n)
 		st.add_vertex(xf * vs[i])
 
 
-static func _boite(st: SurfaceTool, t: Vector3, c: Vector3, col: Color, b: Basis = Basis()) -> void:
-	var bm := BoxMesh.new()
-	bm.size = t
-	_ajout(st, bm, Transform3D(b, c), col)
+static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color) -> void:
+	var n: Vector3 = (b - a).cross(c - a).normalized()
+	for e in [[a, ca], [b, cb], [c, cc]]:
+		st.set_color(_teinte(e[1], n))
+		st.set_normal(n)
+		st.add_vertex(e[0])
+
+
+## Corps en sections : `anneaux` = [[centre, demi-largeur, demi-hauteur, couleur dos, couleur ventre], …] le long
+## d'une ligne ; chaque section est une ellipse perpendiculaire à la ligne (haut = +Y). Bouts fermés en pointe.
+static func _sections(st: SurfaceTool, anneaux0: Array, n_tour: int = 14) -> void:
+	# (sections intermédiaires en courbe de Catmull-Rom : silhouettes arrondies, sans cassures)
+	var anneaux: Array = []
+	var nb: int = anneaux0.size()
+	for k0 in range(nb - 1):
+		var a0: Array = anneaux0[maxi(k0 - 1, 0)]
+		var a1: Array = anneaux0[k0]
+		var a2: Array = anneaux0[k0 + 1]
+		var a3: Array = anneaux0[mini(k0 + 2, nb - 1)]
+		var pas: int = 1 if (k0 == 0 or k0 == nb - 2) else 3
+		for i0 in range(pas):
+			var t0: float = float(i0) / float(pas)
+			var c0: Vector3 = (a1[0] as Vector3)
+			if i0 > 0:
+				c0 = 0.5 * ((2.0 * (a1[0] as Vector3)) + (-(a0[0] as Vector3) + (a2[0] as Vector3)) * t0
+					+ (2.0 * (a0[0] as Vector3) - 5.0 * (a1[0] as Vector3) + 4.0 * (a2[0] as Vector3) - (a3[0] as Vector3)) * t0 * t0
+					+ (-(a0[0] as Vector3) + 3.0 * (a1[0] as Vector3) - 3.0 * (a2[0] as Vector3) + (a3[0] as Vector3)) * t0 * t0 * t0)
+			var u0: float = smoothstep(0.0, 1.0, t0)
+			anneaux.append([c0, lerpf(float(a1[1]), float(a2[1]), u0), lerpf(float(a1[2]), float(a2[2]), u0),
+				(a1[3] as Color).lerp(a2[3], t0), (a1[4] as Color).lerp(a2[4], t0)])
+	anneaux.append(anneaux0[nb - 1])
+	var cercles: Array = []
+	for k in range(anneaux.size()):
+		var a: Array = anneaux[k]
+		var c: Vector3 = a[0]
+		var av: Vector3 = (anneaux[mini(k + 1, anneaux.size() - 1)][0] as Vector3) - (anneaux[maxi(k - 1, 0)][0] as Vector3)
+		av = av.normalized() if av.length() > 1e-4 else Vector3.FORWARD
+		var x: Vector3 = Vector3.UP.cross(av).normalized()
+		if x.length() < 0.1:
+			x = Vector3.RIGHT
+		var y: Vector3 = av.cross(x).normalized()
+		var pts: Array = []
+		for j in range(n_tour):
+			var t: float = TAU * float(j) / float(n_tour)
+			var p: Vector3 = c + x * cos(t) * float(a[1]) + y * sin(t) * float(a[2])
+			# normale lisse de l'ellipse (pas de facettes)
+			var nrm: Vector3 = (x * cos(t) / maxf(float(a[1]), 1e-3) + y * sin(t) / maxf(float(a[2]), 1e-3)).normalized()
+			# dos → ventre : la couleur passe de l'une à l'autre selon la hauteur sur la section
+			var u: float = clampf(0.5 - 0.5 * sin(t), 0.0, 1.0)
+			var col: Color = (a[3] as Color).lerp(a[4], smoothstep(0.45, 0.95, u))
+			pts.append([p, col, nrm])
+		cercles.append(pts)
+	for k2 in range(cercles.size() - 1):
+		var c0: Array = cercles[k2]
+		var c1: Array = cercles[k2 + 1]
+		for j2 in range(n_tour):
+			var j3: int = (j2 + 1) % n_tour
+			for v in [c0[j2], c1[j2], c1[j3], c0[j2], c1[j3], c0[j3]]:
+				st.set_color(_teinte(v[1], v[2]))
+				st.set_normal(v[2])
+				st.add_vertex(v[0])
+	# bouts : éventail vers le centre
+	for bout in [0, cercles.size() - 1]:
+		var cc: Vector3 = anneaux[bout][0]
+		var ring: Array = cercles[bout]
+		for j4 in range(n_tour):
+			var j5: int = (j4 + 1) % n_tour
+			if bout == 0:
+				_tri(st, cc, ring[j5][0], ring[j4][0], ring[j4][1], ring[j5][1], ring[j4][1])
+			else:
+				_tri(st, cc, ring[j4][0], ring[j5][0], ring[j4][1], ring[j4][1], ring[j5][1])
+
+
+## Tube effilé de a à b (rayons ra → rb), n côtés.
+static func _membre(st: SurfaceTool, a: Vector3, b: Vector3, ra: float, rb: float, col: Color, n: int = 7) -> void:
+	var cm := CylinderMesh.new()
+	cm.top_radius = rb
+	cm.bottom_radius = ra
+	cm.height = maxf(a.distance_to(b), 0.001)
+	cm.radial_segments = n
+	cm.rings = 1
+	var y: Vector3 = (b - a).normalized()
+	var x: Vector3 = y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	var z: Vector3 = x.cross(y)
+	_ajout(st, cm, Transform3D(Basis(x, y, z), (a + b) * 0.5), col)
+
+
+## Tube cintré (cornes, queue touffue, bec) le long de points, rayons interpolés.
+static func _tube(st: SurfaceTool, pts: Array, r0: float, r1: float, col: Color) -> void:
+	for k in range(pts.size() - 1):
+		var u0: float = float(k) / float(pts.size() - 1)
+		var u1: float = float(k + 1) / float(pts.size() - 1)
+		_membre(st, pts[k], pts[k + 1], lerpf(r0, r1, u0), lerpf(r0, r1, u1), col, 6)
 
 
 static func _boule(st: SurfaceTool, r: Vector3, c: Vector3, col: Color) -> void:
@@ -409,87 +508,200 @@ static func _fin(st: SurfaceTool) -> ArrayMesh:
 	return st.commit()
 
 
-## Marmotte : corps rond brun, ventre clair, tête, petites oreilles, queue sombre ; à quatre pattes ou dressée.
+## Patte de quadrupède : épaule/hanche → genou/jarret → boulet → sabot ; `pli` : sens du coude (+1 avant, −1 arrière).
+static func _patte(st: SurfaceTool, haut: Vector3, h: float, pli: float, epais: float, col: Color, sabot: Color) -> void:
+	var genou: Vector3 = haut + Vector3(0, -h * 0.45, pli * 0.05)
+	var boulet: Vector3 = haut + Vector3(0, -h * 0.90, -pli * 0.02)
+	var pied: Vector3 = haut + Vector3(0, -h, 0.0)
+	_membre(st, haut + Vector3(0, epais * 0.6, 0), genou, epais, epais * 0.55, col)
+	_membre(st, genou, boulet, epais * 0.5, epais * 0.38, col)
+	_membre(st, boulet, pied + Vector3(0, 0.03, 0), epais * 0.4, epais * 0.45, sabot)
+	_boule(st, Vector3(epais * 0.5, 0.035, epais * 0.6), pied + Vector3(0, 0.02, -0.01), sabot)
+
+
+## Marmotte (Marmota marmota) : corps en poire, dos gris-brun grisonnant, ventre et flancs ocre, tête courte au
+## museau clair, petites oreilles rondes, queue touffue à bout noir ; à quatre pattes ou dressée en sentinelle.
 static func _marmotte(debout: bool) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var brun := Color(0.47, 0.35, 0.22)
-	var clair := Color(0.72, 0.60, 0.42)
-	var sombre := Color(0.22, 0.16, 0.10)
+	var dos := Color(0.42, 0.34, 0.24)
+	var ventre := Color(0.70, 0.55, 0.33)
+	var tete := Color(0.30, 0.24, 0.18)
+	var museau := Color(0.82, 0.74, 0.60)
+	var noir := Color(0.12, 0.09, 0.07)
 	if debout:
-		_boule(st, Vector3(0.13, 0.22, 0.12), Vector3(0, 0.25, 0), brun)
-		_boule(st, Vector3(0.10, 0.17, 0.06), Vector3(0, 0.24, -0.08), clair)
-		_boule(st, Vector3(0.08, 0.075, 0.085), Vector3(0, 0.49, -0.02), brun)
-		_boule(st, Vector3(0.04, 0.03, 0.03), Vector3(0, 0.47, -0.10), sombre)
+		# dressée : le corps monte de l'arrière-train (au sol) vers la tête
+		_sections(st, [[Vector3(0, 0.02, 0.06), 0.02, 0.02, dos, ventre], [Vector3(0, 0.08, 0.04), 0.13, 0.12, dos, ventre],
+			[Vector3(0, 0.20, 0.01), 0.15, 0.13, dos, ventre], [Vector3(0, 0.33, -0.02), 0.12, 0.10, dos, ventre],
+			[Vector3(0, 0.42, -0.03), 0.08, 0.07, tete, ventre], [Vector3(0, 0.46, -0.03), 0.02, 0.02, tete, tete]])
+		var ct: Vector3 = Vector3(0, 0.50, -0.04)
+		_sections(st, [[ct + Vector3(0, 0, 0.07), 0.02, 0.02, tete, tete], [ct + Vector3(0, 0, 0.04), 0.065, 0.06, tete, museau],
+			[ct + Vector3(0, -0.01, -0.03), 0.06, 0.05, tete, museau], [ct + Vector3(0, -0.02, -0.08), 0.035, 0.03, museau, museau],
+			[ct + Vector3(0, -0.02, -0.10), 0.01, 0.01, noir, noir]])
 		for s in [-1.0, 1.0]:
-			_boule(st, Vector3(0.02, 0.02, 0.012), Vector3(s * 0.055, 0.55, 0.0), sombre)
-			_boite(st, Vector3(0.03, 0.10, 0.03), Vector3(s * 0.06, 0.30, -0.10), brun)
-		_boite(st, Vector3(0.04, 0.03, 0.18), Vector3(0, 0.03, 0.12), sombre)
+			_boule(st, Vector3(0.018, 0.02, 0.01), ct + Vector3(s * 0.05, 0.05, 0.02), noir)
+			_boule(st, Vector3(0.008, 0.008, 0.008), ct + Vector3(s * 0.045, 0.015, -0.05), noir)
+			# pattes avant repliées sur la poitrine, pattes arrière au sol
+			_membre(st, Vector3(s * 0.07, 0.34, -0.06), Vector3(s * 0.05, 0.27, -0.12), 0.025, 0.018, dos)
+			_membre(st, Vector3(s * 0.10, 0.06, 0.0), Vector3(s * 0.11, 0.01, -0.07), 0.035, 0.03, dos)
+		_tube(st, [Vector3(0, 0.03, 0.10), Vector3(0, 0.02, 0.17), Vector3(0, 0.03, 0.23)], 0.028, 0.022, tete)
+		_boule(st, Vector3(0.022, 0.022, 0.03), Vector3(0, 0.03, 0.25), noir)
 	else:
-		_boule(st, Vector3(0.14, 0.12, 0.25), Vector3(0, 0.13, 0), brun)
-		_boule(st, Vector3(0.11, 0.06, 0.18), Vector3(0, 0.07, -0.02), clair)
-		_boule(st, Vector3(0.08, 0.07, 0.09), Vector3(0, 0.19, -0.27), brun)
-		_boule(st, Vector3(0.04, 0.03, 0.03), Vector3(0, 0.17, -0.35), sombre)
-		for s in [-1.0, 1.0]:
-			_boule(st, Vector3(0.02, 0.02, 0.012), Vector3(s * 0.055, 0.25, -0.25), sombre)
-			for dz in [-0.14, 0.12]:
-				_boite(st, Vector3(0.04, 0.07, 0.05), Vector3(s * 0.08, 0.035, dz), sombre)
-		_boite(st, Vector3(0.05, 0.04, 0.17), Vector3(0, 0.12, 0.29), sombre, Basis(Vector3.RIGHT, 0.4))
+		var y: float = 0.13
+		_sections(st, [[Vector3(0, y + 0.01, 0.27), 0.02, 0.02, dos, ventre], [Vector3(0, y + 0.02, 0.22), 0.11, 0.10, dos, ventre],
+			[Vector3(0, y + 0.02, 0.12), 0.15, 0.13, dos, ventre], [Vector3(0, y + 0.01, 0.0), 0.14, 0.12, dos, ventre],
+			[Vector3(0, y + 0.01, -0.12), 0.11, 0.10, dos, ventre], [Vector3(0, y + 0.03, -0.20), 0.08, 0.08, tete, ventre],
+			[Vector3(0, y + 0.04, -0.22), 0.02, 0.02, tete, tete]])
+		var ct2: Vector3 = Vector3(0, y + 0.06, -0.27)
+		_sections(st, [[ct2 + Vector3(0, 0, 0.07), 0.02, 0.02, tete, tete], [ct2 + Vector3(0, 0, 0.04), 0.065, 0.06, tete, museau],
+			[ct2 + Vector3(0, -0.01, -0.03), 0.06, 0.05, tete, museau], [ct2 + Vector3(0, -0.02, -0.08), 0.035, 0.03, museau, museau],
+			[ct2 + Vector3(0, -0.02, -0.10), 0.01, 0.01, noir, noir]])
+		for s2 in [-1.0, 1.0]:
+			_boule(st, Vector3(0.018, 0.02, 0.01), ct2 + Vector3(s2 * 0.05, 0.05, 0.02), noir)
+			_boule(st, Vector3(0.008, 0.008, 0.008), ct2 + Vector3(s2 * 0.045, 0.015, -0.05), noir)
+			for dz in [-0.12, 0.14]:
+				_membre(st, Vector3(s2 * 0.09, y - 0.02, dz), Vector3(s2 * 0.10, 0.01, dz - 0.03), 0.035, 0.028, dos.darkened(0.2))
+				_boule(st, Vector3(0.025, 0.012, 0.035), Vector3(s2 * 0.10, 0.008, dz - 0.05), noir)
+		_tube(st, [Vector3(0, y + 0.02, 0.25), Vector3(0, y + 0.06, 0.33), Vector3(0, y + 0.03, 0.42)], 0.035, 0.03, tete)
+		_boule(st, Vector3(0.03, 0.03, 0.04), Vector3(0, y + 0.03, 0.44), noir)
 	return _fin(st)
 
 
-## Chamois (ou dahu) : corps brun foncé, pattes fines, cou, tête blanche à bandeaux noirs, cornes en crochet.
-## Dahu : pattes gauches (côté amont, à flanc) plus courtes de 22 cm, poil plus gris, l'air ahuri.
+## Chamois (Rupicapra rupicapra), pelage d'hiver : brun-noir, raie dorsale, miroir clair sous la queue, pattes noires,
+## masque blanc à bandeaux noirs de l'œil au museau, cornes noires droites puis en crochet vers l'arrière, oreilles
+## pointues. Dahu (Dahutus montanus) : chèvre des crêtes à long poil gris-fauve, barbiche, cornes en lyre ; pattes
+## d'AMONT (gauches) plus courtes de 25 cm — il ne tient qu'à flanc, toujours dans le même sens.
 static func _quadrupede(dahu: bool) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var robe := Color(0.25, 0.17, 0.11) if not dahu else Color(0.48, 0.44, 0.38)
-	var noir := Color(0.06, 0.05, 0.05)
-	var blanc := Color(0.90, 0.88, 0.82)
-	var h: float = 0.62                       # hauteur du ventre
-	_boule(st, Vector3(0.22, 0.22, 0.55), Vector3(0, h + 0.18, 0), robe)
+	var dos := Color(0.17, 0.12, 0.09) if not dahu else Color(0.50, 0.44, 0.36)
+	var ventre := Color(0.30, 0.22, 0.15) if not dahu else Color(0.72, 0.66, 0.56)
+	var pattes := Color(0.08, 0.06, 0.05) if not dahu else Color(0.36, 0.30, 0.24)
+	var noir := Color(0.04, 0.035, 0.03)
+	var blanc := Color(0.90, 0.87, 0.80)
+	var sabot := Color(0.10, 0.09, 0.08)
+	var h: float = 0.68                       # hauteur au garrot ≈ 0,75 m
+	var court: float = 0.25 if dahu else 0.0
+	# corps : poitrail profond, taille fine, croupe ronde ; le dahu penche (pattes gauches courtes) : corps de niveau
+	_sections(st, [[Vector3(0, h + 0.02, 0.50), 0.03, 0.03, dos, blanc if not dahu else ventre],
+		[Vector3(0, h + 0.04, 0.44), 0.14, 0.15, dos, blanc if not dahu else ventre],
+		[Vector3(0, h + 0.05, 0.30), 0.18, 0.19, dos, ventre], [Vector3(0, h + 0.04, 0.10), 0.17, 0.19, dos, ventre],
+		[Vector3(0, h + 0.05, -0.10), 0.18, 0.22, dos, ventre], [Vector3(0, h + 0.08, -0.28), 0.16, 0.22, dos, ventre],
+		[Vector3(0, h + 0.14, -0.40), 0.10, 0.14, dos, ventre], [Vector3(0, h + 0.18, -0.44), 0.03, 0.04, dos, dos]], 16)
+	# raie dorsale
+	if not dahu:
+		_tube(st, [Vector3(0, h + 0.20, 0.36), Vector3(0, h + 0.21, 0.0), Vector3(0, h + 0.24, -0.30)], 0.028, 0.022, noir)
+	# pattes (avant : coude vers l'arrière ; arrière : jarret)
 	for s in [-1.0, 1.0]:
-		var court: float = 0.22 if (dahu and s < 0.0) else 0.0
-		for dz in [-0.38, 0.36]:
-			var lp: float = h + 0.05 - court
-			_boite(st, Vector3(0.06, lp, 0.07), Vector3(s * 0.12, court + lp * 0.5, dz), robe.darkened(0.3))
-			_boite(st, Vector3(0.07, 0.05, 0.09), Vector3(s * 0.12, court + 0.025, dz - 0.01), noir)
+		var c: float = court if s < 0.0 else 0.0
+		_patte(st, Vector3(s * 0.10, h - 0.05 - c * 0.0, -0.26), h - 0.05 - c, 1.0, 0.055, pattes, sabot)
+		_patte(st, Vector3(s * 0.10, h - 0.02, 0.36), h - 0.02 - c, -1.0, 0.065, pattes, sabot)
 	# cou et tête
-	_boite(st, Vector3(0.13, 0.36, 0.14), Vector3(0, h + 0.42, -0.50), robe, Basis(Vector3.RIGHT, 0.45))
-	_boule(st, Vector3(0.09, 0.10, 0.17), Vector3(0, h + 0.62, -0.66), blanc)
+	var cou0: Vector3 = Vector3(0, h + 0.14, -0.40)
+	var tete: Vector3 = Vector3(0, h + 0.40, -0.66)
+	_sections(st, [[cou0, 0.09, 0.12, dos, ventre], [cou0.lerp(tete, 0.5) + Vector3(0, 0.02, 0), 0.075, 0.09, dos, ventre],
+		[tete + Vector3(0, -0.03, 0.06), 0.065, 0.075, dos, ventre]])
+	var face: Color = blanc if not dahu else Color(0.62, 0.56, 0.47)
+	_sections(st, [[tete + Vector3(0, 0.02, 0.08), 0.03, 0.03, dos, dos], [tete + Vector3(0, 0.01, 0.04), 0.07, 0.075, face, face],
+		[tete + Vector3(0, -0.02, -0.06), 0.055, 0.06, face, face], [tete + Vector3(0, -0.05, -0.16), 0.04, 0.045, face, face],
+		[tete + Vector3(0, -0.06, -0.21), 0.03, 0.03, noir, noir], [tete + Vector3(0, -0.06, -0.22), 0.01, 0.01, noir, noir]])
 	for s2 in [-1.0, 1.0]:
-		_boite(st, Vector3(0.02, 0.05, 0.16), Vector3(s2 * 0.07, h + 0.63, -0.68), noir)
-		# cornes en crochet
-		_boite(st, Vector3(0.025, 0.15, 0.025), Vector3(s2 * 0.04, h + 0.76, -0.60), noir)
-		_boite(st, Vector3(0.025, 0.025, 0.06), Vector3(s2 * 0.04, h + 0.83, -0.57), noir)
-		_boite(st, Vector3(0.02, 0.06, 0.04), Vector3(s2 * 0.08, h + 0.72, -0.58), robe)
-	_boite(st, Vector3(0.05, 0.08, 0.06), Vector3(0, h + 0.28, 0.55), noir)
+		# bandeau noir de l'œil au museau (chamois) ; œil
+		if not dahu:
+			_tube(st, [tete + Vector3(s2 * 0.058, 0.03, 0.02), tete + Vector3(s2 * 0.050, -0.01, -0.07),
+				tete + Vector3(s2 * 0.038, -0.04, -0.17)], 0.016, 0.012, noir)
+		_boule(st, Vector3(0.014, 0.014, 0.014), tete + Vector3(s2 * 0.062, 0.025, -0.01), noir)
+		# oreilles pointues
+		_tube(st, [tete + Vector3(s2 * 0.05, 0.06, 0.05), tete + Vector3(s2 * 0.10, 0.13, 0.08)], 0.022, 0.006, dos)
+		if not dahu:
+			# cornes : droites puis crochet vers l'arrière
+			var b0: Vector3 = tete + Vector3(s2 * 0.025, 0.07, 0.0)
+			_tube(st, [b0, b0 + Vector3(s2 * 0.005, 0.09, -0.01), b0 + Vector3(s2 * 0.008, 0.15, 0.01),
+				b0 + Vector3(s2 * 0.008, 0.16, 0.05), b0 + Vector3(s2 * 0.008, 0.13, 0.07)], 0.014, 0.005, noir)
+		else:
+			# cornes en lyre, larges et annelées
+			var b1: Vector3 = tete + Vector3(s2 * 0.03, 0.07, 0.02)
+			_tube(st, [b1, b1 + Vector3(s2 * 0.05, 0.10, 0.05), b1 + Vector3(s2 * 0.12, 0.15, 0.13),
+				b1 + Vector3(s2 * 0.15, 0.12, 0.22), b1 + Vector3(s2 * 0.12, 0.06, 0.26)], 0.028, 0.008, Color(0.30, 0.26, 0.20))
 	if dahu:
-		# yeux ronds, écarquillés
-		for s3 in [-1.0, 1.0]:
-			_boule(st, Vector3(0.03, 0.03, 0.03), Vector3(s3 * 0.08, h + 0.68, -0.73), blanc)
+		# barbiche, long poil (franges sous le ventre et le cou)
+		_tube(st, [tete + Vector3(0, -0.06, -0.13), tete + Vector3(0, -0.11, -0.12), tete + Vector3(0, -0.14, -0.10)], 0.018, 0.004, Color(0.30, 0.25, 0.20))
+		# long poil : une jupe sous le ventre (section aplatie, un peu plus large que le corps)
+		_sections(st, [[Vector3(0, h - 0.06, 0.40), 0.02, 0.02, ventre, ventre], [Vector3(0, h - 0.07, 0.30), 0.19, 0.07, ventre, ventre.darkened(0.15)],
+			[Vector3(0, h - 0.09, 0.0), 0.20, 0.09, ventre, ventre.darkened(0.15)], [Vector3(0, h - 0.06, -0.26), 0.19, 0.08, ventre, ventre.darkened(0.15)],
+			[Vector3(0, h - 0.04, -0.34), 0.02, 0.02, ventre, ventre]], 12)
+	# queue courte
+	_tube(st, [Vector3(0, h + 0.14, 0.48), Vector3(0, h + 0.06, 0.55)], 0.03, 0.015, noir if not dahu else dos)
 	return _fin(st)
 
 
-## Corps d'oiseau (repère : −Z devant) : fuseau, tête, bec ; ailes à part (_aile).
+## Corps d'oiseau (repère : −Z devant ; ailes à part, _aile). Chocard (l ≈ 0,34) : noir lustré, bec jaune courbe,
+## pattes rouges. Vautour barbu (l ≥ 0,6) : poitrail et tête rouille-orangé, dos gris ardoise, masque noir et
+## « barbe » sous le bec, longue queue en losange.
 static func _oiseau_corps(l: float, col: Color, bec: Color) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_boule(st, Vector3(l * 0.17, l * 0.17, l * 0.5), Vector3.ZERO, col)
-	_boule(st, Vector3(l * 0.13, l * 0.13, l * 0.14), Vector3(0, l * 0.05, -l * 0.46), col)
-	_boite(st, Vector3(l * 0.05, l * 0.04, l * 0.12), Vector3(0, l * 0.03, -l * 0.6), bec)
-	# queue (vautour barbu : longue, en losange)
-	_boite(st, Vector3(l * 0.22, l * 0.02, l * 0.35), Vector3(0, 0, l * 0.55), col.darkened(0.2))
+	var vautour: bool = l > 0.6
+	var dos: Color = Color(0.22, 0.21, 0.20) if vautour else col
+	var ventre: Color = Color(0.86, 0.55, 0.28) if vautour else col.lightened(0.05)
+	var tete_c: Color = Color(0.90, 0.80, 0.62) if vautour else col
+	_sections(st, [[Vector3(0, 0, l * 0.42), l * 0.04, l * 0.03, dos, ventre], [Vector3(0, 0.0, l * 0.30), l * 0.12, l * 0.10, dos, ventre],
+		[Vector3(0, 0.0, l * 0.08), l * 0.17, l * 0.15, dos, ventre], [Vector3(0, l * 0.01, -l * 0.12), l * 0.15, l * 0.14, dos, ventre],
+		[Vector3(0, l * 0.03, -l * 0.28), l * 0.09, l * 0.09, dos, ventre], [Vector3(0, l * 0.05, -l * 0.34), l * 0.06, l * 0.06, tete_c, tete_c]], 12)
+	var ct: Vector3 = Vector3(0, l * 0.07, -l * 0.40)
+	_sections(st, [[ct + Vector3(0, 0, l * 0.07), l * 0.05, l * 0.05, tete_c, tete_c], [ct, l * 0.08, l * 0.08, tete_c, tete_c],
+		[ct + Vector3(0, -l * 0.005, -l * 0.07), l * 0.05, l * 0.05, tete_c, tete_c]], 10)
+	if vautour:
+		# masque noir de l'œil au bec, barbe de soies noires sous le bec, œil cerclé de rouge
+		for s in [-1.0, 1.0]:
+			_tube(st, [ct + Vector3(s * l * 0.06, l * 0.02, 0), ct + Vector3(s * l * 0.04, 0, -l * 0.08)], l * 0.015, l * 0.01, Color(0.05, 0.05, 0.05))
+			_boule(st, Vector3(l * 0.012, l * 0.012, l * 0.012), ct + Vector3(s * l * 0.07, l * 0.02, -l * 0.01), Color(0.75, 0.10, 0.08))
+		_tube(st, [ct + Vector3(0, -l * 0.04, -l * 0.10), ct + Vector3(0, -l * 0.09, -l * 0.11)], l * 0.02, l * 0.004, Color(0.05, 0.05, 0.05))
+		_tube(st, [ct + Vector3(0, 0, -l * 0.07), ct + Vector3(0, -l * 0.005, -l * 0.15), ct + Vector3(0, -l * 0.03, -l * 0.17)], l * 0.025, l * 0.008, bec)
+		# queue en losange, longue
+		var q0: Vector3 = Vector3(0, 0, l * 0.40)
+		var c0: Color = dos.darkened(0.1)
+		_tri(st, q0 + Vector3(-l * 0.06, 0, 0), q0 + Vector3(-l * 0.16, 0, l * 0.25), q0 + Vector3(0, 0, l * 0.42), c0, c0, c0)
+		_tri(st, q0 + Vector3(l * 0.06, 0, 0), q0 + Vector3(0, 0, l * 0.42), q0 + Vector3(l * 0.16, 0, l * 0.25), c0, c0, c0)
+		_tri(st, q0 + Vector3(-l * 0.06, 0, 0), q0 + Vector3(0, 0, l * 0.42), q0 + Vector3(l * 0.06, 0, 0), c0, c0, c0)
+	else:
+		# bec jaune courbe, pattes rouges repliées, queue arrondie
+		_tube(st, [ct + Vector3(0, 0, -l * 0.07), ct + Vector3(0, -l * 0.01, -l * 0.16), ct + Vector3(0, -l * 0.04, -l * 0.20)], l * 0.022, l * 0.006, bec)
+		for s4 in [-1.0, 1.0]:
+			_boule(st, Vector3(l * 0.012, l * 0.012, l * 0.012), ct + Vector3(s4 * l * 0.06, l * 0.02, -l * 0.02), Color(0.9, 0.9, 0.9))
+			_membre(st, Vector3(s4 * l * 0.05, -l * 0.10, l * 0.05), Vector3(s4 * l * 0.05, -l * 0.12, l * 0.20), l * 0.012, l * 0.01, Color(0.85, 0.10, 0.08))
+		var q1: Vector3 = Vector3(0, 0, l * 0.38)
+		var c1: Color = col
+		for k in range(5):
+			var a: float = lerpf(-0.35, 0.35, float(k) / 4.0)
+			_tri(st, q1, q1 + Vector3(sin(a - 0.09), 0, cos(a - 0.09)) * l * 0.40, q1 + Vector3(sin(a + 0.09), 0, cos(a + 0.09)) * l * 0.40, c1, c1, c1)
 	return _fin(st)
 
 
-## Aile droite (x > 0), du corps vers l'extérieur ; l'aile gauche est la même, en miroir (échelle −1 en x).
+## Aile droite (x > 0), du corps vers le bout ; la gauche est la même en miroir (échelle −1 en x). Bras couvert
+## (couvertures), puis main aux rémiges SÉPARÉES (« doigts » des grands planeurs et des chocards).
 static func _aile(envergure_demi: float, corde: float, col: Color) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_boite(st, Vector3(envergure_demi, 0.015, corde), Vector3(envergure_demi * 0.5, 0, 0), col)
-	# rémiges : bout digité, un peu plus étroit
-	for k in range(4):
-		_boite(st, Vector3(envergure_demi * 0.16, 0.012, corde * 0.18),
-			Vector3(envergure_demi * 1.05, 0, (float(k) - 1.5) * corde * 0.22), col.darkened(0.1))
+	var e: float = envergure_demi
+	var couv: Color = col.lightened(0.08)
+	# bras : trapèze épais (bord d'attaque arrondi devant, −Z)
+	var p: Array = [Vector3(0.02, 0, -corde * 0.45), Vector3(e * 0.55, 0.01, -corde * 0.42), Vector3(e * 0.55, 0, corde * 0.45),
+		Vector3(0.02, 0, corde * 0.55)]
+	for dy in [0.006, -0.006]:
+		var o: Vector3 = Vector3(0, dy, 0)
+		_tri(st, p[0] + o, p[1] + o, p[2] + o, couv, couv, col)
+		_tri(st, p[0] + o, p[2] + o, p[3] + o, couv, col, col)
+	_membre(st, p[0], p[1], corde * 0.06, corde * 0.04, couv, 5)
+	# main : 7 rémiges primaires écartées, de plus en plus longues vers le bout
+	for k in range(7):
+		var u: float = float(k) / 6.0
+		var base: Vector3 = Vector3(e * 0.55, 0, lerpf(-corde * 0.35, corde * 0.40, u))
+		var lg: float = e * lerpf(0.50, 0.34, u)
+		var dir: Vector3 = Vector3(1.0, 0.02, lerpf(-0.10, 0.45, u)).normalized()
+		var larg: float = corde * 0.10
+		var bout: Vector3 = base + dir * lg
+		var c2: Color = col.darkened(0.15 * u)
+		_tri(st, base + Vector3(0, 0, -larg), bout, base + Vector3(0, 0, larg), c2, c2, c2)
+		_tri(st, base + Vector3(0, 0, -larg), base + Vector3(0, 0, larg), bout, c2, c2, c2)
 	return _fin(st)
