@@ -460,7 +460,7 @@ func _avancer_coureurs(delta: float, c: Vector2, pc: Vector3, n_c: Array) -> voi
 			_n_ids += 1
 			var x: Dictionary = {"id": _n_ids, "parc": j, "s": L * float(siens.size()) / float(COUREURS_PAR_PARCOURS),
 				"v": float(pa["v"]) * _rng.randf_range(0.92, 1.06), "type": "comp", "casque": true,
-				"fille": _rng.randf() < 0.4, "ech": 1.0, "dossard": _rng.randi_range(1, 40), "attente": 0.0}
+				"fille": pa["disc"] == "DH" or _rng.randf() < 0.4, "ech": 1.0, "dossard": _rng.randi_range(1, 40), "attente": 0.0}
 			siens.append(x)
 			_coureurs.append(x)
 		for x in siens:
@@ -469,7 +469,7 @@ func _avancer_coureurs(delta: float, c: Vector2, pc: Vector3, n_c: Array) -> voi
 				if float(x["attente"]) <= 0.0:
 					x["s"] = 0.0
 					x["dossard"] = int(x["dossard"]) % 70 + 1
-					x["fille"] = _rng.randf() < 0.4
+					x["fille"] = pa["disc"] == "DH" or _rng.randf() < 0.4      # (descente : dames)
 					x.erase("n")
 				continue
 			var s: float = float(x["s"]) + float(x["v"]) * delta

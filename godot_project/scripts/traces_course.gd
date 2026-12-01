@@ -4,7 +4,7 @@ extends Node3D
 ## rajouter les tracés des descentes slalom, slalom géant, super-G sur les pistes adéquates avec les portes au bon
 ## écartement et des compétiteurs en combinaison avec dossards »).
 ## Pistes et altitudes : dossier Coupe du monde (fiche Val d'Isère) — Face de Bellevarde, géant H 2 300 → 1 850 m et
-## slalom H 2 053 → 1 850 m ; Oreiller-Killy, super-G 2 408 → 1 810 m. Portes : règlement FIS (ICR 2026) —
+## slalom H 2 053 → 1 850 m ; Oreiller-Killy, super-G 2 408 → 1 810 m et descente dames 2 580 → 1 810 m (jours alternés). Portes : règlement FIS (ICR 2026) —
 ## changements de direction = 30 à 35 % du dénivelé en slalom (6 à 13 m entre piquets, portes de 4 à 6 m), 11 à 15 %
 ## en géant (10 m au moins entre portes, 4 à 8 m), 6 % au moins en super-G (25 m au moins, 6 à 8 m).
 ## Les compétiteurs (dossards) sont des skieurs de SkieursPistes qui suivent la trajectoire des portes.
@@ -14,13 +14,17 @@ extends Node3D
 const COURSES: Array = [
 	{"nom": "Face de Bellevarde — géant", "disc": "GS", "z0": 2300.0, "z1": 1850.0, "pistes": ["Face de Bellevarde"], "jour": 0},
 	{"nom": "Face de Bellevarde — slalom", "disc": "SL", "z0": 2053.0, "z1": 1850.0, "pistes": ["Face de Bellevarde"], "jour": 1},
-	{"nom": "Oreiller-Killy — super-G", "disc": "SG", "z0": 2408.0, "z1": 1810.0, "pistes": ["Coupe du Monde"], "jour": -1},
+	{"nom": "Oreiller-Killy — super-G", "disc": "SG", "z0": 2408.0, "z1": 1810.0, "pistes": ["Coupe du Monde"], "jour": 1},
+	# descente dames du Critérium de la première neige : 2 580 → 1 810 m, 3 037 m (FIS 2021-2024)
+	{"nom": "Oreiller-Killy — descente dames", "disc": "DH", "z0": 2580.0, "z1": 1810.0, "pistes": ["Coupe du Monde"], "jour": 0},
 ]
 ## part du dénivelé en changements de direction ; écart mini/maxi entre portes (m) ; largeur de porte ; décalage
 ## latéral des portes de part et d'autre de l'axe ; vitesse des coureurs (m/s)
 const REGLES: Dictionary = {
 	"SL": {"part": 0.32, "ecart": [6.5, 13.0], "largeur": 5.0, "lat": 3.2, "v": 12.0, "panneaux": false},
 	"GS": {"part": 0.13, "ecart": [12.0, 35.0], "largeur": 6.5, "lat": 6.0, "v": 19.0, "panneaux": true},
+	# descente : tracé libre, portes (8 m au moins) pour marquer la ligne, une tous les 70 à 90 m environ
+	"DH": {"part": 0.05, "ecart": [65.0, 110.0], "largeur": 10.0, "lat": 7.0, "v": 29.0, "panneaux": true},
 	"SG": {"part": 0.07, "ecart": [28.0, 70.0], "largeur": 7.5, "lat": 9.0, "v": 25.0, "panneaux": true},
 }
 const ROUGE: Color = Color(0.82, 0.07, 0.05)
@@ -38,7 +42,7 @@ signal annonce(fr: String, en: String)
 ## Position du skieur joueur (Vector3), ou null hors du mode skieur ; posée par le domaine.
 var position_joueur: Callable = Callable()
 var _run: Dictionary = {}                 # manche du joueur : {j, t, porte, ratees, i, immobile, prec}
-const NOMS_DISC: Dictionary = {"SL": ["slalom", "slalom"], "GS": ["géant", "giant slalom"], "SG": ["super-G", "super-G"]}
+const NOMS_DISC: Dictionary = {"SL": ["slalom", "slalom"], "GS": ["géant", "giant slalom"], "SG": ["super-G", "super-G"], "DH": ["descente", "downhill"]}
 var _t_jour: float = 0.0
 ## [{nom, disc, pts (PackedVector2Array), l (cumul), portes: [[s, lat]…], trajet: PackedVector2Array}]
 var parcours: Array = []
@@ -445,8 +449,8 @@ func _filets(p: Dictionary) -> void:
 	var l: PackedFloat32Array = p["l"]
 	var L: float = l[l.size() - 1]
 	var regle: Dictionary = REGLES[p["disc"]]
-	var d: float = float(regle["lat"]) + float(regle["largeur"]) * 0.5 + PANNEAU.x + (7.0 if p["disc"] == "SG" else 5.0)
-	var hf: float = 2.6 if p["disc"] == "SG" else 1.8
+	var d: float = float(regle["lat"]) + float(regle["largeur"]) * 0.5 + PANNEAU.x + (7.0 if p["disc"] in ["SG", "DH"] else 5.0)
+	var hf: float = 2.6 if p["disc"] in ["SG", "DH"] else 1.8
 	var pas: float = 8.0
 	var poteaux: Array = []
 	for cote in [-1.0, 1.0]:

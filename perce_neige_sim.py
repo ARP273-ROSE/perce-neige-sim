@@ -13670,6 +13670,8 @@ class GameWidget(QWidget):
         # qui plonge derrière au premier clic (Windows 10, 2026-08-03).
         self._godot_embed_deadline = time.monotonic() + 20.0
         self._godot_launch_t0 = time.monotonic()
+        self._godot_embed_tardif = False
+        self._godot_setparent_essais = 0
         if self._godot_embed_timer is None:
             self._godot_embed_timer = QTimer(self)
             self._godot_embed_timer.setInterval(250)
@@ -13727,6 +13729,16 @@ class GameWidget(QWidget):
             return
         # Échéance globale dépassée.
         if time.monotonic() > self._godot_embed_deadline:
+            # (fenêtre pas encore là : on continue de la chercher jusqu'à 2 min après le lancement, pour l'embarquer
+            # dès qu'elle paraît — journal du PC du 01/12/2026 : « introuvable avant échéance » un jour de compilation
+            # des nuanceurs, puis la 3D restait en fenêtre séparée pour toute la partie)
+            t0 = getattr(self, "_godot_launch_t0", time.monotonic())
+            if self._godot_bridge.is_running() and time.monotonic() < t0 + 120.0:
+                if not getattr(self, "_godot_embed_tardif", False):
+                    self._godot_embed_tardif = True
+                    self._godot_log("fenêtre 3D pas encore prête après %.0f s — on attend encore"
+                                    % (time.monotonic() - t0))
+                return
             self._godot_embed_timer.stop()
             if self._godot_bridge.is_running():
                 # Viewer vivant mais fenêtre non embarquée → laissé en fenêtre
@@ -14145,7 +14157,7 @@ class GameWidget(QWidget):
             parent = int(self.winId())
             self._godot_parent_hwnd = parent
             self._godot_log(
-                "SetParent hwnd=0x%X (dpi=%s) → parent=0x%X (dpi=%s)" % (
+                "SetParent hwnd=0x%X (dpi=%s) -> parent=0x%X (dpi=%s)" % (
                     hwnd, self._win32_dpi_awareness(user32, hwnd),
                     parent, self._win32_dpi_awareness(user32, parent)))
             # Styles d'origine mémorisés pour pouvoir revenir en arrière.
@@ -14185,6 +14197,16 @@ class GameWidget(QWidget):
                     user32.SetWindowLongW(hwnd, -20, ex)
                 except Exception:
                     pass
+            # (SetParent refusé — GetLastError 87, fenêtre pas encore prête — : on retente deux fois, une seconde
+            # plus tard, avant de laisser la 3D en fenêtre séparée ; journal du PC du 01/12/2026)
+            self._godot_setparent_essais = getattr(self, "_godot_setparent_essais", 0) + 1
+            if self._godot_setparent_essais <= 2 and self._godot_embed_timer is not None:
+                import time
+                self._godot_reactif_n = 0
+                self._godot_embed_deadline = time.monotonic() + 5.0
+                QTimer.singleShot(1000, self._godot_embed_timer.start)
+                self._godot_log("nouvel essai d'embarquement dans 1 s")
+                return
             self._win32_keep_above(hwnd)
 
     def _win32_keep_above(self, hwnd: int) -> None:
@@ -18829,6 +18851,16 @@ class MainWindow(QMainWindow):
             pass
 
     def closeEvent(self, ev) -> None:  # noqa: N802
+        # Filet : sortie DURE 4 s après le début de la fermeture si le processus est encore là (retour d'essai PC du
+        # 01/12/2026, 1.85.2 : « la 3D est partie mais la fenêtre Python est restée, impossible à fermer » — gel après
+        # la mort de Godot, pendant la libération de la fenêtre embarquée ou la sortie de Qt ; fils audio / réseau,
+        # déjà vu à la relance après mise à jour). Un fil à part : un QTimer ne tournerait pas si la boucle Qt est
+        # bloquée. Fil démon : une sortie normale l'emporte.
+        if not getattr(self, "_filet_sortie", None):
+            import threading
+            self._filet_sortie = threading.Timer(4.0, lambda: os._exit(0))
+            self._filet_sortie.daemon = True
+            self._filet_sortie.start()
         try:
             if not self.isFullScreen():
                 _ecrire_prefs({"fenetre": bytes(self.saveGeometry().toHex()).decode("ascii")})

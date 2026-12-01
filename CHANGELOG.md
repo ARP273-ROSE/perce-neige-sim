@@ -7,10 +7,14 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
 ## Prochaine version
 
+- **PC, fermeture** (« la 3D est partie mais la fenêtre Python est restée, impossible à fermer ») : sortie forcée 4 s
+  après le début de la fermeture si le simulateur ne s'est pas arrêté. Fenêtre 3D cherchée jusqu'à 2 min (au lieu
+  de 20 s) pour l'intégrer dès qu'elle paraît ; deux nouveaux essais si Windows refuse le rattachement.
 - **Tracés de Coupe du monde** (« rajouter les tracés slalom, géant, super-G sur les pistes adéquates, portes au bon
   écartement, compétiteurs en combinaison avec dossards » ; « cabanes de départ, lignes d'arrivée, filets rouges »).
   Face de Bellevarde : géant de 2 300 à 1 850 m (58 portes, 17,6 m) les jours pairs, slalom de 2 053 à 1 850 m
-  (65 portes, 7 m) les jours impairs ; OK : super-G de 2 408 à 1 810 m (42 portes, 46 m). Nombre de portes selon le
+  (65 portes, 7 m) les jours impairs ; OK : super-G de 2 408 à 1 810 m (42 portes, 46 m) et descente dames de 2 580 à 1 810 m (38 portes, 73 m,
+  coureuses), en alternance. Nombre de portes selon le
   règlement FIS (30–35 % du dénivelé en slalom, 11–15 % en géant, 6 % au moins en super-G). Piquets rouges et bleus,
   toiles en géant et super-G, cabane de départ avec portillon, arche et ligne d'arrivée, filets rouges des deux côtés.
   Deux coureurs à dossard par tracé, dans la trajectoire des portes, penchés selon la courbure.
