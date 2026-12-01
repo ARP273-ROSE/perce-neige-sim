@@ -3,7 +3,8 @@ extends RefCounted
 ## GÉNÉRÉ par tools_courses_fis.py — résultats FIS des courses de Coupe du monde de Val d'Isère
 ## (fis-ski.com). Ne pas éditer à la main.
 ##
-## Par discipline : [date, n° de course FIS, [[dossard, nom, nation, temps de 1re manche (s) ou −1 : abandon]…]]
+## Par discipline : [date, n° de course FIS, [[dossard, nom, nation, temps de 1re manche (s) ou −1 : abandon]…],
+## altitude de départ, altitude d'arrivée (m, données techniques FIS ; 0 : inconnue)]
 ## dans l'ordre des dossards.
 const COURSES: Dictionary = {
 	"GS": [
@@ -72,7 +73,7 @@ const COURSES: Dictionary = {
 			[62, "VERDU Joan", "AND", 70.63],
 			[63, "MUHLEN-SCHULTE Louis", "AUS", -1.00],
 			[64, "ORTEGA Albert", "ESP", -1.00],
-		]],
+		], 2300, 1850],
 		["2022-12-10", 114077, [
 			[1, "BRAATHEN Lucas", "NOR", 63.43],
 			[2, "ODERMATT Marco", "SUI", 61.89],
@@ -141,7 +142,7 @@ const COURSES: Dictionary = {
 			[65, "JORDAN Asher", "CAN", -1.00],
 			[66, "KATO Seigo", "JPN", 67.23],
 			[67, "STRASSER Linus", "GER", -1.00],
-		]],
+		], 2300, 1850],
 		["2023-12-09", 118523, [
 			[1, "MEILLARD Loic", "SUI", 70.92],
 			[2, "KRISTOFFERSEN Henrik", "NOR", 70.82],
@@ -213,7 +214,7 @@ const COURSES: Dictionary = {
 			[69, "ZURBRUEGG Sandro", "SUI", 75.32],
 			[70, "SEGER Riley", "CAN", -1.00],
 			[71, "GSTREIN Fabio", "AUT", 75.65],
-		]],
+		], 2300, 1850],
 		["2024-12-14", 122781, [
 			[1, "TUMLER Thomas", "SUI", 65.54],
 			[2, "MCGRATH Atle Lie", "NOR", 65.37],
@@ -276,7 +277,7 @@ const COURSES: Dictionary = {
 			[60, "ORTEGA Albert", "ESP", 68.80],
 			[61, "ZAMPA Andreas", "SVK", 68.76],
 			[62, "AERNI Luca", "SUI", 68.22],
-		]],
+		], 2264, 1850],
 		["2025-12-13", 127350, [
 			[1, "TUMLER Thomas", "SUI", 61.92],
 			[2, "PINHEIRO BRAATHEN Lucas", "BRA", 61.95],
@@ -341,7 +342,7 @@ const COURSES: Dictionary = {
 			[61, "ZWISCHENBRUGGER Noel", "AUT", 64.45],
 			[62, "AMMAN Hannes", "GER", 64.97],
 			[63, "TRANCHINA Pietro", "MAR", 64.92],
-		]],
+		], 2289, 1850],
 	],
 	"SL": [
 		["2021-12-12", 109030, [
@@ -413,7 +414,7 @@ const COURSES: Dictionary = {
 			[66, "MUHLEN-SCHULTE Louis", "AUS", -1.00],
 			[67, "SCHMID Alexander", "GER", -1.00],
 			[68, "SIMARI BIRKNER Cristian Javier", "ARG", 48.60],
-		]],
+		], 2043, 1845],
 		["2022-12-11", 114078, [
 			[1, "BRAATHEN Lucas", "NOR", 50.15],
 			[2, "KRISTOFFERSEN Henrik", "NOR", 50.08],
@@ -487,7 +488,7 @@ const COURSES: Dictionary = {
 			[70, "HABDAS Piotr", "POL", 55.14],
 			[71, "ESTEVE Axel", "AND", -1.00],
 			[72, "MUHLEN-SCHULTE Louis", "AUS", 54.31],
-		]],
+		], 2053, 1850],
 		["2024-12-15", 122782, [
 			[1, "RYDING Dave", "GBR", 48.94],
 			[2, "MEILLARD Loic", "SUI", 48.30],
@@ -548,7 +549,7 @@ const COURSES: Dictionary = {
 			[59, "WAHLQVIST Jesper", "NOR", -1.00],
 			[60, "DELLA VITE Filippo", "ITA", -1.00],
 			[61, "LEE Han-Hee", "KOR", -1.00],
-		]],
+		], 2057, 1850],
 		["2025-12-14", 127351, [
 			[1, "GSTREIN Fabio", "AUT", 48.20],
 			[2, "MEILLARD Loic", "SUI", 47.49],
@@ -618,7 +619,7 @@ const COURSES: Dictionary = {
 			[67, "PUCKETT Cooper", "USA", -1.00],
 			[68, "AULNETTE Auguste", "FRA", 49.45],
 			[69, "LJUTIC Tvrtko", "CRO", 50.63],
-		]],
+		], 2070, 1850],
 	],
 	"DH": [
 		["2021-12-18", 108974, [
@@ -667,7 +668,7 @@ const COURSES: Dictionary = {
 			[44, "CERUTTI Camille", "FRA", 104.40],
 			[45, "FLECKENSTEIN Stefanie", "CAN", 105.55],
 			[46, "MANGAN Tricia", "USA", 106.22],
-		]],
+		], 2580, 1810],
 		["2023-12-16", 118352, [
 			[1, "MOWINCKEL Ragnhild", "NOR", 104.86],
 			[2, "HAEHLEN Joana", "SUI", 103.69],
@@ -720,7 +721,7 @@ const COURSES: Dictionary = {
 			[50, "RUNGGALDIER Teresa", "ITA", 107.61],
 			[51, "SMALL Greta", "AUS", 108.61],
 			[52, "CAILL Ania Monica", "ROU", 108.04],
-		]],
+		], 2580, 1810],
 		["2025-12-20", 127360, [
 			[1, "WEIDLE-WINKELMANN Kira", "GER", 101.80],
 			[2, "STUHEC Ilka", "SLO", 101.93],
@@ -772,7 +773,7 @@ const COURSES: Dictionary = {
 			[48, "GRAY Cassidy", "CAN", 106.09],
 			[49, "ABOULY Lois", "FRA", 107.27],
 			[50, "CAILL Ania Monica", "ROU", 109.59],
-		]],
+		], 2550, 1820],
 	],
 	"SG": [
 		["2021-12-19", 108975, [
@@ -824,7 +825,7 @@ const COURSES: Dictionary = {
 			[46, "ALPHAND Estelle", "SWE", -1.00],
 			[47, "WILES Jacqueline", "USA", 82.45],
 			[48, "SMALL Greta", "AUS", 84.51],
-		]],
+		], 2408, 1810],
 		["2023-12-17", 118353, [
 			[1, "PIROVANO Laura", "ITA", 83.38],
 			[2, "WEIDLE Kira", "GER", 83.44],
@@ -884,7 +885,7 @@ const COURSES: Dictionary = {
 			[56, "HOERNBLAD Lisa", "SWE", 87.25],
 			[57, "MORENO Cande", "AND", -1.00],
 			[58, "BRUNNER Stephanie", "AUT", 85.35],
-		]],
+		], 2408, 1810],
 		["2025-12-21", 127361, [
 			[1, "CASHMAN Keely", "USA", 81.20],
 			[2, "AGER Christina", "AUT", 82.18],
@@ -938,6 +939,6 @@ const COURSES: Dictionary = {
 			[51, "GRAY Cassidy", "CAN", 83.25],
 			[52, "BRUNNER Stephanie", "AUT", 82.28],
 			[53, "CAILL Ania Monica", "ROU", 87.44],
-		]],
+		], 2408, 1820],
 	],
 }

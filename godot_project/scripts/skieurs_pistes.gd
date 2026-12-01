@@ -32,8 +32,10 @@ var _pose_chasse: Dictionary = {}         # même chose, en chasse-neige (début
 var parcours: Array = []
 var _coureurs: Array = []                 # {parc, s, v, fille, dossard, attente}
 var _dossards: Array = []                 # Node3D par coureur dessiné : plastron blanc et numéro, devant et dans le dos
-const COUREURS_PAR_PARCOURS: int = 2
-const ATTENTE_DEPART: float = 12.0        # s entre l'arrivée d'un coureur et le départ du suivant (même place)
+## (retour d'essai PC/PWA du 01/12/2026 : « je ne vois pas les vrais compétiteurs passer dans le tracé » — à 2 par
+## tracé et 12 s d'attente, un passage toutes les 40 s environ ; 5 en piste, départs rapprochés)
+const COUREURS_PAR_PARCOURS: int = 5
+const ATTENTE_DEPART: float = 3.0         # s entre l'arrivée d'un coureur et son nouveau départ (dossard suivant)
 const MM_SKIS: int = 4
 const MM_CUISSES: int = 5
 const MM_TIBIAS: int = 6
@@ -85,6 +87,19 @@ static func n_max() -> int:
 	return 60
 
 
+## Places des MultiMesh : la foule (n_max), plus les élèves des groupes ESF et les coureurs des tracés.
+static func _capacite() -> int:
+	return n_max() * 2
+
+
+func _n_eleves() -> int:
+	var n: int = 0
+	for a in _agents:
+		if a.has("suit"):
+			n += 1
+	return n
+
+
 func preparer(r: ReliefBuilder) -> void:
 	relief = r
 	_rng.seed = 2026
@@ -119,7 +134,7 @@ func preparer(r: ReliefBuilder) -> void:
 		SkieurMesh.passager_squelette(sq, "skis", "casque_f", mat),
 		SkieurMesh.passager_squelette(sq, "skis", "bonnet_f", mat), SkieurMesh.skis_aux_pieds(mat, 0.0, true, true),
 		SkieurMesh.cuisse(mat), SkieurMesh.tibia(mat), SkieurMesh.skis_aux_pieds(mat, 0.0, false, true)]
-	var nm: int = n_max()
+	var nm: int = _capacite()
 	for k in range(maill.size()):
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -300,7 +315,19 @@ func _process_corps(delta: float) -> void:
 	for k in range(_agents.size() - 1, -1, -1):
 		# (position de l'image précédente, gardée au dessin)
 		var q0: Vector2 = _agents[k]["q"] if _agents[k].has("q") else _point(int(_agents[k]["i"]), float(_agents[k]["s"]))
-		if q0.distance_to(c) > PORTEE + 20.0 or k >= n_voulu:
+		if q0.distance_to(c) > PORTEE + 20.0:
+			_agents.remove_at(k)
+	# en trop : on compte les skieurs libres seulement (les élèves suivent leur moniteur sans compter : retirés en
+	# trop, ils disparaissaient dès leur arrivée — « je ne vois pas grand monde derrière les moniteurs », 01/12/2026)
+	var n_libres: int = 0
+	for k1 in range(_agents.size()):
+		if _agents[k1].has("suit"):
+			continue
+		n_libres += 1
+		if n_libres > n_voulu:
+			_agents[k1]["retirer"] = true
+	for k in range(_agents.size() - 1, -1, -1):
+		if _agents[k].has("retirer"):
 			_agents.remove_at(k)
 	# (élèves dont le moniteur est parti : partis aussi)
 	var vivants: Dictionary = {}
@@ -310,7 +337,7 @@ func _process_corps(delta: float) -> void:
 		if _agents[k0].has("suit") and not vivants.has(int(_agents[k0]["suit"])):
 			_agents.remove_at(k0)
 	var essais: int = 0
-	while _agents.size() < n_voulu and essais < 4:
+	while _agents.size() - _n_eleves() < n_voulu and essais < 4:
 		essais += 1
 		var ag: Dictionary = _nouvel_agent(c, APPARITION_MIN if not _agents.is_empty() or n_voulu < 2 else 0.0)
 		if ag.is_empty():
@@ -321,7 +348,7 @@ func _process_corps(delta: float) -> void:
 		_agents.append(ag)
 		if String(ag["type"]) == "esf":
 			var el: Array = _eleves(ag)
-			el.resize(clampi(n_max() - _agents.size(), 0, el.size()))
+			el.resize(clampi(_capacite() - COUREURS_PAR_PARCOURS * 2 - _agents.size(), 0, el.size()))
 			_agents.append_array(el)
 			vivants[int(ag["id"])] = ag
 	# avance et dessin
@@ -431,6 +458,21 @@ func ajouter_parcours(trajet: PackedVector2Array, v: float, disc: String) -> int
 		r = r.expand(trajet[k])
 	parcours.append({"pts": trajet, "l": l, "v": v, "disc": disc, "zone": r, "actif": true, "liste": [], "prochain": 0})
 	return parcours.size() - 1
+
+
+## Tracé refait (autre édition, autres altitudes) : nouvelle trajectoire, coureurs en route retirés.
+func remplacer_trajet(j: int, trajet: PackedVector2Array) -> void:
+	var pa: Dictionary = parcours[j]
+	var l: PackedFloat32Array = PackedFloat32Array([0.0])
+	var r: Rect2 = Rect2(trajet[0], Vector2.ZERO)
+	for k in range(1, trajet.size()):
+		l.append(l[k - 1] + trajet[k - 1].distance_to(trajet[k]))
+		r = r.expand(trajet[k])
+	pa["pts"] = trajet
+	pa["l"] = l
+	pa["zone"] = r
+	for x in _coureurs.filter(func(x: Dictionary) -> bool: return int(x["parc"]) == j):
+		_coureurs.erase(x)
 
 
 func _sur_parcours(pa: Dictionary, s: float) -> Vector2:
@@ -560,14 +602,16 @@ func _poser_dossard(k: int, tc: Transform3D, no: int, etiquette: String = "") ->
 		var et := Label3D.new()
 		et.name = "Etiquette"
 		et.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		et.font_size = 44
-		et.pixel_size = 0.006
+		# (taille fixe à l'écran : lisible de loin aussi, où un texte de 25 cm n'était qu'un point)
+		et.font_size = 40
+		et.fixed_size = true
+		et.pixel_size = 0.0011
 		et.outline_size = 14
 		et.modulate = Color(1.0, 0.92, 0.25)
 		et.outline_modulate = Color(0.0, 0.0, 0.0, 1.0)
 		et.shaded = false
 		et.position = Vector3(0.0, 0.95, 0.0)
-		et.visibility_range_end = 160.0
+		et.visibility_range_end = 450.0
 		d.add_child(et)
 		add_child(d)
 		_dossards.append(d)

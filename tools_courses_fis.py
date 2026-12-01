@@ -75,7 +75,11 @@ def course(chemin):
                 continue
             coureurs.append([dos, nom, nat.group(1) if nat else "", round(t1, 2)])
     coureurs.sort(key=lambda x: x[0])
-    return {"disc": disc, "genre": genre, "date": d.group(1) if d else "", "raceid": os.path.basename(chemin)[1:-5],
+    # altitudes officielles de la piste (données techniques de la page : « Start Altitude: 2300 m. »)
+    t = texte(s)
+    za = re.search(r"Start Altitude:?\s*(\d{3,4})\s*m", t)
+    zb = re.search(r"Finish Altitude:?\s*(\d{3,4})\s*m", t)
+    return {"z0": int(za.group(1)) if za else 0, "z1": int(zb.group(1)) if zb else 0,"disc": disc, "genre": genre, "date": d.group(1) if d else "", "raceid": os.path.basename(chemin)[1:-5],
             "coureurs": coureurs}
 
 
@@ -89,7 +93,8 @@ def main():
     l = ["class_name CoursesFis", "extends RefCounted",
          "## GÉNÉRÉ par tools_courses_fis.py — résultats FIS des courses de Coupe du monde de Val d'Isère",
          "## (fis-ski.com). Ne pas éditer à la main.", "##",
-         "## Par discipline : [date, n° de course FIS, [[dossard, nom, nation, temps de 1re manche (s) ou −1 : abandon]…]]",
+         "## Par discipline : [date, n° de course FIS, [[dossard, nom, nation, temps de 1re manche (s) ou −1 : abandon]…],",
+         "## altitude de départ, altitude d'arrivée (m, données techniques FIS ; 0 : inconnue)]",
          "## dans l'ordre des dossards.", "const COURSES: Dictionary = {"]
     for disc in ["GS", "SL", "DH", "SG"]:
         l.append('\t"%s": [' % disc)
@@ -97,14 +102,14 @@ def main():
             l.append('\t\t["%s", %s, [' % (c["date"], c["raceid"]))
             for dos, nom, nat, t in c["coureurs"]:
                 l.append('\t\t\t[%d, "%s", "%s", %.2f],' % (dos, nom.replace('"', "'"), nat, t))
-            l.append("\t\t]],")
+            l.append("\t\t], %d, %d]," % (c["z0"], c["z1"]))
         l.append("\t],")
     l.append("}")
     open(sortie, "w", encoding="utf-8").write("\n".join(l) + "\n")
     for c in courses:
         fin = [x for x in c["coureurs"] if x[3] > 0]
         best = min(fin, key=lambda x: x[3]) if fin else None
-        print(c["disc"], c["genre"], c["date"], len(c["coureurs"]), "partants,", len(fin), "à l'arrivée ; meilleur :",
+        print(c["disc"], c["genre"], c["date"], c["z0"], c["z1"], len(c["coureurs"]), "partants,", len(fin), "à l'arrivée ; meilleur :",
               best[1] if best else "-", best[3] if best else "")
 
 

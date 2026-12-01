@@ -52,10 +52,15 @@ var parcours: Array = []
 func preparer(r: ReliefBuilder, sk: SkieursPistes) -> void:
 	relief = r
 	skieurs = sk
+	var j: int = jour_jeu()
 	for c in COURSES:
-		var p: Dictionary = _parcours(c)
+		# (altitudes de départ et d'arrivée de l'édition du jour : elles changent d'une année à l'autre)
+		var zz: Vector2 = _altitudes(c, _edition(String(c["disc"]), j))
+		var p: Dictionary = _parcours(c, zz)
 		if p.is_empty():
 			continue
+		p["c"] = c
+		p["z"] = zz
 		p["jour"] = int(c["jour"])
 		var racine := Node3D.new()
 		racine.name = String(c["disc"]) + "_" + String(c["pistes"][0]).replace(" ", "")
@@ -71,6 +76,38 @@ func preparer(r: ReliefBuilder, sk: SkieursPistes) -> void:
 	print("[Courses] " + " ; ".join(t))
 
 
+## Édition réelle du jour (CoursesFis) : une par période de deux jours, à tour de rôle ; [] sans données.
+static func _edition(disc: String, j: int) -> Array:
+	var eds: Array = CoursesFis.COURSES.get(disc, [])
+	return [] if eds.is_empty() else eds[posmod(int(floor(float(j) / 2.0)), eds.size())]
+
+
+## Départ et arrivée (m) : ceux de l'édition (données techniques FIS), sinon ceux du tracé type.
+static func _altitudes(c: Dictionary, ed: Array) -> Vector2:
+	if ed.size() >= 5 and int(ed[3]) > 0 and int(ed[4]) > 0:
+		return Vector2(float(ed[3]), float(ed[4]))
+	return Vector2(float(c["z0"]), float(c["z1"]))
+
+
+## Tracé refait aux altitudes d'une autre édition : portes, cabane, arrivée, filets, trajectoire des coureurs.
+func _refaire(i: int, zz: Vector2) -> void:
+	var p: Dictionary = parcours[i]
+	var n: Dictionary = _parcours(p["c"], zz)
+	if n.is_empty():
+		return
+	for k in n:
+		p[k] = n[k]
+	p["z"] = zz
+	var racine: Node3D = p["racine"]
+	for ch in racine.get_children():
+		ch.queue_free()
+	_dessiner(p)
+	if skieurs != null and int(p["sk"]) >= 0:
+		skieurs.remplacer_trajet(int(p["sk"]), p["trajet"])
+	print("[Courses] %s refait : départ %.0f m, arrivée %.0f m, %d portes" % [p["nom"], zz.x, zz.y,
+		(p["portes"] as Array).size()])
+
+
 ## Jour de l'année du jeu (heure de Paris) : géant les jours pairs, slalom les impairs, sur la Face.
 static func jour_jeu() -> int:
 	var t: float = HeureJeu.unix_utc()
@@ -83,10 +120,14 @@ func _maj_jour() -> void:
 		var on: bool = int(p["jour"]) < 0 or posmod(j, 2) == int(p["jour"])
 		(p["racine"] as Node3D).visible = on
 		# édition réelle du jour (résultats FIS, CoursesFis) : une par période de deux jours, à tour de rôle
-		var eds: Array = CoursesFis.COURSES.get(String(p["disc"]), [])
-		if not eds.is_empty():
-			var ed: Array = eds[posmod(int(floor(float(j) / 2.0)), eds.size())]
+		var ed: Array = _edition(String(p["disc"]), j)
+		if not ed.is_empty():
 			if String(p.get("edition", "")) != String(ed[0]):
+				var zz: Vector2 = _altitudes(p["c"], ed)
+				if zz.distance_to(p["z"]) > 2.0:
+					if not _run.is_empty():
+						continue            # (pas pendant la manche du joueur : au prochain passage)
+					_refaire(parcours.find(p), zz)
 				p["edition"] = ed[0]
 				p["liste"] = ed[2]
 				var best: Array = []
@@ -182,8 +223,8 @@ func _chaine(noms: Array, z0: float, z1: float) -> PackedVector2Array:
 
 
 ## Axe lissé, rééchantillonné tous les 2 m ; portes au pas réglementaire ; trajectoire des coureurs.
-func _parcours(c: Dictionary) -> Dictionary:
-	var brut: PackedVector2Array = _chaine(c["pistes"], float(c["z0"]), float(c["z1"]))
+func _parcours(c: Dictionary, zz: Vector2) -> Dictionary:
+	var brut: PackedVector2Array = _chaine(c["pistes"], zz.x, zz.y)
 	if brut.size() < 2:
 		return {}
 	# (rééchantillonné tous les 2 m, puis lissé sur ± 10 m : les coudes des axes OSM ne font pas des virages)
