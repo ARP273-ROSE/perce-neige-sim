@@ -132,6 +132,21 @@ const A_PIVOT: float = 16.0              # m/s² (1,6 g) : au-delà de 16 m/s, l
 const OMEGA_MARCHE: float = deg_to_rad(100.0)
 const ECART_VUE_TAU: float = 0.8         # s : retour de la vue derrière les skis après une rotation à la main
 var _pivot_vue: float = 0.0              # pivot commandé des skis depuis l'image précédente (la vue tourne d'autant)
+## Carving du joueur (retour d'essai PC/PWA du 01/12/2026 : « mes skis ne carvent pas assez, soit je vais trop vite
+## soit leur rayon de virage est trop grand, je n'arrive pas à prendre 4 g dans les virages de géant ») : avant, le
+## pivot était borné à A_PIVOT / v (1,6 g, 30 m de rayon à 80 km/h) et la trace traînait derrière les skis.
+## Ski taillé (Howe, « The Skier's Edge ») : rayon de la trace R = R_TAILLE · cos(angle de carre). Ski de géant FIS
+## (rayon de taille ≥ 30 m) : carre à 70° → 10 m ; 22 m/s → 4,8 g de latérale, au-delà de ce que tiennent les
+## jambes : le ski dérape au-delà de A_CARVE_MAX (3,9 g latéral ≈ 4 g en charge totale, pics mesurés en Coupe du
+## monde de géant ~3-4 fois le poids : Gilgien et al., BJSM 2014 ; Spörri et al.). L'angle de carre suit la
+## commande (joystick à fond, flèche tenue : CARRE_MAX), monte à VITESSE_CARRE ; la carre tient la trace.
+const R_TAILLE: float = 30.0             # m : rayon de taille d'un ski de géant FIS
+const CARRE_MAX: float = deg_to_rad(72.0)
+const VITESSE_CARRE: float = deg_to_rad(300.0)   # rad/s : changement de carres en ~0,5 s
+const A_CARVE_MAX: float = 38.0          # m/s² latérale (3,9 g ; 4 g avec le poids)
+const ADHERENCE_CARVE: float = 14.0      # 1/s : carre engagée, la trace suit le ski
+var _carre: float = 0.0                  # angle de carre courant (rad), signé comme cmd.x
+var charge_g: float = 1.0                # facteur de charge (g), affiché
 const A_VIRAGE: float = 8.5             # m/s² : accélération latérale d'un virage coupé (40°, 29/11/2026 : plus bas, plus serré)
 const ADHERENCE: float = 5.0            # 1/s : la carre absorbe la vitesse en travers
 const DEC_CHASSE: float = 3.2           # m/s² : chasse-neige à fond
@@ -1644,10 +1659,22 @@ func _glisser(delta: float, cmd: Vector2, schuss: bool) -> void:
 		_poser_posture(1 if (schuss and vit > 3.0) else 0)
 	# virage : les skis pivotent, d'autant moins vite qu'on va vite
 	var omega: float = minf(OMEGA_SKI, (A_VIRAGE_EXPERT if expert else A_VIRAGE) / maxf(vit, 0.1))
+	var carve: bool = false
 	if chemin.is_empty():
-		omega = minf(OMEGA_PIVOT, A_PIVOT / maxf(vit, 0.1))
-		_pivot_vue -= cmd.x * omega * delta
-	_cap_ski -= cmd.x * omega * delta
+		# carre : vers l'angle commandé ; virage = le plus serré du pivot (basse vitesse) et de la trace taillée
+		var cible_c: float = cmd.x * CARRE_MAX
+		_carre = move_toward(_carre, cible_c, VITESSE_CARRE * delta)
+		var om_piv: float = minf(OMEGA_PIVOT, A_PIVOT / maxf(vit, 0.1)) * absf(cmd.x)
+		var om_carve: float = 0.0
+		if absf(_carre) > deg_to_rad(8.0) and vit > 4.0 and cmd.y > -0.2:
+			om_carve = minf(vit / (R_TAILLE * cos(absf(_carre))), A_CARVE_MAX / vit)
+			carve = om_carve >= om_piv
+		var om: float = maxf(om_piv, om_carve) * signf(_carre if carve else cmd.x)
+		_pivot_vue -= om * delta
+		_cap_ski -= om * delta
+		omega = absf(om)
+	else:
+		_cap_ski -= cmd.x * omega * delta
 	var av_h: Vector3 = Vector3(-sin(_cap_ski), 0.0, -cos(_cap_ski))
 	var d: Vector3 = (av_h - n * av_h.dot(n)).normalized()
 	# pesanteur le long de la pente : g − (g·n) n
@@ -1655,7 +1682,11 @@ func _glisser(delta: float, cmd: Vector2, schuss: bool) -> void:
 	v += g_t * delta
 	# carres : la vitesse en travers des skis est absorbée
 	var lat: Vector3 = v - d * v.dot(d)
-	v -= lat * minf(1.0, (ADHERENCE_EXPERT if expert else ADHERENCE) * delta)
+	var m_av: float = v.length()
+	v -= lat * minf(1.0, (ADHERENCE_EXPERT if expert else (ADHERENCE_CARVE if carve else ADHERENCE)) * delta)
+	if carve and v.length() > 1e-3:
+		# (la carre tourne la vitesse sans la manger : un virage coupé ne freine presque pas, 2 %/s)
+		v = v.normalized() * m_av * (1.0 - 0.02 * delta)
 	# neige et air ; chasse-neige
 	vit = v.length()
 	var dec: float = MU_NEIGE * G * n.y + (K_AIR_SCHUSS if schuss else K_AIR) * vit * vit
@@ -1713,8 +1744,11 @@ func _glisser(delta: float, cmd: Vector2, schuss: bool) -> void:
 	# penché dans le virage (accélération latérale v·ω)
 	# (expert : angulation jusqu'à ~57°, comme en géant)
 	# (inclinaison d'équilibre : atan(a / g), la résultante poids + centrifuge passe par les carres)
-	var lim_p: float = 1.12 if expert else 0.72
-	var cible: float = clampf(atan(-cmd.x * omega * m / G), -lim_p, lim_p)
+	var lim_p: float = 1.12 if expert else (1.32 if chemin.is_empty() else 0.72)
+	var sg_v: float = signf(_carre) if (carve and chemin.is_empty()) else cmd.x
+	var a_lat: float = omega * m * (absf(sg_v) if not carve else 1.0)
+	charge_g = lerpf(charge_g, sqrt(1.0 + pow(a_lat / G, 2.0)), minf(1.0, delta * 8.0))
+	var cible: float = clampf(atan(-sg_v * omega * m / G), -lim_p, lim_p)
 	_penche = lerpf(_penche, cible, minf(1.0, delta * 6.0))
 	_v_ski = v
 	velocity = v

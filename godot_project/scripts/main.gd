@@ -3352,6 +3352,9 @@ func _maj_skieur() -> void:
 					ligne = fu
 					v_ms = absf(fu.vitesse_reelle)
 			var info: String = "%d km/h · %d m" % [roundi(v_ms * 3.6), roundi(skieur.global_position.y)]
+			# (charge en virage, à ski au-delà de 1,3 g : « je n'arrive pas à prendre 4 g en géant », 01/12/2026)
+			if ligne == null and skieur.chausse and skieur.charge_g > 1.3:
+				info += " · %.1f g" % skieur.charge_g
 			if ligne != null:
 				info += " · %s" % ligne.nom_ligne
 			else:

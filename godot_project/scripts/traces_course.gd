@@ -141,14 +141,46 @@ func _maj_jour() -> void:
 					sp["prochain"] = 0
 		if skieurs != null and int(p["sk"]) >= 0:
 			skieurs.parcours[int(p["sk"])]["actif"] = on
+	# pistes des tracés du jour fermées au public
+	if skieurs != null:
+		var f: Dictionary = {}
+		for p2 in parcours:
+			if (p2["racine"] as Node3D).visible:
+				for i in range(PistesDonnees.PISTES.size()):
+					if (p2["c"]["pistes"] as Array).has(PistesDonnees.PISTES[i][0]):
+						f[i] = true
+		skieurs.pistes_fermees = f
 
 
 func _process(delta: float) -> void:
 	_suivre_joueur(delta)
+	_baguettes(delta)
 	_t_jour -= delta
 	if _t_jour <= 0.0:
 		_t_jour = 10.0
 		_maj_jour()
+
+
+## Baguettes de départ : ouvertes (basculées vers l'aval) quand un coureur ou le joueur vient de s'élancer.
+func _baguettes(delta: float) -> void:
+	for j in range(parcours.size()):
+		var p: Dictionary = parcours[j]
+		var piv: Node3D = p.get("baguette")
+		if piv == null or not (p["racine"] as Node3D).visible:
+			continue
+		var ouvre: bool = float(p.get("t_ouvre", 0.0)) > 0.0
+		p["t_ouvre"] = maxf(float(p.get("t_ouvre", 0.0)) - delta, 0.0)
+		if skieurs != null and int(p["sk"]) >= 0 and not ouvre:
+			for x in skieurs._coureurs:
+				if int(x["parc"]) == int(p["sk"]) and String(x.get("etat", "")) == "course" and float(x["s"]) < 4.0:
+					ouvre = true
+					break
+		var a: float = float(p.get("a_bag", 0.0))
+		a = move_toward(a, 1.35 if ouvre else 0.0, delta * (9.0 if ouvre else 1.5))
+		p["a_bag"] = a
+		var b: Basis = piv.transform.basis.orthonormalized()
+		piv.set_meta("b0", piv.get_meta("b0", b))
+		piv.transform.basis = (piv.get_meta("b0") as Basis) * Basis(Vector3.UP, -a)
 
 
 func _h(q: Vector2) -> float:
@@ -335,6 +367,82 @@ func _dessiner(p: Dictionary) -> void:
 			_lot(p["racine"], toile, mat, xt, "Toiles")
 	_depart_arrivee(p)
 	_filets(p)
+	_bleu(p)
+
+
+## Teinture bleue sur la neige (retour d'essai PC/PWA du 01/12/2026 : « rajoute du bleu par terre de manière
+## officielle ») : colorant bleu des courses FIS, pour la lisibilité du relief et des portes par lumière plate —
+## une ligne en travers de chaque porte, d'un piquet à l'autre ; en slalom et en géant, des tirets sur la ligne qui
+## mène au piquet intérieur ; en super-G et en descente, les bords du tracé en tirets.
+func _bleu(p: Dictionary) -> void:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var regle: Dictionary = REGLES[p["disc"]]
+	var w: float = float(regle["largeur"])
+	var vitesse: bool = p["disc"] in ["SG", "DH"]
+	var tr: PackedVector2Array = p["trajet"]
+	var ltr: PackedFloat32Array = _cumul(tr)
+	for e in p["portes"]:
+		var q: Vector2 = e[2]
+		var tg: Vector2 = e[3]
+		var nrm: Vector2 = Vector2(-tg.y, tg.x)
+		var lat: float = e[1]
+		_ruban(st, [q + nrm * (lat - w * 0.5), q + nrm * (lat + w * 0.5)], 0.14)
+		if not vitesse:
+			# tirets sur la ligne des coureurs, dans les 9 m qui précèdent la porte
+			var pin: Vector2 = q + nrm * (lat - signf(lat) * w * 0.5)
+			var k: int = _proche(tr, pin, 0, tr.size())
+			var s0: float = ltr[k]
+			for d0 in [9.0, 6.0, 3.0]:
+				_ruban(st, [_au(tr, ltr, s0 - d0), _au(tr, ltr, s0 - d0 + 0.5), _au(tr, ltr, s0 - d0 + 1.5)], 0.12)
+	if vitesse:
+		var a: PackedVector2Array = p["pts"]
+		var l: PackedFloat32Array = p["l"]
+		var d: float = float(regle["lat"]) + w * 0.5 + 2.0
+		for cote in [-1.0, 1.0]:
+			var s2: float = 10.0
+			while s2 < l[l.size() - 1] - 10.0:
+				var tir: Array = []
+				for u in [0.0, 1.5, 3.0]:
+					var qq: Vector2 = _au(a, l, s2 + u)
+					var tt: Vector2 = (_au(a, l, s2 + u + 2.0) - _au(a, l, s2 + u - 2.0)).normalized()
+					tir.append(qq + Vector2(-tt.y, tt.x) * d * cote)
+				_ruban(st, tir, 0.15)
+				s2 += 5.0
+	var mi := MeshInstance3D.new()
+	mi.name = "Bleu"
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.10, 0.32, 0.92, 0.70)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = PORTEE_PORTES
+	(p["racine"] as Node3D).add_child(mi)
+
+
+## Bande de largeur `larg` posée sur la neige le long des points 2D (relevés au relief, 4 cm au-dessus).
+func _ruban(st: SurfaceTool, pts: Array, larg: float) -> void:
+	for k in range(pts.size() - 1):
+		var p0: Vector2 = pts[k]
+		var p1: Vector2 = pts[k + 1]
+		var t: Vector2 = (p1 - p0).normalized()
+		if t == Vector2.ZERO:
+			continue
+		var o: Vector2 = Vector2(-t.y, t.x) * larg * 0.5
+		# (subdivisé tous les 1 m : la bande suit les bosses)
+		var n: int = maxi(1, int(ceil(p0.distance_to(p1))))
+		for i in range(n):
+			var a0: Vector2 = p0.lerp(p1, float(i) / n)
+			var a1: Vector2 = p0.lerp(p1, float(i + 1) / n)
+			var c: Array = []
+			for g in [a0 - o, a1 - o, a1 + o, a0 + o]:
+				c.append(Vector3(g.x, _h(g) + 0.04, g.y))
+			for j in [0, 1, 2, 0, 2, 3]:
+				st.set_normal(Vector3.UP)
+				st.add_vertex(c[j])
 
 
 func _lot(parent: Node3D, mesh: Mesh, mat: Material, xs: Array, nom: String) -> void:
@@ -386,6 +494,32 @@ func _depart_arrivee(p: Dictionary) -> void:
 		barre.material_override = RemonteeKit.mat("rouge_val") if fin else RemonteeKit.mat("acier")
 		barre.transform = Transform3D(bt, Vector3(q.x, y0 + h_arche - (0.55 if fin else 0.6), q.y))
 		racine.add_child(barre)
+		if not fin:
+			# baguette du chronométrage (« il n'y a pas la barre du chrono ») : à hauteur de tibia, articulée sur le
+			# montant gauche ; le coureur la pousse des jambes en s'élançant, elle bascule vers l'aval et lance le chrono
+			var piv := Node3D.new()
+			piv.name = "Baguette"
+			var gp: Vector2 = q - nrm * demi
+			piv.transform = Transform3D(bt, Vector3(gp.x, y0 + 0.55, gp.y))
+			racine.add_child(piv)
+			var tige := MeshInstance3D.new()
+			var tb := CylinderMesh.new()
+			tb.top_radius = 0.018
+			tb.bottom_radius = 0.018
+			tb.height = demi * 2.0 - 0.1
+			tb.radial_segments = 6
+			tige.mesh = tb
+			tige.material_override = RemonteeKit.mat("rouge_val")
+			tige.transform = Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(demi - 0.05, 0.0, 0.0))
+			piv.add_child(tige)
+			var boitier := MeshInstance3D.new()
+			var bx := BoxMesh.new()
+			bx.size = Vector3(0.14, 0.22, 0.14)
+			boitier.mesh = bx
+			boitier.material_override = RemonteeKit.mat("peinture_anthracite")
+			boitier.position = Vector3(-0.06, 0.0, 0.0)
+			piv.add_child(boitier)
+			p["baguette"] = piv
 		# banderole lisible des deux côtés
 		for sens in [0.0, PI]:
 			var txt := MeshInstance3D.new()
@@ -412,7 +546,10 @@ func _cabane_depart(racine: Node3D, q: Vector2, tg: Vector2, nrm: Vector2, bt: B
 	var parts: Array = [
 		# [taille, centre local (x travers, y, z amont+), matériau]
 		[Vector3(3.2, 0.2, 3.2), Vector3(0.0, -0.1, 1.6), bois],                      # plancher
-		[Vector3(3.2, 2.6, 0.12), Vector3(0.0, 1.3, 3.2), bois],                       # fond
+		# fond ouvert d'une porte de 1,2 m (« le fond de la cabane de départ est fermé » : on y entre par l'amont)
+		[Vector3(1.0, 2.6, 0.12), Vector3(-1.1, 1.3, 3.2), bois],                      # fond, de part et d'autre
+		[Vector3(1.0, 2.6, 0.12), Vector3(1.1, 1.3, 3.2), bois],
+		[Vector3(1.2, 0.5, 0.12), Vector3(0.0, 2.35, 3.2), bois],                      # linteau
 		[Vector3(0.12, 2.6, 3.2), Vector3(-1.6, 1.3, 1.6), bois],                      # flancs
 		[Vector3(0.12, 2.6, 3.2), Vector3(1.6, 1.3, 1.6), bois],
 		[Vector3(3.6, 0.12, 3.8), Vector3(0.0, 2.75, 1.5), RemonteeKit.mat("rouge_val")],   # toit
@@ -628,6 +765,7 @@ func _suivre_joueur(delta: float) -> void:
 			_run.clear()
 		elif s >= 3.0:
 			_run["t"] = 0.0
+			pa2["t_ouvre"] = 1.5
 			_dire("course_depart", [disc[0]], [disc[1]])
 		_run["i"] = i
 		return

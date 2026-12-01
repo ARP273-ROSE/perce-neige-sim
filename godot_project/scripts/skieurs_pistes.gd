@@ -30,12 +30,16 @@ var _pose_chasse: Dictionary = {}         # même chose, en chasse-neige (début
 ## Parcours de course (TracesCourse) : {pts, l, v, disc, zone (Rect2), actif} ; leurs compétiteurs à dossard suivent la
 ## trajectoire des portes, en plus de la foule (retour d'essai PC/PWA du 01/12/2026).
 var parcours: Array = []
+## Pistes de course fermées au public (indices de PistesDonnees, posés par TracesCourse) : la foule n'y va pas
+## (retour d'essai PC/PWA du 01/12/2026 : « il y a plein de bédouins sur la piste de compét »).
+var pistes_fermees: Dictionary = {}
 var _coureurs: Array = []                 # {parc, s, v, fille, dossard, attente}
 var _dossards: Array = []                 # Node3D par coureur dessiné : plastron blanc et numéro, devant et dans le dos
 ## (retour d'essai PC/PWA du 01/12/2026 : « je ne vois pas les vrais compétiteurs passer dans le tracé » — à 2 par
 ## tracé et 12 s d'attente, un passage toutes les 40 s environ ; 5 en piste, départs rapprochés)
-const COUREURS_PAR_PARCOURS: int = 5
-const ATTENTE_DEPART: float = 3.0         # s entre l'arrivée d'un coureur et son nouveau départ (dossard suivant)
+## (puis « 5 c'est pas beaucoup, mets les 30 premiers » : 30 en piste sur PC, dossards 1 à 30 d'abord)
+static func coureurs_par_parcours() -> int:
+	return 12 if (PerfManager.allege or OS.has_feature("web")) else 30
 const MM_SKIS: int = 4
 const MM_CUISSES: int = 5
 const MM_TIBIAS: int = 6
@@ -89,7 +93,7 @@ static func n_max() -> int:
 
 ## Places des MultiMesh : la foule (n_max), plus les élèves des groupes ESF et les coureurs des tracés.
 static func _capacite() -> int:
-	return n_max() * 2
+	return n_max() * 2 + coureurs_par_parcours() * 2
 
 
 func _n_eleves() -> int:
@@ -210,6 +214,8 @@ func _nouvel_agent(c: Vector2, r0: float) -> Dictionary:
 		return {}
 	var e: Array = ech[_rng.randi_range(0, ech.size() - 1)]
 	var i: int = e[0]
+	if pistes_fermees.has(i):
+		return {}
 	var s: float = e[1]
 	var coul: int = int(PistesDonnees.PISTES[i][1])
 	# vitesse selon la piste (verte à noire) et le skieur ; virages : amplitude et période
@@ -271,7 +277,7 @@ func _enchainer(ag: Dictionary) -> bool:
 	var q: Vector2 = _point(int(ag["i"]), float(ag["s"]))
 	var best: Array = []
 	for e in _echantillons(q, 0.0, 30.0):
-		if int(e[0]) == int(ag["i"]):
+		if int(e[0]) == int(ag["i"]) or pistes_fermees.has(int(e[0])):
 			continue
 		var sn: float = _sens(int(e[0]), float(e[1]))
 		var l: PackedFloat32Array = _longs[int(e[0])]
@@ -315,7 +321,7 @@ func _process_corps(delta: float) -> void:
 	for k in range(_agents.size() - 1, -1, -1):
 		# (position de l'image précédente, gardée au dessin)
 		var q0: Vector2 = _agents[k]["q"] if _agents[k].has("q") else _point(int(_agents[k]["i"]), float(_agents[k]["s"]))
-		if q0.distance_to(c) > PORTEE + 20.0:
+		if q0.distance_to(c) > PORTEE + 20.0 or pistes_fermees.has(int(_agents[k]["i"])):
 			_agents.remove_at(k)
 	# en trop : on compte les skieurs libres seulement (les élèves suivent leur moniteur sans compter : retirés en
 	# trop, ils disparaissaient dès leur arrivée — « je ne vois pas grand monde derrière les moniteurs », 01/12/2026)
@@ -348,7 +354,7 @@ func _process_corps(delta: float) -> void:
 		_agents.append(ag)
 		if String(ag["type"]) == "esf":
 			var el: Array = _eleves(ag)
-			el.resize(clampi(_capacite() - COUREURS_PAR_PARCOURS * 2 - _agents.size(), 0, el.size()))
+			el.resize(clampi(_capacite() - coureurs_par_parcours() * 2 - _agents.size(), 0, el.size()))
 			_agents.append_array(el)
 			vivants[int(ag["id"])] = ag
 	# avance et dessin
@@ -483,8 +489,19 @@ func _sur_parcours(pa: Dictionary, s: float) -> Vector2:
 	return a[k].lerp(a[k + 1], (s - l[k]) / maxf(l[k + 1] - l[k], 1e-3))
 
 
-## Compétiteurs à dossard : COUREURS_PAR_PARCOURS par parcours proche de la caméra, de jour, pistes ouvertes ; au bout,
-## une pause puis un nouveau départ avec le dossard suivant.
+## Compétiteurs à dossard, comme une vraie course (retour d'essai PC/PWA du 01/12/2026 : « ils apparaissent comme des
+## fantômes et déjà à pleine vitesse ; ils attendent, s'avancent dans la cabane, s'élancent ») : les 30 premiers
+## dossards de l'édition. En file derrière la cabane ; le premier entre dans la cabane, attend le top, pousse sur
+## ses bâtons à travers la baguette et accélère ; un départ toutes les INTERVALLE[disc] s ; arrivé (ou sorti en
+## route), il freine, s'arrête, puis retourne au bout de la file avec le dossard suivant de la liste.
+const INTERVALLE: Dictionary = {"SL": 8.0, "GS": 10.0, "SG": 14.0, "DH": 16.0}
+const T_CABANE: float = 4.0               # s dans la cabane avant le top
+const A_ELAN: float = 5.0                 # m/s² : poussée des bâtons et pente au départ
+const DEC_ARRIVEE: float = 7.0            # m/s² : dérapage d'arrêt après la ligne
+const T_ARRET: float = 4.0                # s arrêté dans l'aire d'arrivée
+var _n_file: int = 0
+
+
 func _avancer_coureurs(delta: float, c: Vector2, pc: Vector3, n_c: Array) -> void:
 	var nd: int = 0
 	var ouvert: bool = nuit < 0.3 and OccupationRemontees.affluence_pistes() > 0.0
@@ -498,47 +515,116 @@ func _avancer_coureurs(delta: float, c: Vector2, pc: Vector3, n_c: Array) -> voi
 			continue
 		var l: PackedFloat32Array = pa["l"]
 		var L: float = l[l.size() - 1]
-		while siens.size() < COUREURS_PAR_PARCOURS:
-			_n_ids += 1
-			var x: Dictionary = {"id": _n_ids, "parc": j, "type": "comp", "casque": true, "ech": 1.0, "attente": 0.0}
-			_prendre_depart(x, pa)
-			# (le second déjà en course, à mi-tracé)
-			x["s"] = L * float(siens.size()) / float(COUREURS_PAR_PARCOURS)
-			x["chrono"] = float(x["s"]) / float(x["v"])
-			siens.append(x)
-			_coureurs.append(x)
+		var a: PackedVector2Array = pa["pts"]
+		var iv: float = float(INTERVALLE.get(String(pa["disc"]), 10.0))
+		var n_tot: int = coureurs_par_parcours()
+		if siens.is_empty():
+			# première vue : les premiers dossards déjà en piste, espacés d'un intervalle, les autres en file
+			pa["prochain"] = 0
+			pa["t_dep"] = iv
+			var m: int = -1
+			for k in range(n_tot):
+				_n_ids += 1
+				var x: Dictionary = {"id": _n_ids, "parc": j, "type": "comp", "casque": true, "ech": 1.0}
+				_prendre_depart(x, pa)
+				if m < 0:
+					m = int(floor(L / float(x["v"]) / iv))          # (coureurs en piste à intervalle régulier)
+				var t_course: float = float(m - k) * iv
+				if k < m and t_course < L / float(x["v"]) * 0.95 and float(x["dnf_s"]) < 0.0:
+					x["etat"] = "course"
+					x["s"] = minf(float(x["v"]) * t_course, L - 1.0)
+					x["v_cur"] = float(x["v"])
+					x["chrono"] = t_course
+				else:
+					_en_file(x)
+				siens.append(x)
+				_coureurs.append(x)
+		# départ et repères du haut (cabane : 1,6 m en amont du portillon, porte au fond à 3,2 m)
+		var q0: Vector2 = a[0]
+		var tg0: Vector2 = (_sur_parcours(pa, 6.0) - q0).normalized()
+		var nr0: Vector2 = Vector2(-tg0.y, tg0.x)
+		var cap0: float = atan2(-tg0.x, -tg0.y)
+		var file: Array = siens.filter(func(x: Dictionary) -> bool: return x["etat"] == "file")
+		file.sort_custom(func(u: Dictionary, v: Dictionary) -> bool: return int(u["rang"]) < int(v["rang"]))
+		var dans_cabane: bool = siens.any(func(x: Dictionary) -> bool: return x["etat"] == "cabane")
+		pa["t_dep"] = float(pa.get("t_dep", iv)) - delta
+		if not dans_cabane and not file.is_empty() and float(pa["t_dep"]) <= T_CABANE:
+			var x5: Dictionary = file.pop_front()
+			x5["etat"] = "cabane"
+			x5["t"] = maxf(float(pa["t_dep"]), 1.0)
 		for x in siens:
-			if float(x["attente"]) > 0.0:
-				x["attente"] = float(x["attente"]) - delta
-				if float(x["attente"]) <= 0.0:
-					_prendre_depart(x, pa)
-					x.erase("n")
-				continue
-			var s: float = float(x["s"]) + float(x["v"]) * delta
-			x["chrono"] = float(x["chrono"]) + delta
-			# (abandon réel : sorti du tracé en route)
-			if s >= L or (float(x["dnf_s"]) > 0.0 and s >= float(x["dnf_s"])):
-				x["attente"] = ATTENTE_DEPART * _rng.randf_range(0.7, 1.5)
-				continue
-			x["s"] = s
-			var q: Vector2 = _sur_parcours(pa, s)
-			var qa: Vector2 = _sur_parcours(pa, s - 2.0)
-			var qb: Vector2 = _sur_parcours(pa, s + 2.0)
-			var t1: Vector2 = (q - qa).normalized() if q.distance_to(qa) > 1e-3 else Vector2(0, -1)
-			var t2: Vector2 = (qb - q).normalized() if qb.distance_to(q) > 1e-3 else t1
-			var tg: Vector2 = (t1 + t2).normalized()
-			var nrm: Vector2 = Vector2(-tg.y, tg.x)
-			# (courbure signée : > 0 vers la droite du coureur ; penché vers l'intérieur, comme la foule)
-			var kappa: float = (t2 - t1).dot(nrm) / 2.0
-			var v: float = float(x["v"])
-			var roll: float = -clampf(atan(v * v * kappa / 9.81), -0.95, 0.95)
-			var dd: Dictionary = _dessiner(x, q, atan2(-tg.x, -tg.y), roll, n_c)
+			var etat: String = x["etat"]
+			var q: Vector2
+			var cap: float = cap0
+			var roll: float = 0.0
+			var txt: String = "%d · %s (%s)" % [int(x["dossard"]), String(x["nom"]), String(x["nat"])]
+			if etat == "file":
+				var r: int = file.find(x)
+				q = q0 - tg0 * (4.8 + 1.5 * float(r / 3)) + nr0 * (float(r % 3) - 1.0) * 1.3
+			elif etat == "cabane":
+				q = q0 - tg0 * 0.9
+				x["t"] = float(x["t"]) - delta
+				if float(x["t"]) <= 0.0:
+					x["etat"] = "course"
+					x["s"] = 0.0
+					x["v_cur"] = 0.0
+					x["chrono"] = 0.0
+					pa["t_dep"] = iv
+			elif etat == "course":
+				x["v_cur"] = minf(float(x["v_cur"]) + A_ELAN * delta, float(x["v"]))
+				var sx: float = float(x["s"]) + float(x["v_cur"]) * delta
+				x["chrono"] = float(x["chrono"]) + delta
+				if sx >= L or (float(x["dnf_s"]) > 0.0 and sx >= float(x["dnf_s"])):
+					# fin de manche : arrivée (ou sortie du tracé) ; freinage à partir d'ici
+					var qe: Vector2 = _sur_parcours(pa, minf(sx, L))
+					var te: Vector2 = (qe - _sur_parcours(pa, minf(sx, L) - 3.0)).normalized()
+					if float(x["dnf_s"]) > 0.0 and sx < L:
+						te = te.rotated(0.6 * (1.0 if _rng.randf() < 0.5 else -1.0))     # (il sort du tracé)
+					x["etat"] = "arrivee"
+					x["q_fin"] = qe
+					x["t_fin"] = te
+					x["e"] = 0.0
+					x["fini"] = sx >= L
+					sx = minf(sx, L)
+				x["s"] = sx
+				q = _sur_parcours(pa, sx)
+				var qa: Vector2 = _sur_parcours(pa, sx - 2.0)
+				var qb: Vector2 = _sur_parcours(pa, sx + 2.0)
+				var t1: Vector2 = (q - qa).normalized() if q.distance_to(qa) > 1e-3 else tg0
+				var t2: Vector2 = (qb - q).normalized() if qb.distance_to(q) > 1e-3 else t1
+				var tg: Vector2 = (t1 + t2).normalized()
+				var nrm: Vector2 = Vector2(-tg.y, tg.x)
+				# (courbure signée : > 0 vers la droite du coureur ; penché vers l'intérieur, comme la foule)
+				var kappa: float = (t2 - t1).dot(nrm) / 2.0
+				var v: float = float(x["v_cur"])
+				roll = -clampf(atan(v * v * kappa / 9.81), -0.95, 0.95)
+				cap = atan2(-tg.x, -tg.y)
+				txt += "  " + TracesCourse.chrono(float(x["chrono"]))
+			else:
+				# arrivée : dérapage d'arrêt dans le prolongement, puis arrêté, puis retour en file
+				var v2: float = maxf(float(x["v_cur"]) - DEC_ARRIVEE * delta, 0.0)
+				x["e"] = float(x["e"]) + 0.5 * (v2 + float(x["v_cur"])) * delta
+				x["v_cur"] = v2
+				var te2: Vector2 = x["t_fin"]
+				q = (x["q_fin"] as Vector2) + te2 * float(x["e"])
+				cap = atan2(-te2.x, -te2.y) + (0.9 if v2 < 6.0 else 0.0)        # (de travers pour freiner)
+				txt += ("  " + TracesCourse.chrono(float(x["chrono"]))) if bool(x["fini"]) else "  DNF"
+				if v2 <= 0.0:
+					x["arret"] = float(x.get("arret", 0.0)) + delta
+					if float(x["arret"]) > T_ARRET:
+						x.erase("arret")
+						_prendre_depart(x, pa)
+						_en_file(x)
+			var dd: Dictionary = _dessiner(x, q, cap, roll, n_c)
 			if dd.is_empty():
 				continue
-			_poser_dossard(nd, dd["tc"], int(x["dossard"]), "%d · %s (%s)  %s" % [int(x["dossard"]), String(x["nom"]),
-				String(x["nat"]), TracesCourse.chrono(float(x["chrono"]))])
+			# (en file, seuls les deux premiers ont leur étiquette : sinon un paquet illisible)
+			if etat == "file" and file.find(x) >= 2:
+				txt = ""
+			_poser_dossard(nd, dd["tc"], int(x["dossard"]), txt)
 			nd += 1
-			if (dd["pos"] as Vector3).distance_to(pc) < R_PIQUE * 1.5 and _t_pique <= 0.0 and int(x["id"]) != _dernier_croise:
+			if etat == "course" and (dd["pos"] as Vector3).distance_to(pc) < R_PIQUE * 1.5 and _t_pique <= 0.0 \
+					and int(x["id"]) != _dernier_croise:
 				_t_pique = ATTENTE_PIQUE
 				_dernier_croise = int(x["id"])
 				croise.emit("course")
@@ -546,8 +632,16 @@ func _avancer_coureurs(delta: float, c: Vector2, pc: Vector3, n_c: Array) -> voi
 		(_dossards[k] as Node3D).visible = false
 
 
-## Coureur suivant de la liste de départ réelle du parcours (CoursesFis : dossard, nom, nation, temps de 1re manche) :
-## vitesse réglée pour arriver en son vrai temps ; abandon réel : il sort en route. Sans liste : coureur anonyme.
+func _en_file(x: Dictionary) -> void:
+	_n_file += 1
+	x["etat"] = "file"
+	x["rang"] = _n_file
+	x.erase("n")
+
+
+## Coureur suivant de la liste de départ réelle du parcours (CoursesFis : dossard, nom, nation, temps de 1re manche ;
+## les coureurs_par_parcours() premiers dossards) : vitesse réglée pour arriver en son vrai temps, élan compris ;
+## abandon réel : il sort en route. Sans liste : coureur anonyme.
 func _prendre_depart(x: Dictionary, pa: Dictionary) -> void:
 	var l: PackedFloat32Array = pa["l"]
 	var L: float = l[l.size() - 1]
@@ -555,6 +649,7 @@ func _prendre_depart(x: Dictionary, pa: Dictionary) -> void:
 	x["s"] = 0.0
 	x["chrono"] = 0.0
 	x["dnf_s"] = -1.0
+	x["v_cur"] = 0.0
 	x["fille"] = String(pa["disc"]) in ["DH", "SG"]        # (données : géant et slalom messieurs, vitesse dames)
 	if liste.is_empty():
 		x["dossard"] = _rng.randi_range(1, 40)
@@ -562,14 +657,19 @@ func _prendre_depart(x: Dictionary, pa: Dictionary) -> void:
 		x["nat"] = ""
 		x["v"] = float(pa["v"]) * _rng.randf_range(0.92, 1.06)
 		return
-	var e: Array = liste[int(pa["prochain"]) % liste.size()]
+	var n_l: int = mini(liste.size(), coureurs_par_parcours())
+	var e: Array = liste[int(pa["prochain"]) % n_l]
 	pa["prochain"] = int(pa["prochain"]) + 1
 	x["dossard"] = int(e[0])
 	x["nom"] = String(e[1])
 	x["nat"] = String(e[2])
 	var t: float = float(e[3])
 	if t > 0.0:
-		x["v"] = L / t
+		# (élan de 0 à v en v / A_ELAN : il perd v / (2 A_ELAN) s ; v corrigée pour finir en t)
+		var v: float = L / t
+		for it in range(4):
+			v = L / maxf(t - v / (2.0 * A_ELAN), t * 0.5)
+		x["v"] = v
 	else:
 		x["v"] = float(pa["v"])
 		x["dnf_s"] = L * _rng.randf_range(0.2, 0.85)
