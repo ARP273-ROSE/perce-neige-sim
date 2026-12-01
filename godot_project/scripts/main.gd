@@ -2649,6 +2649,13 @@ func _poser_domaine() -> void:
 			return
 		var lang: String = challenge.lang if challenge != null else "fr"
 		commandes_skieur.pique(String(paire[1]) if lang == "en" else String(paire[0])))
+	domaine.position_joueur = func() -> Variant:
+		return skieur.global_position if mode_skieur and skieur != null and is_instance_valid(skieur) else null
+	domaine.course_annonce.connect(func(f: String, e: String) -> void:
+		if not mode_skieur or commandes_skieur == null:
+			return
+		var lang: String = challenge.lang if challenge != null else "fr"
+		commandes_skieur.pique(e if lang == "en" else f, 7.0))
 	# emprise de la gare du haut (relief évidé sous le bâtiment) : les
 	# itinéraires à ski l'évitent — la BOUCLE partie de la terrasse y
 	# tombait (retour d'utilisateur, 13/10/2026) ; posée avant la construction, qui en prépare le graphe

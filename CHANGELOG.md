@@ -7,6 +7,16 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
 ## Prochaine version
 
+- **Tracés de Coupe du monde** (« rajouter les tracés slalom, géant, super-G sur les pistes adéquates, portes au bon
+  écartement, compétiteurs en combinaison avec dossards » ; « cabanes de départ, lignes d'arrivée, filets rouges »).
+  Face de Bellevarde : géant de 2 300 à 1 850 m (58 portes, 17,6 m) les jours pairs, slalom de 2 053 à 1 850 m
+  (65 portes, 7 m) les jours impairs ; OK : super-G de 2 408 à 1 810 m (42 portes, 46 m). Nombre de portes selon le
+  règlement FIS (30–35 % du dénivelé en slalom, 11–15 % en géant, 6 % au moins en super-G). Piquets rouges et bleus,
+  toiles en géant et super-G, cabane de départ avec portillon, arche et ligne d'arrivée, filets rouges des deux côtés.
+  Deux coureurs à dossard par tracé, dans la trajectoire des portes, penchés selon la courbure.
+- **Manche du joueur** : départ par la cabane, chrono lancé au portillon, chaque porte contrôlée, abandon si l'on sort
+  du tracé, remonte ou s'arrête ; piques au départ, aux portes manquées, à l'abandon, à l'arrivée (chrono, écart aux
+  coureurs, disqualification).
 - **TKD 3000, câble de montée** (« à un moment le câble à la montée est trop bas et touche par terre ») : depuis le retour
   droit, le calcul des têtes mesurait le sol sur l'axe, jusqu'à 18 m de la montée — câble à 0,5 m de la trace. Sol pris
   sous le brin lui-même, pylône de montée ajouté au milieu de la portée de 183 m : câble entre 3,1 et 5 m de la trace.

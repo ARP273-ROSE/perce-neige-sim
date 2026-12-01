@@ -27,6 +27,13 @@ var _agents: Array = []                   # Dictionary par skieur actif
 var _mmi: Array = []                      # MM_* : corps (garçons, filles), skis, cuisses, tibias (2 places par skieur), skis posés
 var _pose: Dictionary = {}                # bassin, hanches, longueurs (SkieurMesh.pose_chaussee)
 var _pose_chasse: Dictionary = {}         # même chose, en chasse-neige (débutants)
+## Parcours de course (TracesCourse) : {pts, l, v, disc, zone (Rect2), actif} ; leurs compétiteurs à dossard suivent la
+## trajectoire des portes, en plus de la foule (retour d'essai PC/PWA du 01/12/2026).
+var parcours: Array = []
+var _coureurs: Array = []                 # {parc, s, v, fille, dossard, attente}
+var _dossards: Array = []                 # Node3D par coureur dessiné : plastron blanc et numéro, devant et dans le dos
+const COUREURS_PAR_PARCOURS: int = 2
+const ATTENTE_DEPART: float = 12.0        # s entre l'arrivée d'un coureur et le départ du suivant (même place)
 const MM_SKIS: int = 4
 const MM_CUISSES: int = 5
 const MM_TIBIAS: int = 6
@@ -324,6 +331,7 @@ func _process_corps(delta: float) -> void:
 	var n_front: int = 0
 	var d_front: float = 160.0
 	var front_proche: int = -1
+	_avancer_coureurs(delta, c, pc, n_c)
 	for k2 in range(_agents.size() - 1, -1, -1):
 		var ag2: Dictionary = _agents[k2]
 		var i: int = ag2["i"]
@@ -371,53 +379,12 @@ func _process_corps(delta: float) -> void:
 		var roll: float = -clampf(atan(float(ag2["v"]) * float(ag2["v"]) * kappa / 9.81), -(0.9 if typ == "comp" else 0.75), 0.9 if typ == "comp" else 0.75)
 		if typ == "debutant":
 			roll *= 0.25
-		var pos: Vector3 = Vector3(p2.x, _hauteur(p2) + 0.02, p2.y)
-		# normale de la neige (relevée tous les 3 m) ; repère du skieur : d'aplomb à 70 %, comme le joueur
-		if not ag2.has("n") or (ag2["qn"] as Vector2).distance_to(p2) > 3.0:
-			ag2["n"] = relief.normale_sol(p2.x, p2.y, 2.0)
-			ag2["qn"] = p2
-		var n: Vector3 = ag2["n"]
-		if n.y < cos(deg_to_rad(50.0)):
-			n = Vector3(n.x, 0.0, n.z).normalized() * sin(deg_to_rad(50.0)) + Vector3.UP * cos(deg_to_rad(50.0))
-		var nb: Vector3 = Vector3.UP.slerp(n, 0.3).normalized()
-		var bv: Basis = Basis(Quaternion(Vector3.UP, nb)) * Basis(Vector3.UP, cap)
-		var bi: Basis = bv.inverse()
-		var ech: float = float(ag2["ech"])
-		var tv: Transform3D = Transform3D(bv * Basis.from_scale(Vector3.ONE * ech), pos)
-		var tombe: bool = typ == "tombe"
-		var r: Dictionary = SkieurMesh.poser_carve(_pose_chasse if typ == "debutant" else _pose,
-			(bi * n).normalized(), (bi * Vector3.UP).normalized(), 0.0 if tombe else roll)
-		var tvc: Transform3D = tv
-		if tombe:
-			# couché sur le flanc, en travers de la pente, déchaussé : ses skis à côté de lui
-			tvc = Transform3D(bv * Basis(Vector3.BACK, 1.42), pos + bv * Vector3(0.0, 0.22, 0.0))
-		var tc: Transform3D = tvc * (r["corps"] as Transform3D)
-		var b: Basis = tc.basis
-		var cle: int = (0 if bool(ag2["casque"]) else 1) + (2 if bool(ag2["fille"]) else 0)
-		if n_c[cle] >= (_mmi[cle] as MultiMeshInstance3D).multimesh.instance_count or 2 * n_c[4] + 2 > (_mmi[MM_SKIS] as MultiMeshInstance3D).multimesh.instance_count:
+		var dd: Dictionary = _dessiner(ag2, p2, cap, roll, n_c)
+		if dd.is_empty():
 			continue                 # (plus de place : un groupe ESF au complet dépasse le nombre voulu)
-		_ecrire(_tampons[cle], n_c[cle], tc.basis, tc.origin)
-		_tampons[cle][n_c[cle] * 16 + 15] = float(CODE.get(typ, 1.0))
-		# (jambes à la couleur du corps : le pantalon vient de la graine de la place)
-		var ko: int = n_c[cle] * 16 + 12
-		for k5 in range(3):
-			for i5 in range(2):
-				var j5: int = n_c[4] * 2 + i5
-				var t5: Transform3D = tvc * (r[["skis", "cuisses", "tibias"][k5]][i5] as Transform3D)
-				if tombe and k5 == 0:
-					t5 = Transform3D(Basis(), Vector3(0, -1000, 0))        # (skis aux pieds : non, posés à côté)
-				_ecrire(_tampons[MM_SKIS + k5], j5, t5.basis, t5.origin)
-				if k5 > 0:
-					for c5 in range(4):
-						_tampons[MM_SKIS + k5][j5 * 16 + 12 + c5] = _tampons[cle][ko + c5]
-		if tombe and n_c[5] < 4:
-			for i6 in range(2):
-				var t6: Transform3D = Transform3D(bv * Basis(Vector3.UP, 0.4 + 1.1 * i6), pos + bv * Vector3(0.9 + 0.5 * i6, 0.02, 1.2 - 2.6 * i6))
-				_ecrire(_tampons[MM_POSES], n_c[5] * 2 + i6, t6.basis, t6.origin)
-			n_c[5] += 1
-		n_c[cle] += 1
-		n_c[4] += 1
-		positions.append(pos)
+		var pos: Vector3 = dd["pos"]
+		var tc: Transform3D = dd["tc"]
+		var b: Basis = tc.basis
 		# skieur particulier croisé : une pique
 		if typ != "normal" and pos.distance_to(pc) < R_PIQUE and int(ag2.get("suit", ag2["id"])) != _dernier_croise \
 				and _t_pique <= 0.0:
@@ -454,6 +421,172 @@ func _process_corps(delta: float) -> void:
 			mm3.buffer = _tampons[k3]
 		mm3.visible_instance_count = nk
 
+
+## Trajectoire d'un parcours de course (TracesCourse) : ses compétiteurs y descendent porte après porte.
+func ajouter_parcours(trajet: PackedVector2Array, v: float, disc: String) -> int:
+	var l: PackedFloat32Array = PackedFloat32Array([0.0])
+	var r: Rect2 = Rect2(trajet[0], Vector2.ZERO)
+	for k in range(1, trajet.size()):
+		l.append(l[k - 1] + trajet[k - 1].distance_to(trajet[k]))
+		r = r.expand(trajet[k])
+	parcours.append({"pts": trajet, "l": l, "v": v, "disc": disc, "zone": r, "actif": true})
+	return parcours.size() - 1
+
+
+func _sur_parcours(pa: Dictionary, s: float) -> Vector2:
+	var a: PackedVector2Array = pa["pts"]
+	var l: PackedFloat32Array = pa["l"]
+	s = clampf(s, 0.0, l[l.size() - 1])
+	var k: int = clampi(l.bsearch(s, true) - 1, 0, a.size() - 2)
+	return a[k].lerp(a[k + 1], (s - l[k]) / maxf(l[k + 1] - l[k], 1e-3))
+
+
+## Compétiteurs à dossard : COUREURS_PAR_PARCOURS par parcours proche de la caméra, de jour, pistes ouvertes ; au bout,
+## une pause puis un nouveau départ avec le dossard suivant.
+func _avancer_coureurs(delta: float, c: Vector2, pc: Vector3, n_c: Array) -> void:
+	var nd: int = 0
+	var ouvert: bool = nuit < 0.3 and OccupationRemontees.affluence_pistes() > 0.0
+	for j in range(parcours.size()):
+		var pa: Dictionary = parcours[j]
+		var proche: bool = ouvert and bool(pa["actif"]) and (pa["zone"] as Rect2).grow(PORTEE).has_point(c)
+		var siens: Array = _coureurs.filter(func(x: Dictionary) -> bool: return int(x["parc"]) == j)
+		if not proche:
+			for x in siens:
+				_coureurs.erase(x)
+			continue
+		var l: PackedFloat32Array = pa["l"]
+		var L: float = l[l.size() - 1]
+		while siens.size() < COUREURS_PAR_PARCOURS:
+			_n_ids += 1
+			var x: Dictionary = {"id": _n_ids, "parc": j, "s": L * float(siens.size()) / float(COUREURS_PAR_PARCOURS),
+				"v": float(pa["v"]) * _rng.randf_range(0.92, 1.06), "type": "comp", "casque": true,
+				"fille": _rng.randf() < 0.4, "ech": 1.0, "dossard": _rng.randi_range(1, 40), "attente": 0.0}
+			siens.append(x)
+			_coureurs.append(x)
+		for x in siens:
+			if float(x["attente"]) > 0.0:
+				x["attente"] = float(x["attente"]) - delta
+				if float(x["attente"]) <= 0.0:
+					x["s"] = 0.0
+					x["dossard"] = int(x["dossard"]) % 70 + 1
+					x["fille"] = _rng.randf() < 0.4
+					x.erase("n")
+				continue
+			var s: float = float(x["s"]) + float(x["v"]) * delta
+			if s >= L:
+				x["attente"] = ATTENTE_DEPART * _rng.randf_range(0.7, 1.5)
+				continue
+			x["s"] = s
+			var q: Vector2 = _sur_parcours(pa, s)
+			var qa: Vector2 = _sur_parcours(pa, s - 2.0)
+			var qb: Vector2 = _sur_parcours(pa, s + 2.0)
+			var t1: Vector2 = (q - qa).normalized() if q.distance_to(qa) > 1e-3 else Vector2(0, -1)
+			var t2: Vector2 = (qb - q).normalized() if qb.distance_to(q) > 1e-3 else t1
+			var tg: Vector2 = (t1 + t2).normalized()
+			var nrm: Vector2 = Vector2(-tg.y, tg.x)
+			# (courbure signée : > 0 vers la droite du coureur ; penché vers l'intérieur, comme la foule)
+			var kappa: float = (t2 - t1).dot(nrm) / 2.0
+			var v: float = float(x["v"])
+			var roll: float = -clampf(atan(v * v * kappa / 9.81), -0.95, 0.95)
+			var dd: Dictionary = _dessiner(x, q, atan2(-tg.x, -tg.y), roll, n_c)
+			if dd.is_empty():
+				continue
+			_poser_dossard(nd, dd["tc"], int(x["dossard"]))
+			nd += 1
+			if (dd["pos"] as Vector3).distance_to(pc) < R_PIQUE * 1.5 and _t_pique <= 0.0 and int(x["id"]) != _dernier_croise:
+				_t_pique = ATTENTE_PIQUE
+				_dernier_croise = int(x["id"])
+				croise.emit("course")
+	for k in range(nd, _dossards.size()):
+		(_dossards[k] as Node3D).visible = false
+
+
+## Dossard n° k : plastron blanc devant et dans le dos, numéro noir des deux côtés ; suit le buste (repère `tc`).
+const Y_DOSSARD: float = 1.13
+const Z_DOSSARD: float = 0.165
+func _poser_dossard(k: int, tc: Transform3D, no: int) -> void:
+	while _dossards.size() <= k:
+		var d := Node3D.new()
+		d.top_level = true
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.27, 0.30, 0.006)
+		for sz in [-1.0, 1.0]:
+			var pl := MeshInstance3D.new()
+			pl.mesh = bm
+			pl.material_override = RemonteeKit.mat("blanc_plaque")
+			pl.position = Vector3(0.0, 0.0, sz * Z_DOSSARD)
+			pl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			d.add_child(pl)
+			var nm := MeshInstance3D.new()
+			nm.name = "No%d" % (0 if sz < 0.0 else 1)
+			nm.material_override = RemonteeKit.mat("noir_mat")
+			# (texte lisible depuis +Z : celui de devant, face à −Z, est retourné)
+			nm.transform = Transform3D(Basis(Vector3.UP, PI if sz < 0.0 else 0.0), Vector3(0.0, -0.01, sz * (Z_DOSSARD + 0.0045)))
+			nm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			d.add_child(nm)
+		add_child(d)
+		_dossards.append(d)
+	var dn: Node3D = _dossards[k]
+	dn.visible = true
+	dn.global_transform = tc * Transform3D(Basis(), Vector3(0.0, Y_DOSSARD, 0.0))
+	if int(dn.get_meta("no", -1)) != no:
+		dn.set_meta("no", no)
+		var m: ArrayMesh = RemonteeKit.maillage_texte(str(no), 64, 0.0028, 4.0, HORIZONTAL_ALIGNMENT_CENTER, true)
+		(dn.get_node("No0") as MeshInstance3D).mesh = m
+		(dn.get_node("No1") as MeshInstance3D).mesh = m
+
+## Écrit le skieur `ag2` (pieds en p2, cap, inclinaison) dans les tampons : corps, skis, cuisses, tibias (et skis posés
+## des tombés) ; {} s'il n'y a plus de place.
+func _dessiner(ag2: Dictionary, p2: Vector2, cap: float, roll: float, n_c: Array) -> Dictionary:
+	var typ: String = ag2["type"]
+	var pos: Vector3 = Vector3(p2.x, _hauteur(p2) + 0.02, p2.y)
+	# normale de la neige (relevée tous les 3 m) ; repère du skieur : d'aplomb à 70 %, comme le joueur
+	if not ag2.has("n") or (ag2["qn"] as Vector2).distance_to(p2) > 3.0:
+		ag2["n"] = relief.normale_sol(p2.x, p2.y, 2.0)
+		ag2["qn"] = p2
+	var n: Vector3 = ag2["n"]
+	if n.y < cos(deg_to_rad(50.0)):
+		n = Vector3(n.x, 0.0, n.z).normalized() * sin(deg_to_rad(50.0)) + Vector3.UP * cos(deg_to_rad(50.0))
+	var nb: Vector3 = Vector3.UP.slerp(n, 0.3).normalized()
+	var bv: Basis = Basis(Quaternion(Vector3.UP, nb)) * Basis(Vector3.UP, cap)
+	var bi: Basis = bv.inverse()
+	var ech: float = float(ag2["ech"])
+	var tv: Transform3D = Transform3D(bv * Basis.from_scale(Vector3.ONE * ech), pos)
+	var tombe: bool = typ == "tombe"
+	var r: Dictionary = SkieurMesh.poser_carve(_pose_chasse if typ == "debutant" else _pose,
+		(bi * n).normalized(), (bi * Vector3.UP).normalized(), 0.0 if tombe else roll)
+	var tvc: Transform3D = tv
+	if tombe:
+		# couché sur le flanc, en travers de la pente, déchaussé : ses skis à côté de lui
+		tvc = Transform3D(bv * Basis(Vector3.BACK, 1.42), pos + bv * Vector3(0.0, 0.22, 0.0))
+	var tc: Transform3D = tvc * (r["corps"] as Transform3D)
+	var b: Basis = tc.basis
+	var cle: int = (0 if bool(ag2["casque"]) else 1) + (2 if bool(ag2["fille"]) else 0)
+	if n_c[cle] >= (_mmi[cle] as MultiMeshInstance3D).multimesh.instance_count or 2 * n_c[4] + 2 > (_mmi[MM_SKIS] as MultiMeshInstance3D).multimesh.instance_count:
+		return {}
+	_ecrire(_tampons[cle], n_c[cle], tc.basis, tc.origin)
+	_tampons[cle][n_c[cle] * 16 + 15] = float(CODE.get(typ, 1.0))
+	# (jambes à la couleur du corps : le pantalon vient de la graine de la place)
+	var ko: int = n_c[cle] * 16 + 12
+	for k5 in range(3):
+		for i5 in range(2):
+			var j5: int = n_c[4] * 2 + i5
+			var t5: Transform3D = tvc * (r[["skis", "cuisses", "tibias"][k5]][i5] as Transform3D)
+			if tombe and k5 == 0:
+				t5 = Transform3D(Basis(), Vector3(0, -1000, 0))        # (skis aux pieds : non, posés à côté)
+			_ecrire(_tampons[MM_SKIS + k5], j5, t5.basis, t5.origin)
+			if k5 > 0:
+				for c5 in range(4):
+					_tampons[MM_SKIS + k5][j5 * 16 + 12 + c5] = _tampons[cle][ko + c5]
+	if tombe and n_c[5] < 4:
+		for i6 in range(2):
+			var t6: Transform3D = Transform3D(bv * Basis(Vector3.UP, 0.4 + 1.1 * i6), pos + bv * Vector3(0.9 + 0.5 * i6, 0.02, 1.2 - 2.6 * i6))
+			_ecrire(_tampons[MM_POSES], n_c[5] * 2 + i6, t6.basis, t6.origin)
+		n_c[5] += 1
+	n_c[cle] += 1
+	n_c[4] += 1
+	positions.append(pos)
+	return {"pos": pos, "tc": tc}
 
 ## Transformée de la place j dans un tampon de MultiMesh (lignes de la matrice 3 × 4).
 static func _ecrire(tp: PackedFloat32Array, j: int, b: Basis, o: Vector3) -> void:

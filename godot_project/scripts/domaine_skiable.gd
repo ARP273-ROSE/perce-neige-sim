@@ -42,6 +42,10 @@ var fantome: FantomeSki = null
 ## Un skieur particulier croisé sur les pistes (SkieursPistes.croise) : main en fait une pique.
 signal skieur_croise(type: String)
 var skieurs: SkieursPistes = null
+var courses: TracesCourse = null
+## Manche du joueur sur un tracé de course : annonces [fr, en] ; position du joueur fournie par main.
+signal course_annonce(fr: String, en: String)
+var position_joueur: Callable = Callable()
 var _construit: bool = false
 ## Construction finie (avec écran, elle s'étale sur plusieurs images : 100 ms d'un bloc à l'entrée en skieur,
 ## relevé du 10/11/2026 ; sans écran, d'un trait).
@@ -225,6 +229,13 @@ func construire(r: ReliefBuilder) -> void:
 	skieurs.preparer(relief)
 	add_child(skieurs)
 	skieurs.croise.connect(func(t: String) -> void: skieur_croise.emit(t))
+	# tracés de Coupe du monde (Face de Bellevarde, OK) : portes, départ, arrivée ; coureurs à dossard
+	courses = TracesCourse.new()
+	courses.name = "TracesCourse"
+	add_child(courses)
+	courses.position_joueur = position_joueur
+	courses.annonce.connect(func(f: String, e: String) -> void: course_annonce.emit(f, e))
+	courses.preparer(relief, skieurs)
 	print("[Domaine] %d jalons, %d panneaux, %d fantômes" % [n, n_panneaux, FantomesDonnees.DESCENTES.size()])
 	pret = true
 	# (graphe des itinéraires de la BOUCLE, en fond : il coûtait 80 ms d'un bloc au départ de la descente)
