@@ -3784,9 +3784,9 @@ func _publier_lampes(ecl: float, pc: Vector3) -> void:
 	if mode_skieur and Funival.actif != null and is_instance_valid(Funival.actif):
 		for e0 in Funival.actif._vehicules:
 			var vf: Node3D = e0[0]
-			if is_instance_valid(vf) and vf is VehiculeFunival and vf.global_position.distance_to(pc) < 260.0:
+			if is_instance_valid(vf) and vf is VehiculeFunival and vf.is_inside_tree() and vf.global_position.distance_to(pc) < 260.0:
 				for sp0 in (vf as VehiculeFunival)._phares_l:
-					if is_instance_valid(sp0) and (sp0 as SpotLight3D).visible:
+					if is_instance_valid(sp0) and (sp0 as SpotLight3D).is_inside_tree() and (sp0 as SpotLight3D).visible:
 						l.append(LampesDecor.depuis_projecteur(sp0 as SpotLight3D, 0.8))
 	if ecl > 0.02 and mode_skieur:
 		if _frontale != null and _frontale.visible and _frontale.lampe != null:

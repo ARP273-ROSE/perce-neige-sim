@@ -25,6 +25,26 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
   réparti ; le support des galets départ est trop bas et ne sert à rien ») : 12,2° à la batterie du nez, 12,2° à P1 ; les
   batteries de compression des nez de gare sont accrochées comme en ligne (montant jusqu'au-dessus du câble), toutes
   lignes.
+- **Audit de tous les câbles** (notes du 01/12 : « pas d'angle fantôme, pas de câble qui colle aux galets, qu'il y ait
+  bien des angles aux passages des pylônes » ; « TSD Marais, pylône 5 compression, en fait le câble est plat ») : sonde
+  sur les 63 lignes, chaque pylône, chaque brin. Les têtes précalculées sautaient le contrôle support saillant /
+  compression creuse : 13 brins avaient des galets en lévitation (Vallon P3, Datcha P10, Lanches P22 et P27, Cascade,
+  Rogoney…). Désormais un train de n galets dévie le câble d'au moins n × 0,55° en support et n × 0,45° en compression,
+  sur les deux brins : 88 têtes recalées (±4 m au plus ; Marais P5 abaissée de 1,5 m, 3,8° et 5,3° au lieu de 2,4°) ;
+  là où la fiche fixe la hauteur, les galets du brin passent du bon côté (support ↔ compression). Défauts relevés :
+  129 → 54, tous des supports un peu plats à hauteur imposée ; plus aucun galet en lévitation hors Daille P3 (têtes
+  imposées).
+- **3S, tracteur en gare** (« angle fantôme ; après débrayage le tracteur remonte au-dessus du rail des chariots et va en
+  ligne droite vers les grosses poulies de machinerie ») : il quitte la voie des cabines au sortir des galets de
+  déviation, sur une poulie suspendue, et monte droit aux renvois (aval) ou aux renvois inclinés, remontés sous le
+  plafond (amont) ; il cassait sans poulie au centre du demi-tour.
+- **Funival, machinerie amont** (vidéo de visite de la salle des machines et croquis) : deux poulies de déviation
+  verticales non motorisées, câble à la verticale, deux poulies motrices verticales à 45° en V, deux poulies motrices
+  horizontales reliées par le fond de la salle ; bleu à cinq rayons et garniture cuivre, réducteurs bleu marine,
+  moteurs bleu clair, freins rouges, sol vert, murs blancs à soubassement rouge ; les poulies tournent avec le câble.
+  Vue par une vitre au bout de la salle amont (trumeau du pignon ouvert sous le plancher). Remplace la roue unique.
+- **PWA, arrivée du 3S** (plantage signalé) : banc du 3S en mode PWA jusqu'au bout sans erreur de script ; erreur répétée
+  des phares du Funival hors de l'arbre corrigée (main.gd) ; mémoire +200 Mo à l'approche de l'arrivée, à suivre.
 
 ## 1.85.2 — 30 novembre 2026
 

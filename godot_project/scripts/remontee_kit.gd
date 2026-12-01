@@ -56,6 +56,12 @@ const COULEURS: Dictionary = {
 	"vitrage_sombre": [Color(0.09, 0.11, 0.14), 0.12, 0.35],   # vitres vues de jour, opaques
 	"toit_bleu_nuit": [Color(0.07, 0.10, 0.20), 0.35, 0.45],   # toit nervuré UNI-G (Tignes)
 	"bleu_doppelmayr": [Color(0.10, 0.24, 0.62), 0.45, 0.15],
+	# machinerie amont du Funival (vidéo de visite de la salle des machines)
+	"bleu_poulie_funi": [Color(0.10, 0.46, 0.86), 0.45, 0.10],
+	"cuivre_garniture": [Color(0.62, 0.40, 0.27), 0.40, 0.55],
+	"bleu_reducteur": [Color(0.12, 0.14, 0.40), 0.55, 0.20],
+	"bleu_moteur": [Color(0.38, 0.62, 0.80), 0.50, 0.15],
+	"vert_sol_machine": [Color(0.10, 0.58, 0.30), 0.85, 0.0],
 	"toit_noir": [Color(0.05, 0.05, 0.06), 0.30, 0.40],        # voûte Poma / Ingélo
 	"rouge_val": [Color(0.74, 0.07, 0.09), 0.45, 0.15],        # liseré Val d'Isère
 	"mousse_rouge": [Color(0.82, 0.14, 0.08), 0.85, 0.0],      # protections des poteaux

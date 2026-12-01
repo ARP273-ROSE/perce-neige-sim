@@ -1361,30 +1361,220 @@ func _gare_aval() -> void:
 	MeshMerge.merge(g, [ens] + bardage, "Gare")
 
 
-## Butoir rouge au bout de la voie de la gare aval, poulie motrice bleue au bout de la salle amont (vidéo de la
-## descente : grande roue bleue à pièces rouges derrière un garde-corps galvanisé).
+## Butoir rouge au bout de la voie de la gare aval ; la machinerie amont : _machinerie_amont.
 func _butoir_et_poulie() -> void:
 	var g: Node3D = Node3D.new()
 	g.name = "GareMachines"
 	_enfant(g)
 	RemonteeKit.boite_en(g, Vector3(1.8, 0.9, 0.7), Vector3(0, y_voie(0.3) + 0.45, -0.3), "rouge_val")
-	var L: float = longueur_h()
-	# poulie de renvoi en fosse au bout de la voie, sous le plancher du bâtiment : à 3,2 m au-dessus des rails, son
-	# disque bleu sortait dans le bâtiment de surface, au milieu du pignon (PC, lot 16)
-	# dressée dans le plan de la voie (axe transversal) : le câble arrive dans l'axe par-dessus et repart par-dessous
-	# (remarque du PC, lot 17) ; centre 2,6 m au-delà du bout de la voie, sous le bâtiment, jeu ≥ 0,5 m avec le nez
-	var yp: float = y_voie(L) - 2.2
-	var zp: float = -(L + 2.4)
-	var axe: Basis = Basis(Vector3.BACK, PI * 0.5)
-	RemonteeKit.cylindre(g, 2.6, 2.6, 0.35, Transform3D(axe, Vector3(0, yp, zp)), "bleu_doppelmayr", 32)
-	RemonteeKit.cylindre(g, 0.55, 0.55, 0.7, Transform3D(axe, Vector3(0, yp, zp)), "rouge_val", 16)
-	for k in range(6):
-		var a2: float = TAU * float(k) / 6.0
-		RemonteeKit.boite(g, Vector3(0.2, 2.2, 0.22), Transform3D(Basis(Vector3.RIGHT, a2), Vector3(0.25, yp, zp) + Basis(Vector3.RIGHT, a2) * Vector3(0, 1.3, 0)), "bleu_doppelmayr")
-	for sx in [-1.0, 1.0]:
-		RemonteeKit.boite_en(g, Vector3(0.06, 1.1, 0.06), Vector3(sx * 2.8, y_voie(L) + 0.55, zp + 1.6), "galva")
-	RemonteeKit.boite_en(g, Vector3(5.6, 0.05, 0.05), Vector3(0, y_voie(L) + 1.1, zp + 1.6), "galva")
 	MeshMerge.merge(g, [], "Machines")
+	_machinerie_amont()
+
+
+## Machinerie de la gare amont, sous le plancher du bâtiment, au-delà du bout de la voie (vidéo de visite de la salle
+## des machines, youtube jOt_viYMCCQ vers 13:50-15:30, et croquis de profil et de dessus du retour d'essai PC/PWA du
+## 01/12/2026). Les deux brins du tracteur arrivent côte à côte dans la voie : chacun passe sur sa poulie de déviation
+## verticale (non motorisée ; les deux tournent en sens contraires, sur le même axe), plonge à la verticale, s'enroule
+## d'un quart de tour sous une poulie motrice verticale tournée à 45° (les deux forment un V, triangle blanc au sol
+## entre elles), file à l'horizontale vers une poulie motrice horizontale, la contourne et rejoint l'autre par le fond
+## de la salle : quatre poulies motrices (« toutes les autres sont motorisées », pour l'adhérence). Poulies bleues à
+## cinq rayons et garniture cuivre, réducteurs bleu marine et moteurs à courant continu bleu clair, freins rouges sur
+## poutres noires, sol vert, murs blancs à soubassement rouge. Visible du bout de la salle amont par une grande vitre
+## (« visible depuis des vitres dans les couloirs d'accès et de sortie »). Dimensions estimées sur la vidéo.
+const R_DEV_MACH: float = 1.6         # poulies de déviation
+const R_MOT_MACH: float = 2.0         # poulies motrices (Ø ~4 m sur la vidéo)
+const X_DEV_MACH: float = 0.2         # demi-écart des deux poulies de déviation
+const L_HORIZ_MACH: float = 3.0       # des poulies à 45° aux poulies horizontales
+var _roues_mach: Array = []           # [nœud, axe local, vitesse angulaire (rad) par mètre de câble]
+var _s_mach: float = NAN
+
+
+func _roue_mach(g: Node3D, c: Vector3, axe: Vector3, r: float, rayons: int, motrice: bool, t_cable: Vector3, p_cable: Vector3, sens: float) -> void:
+	var nd: Node3D = Node3D.new()
+	nd.name = "PoulieMachinerie"
+	var x: Vector3 = axe.cross(Vector3.FORWARD if absf(axe.z) < 0.9 else Vector3.RIGHT).normalized()
+	var z: Vector3 = x.cross(axe).normalized()
+	nd.transform = Transform3D(Basis(x, axe, z), c)
+	g.add_child(nd)
+	# jante à gorge garnie de cuivre, rayons, moyeu
+	RemonteeKit.tube(nd, RemonteeKit.arc(Vector3.ZERO, Vector3.RIGHT, Vector3.BACK, r - 0.10, 0.0, TAU, 64), 0.11, "bleu_poulie_funi", 8)
+	for dy in [-0.12, 0.12]:
+		RemonteeKit.tube(nd, RemonteeKit.arc(Vector3(0, dy, 0), Vector3.RIGHT, Vector3.BACK, r + 0.02, 0.0, TAU, 64), 0.05, "bleu_poulie_funi", 6)
+	RemonteeKit.tube(nd, RemonteeKit.arc(Vector3.ZERO, Vector3.RIGHT, Vector3.BACK, r - 0.02, 0.0, TAU, 64), 0.06, "cuivre_garniture", 6)
+	for k in range(rayons):
+		var a: float = TAU * float(k) / rayons
+		var u: Vector3 = Vector3(cos(a), 0, sin(a))
+		RemonteeKit.poutre(nd, u * 0.45, u * (r - 0.18), 0.34 if motrice else 0.22, 0.16, "bleu_poulie_funi", Vector3.UP)
+	RemonteeKit.cylindre(nd, 0.45, 0.45, 0.40, Transform3D.IDENTITY, "bleu_poulie_funi", 20)
+	MeshMerge.merge(nd, [], "Roue")
+	# vitesse angulaire autour de l'axe (repère local Y) pour un mètre de câble dans le sens de la boucle
+	var w: float = sens * signf((p_cable - c).cross(t_cable).dot(axe)) / r
+	_roues_mach.append([nd, w])
+	# arbre et paliers (fixes)
+	RemonteeKit.cylindre(g, 0.16, 0.16, 1.3, Transform3D(Basis(x, axe, z), c), "acier", 12)
+	for sd in [-1.0, 1.0]:
+		RemonteeKit.boite(g, Vector3(0.55, 0.30, 0.55), Transform3D(Basis(x, axe, z), c + axe * (sd * 0.55)), "peinture_anthracite")
+
+
+func _machinerie_amont() -> void:
+	var g: Node3D = Node3D.new()
+	g.name = "Machinerie"
+	_enfant(g)
+	_roues_mach.clear()
+	var L: float = longueur_h()
+	var yr: float = y_voie(L)
+	var y_dalle: float = sol_batiment() - 0.40          # dessous de la dalle du bâtiment
+	# bout des deux brins du tracteur, tel que la voie les pose (dernier sommet de chaque brin)
+	var bouts: Dictionary = {}
+	for side in [-1, 1]:
+		var e: Vector3 = Vector3(float(side) * 0.12, yr + 0.30, -L)
+		if voie_pn != null:
+			var pts: Array = voie_pn.strand_vertices(side)
+			if not pts.is_empty():
+				e = voie_pn.transform * (pts[pts.size() - 1].p as Vector3)
+		bouts[side] = e
+	var m: float = pente_voie(L)
+	var cos_a: float = 1.0 / sqrt(1.0 + m * m)
+	var y_sol: float = yr - 7.2                          # sol vert de la salle
+	var y_bas: float = y_sol + 1.3                       # câble à l'horizontale, sous les poulies à 45°
+	var y_m: float = y_bas + R_MOT_MACH                  # axe des poulies à 45°
+	var pts_cable: Dictionary = {}
+	var c_h: Dictionary = {}
+	for side in [-1, 1]:
+		var sx: float = float(side)
+		var e: Vector3 = bouts[side]
+		var xd: float = sx * X_DEV_MACH
+		# déviation : le câble arrive à la pente de la voie et passe sur le sommet de la poulie ; centre à 2,4 m du bout
+		var dc: float = L + 2.4
+		var yc: float = e.y + m * (dc - L) - R_DEV_MACH / cos_a
+		var cd: Vector3 = Vector3(xd, yc, -dc)
+		# point de tangence d'arrivée : perpendiculaire à la pente
+		var nrm: Vector2 = Vector2(-m, 1.0).normalized()         # (d, y) vers le haut
+		var t1: Vector3 = Vector3(xd, yc + nrm.y * R_DEV_MACH, -(dc + nrm.x * R_DEV_MACH))
+		var a_in: float = atan2(nrm.y, nrm.x)                      # angle (d, y) du point d'arrivée
+		var chemin: PackedVector3Array = PackedVector3Array([e, t1])
+		for k in range(1, 17):
+			var a: float = lerpf(a_in, 0.0, float(k) / 16.0)
+			chemin.append(Vector3(xd, yc + sin(a) * R_DEV_MACH, -(dc + cos(a) * R_DEV_MACH)))
+		var xv: float = xd
+		var zv: float = -(dc + R_DEV_MACH)                        # verticale, au fond de la déviation
+		# poulie à 45° : plan vertical tourné de 45° vers l'extérieur et le fond
+		var h: Vector3 = Vector3(sx, 0, -1).normalized()
+		var cm: Vector3 = Vector3(xv, y_m, zv) + h * R_MOT_MACH
+		for k in range(0, 13):
+			var a2: float = lerpf(PI, PI * 1.5, float(k) / 12.0)    # du côté (–h) au bas, quart de tour
+			chemin.append(cm + (h * cos(a2) + Vector3.UP * sin(a2)) * R_MOT_MACH)
+		# poulie horizontale : le câble y arrive le long de h, la contourne de 135° par le fond, repart vers l'autre
+		var nh: Vector3 = Vector3(-sx, 0, -1).normalized()          # centre de courbure : vers l'intérieur et le fond
+		var bm: Vector3 = cm - Vector3(0, R_MOT_MACH, 0)
+		var ch: Vector3 = bm + h * L_HORIZ_MACH + nh * R_MOT_MACH
+		var a0: float = atan2(-nh.z, -nh.x)
+		var a1: float = a0 + sx * deg_to_rad(-135.0)
+		for k in range(0, 19):
+			var a3: float = lerpf(a0, a1, float(k) / 18.0)
+			chemin.append(ch + Vector3(cos(a3), 0, sin(a3)) * R_MOT_MACH)
+		pts_cable[side] = chemin
+		c_h[side] = ch
+		# poulies (sens de la boucle : le brin −1 entre dans la machinerie, le brin +1 en sort)
+		var sens: float = 1.0 if side == -1 else -1.0
+		_roue_mach(g, cd, Vector3.RIGHT, R_DEV_MACH, 5, false, (chemin[2] - chemin[1]).normalized(), chemin[1], sens)
+		_roue_mach(g, cm, h.cross(Vector3.UP).normalized(), R_MOT_MACH, 5, true, Vector3.DOWN, Vector3(xv, y_m, zv), sens)
+		_roue_mach(g, ch, Vector3.UP, R_MOT_MACH, 5, true, h, bm + h * L_HORIZ_MACH, sens)
+		# réducteur bleu marine et moteur bleu clair sur l'arbre de chaque poulie motrice (« moteurs sur les 4 »)
+		var ax_m: Vector3 = h.cross(Vector3.UP).normalized()
+		var ext: Vector3 = ax_m * sx                       # bout de l'arbre côté extérieur
+		var lacet: float = atan2(ext.x, ext.z)
+		var cr: Vector3 = cm + ext * 1.55
+		RemonteeKit.boite(g, Vector3(1.4, 1.7, 1.6), Transform3D(Basis(Vector3.UP, lacet), cr), "bleu_reducteur")
+		RemonteeKit.boite_en(g, Vector3(1.2, cr.y - 0.85 - y_sol, 1.2), Vector3(cr.x, (cr.y - 0.85 + y_sol) * 0.5, cr.z), "peinture_anthracite")
+		var cmot: Vector3 = cr + ext * 1.5
+		RemonteeKit.cylindre(g, 0.45, 0.45, 1.4, Transform3D(Basis(Vector3.UP, lacet) * Basis(Vector3.RIGHT, PI * 0.5), cmot), "bleu_moteur", 16)
+		RemonteeKit.boite_en(g, Vector3(0.9, cmot.y - 0.45 - y_sol, 0.9), Vector3(cmot.x, (cmot.y - 0.45 + y_sol) * 0.5, cmot.z), "peinture_anthracite")
+		RemonteeKit.boite(g, Vector3(1.6, 0.9, 1.6), Transform3D(Basis.IDENTITY, ch + Vector3(0, 0.75, 0)), "bleu_reducteur")
+		RemonteeKit.cylindre(g, 0.40, 0.40, 1.1, Transform3D(Basis.IDENTITY, ch + Vector3(0, 1.75, 0)), "bleu_moteur", 16)
+		RemonteeKit.boite_en(g, Vector3(2.4, ch.y - y_sol - 0.25, 2.4), Vector3(ch.x, (ch.y - 0.25 + y_sol) * 0.5, ch.z), "peinture_anthracite")
+		# freins : deux poutres noires en écharpe, étriers rouges sur la jante de la poulie à 45°
+		for sb in [-1.0, 1.0]:
+			var pj: Vector3 = cm + (h * (sb * 0.71) + Vector3.UP * -0.71) * (R_MOT_MACH - 0.05)
+			RemonteeKit.poutre(g, Vector3(pj.x, y_sol, pj.z) + h * (sb * 0.8), pj, 0.22, 0.30, "acier_noir", ax_m)
+			RemonteeKit.boite(g, Vector3(0.36, 0.42, 0.50), Transform3D(Basis(Vector3.UP, atan2(h.x, h.z)), pj), "rouge_val")
+		# poutres de chevalet de la poulie de déviation, du sol à l'arbre
+		for sz in [-1.0, 1.0]:
+			RemonteeKit.poutre(g, Vector3(xd + sx * 0.55, y_sol, cd.z + sz * 1.2), cd + Vector3(sx * 0.55, 0, 0), 0.25, 0.25, "acier_noir", Vector3.RIGHT)
+	# brin du fond, d'une poulie horizontale à l'autre
+	var fond: PackedVector3Array = PackedVector3Array([pts_cable[-1][pts_cable[-1].size() - 1], pts_cable[1][pts_cable[1].size() - 1]])
+	var mc: Material = RemonteeKit.materiau_cable_tracteur(52.0)
+	for side in [-1, 1]:
+		RemonteeKit.tube(g, pts_cable[side], 0.026, "cable", 8, mc)
+	RemonteeKit.tube(g, fond, 0.026, "cable", 8, mc)
+	# salle : sol vert, triangle blanc entre les poulies à 45°, murs blancs à soubassement rouge, plafond sous la dalle
+	var z0: float = -(L - 0.55)          # (le mur vitré du bout de la salle amont, à L − 0,35, ferme la salle)
+	var z1: float = (c_h[1] as Vector3).z - R_MOT_MACH - 2.2
+	var hx: float = maxf(absf((c_h[1] as Vector3).x) + R_MOT_MACH + 2.0, 6.0)
+	var lz: float = z0 - z1
+	var zm: float = (z0 + z1) * 0.5
+	RemonteeKit.boite_en(g, Vector3(2.0 * hx, 0.2, lz), Vector3(0, y_sol - 0.1, zm), "vert_sol_machine")
+	var tri: SurfaceTool = SurfaceTool.new()
+	tri.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var zv0: float = -(L + 2.4 + R_DEV_MACH)
+	for v in [Vector3(-0.3, y_sol + 0.01, zv0), Vector3(-2.6, y_sol + 0.01, zv0 - 2.4), Vector3(2.6, y_sol + 0.01, zv0 - 2.4),
+			Vector3(-0.3, y_sol + 0.01, zv0), Vector3(2.6, y_sol + 0.01, zv0 - 2.4), Vector3(0.3, y_sol + 0.01, zv0)]:
+		tri.set_normal(Vector3.UP)
+		tri.add_vertex(v)
+	var mi_t: MeshInstance3D = MeshInstance3D.new()
+	mi_t.mesh = tri.commit()
+	mi_t.material_override = RemonteeKit.mat("cabine_blanche")
+	g.add_child(mi_t)
+	var h_mur: float = y_dalle - y_sol
+	for sx2 in [-1.0, 1.0]:
+		RemonteeKit.boite_en(g, Vector3(0.3, 1.6, lz), Vector3(sx2 * (hx + 0.15), y_sol + 0.8, zm), "rouge_val")
+		RemonteeKit.boite_en(g, Vector3(0.3, h_mur - 1.6, lz), Vector3(sx2 * (hx + 0.15), y_sol + 1.6 + (h_mur - 1.6) * 0.5, zm), "crepi")
+	RemonteeKit.boite_en(g, Vector3(2.0 * hx, 1.6, 0.3), Vector3(0, y_sol + 0.8, z1 - 0.15), "rouge_val")
+	RemonteeKit.boite_en(g, Vector3(2.0 * hx, h_mur - 1.6, 0.3), Vector3(0, y_sol + 1.6 + (h_mur - 1.6) * 0.5, z1 - 0.15), "crepi")
+	RemonteeKit.boite_en(g, Vector3(2.0 * hx + 0.6, 0.15, lz), Vector3(0, y_dalle + 0.05, zm), "crepi")
+	# mur de face, sous la voie : du sol de la salle au bas du mur vitré du bout de la salle amont
+	RemonteeKit.boite_en(g, Vector3(2.0 * hx, yr - 0.6 - y_sol, 0.3), Vector3(0, (yr - 0.6 + y_sol) * 0.5, -(L - 0.35)), "beton")
+	# passerelle de visite en caillebotis le long du mur de droite, garde-corps galvanisé
+	RemonteeKit.boite_en(g, Vector3(1.2, 0.08, lz - 0.6), Vector3(hx - 0.6, yr - 1.6, zm), "caillebotis")
+	for zr in [z0 - 0.3, z1 + 0.3]:
+		RemonteeKit.boite_en(g, Vector3(0.05, 1.1, 0.05), Vector3(hx - 1.2, yr - 1.05, zr), "galva")
+	RemonteeKit.boite_en(g, Vector3(0.05, 0.05, lz - 0.6), Vector3(hx - 1.2, yr - 0.5, zm), "galva")
+	# éclairage de la salle (néons sous la dalle)
+	for zl in [zm - lz * 0.3, zm + lz * 0.3]:
+		RemonteeKit.boite_en(g, Vector3(2.4, 0.06, 0.2), Vector3(0, y_dalle - 0.05, zl), "blanc_plaque")
+	var lum: OmniLight3D = OmniLight3D.new()
+	lum.position = Vector3(0, y_dalle - 1.0, zm)
+	lum.omni_range = 16.0
+	lum.light_energy = 1.4
+	lum.shadow_enabled = false
+	g.add_child(lum)
+	var fixes: Array = []
+	for c in g.get_children():
+		if c is MeshInstance3D:
+			fixes.append(c)
+	var st_g: Node3D = Node3D.new()
+	st_g.name = "Salle"
+	g.add_child(st_g)
+	for c in fixes:
+		(c as Node3D).reparent(st_g, false)
+	MeshMerge.merge(st_g, [], "SalleMachines")
+
+
+## Poulies de la machinerie : elles tournent avec le câble (déplacement du véhicule 1 d'une image à l'autre).
+func _tourner_machinerie() -> void:
+	if _roues_mach.is_empty():
+		return
+	if is_nan(_s_mach):
+		_s_mach = _s
+		return
+	var ds: float = _s - _s_mach
+	_s_mach = _s
+	if absf(ds) < 1e-5:
+		return
+	for e in _roues_mach:
+		var nd: Node3D = e[0]
+		if is_instance_valid(nd):
+			nd.rotate_object_local(Vector3.UP, float(e[1]) * ds)
 
 
 ## Gare amont (Bellevarde) : la voie arrive dans une salle creusée sous le rocher (quai en escalier de béton d'un
@@ -1592,7 +1782,8 @@ func _gare_amont() -> void:
 		var ybaie: float = maxf(y0, ys_sol + 3.0)
 		for o in ouv:
 			seg.call(u, float(o[0]), y0, y0 + h)
-			seg.call(float(o[0]), float(o[1]), ybaie, y0 + h)      # linteau
+			# linteau (une ouverture peut avoir sa hauteur : la vitre de la machinerie, sous le plancher)
+			seg.call(float(o[0]), float(o[1]), maxf(y0, float(o[2])) if (o as Array).size() > 2 else ybaie, y0 + h)
 			u = float(o[1])
 		seg.call(u, a1, y0, y0 + h)
 	# porte : baies au débouché des escaliers dans le pignon aval (trumeau plein devant la voie), et deux portes vers
@@ -1610,6 +1801,8 @@ func _gare_amont() -> void:
 		if porte:
 			for b2 in baies:
 				av.append([cx + float(b2[0]), cx + float(b2[1])])
+			# trumeau devant la voie ouvert sous le plancher : la vitre sur la machinerie (_machinerie_amont)
+			av.insert(1, [cx - W2 + 0.25, cx + W2 - 0.25, ys_sol - 0.45])
 			fond = [[cx - 1.5, cx + 1.5]]
 			gauche = [[cz - 1.5, cz + 1.5]]
 		face.call(true, zf - ep * 0.5, xg, xd, av, h, y0, mat, solide)
@@ -2188,7 +2381,25 @@ func _garde_fous_dessines() -> void:
 		rampe.call(ga, Vector3(-lf * 0.5, y_sol, -dv + 0.15), Vector3(lf * 0.5, y_sol, -dv + 0.15))
 	var y_bas2: float = y_voie(L - 0.5) - 0.6
 	var y_haut2: float = sol_batiment() - 0.02
-	RemonteeKit.boite_en(gm, Vector3(lf, y_haut2 - y_bas2, 0.3), Vector3(0, (y_haut2 + y_bas2) * 0.5, -(L - 0.35)), "beton")
+	# grande vitre sur la machinerie, au-dessus du passage du câble (« la machinerie est visible depuis des vitres dans
+	# les couloirs d'accès et de sortie » ; vidéo de visite, 01/12/2026) : allège, montants, linteau, verre
+	var y_v0: float = y_voie(L) + 0.75
+	var y_v1: float = y_haut2 - 0.35
+	var lv: float = 2.0 * W - 0.4               # (la largeur de l'ouverture du trumeau du pignon, devant la voie)
+	RemonteeKit.boite_en(gm, Vector3(lf, y_v0 - y_bas2, 0.3), Vector3(0, (y_v0 + y_bas2) * 0.5, -(L - 0.35)), "beton")
+	RemonteeKit.boite_en(gm, Vector3(lf, y_haut2 - y_v1, 0.3), Vector3(0, (y_haut2 + y_v1) * 0.5, -(L - 0.35)), "beton")
+	for sxv in [-1.0, 1.0]:
+		RemonteeKit.boite_en(gm, Vector3((lf - lv) * 0.5, y_v1 - y_v0, 0.3), Vector3(sxv * (lf + lv) * 0.25, (y_v0 + y_v1) * 0.5, -(L - 0.35)), "beton")
+	for kv in range(4):
+		RemonteeKit.boite_en(gm, Vector3(0.08, y_v1 - y_v0, 0.12), Vector3(lerpf(-lv * 0.5, lv * 0.5, float(kv) / 3.0), (y_v0 + y_v1) * 0.5, -(L - 0.35)), "acier_noir")
+	var verre: MeshInstance3D = RemonteeKit.boite_en(gm, Vector3(lv, y_v1 - y_v0, 0.02), Vector3(0, (y_v0 + y_v1) * 0.5, -(L - 0.35)), "crepi")
+	var mv: StandardMaterial3D = StandardMaterial3D.new()
+	mv.albedo_color = Color(0.75, 0.85, 0.90, 0.18)
+	mv.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mv.roughness = 0.05
+	mv.metallic = 0.3
+	verre.material_override = mv
+	verre.set_meta(MeshMerge.SANS_FUSION, true)
 	# bord du plancher du bâtiment amont, 2,7 m au-dessus de la voie : au droit de la fosse, et entre un quai étroit et
 	# le mur de la salle
 	var yb: float = sol_batiment()
@@ -2902,6 +3113,7 @@ func _maj_positions() -> void:
 	_s_cab1 = _s_cab1_attendu(_x_quai(true), _x_quai(false))
 	super._maj_positions()
 	_maj_voie_pn(_dt)
+	_tourner_machinerie()
 	if absf(_s - _d_cables) > 3.0:
 		_d_cables = _s
 		_refaire_cables()

@@ -30,6 +30,14 @@ const H_QUAI: float = 0.25           # quais au niveau du plancher des cabines
 const DEMI_TRANCHEE: float = 1.65     # demi-largeur du chemin des cabines
 const FOND_GARE: float = 17.0        # du centre du demi-tour au fond du bâtiment
 const DZ_CROISEMENT: float = 0.07    # demi-écart des deux brins au croisement en 8 (amont)
+## Poulie de lâcher : au sortir des galets de déviation (les pinces viennent de s'ouvrir), le tracteur quitte la voie
+## des cabines et monte en ligne droite, AU-DESSUS du rail des chariots, jusqu'aux grandes poulies de la machinerie
+## (retour d'essai PC/PWA du 01/12/2026 : « dans la gare 3S, câble tracteur, angle fantôme : après débrayage le
+## tracteur remonte au-dessus du rail qui porte les chariots des cabines pour aller en ligne droite vers les grosses
+## poulies de machinerie ») ; il cassait jusque-là sans poulie au centre du demi-tour.
+const R_LACHE: float = 0.6
+const L_LACHE: float = 1.6           # de la fin des galets de déviation à la poulie de lâcher
+const H_RENVOIS: float = 1.05        # du plafond au sommet des renvois (aval) / à l'axe du câble aux renvois (amont)
 
 
 func _init(l: LigneRemontee) -> void:
@@ -78,6 +86,25 @@ func fosse(aval: bool) -> Array:
 
 # --- tracé ----------------------------------------------------------------------------
 
+## Distance du nez au point où le tracteur quitte la voie des cabines (fin de l'arc des galets de déviation).
+func dz_lache(aval: bool) -> float:
+	return float((lg._tangente_deviation(aval)[2] as Vector2).x)
+
+
+## Fin des galets de déviation et poulie de lâcher, côté x de signe `sx` (repère de la ligne) : [A, K].
+func _lache(aval: bool, sx: float) -> Array:
+	var t: Array = lg._tangente_deviation(aval)
+	var ta: Vector2 = t[2]
+	var tb: Vector2 = t[3]
+	var u: Vector2 = (tb - ta).normalized()            # (dz, x)
+	var znez: float = 0.0 if aval else -lg.longueur_h()
+	var sg: float = _sg(aval)
+	var y: float = y_tracteur(aval)
+	var a: Vector3 = Vector3(sx * ta.y, y, znez + sg * ta.x)
+	var k: Vector3 = Vector3(sx * (ta.y + u.y * L_LACHE), y, znez + sg * (ta.x + u.x * L_LACHE))
+	return [a, k]
+
+
 ## Points du tracteur derrière le demi-tour, de la voie `x_de` à la voie
 ## `x_vers` (dans le sens de la boucle), repère de la ligne. Les poulies
 ## rencontrées sont ajoutées à `poulies` : [centre, normale, rayon, matière].
@@ -92,13 +119,17 @@ func trace(aval: bool, x_de: float, x_vers: float, poulies: Array) -> PackedVect
 		var zr: float = zc + sg * RECUL
 		var yb: float = y_plancher(true) - PROF_FOSSE
 		var yh: float = y_plafond(true) - 1.05
+		var l0: Array = _lache(true, signf(x_de))
+		var l1: Array = _lache(true, signf(x_vers))
 		var coins: Array = [
-			[Vector3(x_de, y, zc), 0.0, ""],
+			[l0[0], 0.0, ""],
+			[l0[1], R_LACHE, "galva"],
 			[Vector3(x_de, yh, zr), R_ROUGE, BLEU],
 			[Vector3(x_de, yb, zr), R_CHARIOT, "peinture_gris"],
 			[Vector3(x_vers, yb, zr), R_CHARIOT, "peinture_gris"],
 			[Vector3(x_vers, yh, zr), R_ROUGE, BLEU],
-			[Vector3(x_vers, y, zc), 0.0, ""],
+			[l1[1], R_LACHE, "galva"],
+			[l1[0], 0.0, ""],
 		]
 		return _polyligne(coins, poulies)
 	# amont : deux renvois inclinés amènent le câble dans le plan de la motrice verticale. Les brins se croisent
@@ -110,16 +141,21 @@ func trace(aval: bool, x_de: float, x_vers: float, poulies: Array) -> PackedVect
 	var zs: float = zc + sg * RECUL
 	var yw: float = y_motrice()
 	var cw: Vector2 = Vector2(0.0, yw)
-	var ta: Vector2 = _tangente(Vector2(x_de, y), cw, R_MOTRICE, -signf(x_de))
-	var tb: Vector2 = _tangente(Vector2(x_vers, y), cw, R_MOTRICE, -signf(x_vers))
+	# (renvois inclinés sous le plafond : le tracteur y arrive en montant au-dessus du rail des chariots)
+	var yk: float = maxf(y_plafond(false) - H_RENVOIS - R_INCLINEE, y + 0.5)
+	var ta: Vector2 = _tangente(Vector2(x_de, yk), cw, R_MOTRICE, -signf(x_de))
+	var tb: Vector2 = _tangente(Vector2(x_vers, yk), cw, R_MOTRICE, -signf(x_vers))
 	var za: float = zs - sg * DZ_CROISEMENT
 	var zb: float = zs + sg * DZ_CROISEMENT
-	var ka: Vector3 = Vector3(x_de, y, za)
-	var kb: Vector3 = Vector3(x_vers, y, zb)
+	var ka: Vector3 = Vector3(x_de, yk, za)
+	var kb: Vector3 = Vector3(x_vers, yk, zb)
 	var pa: Vector3 = Vector3(ta.x, ta.y, za)
 	var pb: Vector3 = Vector3(tb.x, tb.y, zb)
-	out.append(Vector3(x_de, y, zc))
-	out.append_array(_conge(ka, Vector3(0, 0, sg), (pa - ka).normalized(), R_INCLINEE, BLEU, poulies))
+	var l0: Array = _lache(false, signf(x_de))
+	var l1: Array = _lache(false, signf(x_vers))
+	out.append(l0[0])
+	out.append_array(_conge(l0[1], ((l0[1] as Vector3) - (l0[0] as Vector3)).normalized(), (ka - (l0[1] as Vector3)).normalized(), R_LACHE, "galva", poulies))
+	out.append_array(_conge(ka, (ka - (l0[1] as Vector3)).normalized(), (pa - ka).normalized(), R_INCLINEE, BLEU, poulies))
 	# enroulement de ta à tb par le bas
 	var a0: float = atan2(ta.y - cw.y, ta.x - cw.x)
 	var a1: float = atan2(tb.y - cw.y, tb.x - cw.x)
@@ -131,8 +167,9 @@ func trace(aval: bool, x_de: float, x_vers: float, poulies: Array) -> PackedVect
 		var a: float = a0 + da * float(k) / n
 		out.append(Vector3(cw.x + cos(a) * R_MOTRICE, cw.y + sin(a) * R_MOTRICE, lerpf(za, zb, float(k) / n)))
 	poulies.append([Vector3(0, yw, zs), Vector3.BACK * signf(da), R_MOTRICE, BLEU, true])
-	out.append_array(_conge(kb, (kb - pb).normalized(), Vector3(0, 0, -sg), R_INCLINEE, BLEU, poulies))
-	out.append(Vector3(x_vers, y, zc))
+	out.append_array(_conge(kb, (kb - pb).normalized(), ((l1[1] as Vector3) - kb).normalized(), R_INCLINEE, BLEU, poulies))
+	out.append_array(_conge(l1[1], ((l1[1] as Vector3) - kb).normalized(), ((l1[0] as Vector3) - (l1[1] as Vector3)).normalized(), R_LACHE, "galva", poulies))
+	out.append(l1[0])
 	return out
 
 
@@ -214,7 +251,16 @@ func construire(parent: Node3D, poulies: Array, pause: Callable = Callable()) ->
 		RemonteeKit.cylindre(pal, 0.14, 0.14, 0.9, Transform3D.IDENTITY, "acier", 12)
 		for s in [-1.0, 1.0]:
 			RemonteeKit.boite_en(pal, Vector3(0.5, 0.25, 0.5), Vector3(0, s * 0.42, 0), "peinture_anthracite")
-		if String(p[3]) == BLEU and not bool(p[4]):
+		if String(p[3]) == "galva":
+			# poulie de lâcher : chape pendue au plafond (rien au sol, les cabines passent dessous)
+			var aval2: bool = c.z > -lg.longueur_h() * 0.5
+			var v2: Vector3 = ax.cross(Vector3.UP)
+			v2 = v2.normalized() if v2.length() > 0.1 else Vector3.RIGHT
+			for sv in [-1.0, 1.0]:
+				var o2: Vector3 = c + ax * (sv * 0.22)
+				RemonteeKit.barre(parent, o2, Vector3(o2.x, y_plafond(aval2), o2.z), 0.06, "acier", 6)
+			RemonteeKit.poutre(parent, c - ax * 0.3 + Vector3(0, 0.15, 0), c + ax * 0.3 + Vector3(0, 0.15, 0), 0.12, 0.12, "acier", v2)
+		elif String(p[3]) == BLEU and not bool(p[4]):
 			var aval: bool = c.z > -lg.longueur_h() * 0.5
 			_chevalet(parent, c, ax, r, y_plancher(aval))
 		elif bool(p[4]):

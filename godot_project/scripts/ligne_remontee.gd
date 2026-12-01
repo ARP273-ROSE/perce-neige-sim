@@ -513,6 +513,7 @@ func _construire_corps() -> void:
 	# creux au calcul des têtes et saillant une fois les nez posés — P2 du TCD de la Daille, +1°)
 	_compressions_appuyees()
 	_imposer_tetes()
+	_galets_du_bon_cote()
 	if teleski() or tricable():
 		await _construire_boucle(true)       # (magasin, départ, quais du 3S se posent dessus)
 	await _gare(true)
@@ -1088,6 +1089,7 @@ func _calculer_tetes() -> void:
 		_garde_au_sol(true)
 		garde_pire_us = maxi(garde_pire_us, Time.get_ticks_usec() - t0_g)
 		_compressions_appuyees()
+		_angles_minimaux()
 		return
 	# lignes relevées au GPS : chaque tête part de la hauteur MESURÉE du câble
 	# au droit du pylône (siège mesuré + suspente) ; sinon 9 m
@@ -1156,6 +1158,7 @@ func _calculer_tetes() -> void:
 	_ajuster_aux_mesures()
 	_bornes_tetes()
 	_compressions_appuyees()
+	_angles_minimaux()
 
 
 ## Têtes précalculées présentes pour tous les pylônes.
@@ -1704,6 +1707,45 @@ func _porteurs_convexes() -> void:
 			break
 
 
+## Hauteur tenue par la fiche (h_min/h_max), par une tête imposée ou par ses voisins : sur le brin où le câble fait
+## encore le contraire de ses galets (support sous un câble creux, compression sous une bosse), ce sont les galets
+## qui changent de côté — le câble appuie toujours sur eux (audit des câbles, retour d'essai PC/PWA du 01/12/2026 :
+## « ou mettre support/compression »). Mesuré sur le câble posé (nez des gares compris), de part et d'autre du train.
+func _galets_du_bon_cote() -> void:
+	if tricable() or vaetvient() or _tetes.size() != pylones.size():
+		return
+	var imp: Dictionary = TETES_IMPOSEES.get(String(name), {})
+	var n: int = pylones.size()
+	for i in range(n):
+		var p: Dictionary = pylones[i]
+		if imp.has(int(p.get("k", -1))):
+			continue
+		var d: float = float(p["d"])
+		var prev: float = float(pylones[i - 1]["d"]) if i > 0 else 0.0
+		var nxt: float = float(pylones[i + 1]["d"]) if i < n - 1 else longueur_h()
+		for montee in [true, false]:
+			if teleski() and not montee:
+				continue          # (téléski : le retour n'a que des poulies porteuses, ou passe libre — _retour_libre)
+			var cle: String = "montee" if montee else "descente"
+			var compo: Array = p.get(cle, [])
+			if compo.size() != 1 or not String(compo[0][1]) in ["S", "C"]:
+				continue
+			var ng: int = int(compo[0][0]) if compo[0][0] != null else 2
+			var h: float = minf(maxf(ng * PyloneRemontee.PAS_GALET * 0.5, 0.5) + 0.3, minf(d - prev, nxt - d) * 0.45)
+			var e: float = 0.05
+			var s0: float = (y_cable(d - h + e, montee) - y_cable(d - h - e, montee)) / (2.0 * e)
+			var s1: float = (y_cable(d + h + e, montee) - y_cable(d + h - e, montee)) / (2.0 * e)
+			var creux: float = atan(s1) - atan(s0)          # > 0 : le câble remonte, concave
+			var nat: String = String(compo[0][1])
+			var seuil: float = deg_to_rad(0.3)
+			if (nat == "S" and creux > seuil) or (nat == "C" and creux < -seuil):
+				var q: Dictionary = p.duplicate(true)
+				q[cle] = [[compo[0][0], "C" if nat == "S" else "S"]]
+				pylones[i] = q
+				p = q
+				print("[Câbles] %s P%d %s : %s → %s (%+.1f°)" % [name, i + 1, cle, nat, q[cle][0][1], rad_to_deg(creux)])
+
+
 ## Déviation que les galets d'un pylône peuvent encaisser (rad) : [convexe
 ## (supports), concave (compressions)]. Chaque galet porte quelques kN, le
 ## câble est tendu à quelques centaines : la déviation par galet vaut leur
@@ -1713,6 +1755,76 @@ func _porteurs_convexes() -> void:
 ## à 91°, où il y en a trois (retour d'utilisateur, 28/10/2026).
 const DEV_PAR_GALET_S: float = 1.3 * PI / 180.0
 const DEV_PAR_GALET_C: float = 0.65 * PI / 180.0
+
+
+## Angle minimal du câble sur les galets (audit des câbles, retour d'essai PC/PWA du 01/12/2026 : « TSD Marais,
+## pylône 5 compression, en fait le câble est plat » ; « pas de câble qui colle aux galets, qu'il y ait bien des
+## angles au passage des pylônes ») : un train de n galets dévie le câble d'au moins n × ces valeurs, ~45 % des
+## médianes relevées (1,2° en support, 0,5-0,6° en compression), sur les DEUX brins (le brin descente, moins
+## chargé, a moins de flèche : c'est lui le plus plat). Les têtes précalculées n'y passaient pas : des supports
+## restaient creux (galets en lévitation au-dessus du câble — Vallon P3, Datcha P10, Lanches P22/P27), des
+## compressions presque droites (Marais P5 : 2,4° sur 8 galets).
+const DEV_MIN_PAR_GALET_S: float = 0.55 * PI / 180.0
+const DEV_MIN_PAR_GALET_C: float = 0.45 * PI / 180.0
+## (une tête ne bouge pas de plus de ça : au-delà, la ligne réelle est autre chose qu'un défaut de calage)
+const DEV_MIN_COURSE: float = 4.0
+
+
+func _angles_minimaux() -> void:
+	if tricable() or vaetvient() or teleski() or _tetes.size() != pylones.size():
+		return
+	var imp: Dictionary = TETES_IMPOSEES.get(String(name), {})
+	var h0: Array = _tetes.duplicate()
+	for it in range(30):
+		var bouge: bool = false
+		var pts: Array = _points_appui()
+		for i in range(pylones.size()):
+			var p: Dictionary = pylones[i]
+			if imp.has(int(p.get("k", -1))) or p.has("alt_cable"):
+				continue
+			var n_s: int = 0
+			var n_c: int = 0
+			for g in p.get("montee", []):
+				var ng: int = int(g[0]) if g[0] != null else 2
+				if String(g[1]) == "S":
+					n_s += ng
+				elif String(g[1]) == "C":
+					n_c += ng
+				else:
+					n_s = -999           # (batterie mixte : elle tient dans les deux sens)
+			if n_s < 0 or (n_s > 0) == (n_c > 0):
+				continue
+			var d: float = float(p["d"])
+			var a: float = maxf(d - float(pts[i][0]), 1.0)
+			var b: float = maxf(float(pts[i + 2][0]) - d, 1.0)
+			var k: float = 1.0 / a + 1.0 / b
+			var t: float = terrain(d)
+			if n_s > 0:
+				var dev: float = minf(deviation_pylone(i, true), deviation_pylone(i, false))
+				var voulu: float = n_s * DEV_MIN_PAR_GALET_S
+				if dev >= voulu:
+					continue
+				var h: float = minf(minf(_tetes[i] + (voulu * 1.1 - dev) / k, float(h0[i]) + DEV_MIN_COURSE), t + h_max_pylone(i))
+				if p.has("h_max"):
+					h = minf(h, t + float(p["h_max"]))
+				if h > _tetes[i] + 0.01:
+					_tetes[i] = h
+					bouge = true
+			else:
+				var dev2: float = maxf(deviation_pylone(i, true), deviation_pylone(i, false))
+				var voulu2: float = n_c * DEV_MIN_PAR_GALET_C
+				if dev2 <= -voulu2:
+					continue
+				var h2: float = maxf(maxf(_tetes[i] - (dev2 + voulu2 * 1.1) / k, float(h0[i]) - DEV_MIN_COURSE), t + 4.0)
+				if p.has("h_min"):
+					h2 = maxf(h2, t + float(p["h_min"]))
+				if h2 < _tetes[i] - 0.01:
+					_tetes[i] = h2
+					bouge = true
+		if not bouge:
+			break
+	# (une compression abaissée rapproche du sol le câble chargé des portées voisines)
+	_garde_au_sol(true)
 
 
 func _capacite(p: Dictionary) -> Array:
@@ -5933,7 +6045,8 @@ func _cable() -> void:
 		var q: Vector3 = p
 		if m3s != null:
 			# derrière le demi-tour : le tracé de la machinerie, une fois par gare
-			var k3: int = 0 if q.z > l_gare + 0.01 else (1 if q.z < -L - l_gare - 0.01 else -1)
+			# (dès le lâcher, au sortir des galets de déviation : le tracteur quitte la voie des cabines)
+			var k3: int = 0 if q.z > m3s.dz_lache(true) + 0.01 else (1 if q.z < -L - m3s.dz_lache(false) - 0.01 else -1)
 			if k3 >= 0:
 				if not faits[k3]:
 					faits[k3] = true
