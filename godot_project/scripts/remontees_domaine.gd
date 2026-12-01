@@ -391,6 +391,15 @@ static func monde_inverse(w: Vector2) -> Vector2:
 static var LIGNES_BRUTES: Array = []
 ## Téléskis dont le retour va droit malgré le virage de la montée (voir _deplacer_amont)
 const RETOUR_DROIT: Array = ["tkd_3000"]
+## Pylônes ajoutés sur retour d'essai, en fraction de la longueur de la ligne (retour d'essai PWA du 01/12/2026, TKD du
+## 3000 : « à un moment le câble à la montée est trop bas et touche par terre » — portée de 183 m entre P1 et P2 ; « en
+## haut le câble rentre dans le sol à l'arrivée, faut rajouter un pylône » — bosse devant la gare amont). `retour` :
+## false si le pylône ne porte que la montée (son décalage du virage suivi, x interpolé comme decalage_montee).
+const PYLONES_AJOUTES: Dictionary = {"tkd_3000": [{"f": 0.632, "retour": false}, {"f": 0.953, "retour": true}]}
+## Pylônes (rang dans les données) que le brin retour ne touche pas : le pylône de retour n'est pas construit (retour
+## d'essai du 01/12/2026 : « le retour de tkd3000, enlève le pylône au milieu » — le retour va droit de la poulie de
+## renvoi de la gare aval au pylône suivant).
+const RETOUR_SANS: Dictionary = {"tkd_3000": [0]}
 
 
 static func _deplacer_amont(D: Dictionary, ll: Vector2) -> Dictionary:
@@ -596,6 +605,8 @@ func _poser(D: Dictionary) -> void:
 					q[sens] = PyloneRemontee.compo_mini(q[sens])
 		# (compositions corrigées sur retour d'essai : voir COMPOS_IMPOSEES)
 		var ci: Dictionary = COMPOS_IMPOSEES.get(cle_l, {})
+		if kp in (RETOUR_SANS.get(cle_l, []) as Array):
+			q["sans_retour"] = true
 		if ci.has(kp):
 			# ([[n, type]] pour les deux brins, ou {"montee": …, "descente": …})
 			var cv: Variant = ci[kp]
@@ -615,6 +626,21 @@ func _poser(D: Dictionary) -> void:
 	for ip in range(py.size() - 2, -1, -1):
 		if float(py[ip]["d"]) > float(py[ip + 1]["d"]) - 12.0 and float(py[ip + 1]["d"]) >= L - PYLONE_SORTIE_GARE - 60.0:
 			py[ip]["d"] = float(py[ip + 1]["d"]) - 12.0
+	for e_a in PYLONES_AJOUTES.get(cle_l, []):
+		var d_a: float = float(e_a["f"]) * L
+		var i_a: int = 0
+		while i_a < py.size() and float(py[i_a]["d"]) < d_a:
+			i_a += 1
+		var nv: Dictionary = {"d": d_a, "montee": [[4, "S"]], "descente": [[4, "S"]], "k": -1}
+		if not py.is_empty() and (py[0] as Dictionary).has("x"):
+			var d0: float = float(py[i_a - 1]["d"]) if i_a > 0 else 0.0
+			var x0: float = float(py[i_a - 1]["x"]) if i_a > 0 else 0.0
+			var d1: float = float(py[i_a]["d"]) if i_a < py.size() else L
+			var x1: float = float(py[i_a]["x"]) if i_a < py.size() else 0.0
+			nv["x"] = lerpf(x0, x1, clampf((d_a - d0) / maxf(d1 - d0, 0.01), 0.0, 1.0))
+		if not bool(e_a.get("retour", true)):
+			nv["sans_retour"] = true
+		py.insert(i_a, nv)
 	lg.pylones = py
 	# hauteurs mesurées (traces GPS) : même projection que les pylônes
 	var hm: PackedVector2Array = PackedVector2Array()

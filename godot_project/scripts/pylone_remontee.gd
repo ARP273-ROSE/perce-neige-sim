@@ -546,14 +546,10 @@ func _train_structure(c: Array) -> void:
 		RemonteeKit.poutre(tete, Vector3(xc, y_piv, 0), Vector3(ext * 0.05, y_piv, 0), 0.24, 0.30, "galva_pylone", Vector3.UP)
 		RemonteeKit.poutre(tete, Vector3(xc, y_trav + 0.05, 0), Vector3(-ext * 0.05, y_piv - 0.10, 0), 0.10, 0.20, "galva_pylone")
 		RemonteeKit.cylindre(tete, 0.07, 0.07, 0.36, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, y_piv, 0)), "acier_noir", 12)
-	if style == "gare":
-		# accroché à la charpente de la gare : suspente jusqu'au portique
-		# (compression) ou console jusqu'au sol (support)
-		if not dessus.is_empty():
-			RemonteeKit.boite_en(tete, Vector3(0.16, 1.55 - dy - 0.42, 0.24), Vector3(0, (1.55 + dy + 0.42) * 0.5, 0), "galva_pylone")
-			RemonteeKit.boite_en(tete, Vector3(0.40, 0.12, 0.40), Vector3(0, 1.62, 0), "galva_pylone")
-		return
 	var demi: float = maxf(0.7, L * 0.5 + 0.25)
+	# (batterie de nez de gare, compression comprise : accrochée comme en ligne — avant, une suspente qui montait au-dessus
+	# du câble jusqu'à un portique inexistant, et le poteau s'arrêtait sous le câble ; retour d'essai PWA du 01/12/2026 :
+	# « le support des galets départ est trop bas et ne sert à rien »)
 	if not dessus.is_empty():
 		# train de compression accroché comme le train porteur, depuis le bout de la traverse : montant qui monte au
 		# pivot au-dessus du câble, bras jusqu'à l'axe (retour d'essai PC du 29/11/2026 : « les galets de compression,
@@ -565,6 +561,8 @@ func _train_structure(c: Array) -> void:
 		RemonteeKit.poutre(tete, Vector3(xc2, y_pc, 0), Vector3(ext * 0.05, y_pc, 0), 0.24, 0.30, "galva_pylone", Vector3.UP)
 		RemonteeKit.poutre(tete, Vector3(xc2, y_trav - 0.05, 0), Vector3(-ext * 0.05, y_pc + 0.10, 0), 0.10, 0.20, "galva_pylone")
 		RemonteeKit.cylindre(tete, 0.07, 0.07, 0.36, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, y_pc, 0)), "acier_noir", 12)
+	if style == "gare":
+		return
 	# caillebotis autour du train (côté intérieur), garde-corps côté fût
 	var lc: float = 2.0 * demi + 0.6
 	var mat_n: Node3D = get_node_or_null("Mat") as Node3D
@@ -1033,30 +1031,7 @@ func _monture_poulie_tkd(n: Node3D, o: Vector3, y_bras: float, montee: bool = tr
 	roue.name = "Roue"
 	roue.position = o
 	n.add_child(roue)
-	var arc_r := func(r: float, dx: float) -> PackedVector3Array:
-		return RemonteeKit.arc(Vector3(dx, 0, 0), Vector3.BACK, Vector3.UP, r, 0.0, TAU, 40)
-	# (câble de ~16 mm posé au fond : son axe à R + 0,012 du centre, la garniture affleure sous lui)
-	RemonteeKit.tube(roue, arc_r.call(R - 0.012, 0.0), 0.014, "caoutchouc", 8)          # garniture
-	for dx0 in [-0.035, 0.0, 0.035]:
-		RemonteeKit.tube(roue, arc_r.call(R - 0.03, dx0), 0.016, "galva", 6)             # fond de la jante
-	for dx in [-0.05, 0.05]:
-		RemonteeKit.tube(roue, arc_r.call(R + 0.012, dx), 0.012, "galva", 6)            # joues
-		RemonteeKit.tube(roue, arc_r.call(R + 0.034, dx * 1.25), 0.010, "galva", 6)     # lèvres évasées
-		RemonteeKit.tube(roue, arc_r.call(R - 0.05, dx * 0.6), 0.014, "galva", 6)       # rebord intérieur
-	var r_moy: float = 0.10
-	for k in range(6):
-		var a: float = TAU * k / 6.0
-		var u: Vector3 = Vector3(0, sin(a), cos(a))
-		# rayon plat (fer de 60 × 14), du moyeu à la jante (Y local du fer selon u)
-		RemonteeKit.boite(roue, Vector3(0.014, R - 0.06 - r_moy, 0.06), Transform3D(Basis(Vector3.RIGHT, PI * 0.5 - a), u * (0.5 * (R - 0.06 + r_moy))), "galva")
-		for rr in [R - 0.07, r_moy + 0.03]:
-			RemonteeKit.cylindre(roue, 0.012, 0.012, 0.03, Transform3D(axe_x.basis, u * rr), "acier_noir", 6)   # rivets
-	RemonteeKit.cylindre(roue, r_moy + 0.02, r_moy + 0.02, 0.03, Transform3D(axe_x.basis, Vector3(0.03, 0, 0)), "galva", 16)
-	RemonteeKit.cylindre(roue, r_moy + 0.02, r_moy + 0.02, 0.03, Transform3D(axe_x.basis, Vector3(-0.03, 0, 0)), "galva", 16)
-	RemonteeKit.cylindre(roue, 0.065, 0.065, 0.16, axe_x, "galva", 14)
-	for b in range(6):
-		var ab: float = TAU * (b + 0.5) / 6.0
-		RemonteeKit.cylindre(roue, 0.010, 0.010, 0.09, Transform3D(axe_x.basis, Vector3(0, sin(ab), cos(ab)) * 0.085), "acier_noir", 6)  # boulons
+	dessiner_roue_tkd(roue, R)
 	# sens : le point d'appui (+Y du repère) file comme le câble — vers l'amont (−Z du pylône) au brin montant
 	var file: Vector3 = n.transform.basis.inverse() * Vector3(0, 0, -1.0 if montee else 1.0)
 	var sens: float = signf(file.z) if absf(file.z) > 1e-3 else 1.0
@@ -1092,6 +1067,37 @@ func _monture_poulie_tkd(n: Node3D, o: Vector3, y_bras: float, montee: bool = tr
 			var z: float = lerpf(LigneRemontee.GUIDE_TKD_L, -LigneRemontee.GUIDE_TKD_L, k / 16.0)
 			pts.append(Vector3(-si * LigneRemontee.x_guide_tkd(z), float(yl), z))
 		RemonteeKit.tube(n, pts, 0.018, "galva", 6)
+
+
+## Roue de poulie de TKD autour de l'axe local X, centrée sur l'origine de `roue` (pylônes ; poulies verticales des
+## gares de départ, retour d'essai PWA du 01/12/2026 : « mets le design poulie pylône aux deux poulies verticales des
+## gares de départ »). Le câble, au fond de la gorge, est à R + 0,012 du centre.
+static func dessiner_roue_tkd(roue: Node3D, R: float) -> void:
+	var axe_x: Transform3D = Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3.ZERO)
+	var arc_r := func(r: float, dx: float) -> PackedVector3Array:
+		return RemonteeKit.arc(Vector3(dx, 0, 0), Vector3.BACK, Vector3.UP, r, 0.0, TAU, 40)
+	# (câble de ~16 mm posé au fond : son axe à R + 0,012 du centre, la garniture affleure sous lui)
+	RemonteeKit.tube(roue, arc_r.call(R - 0.012, 0.0), 0.014, "caoutchouc", 8)          # garniture
+	for dx0 in [-0.035, 0.0, 0.035]:
+		RemonteeKit.tube(roue, arc_r.call(R - 0.03, dx0), 0.016, "galva", 6)             # fond de la jante
+	for dx in [-0.05, 0.05]:
+		RemonteeKit.tube(roue, arc_r.call(R + 0.012, dx), 0.012, "galva", 6)            # joues
+		RemonteeKit.tube(roue, arc_r.call(R + 0.034, dx * 1.25), 0.010, "galva", 6)     # lèvres évasées
+		RemonteeKit.tube(roue, arc_r.call(R - 0.05, dx * 0.6), 0.014, "galva", 6)       # rebord intérieur
+	var r_moy: float = 0.10
+	for k in range(6):
+		var a: float = TAU * k / 6.0
+		var u: Vector3 = Vector3(0, sin(a), cos(a))
+		# rayon plat (fer de 60 × 14), du moyeu à la jante (Y local du fer selon u)
+		RemonteeKit.boite(roue, Vector3(0.014, R - 0.06 - r_moy, 0.06), Transform3D(Basis(Vector3.RIGHT, PI * 0.5 - a), u * (0.5 * (R - 0.06 + r_moy))), "galva")
+		for rr in [R - 0.07, r_moy + 0.03]:
+			RemonteeKit.cylindre(roue, 0.012, 0.012, 0.03, Transform3D(axe_x.basis, u * rr), "acier_noir", 6)   # rivets
+	RemonteeKit.cylindre(roue, r_moy + 0.02, r_moy + 0.02, 0.03, Transform3D(axe_x.basis, Vector3(0.03, 0, 0)), "galva", 16)
+	RemonteeKit.cylindre(roue, r_moy + 0.02, r_moy + 0.02, 0.03, Transform3D(axe_x.basis, Vector3(-0.03, 0, 0)), "galva", 16)
+	RemonteeKit.cylindre(roue, 0.065, 0.065, 0.16, axe_x, "galva", 14)
+	for b in range(6):
+		var ab: float = TAU * (b + 0.5) / 6.0
+		RemonteeKit.cylindre(roue, 0.010, 0.010, 0.09, Transform3D(axe_x.basis, Vector3(0, sin(ab), cos(ab)) * 0.085), "acier_noir", 6)  # boulons
 
 
 ## Sécurités de déraillement d'une poulie de TKD (remontees-mecaniques.net, « Le téléski à perches découplables ») :

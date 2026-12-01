@@ -5,6 +5,27 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## Prochaine version
+
+- **TKD 3000, câble de montée** (« à un moment le câble à la montée est trop bas et touche par terre ») : depuis le retour
+  droit, le calcul des têtes mesurait le sol sur l'axe, jusqu'à 18 m de la montée — câble à 0,5 m de la trace. Sol pris
+  sous le brin lui-même, pylône de montée ajouté au milieu de la portée de 183 m : câble entre 3,1 et 5 m de la trace.
+- **TKD 3000, arrivée** (« en haut le câble rentre dans le sol, faut rajouter un pylône ») : le talus de la plate-forme
+  d'accès au tunnel (16 m sur 10 m) devient une rampe de 58 m, pylône ajouté avant la gare.
+- **TKD 3000, retour** (« enlève le pylône au milieu ») : le pylône de retour près du départ est retiré, le retour va droit
+  de la poulie de renvoi au pylône suivant.
+- **TKD, poulie de renvoi du départ** (« écarte et oriente la poulie verticale retour… moins de 180° sur la poulie
+  motrice ») : écartée de 1 m, dans le plan du brin retour qui file vers son premier pylône ; le câble quitte la roue
+  tangent vers ce pylône.
+- **TKD, poulies verticales du départ** (« ne tourne pas et doit être plus grosse ; mets le design poulie pylône ») :
+  dessin des poulies de pylône (rayons, jante, moyeu) ; celle du nez passe de Ø 0,6 à Ø 1 m.
+- **TKD, perches** (« dans la gare de départ la perche qui part est à 10 cm du sol ») : fût allongé de 0,63 m (3,65 m au
+  repos), assiette à 0,10 m du quai au nez ; brin retour relevé d'autant, skieurs tirés plus en arrière sous un câble bas.
+- **Vallon de l'Iseran, sortie de gare** (« les galets de compression du pylône 1 sont quasi à plat… ça doit être mieux
+  réparti ; le support des galets départ est trop bas et ne sert à rien ») : 12,2° à la batterie du nez, 12,2° à P1 ; les
+  batteries de compression des nez de gare sont accrochées comme en ligne (montant jusqu'au-dessus du câble), toutes
+  lignes.
+
 ## 1.85.2 — 30 novembre 2026
 
 - **TCD du Vallon de l'Iseran, P2 remonté** (« c'était le pylône 2 Vallon ») : entre P1 et P2, les cabines passaient

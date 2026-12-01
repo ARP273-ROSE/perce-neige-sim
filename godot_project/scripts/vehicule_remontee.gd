@@ -2841,7 +2841,7 @@ func ecarter_tkd(theta: float) -> void:
 ## la perche est menée), sinon l'inclinaison de la résultante pesanteur + centrifuge (`a_lat`, m/s², vers
 ## l'extérieur, dans le demi-tour d'une poulie). φ'' = −ω²·sin(φ − φ_éq) − 2ζω·φ', ω² = 3g / 2L (tige pendue par un
 ## bout), ζ faible : à la sortie d'un pylône ou d'une poulie, elle oscille (~2,8 s de période) et s'amortit.
-const PERCHE_L: float = 3.0
+const PERCHE_L: float = 3.6
 const PERCHE_ZETA: float = 0.06
 var _phi_perche: float = 0.0
 var _dphi_perche: float = 0.0
@@ -3006,15 +3006,17 @@ func deroule(t: float) -> void:
 
 ## Perche télescopique du TKD : ressort freiné de 0,80 m sous l'articulation ; en bas, le FÛT (1,72 m) et la crosse
 ## (0,45 m, déport TKD_DEPORT) ; entre les deux, la tige et le(s) tube(s) intermédiaire(s) qui sortent du HAUT du fût
-## (29/11/2026, voir _suspente_tkd). 3,02 m de l'articulation à l'assiette au repos, rien n'est mis à l'échelle.
+## (29/11/2026, voir _suspente_tkd). 3,65 m de l'articulation à l'assiette au repos, rien n'est mis à l'échelle
+## (fût allongé de 0,63 m le 01/12/2026, retour d'essai PWA : « les perches sont plus grandes, dans la gare de départ la
+## perche qui part est à 10 cm du sol » — câble à H_CABLE_GARE = 4,2 m au nez, articulation 0,45 m dessous).
 ## Chaque élément sort au plus de sa longueur − TKD_RECOUVREMENT ; leur nombre suit la longueur maximale
 ## (3,25 × PERCHE_TKD_MAX).
-const TKD_FUT: float = 1.72
+const TKD_FUT: float = 2.35
 const TKD_CROSSE: float = 0.45
 const TKD_DEPORT: float = 0.18
 const TKD_BOITIER: float = 0.80
 const TKD_FIXE: float = TKD_FUT + TKD_BOITIER + TKD_CROSSE
-const TKD_REPOS: float = 3.02                    # (articulation 0,45 m sous le câble : assiette au repos où elle était)
+const TKD_REPOS: float = 3.65                    # (= TKD_FIXE + TKD_SORTIE_MIN ; assiette à 0,10 m du quai au nez)
 const TKD_RECOUVREMENT: float = 0.30
 const TKD_SORTIE_MIN: float = 0.05               # tige visible au repos, sous la chape du ressort
 var _coulisses: Array = []                 # [fût, tubes…, tige] (copiés : LISTES)

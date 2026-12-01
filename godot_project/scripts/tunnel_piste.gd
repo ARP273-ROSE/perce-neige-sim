@@ -119,6 +119,7 @@ func amenagement_relief(rel: ReliefBuilder) -> Dictionary:
 	# le côté) : sol mis au niveau du seuil de la bouche sur l'emprise de la gare et jusqu'à la tête (retour d'essai du
 	# 29/11/2026 : « il lui manque 5 m », l'arrivée était 3,2 m sous le seuil ; « accès à plat au tunnel »)
 	var plats: Array = []
+	var rampes: Array = []
 	var ll3: Vector2 = RemonteesDomaine._amont_impose("tkd_3000")
 	if ll3 != Vector2.INF:
 		var w3: Vector2 = RemonteesDomaine.monde(ll3.x, ll3.y)
@@ -134,6 +135,18 @@ func amenagement_relief(rel: ReliefBuilder) -> Dictionary:
 			return Vector2(pc.x, pc.z)
 		plats.append([PackedVector2Array([coin.call(u0p, v0p), coin.call(u1p, v0p), coin.call(u1p, v1p), coin.call(u0p, v1p)]),
 			y_seuil, 8.0])
+		# rampe de la trace de montée jusqu'à la plate-forme (retour d'essai PWA du 01/12/2026 : le talus de la plate-forme,
+		# 16 m en 10 m, était infranchissable à skis, le câble passait 12 m au-dessus et « rentrait dans le sol » à l'arrivée) :
+		# terrain mis à la pente continue de 70 m à 12 m de la gare, sur la ligne aval → arrivée, 16 m de part et d'autre
+		for e3 in RemonteesDomaine.LIGNES_BRUTES:
+			if String(e3["cle"]) == "tkd_3000":
+				var wa3: Vector2 = RemonteesDomaine.monde(float(e3["aval"][0]), float(e3["aval"][1]))
+				var dir3: Vector2 = (wa3 - w3).normalized()
+				var pr_a: Vector2 = w3 + dir3 * 70.0
+				var pr_b: Vector2 = w3 + dir3 * 12.0
+				var y_ra: float = maxf(relief.hauteur(pr_a.x, pr_a.y), relief.hauteur_sol_fenetre(pr_a.x, pr_a.y))
+				rampes.append([Vector3(pr_a.x, y_ra, pr_a.y), Vector3(pr_b.x, y_seuil, pr_b.y), 16.0, 10.0])
+				print("[TunnelPiste] rampe du TKD du 3000 : %.1f → %.1f m sur 58 m" % [y_ra, y_seuil])
 		print("[TunnelPiste] accès à plat du TKD du 3000 : u %.0f..%.0f, travers %.0f..%.0f, sol %.2f" % [u0p, u1p, v0p, v1p, y_seuil])
 	# relief retiré au-dessus du tube près des têtes (là où le fondu du
 	# rabot et la pente de l'arête passeraient dans la voûte)
@@ -154,7 +167,9 @@ func amenagement_relief(rel: ReliefBuilder) -> Dictionary:
 			xz.call(q1 + r * (R_TUBE + 0.4)), xz.call(q1 - r * (R_TUBE + 0.4))]))
 	var bb: Rect2 = Rect2(xz.call(a), Vector2.ZERO).expand(xz.call(b))
 	print("[TunnelPiste] %.0f m, têtes à %.1f et %.1f m, sol %.1f → %.1f m" % [longueur, u_a, u_b, a.y, b.y])
-	return {"rect": bb.grow(40.0), "trous": trous, "rabots": rabots, "plats": plats}
+	for rp in rampes:
+		bb = bb.expand(Vector2((rp[0] as Vector3).x, (rp[0] as Vector3).z))
+	return {"rect": bb.grow(40.0), "trous": trous, "rabots": rabots, "plats": plats, "rampes": rampes}
 
 
 ## Triangle posé avec sa normale, dans le sens horaire vu du côté de la

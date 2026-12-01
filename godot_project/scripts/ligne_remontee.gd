@@ -791,9 +791,10 @@ func _maj_skieurs_perches() -> void:
 		pos.y = (global_transform * Vector3(loc.x, terrain(clampf(-loc.z, 0.0, longueur_h())), loc.z)).y
 		if relief != null:
 			pos.y = relief.hauteur_sol(pos.x, pos.z)
-		# (TKD sous un câble haut : perche redressée, skieur plus près sous la pince)
+		# (TKD sous un câble haut : perche redressée, skieur plus près sous la pince ; sous un câble bas, plus loin — la
+		# perche ne rentre pas sous sa longueur au repos, 3,65 m depuis le 01/12/2026)
 		var recul: float = recul_perche(v.global_position.y, pos.y)
-		if recul < RemonteesDomaine.RECUL_PERCHE - 0.01:
+		if absf(recul - RemonteesDomaine.RECUL_PERCHE) > 0.01:
 			pos = v.global_position + arriere * recul
 			pos.y = relief.hauteur_sol(pos.x, pos.z) if relief != null else pos.y
 		pos.y += 0.02
@@ -1237,6 +1238,9 @@ const H_TKD: float = 4.6
 const GARDE_TKD: float = 3.0
 const PLAFOND_TKD: float = 6.5
 const MIN_TKD: float = 4.0
+## Brin retour d'un TKD au-dessus de son sol : perche au repos (articulation et perche) et 0,3 m (3,6 m avant les
+## perches allongées du 01/12/2026).
+const GARDE_RETOUR_TKD: float = VehiculeRemontee.TKD_ATTACHE + VehiculeRemontee.TKD_REPOS + 0.3
 
 
 func _h_teleski() -> float:
@@ -1350,8 +1354,12 @@ func recul_perche(y_pince: float, y_sol: float) -> float:
 	if r_haut < RemonteesDomaine.RECUL_PERCHE:
 		return maxf(r_haut, 0.8)
 	# (câble bas : la perche ne rentre pas sous sa longueur au repos, le skieur est tiré plus en biais)
-	var l0: float = VehiculeRemontee.TKD_REPOS + 0.05
-	return clampf(sqrt(maxf(l0 * l0 - dy * dy, 0.0)), RemonteesDomaine.RECUL_PERCHE, 2.9)
+	# (perche au repos mesurée de son articulation, TKD_ATTACHE sous la pince ; jusqu'à 3,8 m : perches allongées de
+	# 0,63 m le 01/12/2026, l'assiette ne rejoignait plus les hanches sous un câble à 3,2 m — Combe Folle,
+	# bench_charge_remontees)
+	var l0: float = VehiculeRemontee.TKD_REPOS + 0.02
+	var dya: float = dy - VehiculeRemontee.TKD_ATTACHE
+	return clampf(sqrt(maxf(l0 * l0 - dya * dya, 0.0)), RemonteesDomaine.RECUL_PERCHE, 3.8)
 
 
 func _base_tete_tk(d: float) -> float:
@@ -1365,14 +1373,17 @@ var _sol_m_tk: Dictionary = {}
 func sol_montee_tkd(d: float) -> float:
 	var s: Variant = _sol_m_tk.get(d)
 	if s == null:
-		s = _sol_ligne(_x_brin(true) + decalage_axe(d), -d)
+		# (sous le brin lui-même : decalage_montee — avec decalage_axe, nul depuis le retour droit du 3000, la ligne
+		# mesurait le sol sur l'axe, 18 m à côté de la montée, et le câble passait à 0,5 m du sol : retour d'essai PWA
+		# du 01/12/2026, « le câble à la montée est trop bas et touche par terre »)
+		s = _sol_ligne(_x_brin(true) + decalage_montee(d), -d)
 		_sol_m_tk[d] = s
 	return float(s)
 
 
 ## TKD : sol sous le brin de retour.
 func _sol_retour_tkd(d: float) -> float:
-	return _sol_ligne(_x_brin(false) + decalage_axe(d), -d)
+	return _sol_ligne(_x_brin(false) + decalage_descente(d) + decalage_axe(d), -d)
 
 
 ## TKD : [dépassement maxi du câble chargé au-dessus de PLAFOND_TKD (+0,2 m) du sol sous le brin de montée, d où il a lieu] sur une portée.
@@ -1405,7 +1416,7 @@ func _pire_portee_teleski(a: Array, b: Array) -> Array:
 		var sol_g: float = _sol_teleski(d) + _garde_teleski()
 		if famille == "perche_debrayable":
 			# (montée au-dessus de son sol ; retour, DY_RETOUR_TKD plus haut, au-dessus du sien, perches repliées)
-			sol_g = maxf(sol_montee_tkd(d) + GARDE_TKD, _sol_retour_tkd(d) + 3.6 - DY_RETOUR_TKD)
+			sol_g = maxf(sol_montee_tkd(d) + GARDE_TKD, _sol_retour_tkd(d) + GARDE_RETOUR_TKD - DY_RETOUR_TKD)
 		var e: float = sol_g - chainette(d, a[0], a[1], b[0], b[1], _a_portee(a[0], a[1], b[0], b[1], true))
 		if e > pire:
 			pire = e
@@ -1932,8 +1943,12 @@ func _compressions_nez_tsf(L: float) -> void:
 ## altitude GPS à ±10 m) perchait P3 à 30 m en porteur. Profil en creux régulier (SageMath) : 5,7° de déviation au nez
 ## de gare puis à P1, P2, P3, tous trois en compression ; pentes 5,7° / 11,5° / 17,2° / 22,9° jusqu'à P4 (inchangé,
 ## porteur, −5,5°).
+## Vallon de l'Iseran (retours d'essai du 30/11 et du 01/12/2026 : cabines dans le sol entre P1 et P2 ; « les galets de
+## compression du pylône 1 sont quasi à plat comparés à ceux juste avant, qui font tout le travail, ça doit être mieux
+## réparti ») : P2 relevé (11,9 m, porteur) ; P1 à 6,4 m, la courbe de 24,4° partagée en deux (SageMath) : 12,2° à la
+## batterie du nez de gare, 12,2° à P1.
 const TETES_IMPOSEES: Dictionary = {"tcd10_daille": {0: 5.81, 1: 22.65, 2: 68.10},
-	"tcd10_vallon_iseran": {0: 7.0, 1: 34.0}}
+	"tcd10_vallon_iseran": {0: 6.4, 1: 34.0}}
 
 
 func _imposer_tetes() -> void:
@@ -2143,10 +2158,11 @@ const SABOT_TPH: float = 16.0   # sabot de pylône des va-et-vient (photo de pro
 
 func y_cable(d: float, montee: bool = true) -> float:
 	if not montee and famille == "perche_debrayable":
-		if not pylones.is_empty() and d < float(pylones[0]["d"]):
+		var i1: int = premier_retour()
+		if i1 >= 0 and d < float(pylones[i1]["d"]):
 			# (droit du premier pylône jusque sous la grande poulie de renvoi : le coude est sur la poulie, pas devant
 			# la gare — retour d'utilisateur du 18/11/2026)
-			var d1: float = float(pylones[0]["d"])
+			var d1: float = float(pylones[i1]["d"])
 			var rt: Vector2 = _retour_tkd()
 			return lerpf(rt.x, _y_cable_brut(d1, false) + surhausse_retour_tkd(d1), clampf(maxf(d, 0.0) / d1, 0.0, 1.0))
 		return _y_cable_brut(d, false) + surhausse_retour_tkd(d)
@@ -2209,12 +2225,14 @@ func _calculer_retour_libre() -> void:
 	_retour_libre = {}
 	if famille != "perche_debrayable" or _tetes.size() != pylones.size() or pylones.size() < 2:
 		return
-	var portants: Dictionary = {0: true}
+	var portants: Dictionary = {maxi(premier_retour(), 0): true}
 	for _it in range(pylones.size()):
 		_enveloppe_retour(portants)
 		var pire: int = -1
 		var g_min: float = GARDE_RETOUR_LIBRE
 		for i in _retour_libre:
+			if bool(pylones[i].get("sans_retour", false)):
+				continue
 			var g: float = _y_chainette(float(pylones[i]["d"]), false) - _tetes[i]
 			if g < g_min:
 				g_min = g
@@ -2229,6 +2247,9 @@ func _enveloppe_retour(portants: Dictionary) -> void:
 	var L: float = longueur_h()
 	var pts: Array = [[_h_nez[0], terrain(0.0) + H_CABLE_GARE, -1]]
 	for i in range(pylones.size()):
+		if bool(pylones[i].get("sans_retour", false)):
+			_retour_libre[i] = true          # (pas de pylône de retour : RemonteesDomaine.RETOUR_SANS)
+			continue
 		pts.append([float(pylones[i]["d"]), _tetes[i], i])
 	pts.append([L - _h_nez[1], terrain(L) + H_CABLE_GARE, -1])
 	var change: bool = true
@@ -2337,6 +2358,14 @@ func _y_chainette(d: float, montee: bool = true) -> float:
 
 func _x_brin(montee: bool) -> float:
 	return (1.0 if montee == sens_droite else -1.0) * voie * 0.5
+
+
+## TKD : premier pylône qui porte le brin retour (RemonteesDomaine.RETOUR_SANS : « sans_retour ») ; −1 si aucun.
+func premier_retour() -> int:
+	for i in range(pylones.size()):
+		if not bool((pylones[i] as Dictionary).get("sans_retour", false)):
+			return i
+	return -1
 
 
 # --- boucle des véhicules ----------------------------------------------------------
@@ -2778,20 +2807,24 @@ func _construire_boucle(pauses: bool = false) -> void:
 		var sm: float = signf(xm)
 		var th: float = atan(PENTE_TKD)
 		var yr: float = ya + dz_roue_tkd()
+		_tangence_c = []
 		var pc: Vector3 = poulie_retour_tkd()
-		var xr: float = pc.x
-		# brin retour : du nez (relevé : leve_retour_tkd) jusque sous la grande poulie de renvoi, 1 m avant la roue,
+		var tg: Array = _tangence_retour_tkd()
+		var w3: Vector3 = Vector3((tg[1] as Vector2).x, 0.0, (tg[1] as Vector2).y)
+		var a_t: float = float(tg[2])
+		# brin retour : du nez (relevé : leve_retour_tkd) jusque sous la grande poulie de renvoi, dans le plan du brin,
 		# qui le remet dans le plan incliné de la roue
 		_retour_tkd_c = Vector2(NAN, NAN)
 		var a_in: float = atan(_pente_retour_tkd())
-		_ajouter(Vector3(xr, y_cable(0.0, false), 0.0))
+		_ajouter(Vector3(_x_brin(false) + decalage_descente(0.0), y_cable(0.0, false), 0.0))
 		for k in range(0, 7):
 			var a1: float = lerpf(a_in, th, float(k) / 6.0)
-			_ajouter(vers_ligne_aval(Vector3(xr, pc.y - cos(a1) * Rp, pc.z + sin(a1) * Rp)))
-		# montée vers la roue, puis demi-tour dans le plan incliné (l'arrière plus haut)
-		_ajouter(vers_ligne_aval(Vector3(xr, yr, l_gare)))
+			_ajouter(vers_ligne_aval(Vector3(pc.x, pc.y - cos(a1) * Rp, pc.z) - w3 * (sin(a1) * Rp)))
+		# montée vers la roue (tangent au point a_t), puis demi-tour dans le plan incliné (l'arrière plus haut) :
+		# π − a_t d'enroulement
+		_ajouter(vers_ligne_aval(Vector3(cx - cos(a_t) * Rp * sm, yr + sin(a_t) * Rp * sin(th), l_gare + sin(a_t) * Rp * cos(th))))
 		for k in range(1, 24):
-			var a0: float = PI * float(k) / 24.0
+			var a0: float = lerpf(a_t, PI, float(k) / 24.0)
 			var r: float = sin(a0) * Rp
 			_ajouter(vers_ligne_aval(Vector3(cx - cos(a0) * Rp * sm, yr + r * sin(th), l_gare + r * cos(th))))
 		_ajouter(vers_ligne_aval(Vector3(xm, yr, l_gare)))
@@ -3031,15 +3064,51 @@ func dz_roue_tkd() -> float:
 	return PENTE_TKD * l_gare
 
 
-## Centre de la grande poulie de renvoi du brin retour, repère de la ligne : son bas touche le plan incliné de
-## la roue, sa jante est à JEU_RENVOI_TKD de celle de la roue.
+## Centre de la grande poulie de renvoi du brin retour, repère de la GARE aval : son bas touche le plan incliné de
+## la roue, sa jante est à JEU_RENVOI_TKD + ECART_RENVOI_TKD de celle de la roue, le long du brin.
+## Retour d'essai PWA du 01/12/2026 (TKD du 3000, gare tournée vers la montée) : « écarte et oriente la poulie verticale
+## retour de la gare du bas pour qu'elle soit alignée avec la descente et non la montée, et sur la poulie motrice le
+## câble fera moins de 180° » : la poulie est dans le plan vertical du brin qui file vers son premier pylône
+## (_tangence_retour_tkd), plus seulement dans l'axe de la gare ; le brin quitte la roue tangent, vers ce pylône.
 const JEU_RENVOI_TKD: float = 1.0
+const ECART_RENVOI_TKD: float = 1.0
 func poulie_retour_tkd() -> Vector3:
-	var xr: float = x_poulie(true) - signf(_x_brin(true)) * R_POULIE_TKD
+	var tg: Array = _tangence_retour_tkd()
+	var T: Vector2 = tg[0]
+	var w: Vector2 = tg[1]
+	var sp: float = 2.0 * R_POULIE_TKD + JEU_RENVOI_TKD + ECART_RENVOI_TKD
+	var c: Vector2 = T + w * sp
 	var th: float = atan(PENTE_TKD)
-	var z: float = l_gare - 2.0 * R_POULIE_TKD - JEU_RENVOI_TKD
+	var z: float = l_gare - sp
 	var zt: float = z + sin(th) * R_POULIE_TKD          # point de tangence côté roue, sur le plan de la roue
-	return Vector3(xr, terrain(0.0) + H_CABLE_GARE + PENTE_TKD * zt + cos(th) * R_POULIE_TKD, z)
+	return Vector3(c.x, terrain(0.0) + H_CABLE_GARE + PENTE_TKD * zt + cos(th) * R_POULIE_TKD, c.y)
+
+
+## Brin retour d'un TKD sur la roue motrice (repère de la gare aval, plan horizontal (x, z)) : [point de tangence,
+## direction du brin vers son premier pylône (unitaire), angle de la roue au point de tangence (0 : côté retour dans
+## l'axe de la gare, > 0 : en arrière — enroulement de π − a)]. Tangente à la roue menée du premier pylône qui porte
+## le retour (RemonteesDomaine.RETOUR_SANS).
+var _tangence_c: Array = []
+func _tangence_retour_tkd() -> Array:
+	_calculer_rot_aval()
+	var i1: int = premier_retour()
+	var d1: float = float(pylones[i1]["d"]) if i1 >= 0 else 100.0
+	if _tangence_c.size() == 4 and float(_tangence_c[3]) == d1 + rot_aval * 1000.0:
+		return _tangence_c
+	var sm: float = signf(_x_brin(true))
+	var R: float = R_POULIE_TKD
+	var C: Vector2 = Vector2(x_poulie(true), l_gare)
+	var q3: Vector3 = vers_gare_aval(Vector3(_x_brin(false), 0.0, -d1))
+	var q: Vector2 = Vector2(q3.x, q3.z) - C
+	var D: float = maxf(q.length(), R + 0.01)
+	var al: float = acos(clampf(R / D, -1.0, 1.0))
+	var n1: Vector2 = (q / D).rotated(al)
+	var n2: Vector2 = (q / D).rotated(-al)
+	var n: Vector2 = n1 if n1.x * -sm > n2.x * -sm else n2
+	var T: Vector2 = C + n * R
+	var w: Vector2 = (Vector2(q3.x, q3.z) - T).normalized()
+	_tangence_c = [T, w, atan2(n.y, -sm * n.x), d1 + rot_aval * 1000.0]
+	return _tangence_c
 
 
 ## Pente (vers l'arrière, dy/dz) du brin retour entre le nez et la grande poulie : celle du câble droit qui vient
@@ -3057,7 +3126,8 @@ var _retour_tkd_c: Vector2 = Vector2(NAN, NAN)
 func _retour_tkd() -> Vector2:
 	if not is_nan(_retour_tkd_c.x):
 		return _retour_tkd_c
-	var d1: float = float(pylones[0]["d"]) if not pylones.is_empty() else 0.0
+	var i1: int = premier_retour()
+	var d1: float = float(pylones[i1]["d"]) if i1 >= 0 else 0.0
 	var pc: Vector3 = poulie_retour_tkd()
 	if d1 <= 1.0:
 		_retour_tkd_c = Vector2(pc.y - R_POULIE_TKD, 0.0)
@@ -3065,7 +3135,8 @@ func _retour_tkd() -> Vector2:
 	var y1: float = _y_cable_brut(d1, false) + surhausse_retour_tkd(d1)
 	# repère (z vers la gare, y) : tête en (−d1, y1), centre de la poulie en (pc.z, pc.y) ; la tangente passe
 	# SOUS la poulie (le centre à gauche du sens de marche vers +z)
-	var v: Vector2 = Vector2(pc.z + d1, pc.y - y1)
+	var zl: float = vers_ligne_aval(Vector3(pc.x, 0.0, pc.z)).z
+	var v: Vector2 = Vector2(zl + d1, pc.y - y1)
 	var D: float = v.length()
 	var a: float = atan2(v.y, v.x) - asin(clampf(R_POULIE_TKD / maxf(D, 1e-3), -1.0, 1.0))
 	_retour_tkd_c = Vector2(y1 + tan(a) * d1, tan(a))
@@ -3096,7 +3167,8 @@ func surhausse_retour_tkd(d: float) -> float:
 
 ## Relevé du brin retour d'un TKD au-dessus de son tracé brut (bancs, diagnostics).
 func leve_retour_tkd(d: float) -> float:
-	if pylones.is_empty() or d >= float(pylones[0]["d"]):
+	var i1: int = premier_retour()
+	if i1 < 0 or d >= float(pylones[i1]["d"]):
 		return 0.0
 	return y_cable(d, false) - _y_cable_brut(d, false) - surhausse_retour_tkd(d)
 
@@ -3112,10 +3184,14 @@ func x_poulie(aval: bool) -> float:
 func decalage_descente(d: float) -> float:
 	if famille != "perche_debrayable":
 		return 0.0
-	var d1: float = float(pylones[0]["d"]) if pylones.size() > 0 else longueur_h()
+	var i1: int = premier_retour()
+	var d1: float = float(pylones[i1]["d"]) if i1 >= 0 else longueur_h()
 	if d >= d1:
 		return 0.0
-	return signf(_x_brin(true)) * 2.0 * (voie * 0.5 - R_POULIE_TKD) * (1.0 - d / maxf(d1, 0.01))
+	# (droit de la poulie de renvoi au premier pylône du retour, repère de la ligne : _tangence_retour_tkd)
+	var pc: Vector3 = vers_ligne_aval(poulie_retour_tkd())
+	var xd: float = _x_brin(false)
+	return (pc.x - xd) * (1.0 - (pc.z + maxf(d, 0.0)) / maxf(pc.z + d1, 0.01)) if pc.z > -d1 else 0.0
 
 
 ## Diamètres relevés [aval, amont] quand les deux poulies diffèrent (reportage de l'appareil).
@@ -5652,7 +5728,8 @@ func _poser_pylones_teleski() -> void:
 			postes.append([xm + dx, xd, 0])
 		else:
 			postes.append([xm + dx, 0.0, 1])
-			postes.append([0.0, xd, -1])
+			if not bool(p.get("sans_retour", false)):
+				postes.append([0.0, xd, -1])
 		for po in postes:
 			var cote: int = po[2]
 			var py: PyloneRemontee = PyloneRemontee.new()
@@ -5665,7 +5742,7 @@ func _poser_pylones_teleski() -> void:
 			py.en_t = not constructeur.to_lower().contains("poma") and not py.tkd
 			py.compo_montee = p.get("montee", [[4, "S"]])
 			py.compo_descente = p.get("descente", [[4, "S"]])
-			if i == 0 and famille == "perche_debrayable" and cote != 1:
+			if i == premier_retour() and famille == "perche_debrayable" and cote != 1:
 				# galet incliné : la résultante penche de la rentrée latérale vers la cassure verticale
 				var a_lat: float = absf(atan2(2.0 * (voie * 0.5 - R_POULIE_TKD), maxf(d, 1.0)))
 				var a_ver: float = absf((y_cable(d + 1.0, false) - y_cable(d, false)) - (y_cable(d, false) - y_cable(maxf(d - 1.0, 0.0), false)))

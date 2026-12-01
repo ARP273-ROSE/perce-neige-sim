@@ -224,7 +224,9 @@ func _portique_tkd(g: Node3D, zc: float) -> void:
 	RemonteeKit.barre(g, pb + Vector3(0, 0, 0), pf + Vector3(0, 0, -0.5), 0.03, m, 6)       # échelle d'accès (montant)
 	# --- grande poulie de renvoi du brin retour, sur le flanc de la passerelle : chape et jambe de force ---
 	var pc: Vector3 = lg.poulie_retour_tkd() - Vector3(0, g.position.y, 0)
-	_poulie_verticale(g, pc, Rp, -1.0)
+	# (dans le plan du brin retour qui file vers son premier pylône : LigneRemontee._tangence_retour_tkd)
+	var w_r: Vector2 = lg._tangence_retour_tkd()[1]
+	_poulie_verticale(g, pc, Rp, -1.0, atan2(-w_r.x, -w_r.y))
 	var xl: float = cx - sm * dl
 	RemonteeKit.poutre(g, Vector3(xl, pc.y, pc.z), Vector3(pc.x - sm * 0.20, pc.y, pc.z), 0.12, 0.12, m)
 	RemonteeKit.poutre(g, Vector3(xl, _y_passerelle(pc.z) - 0.08, pc.z), Vector3(xl, pc.y + 0.06, pc.z), 0.10, 0.10, m)
@@ -234,7 +236,8 @@ func _portique_tkd(g: Node3D, zc: float) -> void:
 	# verticale au départ du TKD, sinon l'angle du câble est fantôme ») : le brin descend de la roue le long du
 	# magasin (PENTE_TKD) puis remonte vers le premier pylône — le creux est tenu par-dessus. Potence au sol côté
 	# extérieur, axe en porte-à-faux : la pince passe côté intérieur.
-	var Rv: float = 0.30
+	# (Ø 1 m comme les poulies de pylône — retour d'essai PWA du 01/12/2026 : « elle doit être plus grosse »)
+	var Rv: float = PyloneRemontee.R_POULIE_PYL_TKD
 	var pv: Vector3 = Vector3(xm, lg.y_cable(0.0) - g.position.y + Rv + 0.02, 0.0)
 	_poulie_verticale(g, pv, Rv)
 	var xa: float = xm + sm * 0.55
@@ -251,31 +254,24 @@ func _portique_tkd(g: Node3D, zc: float) -> void:
 	lab.rotation = Vector3(0, PI, 0)
 
 
-## Grande poulie verticale (plan YZ), à voile plein (photos du Chardonnet) : jante, gorge garnie sous le câble, voile
-## percé, moyeu. Elle TOURNE (retour d'essai PC du 29/11/2026, « les poulies verticales en gare du bas ne tournent
-## pas ») : nœud à part, axe local Y couché sur X, entraîné par le câble qui passe dessous — `sens` +1 : le câble y
-## file vers −Z (brin montée), −1 vers +Z (brin retour) ; vitesse angulaire v / R (LigneRemontee._poulies_3s).
-func _poulie_verticale(g: Node3D, c: Vector3, R: float, sens: float = 1.0) -> void:
+## Poulie verticale de la gare de départ (plan vertical tourné de `lacet` autour de Y ; 0 : plan YZ). Dessin des
+## poulies de pylône (retour d'essai PWA du 01/12/2026 : « mets le design poulie pylône aux deux poulies verticales des
+## gares départs » — avant, voile plein à trous peints : PyloneRemontee.dessiner_roue_tkd). Elle TOURNE (retour d'essai
+## PC du 29/11/2026) : nœud à part, axe local Y couché sur l'axe de la roue, entraîné par le câble qui passe dessous —
+## `sens` +1 : le câble y file vers −Z (brin montée), −1 vers +Z (brin retour) ; vitesse angulaire v / R
+## (LigneRemontee._poulies_3s).
+func _poulie_verticale(g: Node3D, c: Vector3, R: float, sens: float = 1.0, lacet: float = 0.0) -> void:
+	var pivot: Node3D = Node3D.new()
+	pivot.name = "PoulieVerticale"
+	pivot.transform = Transform3D(Basis(Vector3.UP, lacet) * Basis(Vector3.BACK, -PI * 0.5), c)     # local Y → axe de la roue
+	g.add_child(pivot, true)
 	var roue: Node3D = Node3D.new()
-	roue.name = "PoulieVerticale"
-	roue.transform = Transform3D(Basis(Vector3.BACK, -PI * 0.5), c)     # local Y → monde +X
-	g.add_child(roue)
-	var o: Vector3 = Vector3.ZERO
-	var rc: float = lg.diametre_cable * 0.0005 if lg.diametre_cable < 30.0 else 0.008
-	RemonteeKit.tube(roue, RemonteeKit.arc(o, Vector3.RIGHT, Vector3.BACK, R - rc - 0.025, 0.0, TAU, 40), 0.025, "caoutchouc", 8)
-	for dy in [-1.0, 1.0]:
-		RemonteeKit.tube(roue, RemonteeKit.arc(o + Vector3(0, dy * (rc + 0.02), 0), Vector3.RIGHT, Vector3.BACK, R - 0.005, 0.0, TAU, 40),
-			0.016, "blanc_plaque", 6)
-	RemonteeKit.cylindre(roue, R - 0.05, R - 0.05, 0.03, Transform3D(Basis.IDENTITY, o), "blanc_plaque", 40)
-	# trous d'allègement et rayons peints : on voit la roue tourner
-	for k in range(5):
-		var a: float = TAU * k / 5.0
-		var q: Vector3 = Vector3(cos(a), 0, sin(a)) * R * 0.55
-		for dy2 in [-0.017, 0.017]:
-			RemonteeKit.cylindre(roue, R * 0.16, R * 0.16, 0.004, Transform3D(Basis.IDENTITY, q + Vector3(0, dy2, 0)), "noir_mat", 14)
-	RemonteeKit.cylindre(roue, 0.20 * minf(R / 0.8, 1.0), 0.20 * minf(R / 0.8, 1.0), 0.30, Transform3D(Basis.IDENTITY, o), "blanc_plaque", 16)
+	roue.name = "Roue"
+	roue.transform = Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3.ZERO)     # X de la roue → Y du pivot
+	pivot.add_child(roue)
+	PyloneRemontee.dessiner_roue_tkd(roue, R - 0.012)
 	MeshMerge.merge(roue, [], "Roue")
-	lg._poulies_3s.append([roue, sens * lg.vitesse / maxf(R, 0.05)])
+	lg._poulies_3s.append([pivot, sens * lg.vitesse / maxf(R, 0.05)])
 
 
 ## Escalier et passerelle de la gare de départ d'un TKD praticables à pied (retour d'essai PC du 29/11/2026 : « je
