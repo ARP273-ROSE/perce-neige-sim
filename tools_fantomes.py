@@ -44,7 +44,8 @@ def lire(chemin):
             continue
         s = datetime.fromisoformat(t.text.replace("Z", "+00:00")).timestamp()
         la, lo = float(tp.get("lat")), float(tp.get("lon"))
-        pts.append((s, (lo - LON_O) * M_LON, -(la - LAT_O) * M_LAT))
+        e = tp.find("g:ele", ns)
+        pts.append((s, (lo - LON_O) * M_LON, -(la - LAT_O) * M_LAT, float(e.text) if e is not None else 0.0))
     pts.sort()
     return pts
 
@@ -111,12 +112,78 @@ def lisser_et_echantillonner(seg):
     return out
 
 
+def moyenne(v, n):
+    o = []
+    for i in range(len(v)):
+        a, b = max(0, i - n), min(len(v), i + n + 1)
+        o.append(sum(v[a:b]) / (b - a))
+    return o
+
+
+def descentes_domaine(pts):
+    """Toutes les descentes de la journée, partout sur le domaine (retour d'utilisateur du 01/12/2026 : « t'as mis un
+    fantôme que sur la descente du funi Perce-Neige, avec mes traces GPS tu peux en mettre presque partout ») : entre
+    deux remontées (l'altitude, lissée sur une minute, monte de plus de 0,25 m/s), coupées aux arrêts de plus d'une
+    minute (pause, file d'attente) ; gardées si elles descendent d'au moins 60 m en une minute au moins. L'altitude
+    ne sert qu'au découpage : elle n'est pas écrite."""
+    if len(pts) < 120:
+        return []
+    # (rééchantillonné à la seconde)
+    r = []
+    j = 0
+    t = pts[0][0]
+    while t <= pts[-1][0] and j < len(pts) - 1:
+        while j < len(pts) - 2 and pts[j + 1][0] < t:
+            j += 1
+        a, b = pts[j], pts[j + 1]
+        u = min(max((t - a[0]) / max(b[0] - a[0], 1e-3), 0.0), 1.0)
+        r.append(tuple(a[k] + (b[k] - a[k]) * u for k in range(4)))
+        t += 1.0
+    z = moyenne([q[3] for q in r], 30)
+    vz = moyenne([0.0] + [z[i] - z[i - 1] for i in range(1, len(z))], 30)
+    v = moyenne([0.0] + [math.hypot(r[i][1] - r[i - 1][1], r[i][2] - r[i - 1][2]) for i in range(1, len(r))], 3)
+    out = []
+    morceau = []
+    arret = 0
+    for i, q in enumerate(r):
+        if vz[i] > 0.25:
+            arret = 999
+        elif v[i] < 1.5:
+            arret += 1
+        else:
+            arret = 0
+        if arret > 60 or vz[i] > 0.25:
+            if morceau:
+                out.append(morceau)
+            morceau = []
+            continue
+        morceau.append(q)
+    if morceau:
+        out.append(morceau)
+    garde = []
+    for m in out:
+        m = rogner(m)
+        if len(m) >= 60 and m[0][3] - m[-1][3] >= 60.0:
+            garde.append(m)
+    return garde
+
+
 tout = []
+autres = []
 for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.gpx"))):
-    for seg in descentes(lire(f)):
+    pts = lire(f)
+    pn = []
+    for seg in descentes(pts):
         seg = rogner(couper_glacier(seg))
         if len(seg) > 60:
             tout.append(lisser_et_echantillonner(seg))
+            pn.append((seg[0][0], seg[-1][0]))
+    for seg in descentes_domaine(pts):
+        # (déjà là : les descentes du glacier à Val Claret, dans le même ordre qu'avant — le pilote AUTO en vise une)
+        if any(seg[0][0] < b and seg[-1][0] > a for a, b in pn):
+            continue
+        autres.append(lisser_et_echantillonner(seg))
+tout += autres
 
 lignes = []
 for k, d in enumerate(tout):
@@ -126,8 +193,8 @@ for k, d in enumerate(tout):
 with open("godot_project/scripts/fantomes_donnees.gd", "w", encoding="utf-8") as f:
     f.write(f'''class_name FantomesDonnees
 extends RefCounted
-## GÉNÉRÉ par tools_fantomes.py — descentes réelles d'un utilisateur (GPS), de la
-## gare du glacier à Val Claret. Ne pas éditer à la main.
+## GÉNÉRÉ par tools_fantomes.py — descentes réelles d'un utilisateur (GPS) : d'abord celles de la
+## gare du glacier à Val Claret, puis toutes les autres du domaine. Ne pas éditer à la main.
 ##
 ## Positions lissées dans le repère du jeu (x vers l'est, z vers le sud),
 ## une par seconde depuis le départ ; rien d'autre de la trace d'origine.

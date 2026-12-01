@@ -43,6 +43,12 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
   horizontales reliées par le fond de la salle ; bleu à cinq rayons et garniture cuivre, réducteurs bleu marine,
   moteurs bleu clair, freins rouges, sol vert, murs blancs à soubassement rouge ; les poulies tournent avec le câble.
   Vue par une vitre au bout de la salle amont (trumeau du pignon ouvert sous le plancher). Remplace la roue unique.
+- **Fantômes partout** (« t'as mis un fantôme que sur la descente du funi Perce-Neige, avec mes traces GPS tu peux en
+  mettre presque partout ») : 96 descentes de plus, découpées dans les trois journées GPS entre deux remontées (l'altitude
+  ne sert qu'au découpage), coupées aux arrêts d'une minute ; 101 en tout. Le fantôme part quand on passe à son départ
+  dans le sens de sa trace, et l'arrivée est au bout de sa trace (Val Claret pour les cinq du glacier).
+- **TPH de la Grande Motte** (« le pylône est trop bas, la cabine rase le sol ») : câble à 29,4 m au pylône (19,6 m
+  avant) ; bas de cabine à 21 m au droit du pylône, plus de 23 m au-delà.
 - **PWA, arrivée du 3S** (plantage signalé) : banc du 3S en mode PWA jusqu'au bout sans erreur de script ; erreur répétée
   des phares du Funival hors de l'arbre corrigée (main.gd) ; mémoire +200 Mo à l'approche de l'arrivée, à suivre.
 

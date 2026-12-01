@@ -32,6 +32,10 @@ var n_panneaux: int = 0
 var _piquets: Dictionary = {}           # piste → [côté −, côté +] : [[pied, tangente de l'axe]…]
 const R_DEPART: float = 40.0
 const R_ARRIVEE: float = 200.0
+## Les N_DESCENTES_PN premières descentes vont de la gare du glacier à Val Claret (arrivée : la gare) ; les suivantes,
+## partout sur le domaine (traces GPS d'un utilisateur, 01/12/2026), arrivent au bout de leur trace.
+const N_DESCENTES_PN: int = 5
+const R_ARRIVEE_TRACE: float = 50.0
 
 var relief: ReliefBuilder = null
 var fantome: FantomeSki = null
@@ -1016,7 +1020,9 @@ func suivre(sk: SkieurJoueur, delta: float) -> void:
 	var q: Vector2 = Vector2(sk.global_position.x, sk.global_position.z)
 	if chrono >= 0.0:
 		chrono += delta
-		if q.length() < R_ARRIVEE:
+		# (les descentes du glacier à Val Claret : à la gare ; les autres du domaine : au bout de leur trace)
+		var fin: Vector2 = fantome.fin()
+		if (q.length() < R_ARRIVEE) if fantome.numero < N_DESCENTES_PN else (q.distance_to(fin) < R_ARRIVEE_TRACE):
 			var dt: float = chrono - fantome.duree
 			resultat = "Arrivée : %s — fantôme %s (%s)" % [_mmss(chrono), _mmss(fantome.duree),
 				("%+.0f s" % dt) if absf(dt) >= 1.0 else "à égalité"]
@@ -1026,9 +1032,15 @@ func suivre(sk: SkieurJoueur, delta: float) -> void:
 		return
 	if not sk.chausse or sk.vitesse_ski() < 0.8:
 		return
+	var vq: Vector2 = Vector2(sk.velocity.x, sk.velocity.z)
 	for k in range(FantomesDonnees.DESCENTES.size()):
 		var f: Array = FantomesDonnees.DESCENTES[k][1]
 		if Vector2(f[0], f[1]).distance_to(q) < R_DEPART:
+			# (dans le sens de la trace : on ne part pas avec le fantôme d'une descente qu'on ne fait que croiser)
+			var n2: int = mini(20, f.size() / 2 - 1) * 2
+			var dir0: Vector2 = Vector2(f[n2] - f[0], f[n2 + 1] - f[1])
+			if dir0.length() > 5.0 and vq.length() > 0.5 and vq.normalized().dot(dir0.normalized()) < 0.3:
+				continue
 			fantome.demarrer(k)
 			chrono = 0.0
 			resultat = ""

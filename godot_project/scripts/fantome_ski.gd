@@ -83,6 +83,11 @@ func demarrer(k: int) -> void:
 	_placer()
 
 
+## Dernier point de la trace (arrivée).
+func fin() -> Vector2:
+	return _pts[_pts.size() - 1] if not _pts.is_empty() else Vector2.ZERO
+
+
 func arreter() -> void:
 	actif = false
 	visible = false

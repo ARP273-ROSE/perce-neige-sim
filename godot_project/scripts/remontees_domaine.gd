@@ -400,6 +400,10 @@ const PYLONES_AJOUTES: Dictionary = {"tkd_3000": [{"f": 0.632, "retour": false},
 ## d'essai du 01/12/2026 : « le retour de tkd3000, enlève le pylône au milieu » — le retour va droit de la poulie de
 ## renvoi de la gare aval au pylône suivant).
 const RETOUR_SANS: Dictionary = {"tkd_3000": [0]}
+## Hauteur minimale du câble au-dessus du sol (m) à un pylône, sur retour d'essai : TPH de la Grande Motte, pylône
+## unique (« le pylône est trop bas, la cabine rase le sol », 01/12/2026) — câble à 19,6 m, bas de cabine à 11 m au
+## droit du pylône ; la fiche RM.net (« un seul pylône treillis ») ne donne pas sa hauteur : relevé à 30 m.
+const HAUTEURS_MIN: Dictionary = {"tph_grande_motte": {0: 30.0}}
 
 
 static func _deplacer_amont(D: Dictionary, ll: Vector2) -> Dictionary:
@@ -607,6 +611,8 @@ func _poser(D: Dictionary) -> void:
 		var ci: Dictionary = COMPOS_IMPOSEES.get(cle_l, {})
 		if kp in (RETOUR_SANS.get(cle_l, []) as Array):
 			q["sans_retour"] = true
+		if (HAUTEURS_MIN.get(cle_l, {}) as Dictionary).has(kp):
+			q["h_min"] = float(HAUTEURS_MIN[cle_l][kp])
 		if ci.has(kp):
 			# ([[n, type]] pour les deux brins, ou {"montee": …, "descente": …})
 			var cv: Variant = ci[kp]
