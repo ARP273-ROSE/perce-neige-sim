@@ -1163,7 +1163,13 @@ func _renvoi_tracteur(tra: PackedVector3Array, x0: float) -> PackedVector3Array:
 		for k in range(9):
 			var a: float = PI * 0.5 * (1.0 - float(k) / 8.0)
 			b.append(Vector3(x0, yc + r * sin(a), -(dc + sens * r * cos(a))))
-		b.append(Vector3(x0, y_st - 1.5, -(dc + sens * r)))
+		if not aval and String(name) == "tph_grande_motte":
+			# gare amont : descente presque d'aplomb jusqu'à la grande roue du bas, demi-tour en travers vers l'autre
+			# voie (TphGrandeMotte.renvoi_amont, photos de l'utilisateur du 01/12/2026)
+			var R: Dictionary = TphGrandeMotte.renvoi_amont(b[b.size() - 1], y_st - 0.2, -1.0)
+			b.append_array(R["pts"])
+		else:
+			b.append(Vector3(x0, y_st - 1.5, -(dc + sens * r)))
 		bouts.append(b)
 	var out: PackedVector3Array = PackedVector3Array()
 	var b0: PackedVector3Array = bouts[0]
@@ -1638,7 +1644,7 @@ func _gares_grande_motte(aval: bool) -> void:
 			g.add_child(mi)
 			# (escalier d'entrée : grand escalier central de la façade, posé avec le bâtiment par GareAmont)
 	else:
-		TphGrandeMotte.gare_amont(self, g, H_CABLE_GARE, sol)
+		TphGrandeMotte.gare_amont(self, g, H_CABLE_GARE, sol, Y_TRACTEUR_TPH, R_RENVOI_TPH, _lq_tph(false))
 	await _sabots_tph(g, aval, y_q, z_g, _lq_tph(aval), "galva_pylone", "galva_pylone", true)
 	# (en tranches : la gare d'un bloc, fusion comprise, faisait 13,5 ms sans fil, relevé du 10/11/2026)
 	await _pause("téléphérique : gare")

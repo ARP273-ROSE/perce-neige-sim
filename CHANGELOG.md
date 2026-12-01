@@ -7,6 +7,12 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
 ## Prochaine version
 
+- **TPH Grande Motte, gare amont** (photos de l'utilisateur : « à la fin du support, deux poulies pour descendre le
+  tracteur, pas complètement à la verticale, puis deux poulies en bas pour lui faire son demi-tour ; les porteurs
+  passent par-dessus et vont s'ancrer derrière ») : au bout de chaque support, une tour d'acier (échelle,
+  plate-forme, sabot cintré des porteurs) ; le tracteur quitte la poulie de tête, descend en reculant un peu jusqu'à
+  une grande roue à rayons à moitié dans la dalle et file en travers vers la roue de l'autre voie (demi-tour) ; les
+  porteurs passent sur le sabot et redescendent vers deux tambours d'ancrage couchés à plat sur un massif de béton.
 - **Vrais coureurs** (« les temps réels avec les coureurs réels qui s'élancent avec leur vrai dossard et une étiquette
   avec leur nom, avec les résultats FIS des dernières années ») : résultats FIS de 15 courses de Val d'Isère
   2021-2025 (géant et slalom messieurs, descente et super-G dames ; tools_courses_fis.py → courses_fis.gd). Les

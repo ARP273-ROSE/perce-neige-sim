@@ -259,60 +259,117 @@ static func escalier_salle(g: Node3D, porte: Vector3, dehors: Vector3, sol: Call
 
 # --- gare amont --------------------------------------------------------------------
 
-## Gare amont ouverte. z = 0 : nez, la gare s'étend vers −Z.
-static func gare_amont(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable) -> void:
+## Renvoi du tracteur en gare amont (photos de l'utilisateur, 01/12/2026 : « à la fin du support il y a deux poulies
+## pour descendre le tracteur, pas complètement à la verticale, puis deux poulies en bas pour lui faire son demi-tour ;
+## les câbles porteurs passent par-dessus et vont s'ancrer derrière ») : quittant la poulie de tête par l'arrière, le
+## tracteur descend en reculant un peu jusqu'à une grande roue à rayons, s'y enroule d'un quart de tour vers l'intérieur
+## et file en travers, sous le quai, jusqu'à l'axe (x = 0) où il rejoint celui de l'autre voie.
+## `p_haut` : point où il quitte la poulie de tête ; `y_roue` : hauteur du centre des roues ; `fond` : sens du fond de la
+## gare en z (−1 : vers −z). Repère quelconque (ligne ou gare), le même pour tout.
+const R_ROUE_RENVOI: float = 1.5
+const RECUL_DESCENTE: float = 0.6
+static func renvoi_amont(p_haut: Vector3, y_roue: float, fond: float) -> Dictionary:
+	var sg: float = signf(p_haut.x)
+	var h: float = p_haut.y - y_roue
+	var d: Vector3 = Vector3(0.0, -h, fond * RECUL_DESCENTE).normalized()
+	var t: Vector3 = p_haut + d * (h / -d.y)
+	var u: Vector3 = Vector3.RIGHT
+	var c: Vector3 = t - u * sg * R_ROUE_RENVOI
+	var pts: PackedVector3Array = PackedVector3Array([t])
+	for k in range(1, 13):
+		var an: float = -PI * 0.5 * float(k) / 12.0
+		pts.append(c + u * sg * R_ROUE_RENVOI * cos(an) - d * R_ROUE_RENVOI * sin(an))
+	var bas: Vector3 = pts[pts.size() - 1]
+	pts.append(Vector3(0.0, bas.y, bas.z))
+	return {"pts": pts, "centre": c, "axe": u.cross(-d).normalized(), "haut": -d}
+
+
+## Roue à rayons (renvoi du tracteur) : jante à gorge, 8 rayons, moyeu ; `axe` : axe de rotation.
+static func _roue(g: Node3D, c: Vector3, axe: Vector3, r: float) -> void:
+	var b1: Vector3 = axe.cross(Vector3.UP if absf(axe.y) < 0.9 else Vector3.RIGHT).normalized()
+	var b2: Vector3 = axe.cross(b1).normalized()
+	var n: int = 28
+	for k in range(n):
+		var a0: float = TAU * k / n
+		var a1: float = TAU * (k + 1) / n
+		RemonteeKit.poutre(g, c + (b1 * cos(a0) + b2 * sin(a0)) * r, c + (b1 * cos(a1) + b2 * sin(a1)) * r, 0.16, 0.16, "peinture_anthracite")
+	for k2 in range(8):
+		var a2: float = TAU * k2 / 8.0
+		RemonteeKit.poutre(g, c, c + (b1 * cos(a2) + b2 * sin(a2)) * (r - 0.08), 0.07, 0.12, "peinture_anthracite")
+	var bm: Basis = Basis(b1, axe, b2)
+	RemonteeKit.cylindre(g, 0.22, 0.22, 0.35, Transform3D(bm, c), "acier", 12)
+
+
+## Gare amont ouverte (photos de l'utilisateur, 01/12/2026). z = 0 : nez, la gare s'étend vers −Z. Au bout du support
+## de chaque voie, une tour d'acier : poulie de tête du tracteur, sabot cintré où les porteurs passent par-dessus ;
+## en bas, les deux grandes roues du demi-tour du tracteur, à moitié sous la dalle ; derrière, sur un massif de béton,
+## les deux tambours d'ancrage couchés à plat, le porteur enroulé de plusieurs spires.
+## `y_tracteur` : tracteur sous le porteur ; `r_renvoi` : rayon de la poulie de tête ; `lq` : du nez au bout du support.
+static func gare_amont(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable, y_tracteur: float = 0.32,
+		r_renvoi: float = 0.30, lq: float = L_BAIE + 1.0) -> void:
 	var xv: float = lg.voie * 0.5
-	var zf: float = -L_BAIE - 1.0         # fond des baies
-	# (pas de massif d'un bloc : sur la pente du sommet il sortait de la neige ;
-	# poteaux, chevalets et rampant ont chacun leur semelle)
+	var zf: float = -lq                   # bout des supports (fond des baies)
 	var y_sol: float = float(sol.call(0.0, -10.0))
 	var P: Dictionary = plan_quai(false, [-xv, xv], -Telepherique.D_QUAI)
 	_quai_dessin(g, P, sol)
 	# porteurs en gare : rails-sabots posés par la ligne (Telepherique._sabots_tph)
-	# portique de retour du tracteur : deux tours en A (pieds écartés dans
-	# l'axe), poutre de tête, une grande poulie verticale par voie en tête
-	var zp: float = zf - 1.2
-	var yp: float = hc + 6.5
+	var e2: float = VehiculeRemontee.E_PORTEURS_TPH * 0.5
+	var zs: float = zf - r_renvoi - 2.8           # tours, derrière la poulie de tête et la roue du bas
+	var y_selle: float = hc + 0.9                 # sabot cintré des porteurs, en tête de tour
+	var zt: float = zf - 16.0                     # tambours d'ancrage
+	var y_massif: float = minf(float(sol.call(-xv, zt)), float(sol.call(xv, zt))) + 0.4
+	var r_t: float = 2.6
 	for s4 in [-1.0, 1.0]:
-		var xt: float = s4 * (xv + 2.4)
-		for dz in [-2.4, 2.4]:
-			RemonteeKit.poutre(g, Vector3(xt, y_sol, zp + dz), Vector3(xt, yp, zp), 0.40, 0.40, M)
-		for k in range(1, 5):
-			var y: float = y_sol + (yp - y_sol) * k / 5.0
-			var e: float = 2.4 * (1.0 - float(k) / 5.0)
-			RemonteeKit.poutre(g, Vector3(xt, y, zp - e), Vector3(xt, y, zp + e), 0.12, 0.12, M)
-		# échelle
-		RemonteeKit.barre(g, Vector3(xt + s4 * 0.4, y_sol, zp), Vector3(xt + s4 * 0.4, yp, zp), 0.03, "galva", 6)
-	_treillis(g, Vector3(-xv - 2.6, yp, zp), Vector3(xv + 2.6, yp, zp), 1.4)
-	for s5 in [-1.0, 1.0]:
-		var c: Vector3 = Vector3(s5 * xv, yp + 0.7, zp)
-		RemonteeKit.cylindre(g, 1.5, 1.5, 0.20, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), c), "peinture_anthracite", 32)
-		RemonteeKit.cylindre(g, 0.25, 0.25, 0.5, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), c), "acier", 12)
+		var x0: float = s4 * xv
+		# tour : quatre montants, croix, échelle, plate-forme sous le sabot
+		var yb: float = minf(float(sol.call(x0, zs)), 0.0) - 0.3
+		for dx in [-1.0, 1.0]:
+			for dz in [-1.0, 1.0]:
+				RemonteeKit.poutre(g, Vector3(x0 + dx * 1.1, yb, zs + dz * 1.2), Vector3(x0 + dx * 0.7, y_selle - 0.3, zs + dz * 0.8), 0.26, 0.26, M)
+		for k in range(1, 4):
+			var y: float = lerpf(yb, y_selle - 0.3, float(k) / 4.0)
+			RemonteeKit.boite_en(g, Vector3(2.0, 0.14, 0.14), Vector3(x0, y, zs - 1.0), M)
+			RemonteeKit.boite_en(g, Vector3(2.0, 0.14, 0.14), Vector3(x0, y, zs + 1.0), M)
+		RemonteeKit.barre(g, Vector3(x0 + s4 * 1.3, yb, zs), Vector3(x0 + s4 * 1.3, y_selle, zs), 0.03, "galva", 6)
+		RemonteeKit.boite_en(g, Vector3(2.8, 0.12, 3.0), Vector3(x0, y_selle - 0.35, zs), "caillebotis")
+		# sabot cintré : les porteurs y montent depuis le bout du support et en redescendent vers l'arrière
 		for k2 in range(6):
-			var a: float = TAU * k2 / 6.0
-			RemonteeKit.poutre(g, c, c + Vector3(0, sin(a), cos(a)) * 1.4, 0.06, 0.12, "peinture_anthracite")
-		# le tracteur monte de la gare à la poulie et en redescend
-		RemonteeKit.barre(g, Vector3(s5 * xv, hc - 0.45, 0.6), c + Vector3(0, 1.5, 0), 0.02, "cable", 6)
-		RemonteeKit.barre(g, Vector3(s5 * xv, hc - 0.45, zf), c + Vector3(0, -1.5, 0), 0.02, "cable", 6)
-	# tambours d'ancrage des porteurs : côte à côte, inclinés à 35° sur un
-	# rampant de béton, le porteur enroulé de plusieurs tours
-	var zt: float = zf - 9.0
-	var yt: float = minf(float(sol.call(-xv, zt)), float(sol.call(xv, zt))) + 2.6
-	var b_r: Basis = Basis(Vector3.RIGHT, 0.61)
-	RemonteeKit.boite(g, Vector3(2.0 * xv + 7.0, 3.0, 9.0), Transform3D(b_r, Vector3(0, yt, zt) - b_r.y * 2.7), "beton")
-	for s6 in [-1.0, 1.0]:
-		var c2: Vector3 = Vector3(s6 * xv, yt, zt)
-		var b: Basis = Basis(Vector3.RIGHT, 0.61)
-		RemonteeKit.cylindre(g, 3.0, 3.0, 0.9, Transform3D(b, c2), "peinture_anthracite", 40)
-		for k3 in range(5):
-			RemonteeKit.cylindre(g, 3.05 - 0.0, 3.05, 0.08, Transform3D(b, c2 + b.y * (-0.3 + 0.15 * k3)), "cable", 40)
-		RemonteeKit.cylindre(g, 0.5, 0.5, 1.1, Transform3D(b, c2), "acier", 16)
-		# le porteur quitte le sabot, file au-dessus du quai et s'enroule
-		for sp in [-0.5, 0.5]:
-			var xe: float = sp * VehiculeRemontee.E_PORTEURS_TPH
-			RemonteeKit.barre(g, Vector3(s6 * xv + xe, hc, zf), c2 + b * Vector3(xe, 0.4, 3.0), 0.03, "cable", 6)
-	# poste de vigie sous les tambours
-	var pv: Vector3 = Vector3(0, float(sol.call(0.0, zt + 3.5)), zt + 3.5)
+			var a0: float = PI * 0.15 + PI * 0.7 * k2 / 6.0
+			var a1: float = PI * 0.15 + PI * 0.7 * (k2 + 1) / 6.0
+			var rs: float = 1.6
+			var cs: Vector3 = Vector3(x0, y_selle - rs, zs)
+			RemonteeKit.poutre(g, cs + Vector3(0, sin(a0), cos(a0)) * rs, cs + Vector3(0, sin(a1), cos(a1)) * rs, 2.0 * e2 + 0.4, 0.35, "galva_pylone")
+		# porteurs : du bout du support au sommet du sabot, puis vers le tambour couché derrière
+		for sp in [-1.0, 1.0]:
+			var xe: float = x0 + sp * e2
+			var p_selle: Vector3 = Vector3(xe, y_selle + 0.05, zs)
+			RemonteeKit.barre(g, Vector3(xe, hc, zf + 1.0), p_selle, 0.025, "cable", 6)
+			var p_t: Vector3 = Vector3(x0 + sp * (r_t - 0.3) * 0.5, y_massif + 0.75 + 0.15 * sp, zt + r_t * 0.85)
+			RemonteeKit.barre(g, p_selle, p_t, 0.025, "cable", 6)
+		# poulie de tête du tracteur : posée par la ligne au bout du support (Telepherique._sabots_tph) ; roue du bas
+		var c_haut: Vector3 = Vector3(x0, hc - y_tracteur - 0.02 - r_renvoi, zf - r_renvoi)
+		var R: Dictionary = renvoi_amont(c_haut + Vector3(0, 0, -(r_renvoi + 0.02)), -0.2, -1.0)
+		_roue(g, R["centre"], R["axe"], R_ROUE_RENVOI)
+		# palier de la roue : deux flasques jusqu'à la semelle
+		var cr: Vector3 = R["centre"]
+		# (palier sur deux jambes jusqu'au sol : le quai est sur pilotis, 6 à 8 m au-dessus de la pente)
+		var y_pied: float = float(sol.call(cr.x, cr.z)) - 0.3
+		for sa in [-1.0, 1.0]:
+			var pa: Vector3 = cr + (R["axe"] as Vector3) * sa * 0.35
+			RemonteeKit.poutre(g, pa, Vector3(pa.x, y_pied, pa.z), 0.25, 0.4, M)
+			RemonteeKit.boite_en(g, Vector3(0.9, 0.4, 0.9), Vector3(pa.x, y_pied, pa.z), "beton")
+		# tambour couché à plat sur le massif, câble enroulé
+		var ct: Vector3 = Vector3(x0, y_massif + 0.5, zt)
+		RemonteeKit.cylindre(g, r_t, r_t, 0.9, Transform3D(Basis(), ct), "peinture_anthracite", 40)
+		for k3 in range(6):
+			RemonteeKit.cylindre(g, r_t + 0.05, r_t + 0.05, 0.07, Transform3D(Basis(), ct + Vector3(0, -0.35 + 0.14 * k3, 0)), "cable", 40)
+		for k4 in range(6):
+			var a4: float = TAU * k4 / 6.0
+			RemonteeKit.poutre(g, ct + Vector3(0, 0.5, 0), ct + Vector3(cos(a4), 0, sin(a4)) * r_t + Vector3(0, 0.5, 0), 0.12, 0.12, "acier_noir")
+	# massif des tambours
+	RemonteeKit.boite_en(g, Vector3(2.0 * xv + 8.0, maxf(y_massif - y_sol + 1.0, 1.0), 9.0), Vector3(0, (y_massif + y_sol - 1.0) * 0.5, zt), "beton")
+	# poste de vigie à côté du massif
+	var pv: Vector3 = Vector3(xv + 5.5, float(sol.call(xv + 5.5, zt + 3.5)), zt + 3.5)
 	RemonteeKit.boite_en(g, Vector3(3.2, 2.6, 2.8), pv + Vector3(0, 1.3, 0), "blanc_plaque")
 	RemonteeKit.boite_en(g, Vector3(3.25, 1.0, 2.85), pv + Vector3(0, 1.7, 0), "vitrage_sombre")
 	RemonteeKit.boite_en(g, Vector3(3.5, 0.15, 3.1), pv + Vector3(0, 2.68, 0), "peinture_anthracite")
