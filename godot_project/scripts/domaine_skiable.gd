@@ -43,6 +43,8 @@ var fantome: FantomeSki = null
 signal skieur_croise(type: String)
 var skieurs: SkieursPistes = null
 var courses: TracesCourse = null
+## Faune autour de la caméra (marmottes, chamois, chocards, vautour barbu, dahu) ; ses piques passent par skieur_croise.
+var faune: Faune = null
 ## Manche du joueur sur un tracé de course : annonces [fr, en] ; position du joueur fournie par main.
 signal course_annonce(fr: String, en: String)
 var position_joueur: Callable = Callable()
@@ -236,6 +238,12 @@ func construire(r: ReliefBuilder) -> void:
 	courses.position_joueur = position_joueur
 	courses.annonce.connect(func(f: String, e: String) -> void: course_annonce.emit(f, e))
 	courses.preparer(relief, skieurs)
+	faune = Faune.new()
+	faune.name = "Faune"
+	faune.hors_piste = hors_piste
+	faune.preparer(relief)
+	add_child(faune)
+	faune.croise.connect(func(t: String) -> void: skieur_croise.emit(t))
 	print("[Domaine] %d jalons, %d panneaux, %d fantômes" % [n, n_panneaux, FantomesDonnees.DESCENTES.size()])
 	pret = true
 	# (graphe des itinéraires de la BOUCLE, en fond : il coûtait 80 ms d'un bloc au départ de la descente)

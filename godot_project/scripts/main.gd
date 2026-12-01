@@ -254,6 +254,9 @@ func _ready() -> void:
 		physics.trip_started = true
 		physics.doors_open = false
 		_build_state_receiver()
+		# météo et bandeau heure / météo aussi sur le PC (la 3D y est en mode client, sans HUD : en plein écran, ni
+		# heure réelle ni heure de jeu ni conditions — retour d'essai PC du 01/12/2026)
+		_build_meteo()
 		# PAS de TrainAudio en mode client : le sim Python joue déjà les
 		# versions réelles de TOUT (boucles d'ambiance crossfadées,
 		# croisement, buzzers, portes, annonces) — les deux ensemble
@@ -3735,6 +3738,18 @@ func _maj_nuit(delta: float, dehors: bool) -> void:
 		villages.regler(ecl, HeureJeu.heure())
 	if domaine != null and domaine.skieurs != null:
 		domaine.skieurs.nuit = ecl
+	if domaine != null and domaine.faune != null:
+		domaine.faune.nuit = ecl
+		if not domaine.faune.gares.is_valid() and remontees != null:
+			# (chocards : autour des gares des remontées, bouts aval et amont de chaque ligne)
+			domaine.faune.gares = func() -> Array:
+				var l: Array = []
+				for e in remontees.lignes:
+					var lg: LigneRemontee = e[0]
+					if is_instance_valid(lg) and lg.is_inside_tree():
+						l.append(lg.global_transform * Vector3(0, lg.terrain(0.0), 0))
+						l.append(lg.global_transform * Vector3(0, lg.terrain(lg.longueur_h()), -lg.longueur_h()))
+				return l
 	# frontale du joueur : la nuit, à l'air libre
 	if skieur != null:
 		var on: bool = ecl > 0.35 and skieur.actif and dehors and cabine_du_skieur() == null

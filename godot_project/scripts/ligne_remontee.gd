@@ -3268,11 +3268,18 @@ func _point_brin(d: float, montee: bool) -> Vector3:
 ## celle de montée ») : DY_RETOUR_TKD du départ au dernier pylône, puis raccord droit jusqu'à la poulie de retour
 ## de la gare amont, horizontale, où les deux brins se rejoignent.
 const DY_RETOUR_TKD: float = 1.5
+const RACCORD_RETOUR_MIN: float = 30.0
 func surhausse_retour_tkd(d: float) -> float:
 	if famille != "perche_debrayable" or pylones.is_empty():
 		return 0.0
 	var L: float = longueur_h()
-	var dn: float = float(pylones[pylones.size() - 1]["d"])
+	# (raccord depuis le dernier pylône à RACCORD_RETOUR_MIN au moins de la gare amont : au Col du Palet, le P14 à
+	# 11 m de l'arrivée faisait perdre au retour 1,5 m sur 11 m, poulie retour bien plus haute que celle de montée —
+	# point 7, « le bazar »)
+	var k: int = pylones.size() - 1
+	while k > 0 and L - float(pylones[k]["d"]) < RACCORD_RETOUR_MIN:
+		k -= 1
+	var dn: float = float(pylones[k]["d"])
 	if d <= dn:
 		return DY_RETOUR_TKD
 	return DY_RETOUR_TKD * clampf((L - d) / maxf(L - dn, 1.0), 0.0, 1.0)

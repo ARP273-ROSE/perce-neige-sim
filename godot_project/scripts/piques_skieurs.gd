@@ -131,6 +131,49 @@ const PIQUES: Dictionary = {
 		["Un bâton planté, un gant dans la neige, un skieur sur le dos : la nature morte des pistes.",
 		 "One pole stuck in the snow, one glove lying around, one skier on his back: a still life of the slopes."],
 	],
+	# faune (Faune.croise, point 47)
+	"marmotte": [
+		["Un sifflement strident : la marmotte de garde vous a repéré. Toute la colonie plonge au terrier. Vous êtes la menace de la journée.",
+		 "A shrill whistle: the lookout marmot has spotted you. The whole colony dives underground. You're today's threat."],
+		["Une marmotte dressée sur ses pattes vous fixe. Elle juge votre style. Elle n'est pas impressionnée.",
+		 "A marmot standing on its hind legs stares at you. It's judging your technique. It's not impressed."],
+		["Les marmottes dorment six mois par an. Vu votre forme ce matin, vous les comprenez.",
+		 "Marmots sleep six months a year. Judging by your shape this morning, you get it."],
+		["Ne nourrissez pas les marmottes. Elles mangent mieux que vous, de toute façon : de l'herbe bio d'altitude.",
+		 "Don't feed the marmots. They eat better than you anyway: organic high-altitude grass."],
+	],
+	"chamois": [
+		["Une harde de chamois sur une pente à 45°. Ils y tiennent sans carres, sans fixations, sans forfait.",
+		 "A herd of chamois on a 45° slope. They manage without edges, bindings or a lift pass."],
+		["Les chamois vous ont vu. Ils montent la pente plus vite que vous ne la descendez.",
+		 "The chamois have seen you. They're going up the slope faster than you're coming down it."],
+		["Un chamois vous regarde depuis la barre rocheuse. Il se demande pourquoi vous avez besoin de planches.",
+		 "A chamois watches you from the cliff band. It wonders why you need planks."],
+	],
+	"chocard": [
+		["Une bande de chocards tourne autour de la gare. Ils attendent les miettes de votre sandwich. Ils les auront.",
+		 "A flock of choughs circling the lift station. They're waiting for your sandwich crumbs. They'll get them."],
+		["Bec jaune, pattes rouges, plumage noir : le chocard, le vrai patron des terrasses d'altitude.",
+		 "Yellow beak, red legs, black plumage: the alpine chough, true boss of the mountain terraces."],
+		["Les chocards volent en se laissant porter par le vent. Vous, le vent vous fait reculer sur le plat.",
+		 "The choughs ride the wind. On the flat, the wind pushes you backwards."],
+	],
+	"vautour": [
+		["Là-haut, au-dessus de la crête : un vautour barbu. 2,80 m d'envergure. Il vous a déjà classé dans « pas comestible ».",
+		 "Up there above the ridge: a bearded vulture. 2.8 m wingspan. It has already filed you under 'not edible'."],
+		["Un vautour barbu plane sans un battement d'aile. Il mange des os. Ne tombez pas.",
+		 "A bearded vulture glides without a single wingbeat. It eats bones. Don't fall."],
+		["Le vautour barbu, réintroduit dans les Alpes, revenu de loin. Comme vous après la dernière bosse.",
+		 "The bearded vulture, reintroduced to the Alps, back from the brink. Like you after that last mogul."],
+	],
+	"dahu": [
+		["UN DAHU ! Pattes gauches plus courtes, à flanc, toujours dans le même sens. Personne ne vous croira. Faites une capture.",
+		 "A DAHU! Left legs shorter, traversing, always in the same direction. Nobody will believe you. Take a screenshot."],
+		["Le dahu tourne autour de la montagne dans le sens des aiguilles d'une montre. S'il se retourne, il tombe. Il ne se retourne jamais.",
+		 "The dahu circles the mountain clockwise. If it turned round it would fall. It never turns round."],
+		["Vous avez vu le dahu. Les anciens de Tignes en parlent encore. Les moniteurs ESF, eux, l'emmènent chasser la nuit avec un sac.",
+		 "You've seen the dahu. The old-timers of Tignes still talk about it. The ski instructors hunt it at night with a sack."],
+	],
 }
 
 static var _derniers: Dictionary = {}
