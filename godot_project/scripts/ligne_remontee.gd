@@ -7708,6 +7708,11 @@ func _etape_gdscript(delta: float) -> void:
 ## pour la flèche locale sous chaque véhicule (retour d'utilisateur, 23/10/2026 :
 ## « tenir compte du poids ponctuel et local de chaque siège et cabine »).
 ## Va-et-vient à pylônes (Grande Motte, Fornet) : la flèche des porteurs s'appuie aux bouts des sabots.
+## Longueur du sabot de nez au-delà du nez de gare (porteurs posés dessus) ; 0 sans sabot cintré.
+func bout_sabot_nez(_aval: bool) -> float:
+	return 0.0
+
+
 func sabots_tph() -> bool:
 	return vaetvient() and not (self is Funival) and not pylones.is_empty()
 
@@ -7728,14 +7733,17 @@ func _preparer_charges() -> void:
 		# (3S : aux nez aussi, le porteur repose sur le sabot de nez jusqu'à son bout, NEZ_3S + 1 m — appuyée au nez,
 		# la flèche de la première portée le creusait dans le sabot : « le câble du 3S a tendance à rentrer à
 		# l'intérieur des supports qui sont en sortie des gares », retour d'utilisateur du 28/11/2026)
-		_appuis = PackedFloat32Array([NEZ_3S + 1.0 if tricable() else 0.0])
+		# (téléphériques : du bout du sabot cintré de nez, bout_sabot_nez — appuyée au nez, la flèche de la première
+		# portée sous la cabine creusait les porteurs dans le sabot, dans les quatre gares : « au TPH Grande Motte et
+		# Fornet, haut et bas, les câbles rentrent dans les supports, comme au 3S », retour d'utilisateur du 01/12/2026)
+		_appuis = PackedFloat32Array([NEZ_3S + 1.0 if tricable() else bout_sabot_nez(true)])
 		for p2 in pylones:
 			# (3S : les bouts réels de la poutre, décentrée sur l'ouvrage — l_aval / l_amont ; centrés, les appuis
 			# laissaient un bout du sabot dans la portée, porteurs et tracteur creusés jusqu'à 0,48 m sous lui)
 			var bs2: Vector2 = bouts_sabot_3s(p2) if tricable() else Vector2(float(p2["d"]) - SABOT_TPH * 0.5, float(p2["d"]) + SABOT_TPH * 0.5)
 			_appuis.append(bs2.x)
 			_appuis.append(bs2.y)
-		_appuis.append(longueur_h() - (NEZ_3S + 1.0 if tricable() else 0.0))
+		_appuis.append(longueur_h() - (NEZ_3S + 1.0 if tricable() else bout_sabot_nez(false)))
 	_n_appuis = mini(_appuis.size(), 48)
 	_tension = tension_h()
 	var e: float = maxf(espacement, 8.0)

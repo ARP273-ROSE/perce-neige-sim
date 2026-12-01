@@ -7,6 +7,10 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
 ## Prochaine version
 
+- **TPH, câbles dans les sabots de nez** (« Grande Motte et Fornet, haut et bas, même problème qu'au 3S ») : même
+  cause qu'au 3S. La première portée partait du nez de la gare, alors que le sabot cintré s'avance de plusieurs mètres
+  au-delà. Sous la cabine, la flèche commençait donc au nez et creusait porteurs et tracteur dans le sabot. Les appuis
+  partent maintenant du bout du sabot, aux quatre gares.
 - **TPH Grande Motte, gare amont** (photos de l'utilisateur : « à la fin du support, deux poulies pour descendre le
   tracteur, pas complètement à la verticale, puis deux poulies en bas pour lui faire son demi-tour ; les porteurs
   passent par-dessus et vont s'ancrer derrière ») : au bout de chaque support, une tour d'acier (échelle,

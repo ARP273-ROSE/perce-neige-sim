@@ -127,6 +127,11 @@ func _parametres_chainette() -> void:
 const R_SABOT_GARE: float = 24.0
 
 
+## Bout du sabot cintré de nez, depuis le nez (_sabots_tph : t_bout) : appui des porteurs en ligne.
+func bout_sabot_nez(aval: bool) -> float:
+	return 2.0 * float(_h_nez[0 if aval else 1]) + 0.3
+
+
 func _preparer_nez() -> void:
 	_h_nez = [0.0, 0.0]
 	var L: float = longueur_h()
