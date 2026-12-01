@@ -33,6 +33,15 @@ var parcours: Array = []
 ## Pistes de course fermées au public (indices de PistesDonnees, posés par TracesCourse) : la foule n'y va pas
 ## (retour d'essai PC/PWA du 01/12/2026 : « il y a plein de bédouins sur la piste de compét »).
 var pistes_fermees: Dictionary = {}
+## Flux réel (point 40, retour d'essai PC/PWA : « on les voit marcher / skier vers la remontée et en repartir, plus de
+## vidage / remplissage par enchantement ; remontée arrêtée → moins de skieurs sur la piste ; nombre sur piste
+## fonction du débit réel des remontées ») : lignes du domaine (posé par main) ; autour de la caméra, gares
+## {aval, amont (Vector3), debit (pers./h nominal), eff (débit × régime)}, relevées toutes les 2 s.
+var lignes: Callable = Callable()
+var _stations: Array = []
+const R_GARE_FIN: float = 70.0            # fin de piste à moins de R_GARE_FIN d'une gare aval : on y va
+const V_PATIN: float = 2.6                # m/s, en patinant vers la remontée
+const ATTENTE_MAX_QUEUE: float = 90.0     # s à attendre une remontée arrêtée, puis on s'en va
 var _coureurs: Array = []                 # {parc, s, v, fille, dossard, attente}
 var _dossards: Array = []                 # Node3D par coureur dessiné : plastron blanc et numéro, devant et dans le dos
 ## (retour d'essai PC/PWA du 01/12/2026 : « je ne vois pas les vrais compétiteurs passer dans le tracé » — à 2 par
@@ -210,6 +219,20 @@ func _echantillons(c: Vector2, r0: float, r1: float) -> Array:
 
 func _nouvel_agent(c: Vector2, r0: float) -> Dictionary:
 	var ech: Array = _echantillons(c, r0, PORTEE)
+	# (la moitié des nouveaux sortent de l'arrivée d'une remontée qui tourne, au prorata de son débit effectif)
+	var tot: float = 0.0
+	for st0 in _stations:
+		tot += float(st0["eff"])
+	if tot > 1.0 and _rng.randf() < 0.5:
+		var r: float = _rng.randf() * tot
+		for st1 in _stations:
+			r -= float(st1["eff"])
+			if r <= 0.0:
+				var a: Vector3 = st1["amont"]
+				var e2: Array = _echantillons(Vector2(a.x, a.z), 0.0, 45.0)
+				if not e2.is_empty() and Vector2(a.x, a.z).distance_to(c) < PORTEE:
+					ech = e2
+				break
 	if ech.is_empty():
 		return {}
 	var e: Array = ech[_rng.randi_range(0, ech.size() - 1)]
@@ -272,6 +295,81 @@ func _eleves(chef: Dictionary) -> Array:
 	return out
 
 
+## Gares des remontées construites autour de la caméra : débit nominal (places × vitesse / espacement) et effectif
+## (× régime : 0 à l'arrêt).
+func _relever_stations(c: Vector2) -> void:
+	_stations.clear()
+	if not lignes.is_valid():
+		return
+	for lg in lignes.call():
+		if not is_instance_valid(lg) or not (lg as Node).is_inside_tree():
+			continue
+		var L: float = lg.longueur_h()
+		var av: Vector3 = lg.global_transform * Vector3(0, lg.terrain(0.0), 0)
+		var am: Vector3 = lg.global_transform * Vector3(0, lg.terrain(L), -L)
+		if Vector2(av.x, av.z).distance_to(c) > PORTEE * 2.0 and Vector2(am.x, am.z).distance_to(c) > PORTEE * 2.0:
+			continue
+		var deb: float = float(lg.places_vehicule()) * float(lg.vitesse) / maxf(float(lg.espacement), 1.0) * 3600.0
+		if lg.vaetvient():
+			deb = float(lg.places_vehicule()) * 2.0 * 3600.0 / maxf(L / maxf(float(lg.vitesse), 1.0) + 90.0, 60.0)
+		var reg: float = clampf(lg.regime(), 0.0, 1.0)
+		_stations.append({"lg": lg, "aval": av, "amont": am, "debit": deb, "eff": deb * reg,
+			"marche": reg > 0.05})
+
+
+## Part du débit des remontées proches qui tourne (0,35 à 1) ; 1 sans remontée proche.
+func _part_debit() -> float:
+	var nom: float = 0.0
+	var eff: float = 0.0
+	for st0 in _stations:
+		nom += float(st0["debit"])
+		eff += float(st0["eff"])
+	if nom < 1.0:
+		return 1.0
+	return 0.35 + 0.65 * eff / nom
+
+
+func _gare_proche(q: Vector2, r: float) -> Dictionary:
+	var best: Dictionary = {}
+	var d_best: float = r
+	for st0 in _stations:
+		var a: Vector3 = st0["aval"]
+		var d: float = Vector2(a.x, a.z).distance_to(q)
+		if d < d_best:
+			d_best = d
+			best = st0
+	return best
+
+
+## Vers la remontée : en patinant jusqu'à la gare aval, puis embarqué (retiré) si elle tourne ; sinon il attend dans
+## la queue, puis repart au bout de ATTENTE_MAX_QUEUE. Rend false quand l'agent disparaît.
+func _vers_remontee(ag: Dictionary, delta: float, n_c: Array, pc: Vector3) -> bool:
+	var q: Vector2 = ag["q"]
+	var cible3: Vector3 = ag["cible"]
+	var cible: Vector2 = Vector2(cible3.x, cible3.z)
+	var g: Dictionary = ag["ligne"]
+	var marche: bool = is_instance_valid(g.get("lg")) and float((g["lg"] as Node).call("regime")) > 0.05
+	var d: Vector2 = cible - q
+	# (la queue : on s'arrête à 2 m de la borne, en file, rang selon l'ordre d'arrivée)
+	var rang: int = int(ag.get("rang_q", 0))
+	var arret: float = 2.0 + float(rang) * 1.2
+	if d.length() > arret:
+		q += d.normalized() * minf(V_PATIN * delta, d.length() - arret)
+		ag["q"] = q
+	elif marche:
+		return false                          # embarqué
+	else:
+		ag["attente_q"] = float(ag["attente_q"]) + delta
+		if float(ag["attente_q"]) > ATTENTE_MAX_QUEUE:
+			return false
+	if not ag.has("rang_q"):
+		ag["rang_q"] = _agents.filter(func(a: Dictionary) -> bool: return a.has("cible") and a["cible"] == ag["cible"] and a.has("rang_q")).size()
+	var cap: float = atan2(-d.x, -d.y) if d.length() > 0.1 else float(ag.get("cap_q", 0.0))
+	ag["cap_q"] = cap
+	var dd: Dictionary = _dessiner(ag, q, cap, 0.0, n_c)
+	return true
+
+
 ## Au bout de sa piste : une autre piste qui part à moins de 30 m, vers le bas ; sinon rien.
 func _enchainer(ag: Dictionary) -> bool:
 	var q: Vector2 = _point(int(ag["i"]), float(ag["s"]))
@@ -313,7 +411,8 @@ func _process_corps(delta: float) -> void:
 	_t_maj -= delta
 	if _t_maj <= 0.0:
 		_t_maj = 2.0
-		n_voulu = mini(int(round(float(n_max()) * OccupationRemontees.affluence_pistes())),
+		_relever_stations(c)
+		n_voulu = mini(int(round(float(n_max()) * OccupationRemontees.affluence_pistes() * _part_debit())),
 			(_mmi[0] as MultiMeshInstance3D).multimesh.instance_count)
 		if n_voulu == 0:
 			n_voulu = n_nocturnes()
@@ -379,8 +478,20 @@ func _process_corps(delta: float) -> void:
 			s = float(chef["s"]) - float(chef["sens"]) * PAS_ELEVES * float(ag2["rang"])
 			if s < 0.0 or s > l[l.size() - 1]:
 				continue
+		if ag2.has("cible"):
+			if not _vers_remontee(ag2, delta, n_c, pc):
+				_agents.remove_at(k2)
+			continue
 		if s < 0.0 or s > l[l.size() - 1]:
 			ag2["s"] = clampf(s, 0.0, l[l.size() - 1])
+			# (au bout de la piste, une remontée tout près : on y va en patinant, on embarque)
+			var g: Dictionary = _gare_proche(_point(i, float(ag2["s"])), R_GARE_FIN) if not ag2.has("suit") else {}
+			if not g.is_empty() and _rng.randf() < 0.85:
+				ag2["cible"] = g["aval"]
+				ag2["ligne"] = g
+				ag2["attente_q"] = 0.0
+				ag2["q"] = _point(i, float(ag2["s"]))
+				continue
 			if not _enchainer(ag2):
 				_agents.remove_at(k2)
 			continue

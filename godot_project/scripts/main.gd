@@ -3738,6 +3738,13 @@ func _maj_nuit(delta: float, dehors: bool) -> void:
 		villages.regler(ecl, HeureJeu.heure())
 	if domaine != null and domaine.skieurs != null:
 		domaine.skieurs.nuit = ecl
+	if domaine != null and domaine.skieurs != null and not domaine.skieurs.lignes.is_valid() and remontees != null:
+		# (flux des skieurs selon le débit réel des remontées proches, point 40)
+		domaine.skieurs.lignes = func() -> Array:
+			var l: Array = []
+			for e in remontees.lignes:
+				l.append(e[0])
+			return l
 	if domaine != null and domaine.faune != null:
 		domaine.faune.nuit = ecl
 		if not domaine.faune.gares.is_valid() and remontees != null:
