@@ -429,7 +429,7 @@ func ajouter_parcours(trajet: PackedVector2Array, v: float, disc: String) -> int
 	for k in range(1, trajet.size()):
 		l.append(l[k - 1] + trajet[k - 1].distance_to(trajet[k]))
 		r = r.expand(trajet[k])
-	parcours.append({"pts": trajet, "l": l, "v": v, "disc": disc, "zone": r, "actif": true})
+	parcours.append({"pts": trajet, "l": l, "v": v, "disc": disc, "zone": r, "actif": true, "liste": [], "prochain": 0})
 	return parcours.size() - 1
 
 
@@ -458,22 +458,24 @@ func _avancer_coureurs(delta: float, c: Vector2, pc: Vector3, n_c: Array) -> voi
 		var L: float = l[l.size() - 1]
 		while siens.size() < COUREURS_PAR_PARCOURS:
 			_n_ids += 1
-			var x: Dictionary = {"id": _n_ids, "parc": j, "s": L * float(siens.size()) / float(COUREURS_PAR_PARCOURS),
-				"v": float(pa["v"]) * _rng.randf_range(0.92, 1.06), "type": "comp", "casque": true,
-				"fille": pa["disc"] == "DH" or _rng.randf() < 0.4, "ech": 1.0, "dossard": _rng.randi_range(1, 40), "attente": 0.0}
+			var x: Dictionary = {"id": _n_ids, "parc": j, "type": "comp", "casque": true, "ech": 1.0, "attente": 0.0}
+			_prendre_depart(x, pa)
+			# (le second déjà en course, à mi-tracé)
+			x["s"] = L * float(siens.size()) / float(COUREURS_PAR_PARCOURS)
+			x["chrono"] = float(x["s"]) / float(x["v"])
 			siens.append(x)
 			_coureurs.append(x)
 		for x in siens:
 			if float(x["attente"]) > 0.0:
 				x["attente"] = float(x["attente"]) - delta
 				if float(x["attente"]) <= 0.0:
-					x["s"] = 0.0
-					x["dossard"] = int(x["dossard"]) % 70 + 1
-					x["fille"] = pa["disc"] == "DH" or _rng.randf() < 0.4      # (descente : dames)
+					_prendre_depart(x, pa)
 					x.erase("n")
 				continue
 			var s: float = float(x["s"]) + float(x["v"]) * delta
-			if s >= L:
+			x["chrono"] = float(x["chrono"]) + delta
+			# (abandon réel : sorti du tracé en route)
+			if s >= L or (float(x["dnf_s"]) > 0.0 and s >= float(x["dnf_s"])):
 				x["attente"] = ATTENTE_DEPART * _rng.randf_range(0.7, 1.5)
 				continue
 			x["s"] = s
@@ -491,7 +493,8 @@ func _avancer_coureurs(delta: float, c: Vector2, pc: Vector3, n_c: Array) -> voi
 			var dd: Dictionary = _dessiner(x, q, atan2(-tg.x, -tg.y), roll, n_c)
 			if dd.is_empty():
 				continue
-			_poser_dossard(nd, dd["tc"], int(x["dossard"]))
+			_poser_dossard(nd, dd["tc"], int(x["dossard"]), "%d · %s (%s)  %s" % [int(x["dossard"]), String(x["nom"]),
+				String(x["nat"]), TracesCourse.chrono(float(x["chrono"]))])
 			nd += 1
 			if (dd["pos"] as Vector3).distance_to(pc) < R_PIQUE * 1.5 and _t_pique <= 0.0 and int(x["id"]) != _dernier_croise:
 				_t_pique = ATTENTE_PIQUE
@@ -501,10 +504,39 @@ func _avancer_coureurs(delta: float, c: Vector2, pc: Vector3, n_c: Array) -> voi
 		(_dossards[k] as Node3D).visible = false
 
 
+## Coureur suivant de la liste de départ réelle du parcours (CoursesFis : dossard, nom, nation, temps de 1re manche) :
+## vitesse réglée pour arriver en son vrai temps ; abandon réel : il sort en route. Sans liste : coureur anonyme.
+func _prendre_depart(x: Dictionary, pa: Dictionary) -> void:
+	var l: PackedFloat32Array = pa["l"]
+	var L: float = l[l.size() - 1]
+	var liste: Array = pa["liste"]
+	x["s"] = 0.0
+	x["chrono"] = 0.0
+	x["dnf_s"] = -1.0
+	x["fille"] = String(pa["disc"]) in ["DH", "SG"]        # (données : géant et slalom messieurs, vitesse dames)
+	if liste.is_empty():
+		x["dossard"] = _rng.randi_range(1, 40)
+		x["nom"] = "?"
+		x["nat"] = ""
+		x["v"] = float(pa["v"]) * _rng.randf_range(0.92, 1.06)
+		return
+	var e: Array = liste[int(pa["prochain"]) % liste.size()]
+	pa["prochain"] = int(pa["prochain"]) + 1
+	x["dossard"] = int(e[0])
+	x["nom"] = String(e[1])
+	x["nat"] = String(e[2])
+	var t: float = float(e[3])
+	if t > 0.0:
+		x["v"] = L / t
+	else:
+		x["v"] = float(pa["v"])
+		x["dnf_s"] = L * _rng.randf_range(0.2, 0.85)
+
+
 ## Dossard n° k : plastron blanc devant et dans le dos, numéro noir des deux côtés ; suit le buste (repère `tc`).
 const Y_DOSSARD: float = 1.13
 const Z_DOSSARD: float = 0.165
-func _poser_dossard(k: int, tc: Transform3D, no: int) -> void:
+func _poser_dossard(k: int, tc: Transform3D, no: int, etiquette: String = "") -> void:
 	while _dossards.size() <= k:
 		var d := Node3D.new()
 		d.top_level = true
@@ -524,11 +556,25 @@ func _poser_dossard(k: int, tc: Transform3D, no: int) -> void:
 			nm.transform = Transform3D(Basis(Vector3.UP, PI if sz < 0.0 else 0.0), Vector3(0.0, -0.01, sz * (Z_DOSSARD + 0.0045)))
 			nm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			d.add_child(nm)
+		# étiquette au-dessus du casque : dossard, nom, nation, chrono de la manche
+		var et := Label3D.new()
+		et.name = "Etiquette"
+		et.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		et.font_size = 44
+		et.pixel_size = 0.006
+		et.outline_size = 14
+		et.modulate = Color(1.0, 0.92, 0.25)
+		et.outline_modulate = Color(0.0, 0.0, 0.0, 1.0)
+		et.shaded = false
+		et.position = Vector3(0.0, 0.95, 0.0)
+		et.visibility_range_end = 160.0
+		d.add_child(et)
 		add_child(d)
 		_dossards.append(d)
 	var dn: Node3D = _dossards[k]
 	dn.visible = true
 	dn.global_transform = tc * Transform3D(Basis(), Vector3(0.0, Y_DOSSARD, 0.0))
+	(dn.get_node("Etiquette") as Label3D).text = etiquette
 	if int(dn.get_meta("no", -1)) != no:
 		dn.set_meta("no", no)
 		var m: ArrayMesh = RemonteeKit.maillage_texte(str(no), 64, 0.0028, 4.0, HORIZONTAL_ALIGNMENT_CENTER, true)

@@ -7,6 +7,12 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
 ## Prochaine version
 
+- **Vrais coureurs** (« les temps réels avec les coureurs réels qui s'élancent avec leur vrai dossard et une étiquette
+  avec leur nom, avec les résultats FIS des dernières années ») : résultats FIS de 15 courses de Val d'Isère
+  2021-2025 (géant et slalom messieurs, descente et super-G dames ; tools_courses_fis.py → courses_fis.gd). Les
+  coureurs partent dans l'ordre des dossards et mettent leur vrai temps de 1re manche ; les abandonnés sortent en
+  route ; étiquette « dossard · NOM (nation) chrono ». Une édition par période de deux jours, à tour de rôle. À
+  l'arrivée de ta manche : écart au meilleur temps réel de l'édition.
 - **PC, fermeture** (« la 3D est partie mais la fenêtre Python est restée, impossible à fermer ») : sortie forcée 4 s
   après le début de la fermeture si le simulateur ne s'est pas arrêté. Fenêtre 3D cherchée jusqu'à 2 min (au lieu
   de 20 s) pour l'intégrer dès qu'elle paraît ; deux nouveaux essais si Windows refuse le rattachement.

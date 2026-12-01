@@ -82,6 +82,22 @@ func _maj_jour() -> void:
 	for p in parcours:
 		var on: bool = int(p["jour"]) < 0 or posmod(j, 2) == int(p["jour"])
 		(p["racine"] as Node3D).visible = on
+		# édition réelle du jour (résultats FIS, CoursesFis) : une par période de deux jours, à tour de rôle
+		var eds: Array = CoursesFis.COURSES.get(String(p["disc"]), [])
+		if not eds.is_empty():
+			var ed: Array = eds[posmod(int(floor(float(j) / 2.0)), eds.size())]
+			if String(p.get("edition", "")) != String(ed[0]):
+				p["edition"] = ed[0]
+				p["liste"] = ed[2]
+				var best: Array = []
+				for e in ed[2]:
+					if float(e[3]) > 0.0 and (best.is_empty() or float(e[3]) < float(best[3])):
+						best = e
+				p["meilleur"] = best
+				if skieurs != null and int(p["sk"]) >= 0:
+					var sp: Dictionary = skieurs.parcours[int(p["sk"])]
+					sp["liste"] = ed[2]
+					sp["prochain"] = 0
 		if skieurs != null and int(p["sk"]) >= 0:
 			skieurs.parcours[int(p["sk"])]["actif"] = on
 
@@ -510,14 +526,14 @@ func _filet_troncon(parent: Node3D, st: SurfaceTool) -> void:
 	parent.add_child(mi)
 
 
-func _dire(cle: String, args: Array = [], args_en: Array = []) -> void:
+func _dire(cle: String, args: Array = [], args_en: Array = [], suite: Array = ["", ""]) -> void:
 	var paire: Array = PiquesSkieurs.pique(cle)
 	if paire.is_empty():
 		return
 	if args_en.is_empty():
 		args_en = args
-	annonce.emit(String(paire[0]) % args if not args.is_empty() else String(paire[0]),
-		String(paire[1]) % args_en if not args_en.is_empty() else String(paire[1]))
+	annonce.emit((String(paire[0]) % args if not args.is_empty() else String(paire[0])) + String(suite[0]),
+		(String(paire[1]) % args_en if not args_en.is_empty() else String(paire[1])) + String(suite[1]))
 
 
 static func chrono(t: float) -> String:
@@ -600,10 +616,16 @@ func _suivre_joueur(delta: float) -> void:
 	if s >= l[l.size() - 1] - 3.0:
 		var t: float = float(_run["t"])
 		var ref: float = l[l.size() - 1] / float(REGLES[pa2["disc"]]["v"])
+		var best: Array = pa2.get("meilleur", [])
+		var suite: Array = ["", ""]
+		if not best.is_empty():
+			ref = float(best[3])
+			suite = [" Meilleur temps réel (%s, 1re manche) : %s, %s." % [String(pa2["edition"]), String(best[1]), chrono(float(best[3]))],
+				" Real best (%s, 1st run): %s, %s." % [String(pa2["edition"]), String(best[1]), chrono(float(best[3]))]]
 		if int(_run["ratees"]) > 0:
-			_dire("course_dsq", [chrono(t), int(_run["ratees"])])
+			_dire("course_dsq", [chrono(t), int(_run["ratees"])], [], suite)
 		elif t > ref * 2.5:
-			_dire("course_lent", [chrono(t), t - ref])
+			_dire("course_lent", [chrono(t), t - ref], [], suite)
 		else:
-			_dire("course_arrivee", [chrono(t), t - ref])
+			_dire("course_arrivee", [chrono(t), t - ref], [], suite)
 		_run.clear()
