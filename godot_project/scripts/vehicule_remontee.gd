@@ -2321,31 +2321,26 @@ func _cabine_tph() -> void:
 				var pg: Node3D = _paire_tph(ch, sx * xr, zp0, 0.37)
 				for sj2 in [-1.0, 1.0]:
 					_galet_tph(pg, Vector3(0, rg + PyloneRemontee.R_CABLE, sj2 * 0.185), rg)
-				# balancier de la paire, et son axe sur le longeron
+				# balancier de la paire (son axe, au-dessus, ne tenait à rien depuis le retrait du longeron : retiré,
+				# retour d'essai PC/PWA du 01/12/2026 « sur le chariot du TPH il y a des trucs en lévitation ou qui servent
+				# à rien »)
 				RemonteeKit.boite_en(pg, Vector3(0.26, 0.10, 0.56), Vector3(0, rg + PyloneRemontee.R_CABLE + rg + 0.08, 0), gris)
-				RemonteeKit.cylindre(pg, 0.05, 0.05, 0.36, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, rg + 0.34, 0)), "acier_noir", 8)
 			# (pas de longeron au-dessus des balanciers : il n'existe pas, retour d'utilisateur du 18/11/2026)
 		# frein de chariot : mâchoires sur le porteur, en amont
 		RemonteeKit.boite_en(ch, Vector3(0.36, 0.30, 0.55), Vector3(sx * xr, rg * 0.5, -lr * 0.5 - 0.30), "peinture_anthracite")
-	if not fornet:
-		# vérin le long du longeron extérieur (côté suspente), projecteur au bout aval
-		var cx: float = cote_tph * (xr + 0.24)
-		RemonteeKit.cylindre(ch, 0.07, 0.07, lr * 0.55, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(cx, rg + 0.40, -lr * 0.10)), "acier", 10)
-		RemonteeKit.boite_en(ch, Vector3(0.22, 0.20, 0.26), Vector3(cx, rg + 0.45, lr * 0.5 + 0.20), "peinture_anthracite")
-		RemonteeKit.cylindre(ch, 0.08, 0.08, 0.12, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(cx, rg + 0.45, lr * 0.5 + 0.38)), "vitre_teintee", 12)
+	# (vérin et projecteur le long d'un longeron extérieur qui n'existe plus : ils flottaient, retirés le 01/12/2026)
 	# poutre maîtresse entre les deux rangées (les galets restent visibles par-dessus, photos du Fornet)
 	RemonteeKit.boite_en(ch, Vector3(0.24, 0.36, lr * 0.85), Vector3(0, rg + 0.12, 0), coul)
+	# (traverses entre les deux rangées ; les blocs d'attache aux deux bouts ne servaient plus — attache unique au
+	# milieu depuis le 19/11 — retirés le 01/12/2026)
 	for bz in [-1.0, 1.0]:
 		RemonteeKit.boite_en(ch, Vector3(E_PORTEURS_TPH + 0.30, 0.22, 0.30), Vector3(0, 0.25, bz * lr * 0.30), coul)
-		RemonteeKit.boite_en(ch, Vector3(0.24, 0.55, 0.34), Vector3(0, 0.08, bz * (lr * 0.5 + 0.15)), gris)
-		RemonteeKit.cylindre(ch, 0.08, 0.08, 0.30, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, -0.15, bz * (lr * 0.5 + 0.15))), "acier", 10)
 	# attache du tracteur : UNE, au milieu du chariot, sous la poutre centrale ; le tracteur passe juste sous elle
 	# (retour d'utilisateur du 19/11/2026 : « il y a une attache, elle est au milieu, et c'est un peu plus haut »)
 	var yt: float = -Telepherique.Y_TRACTEUR_TPH
 	var y_haut: float = rg + 0.12 - 0.18
 	RemonteeKit.boite_en(ch, Vector3(0.20, y_haut - (yt - 0.05), 0.50), Vector3(0, (y_haut + yt - 0.05) * 0.5, 0), gris)
 	RemonteeKit.cylindre(ch, 0.055, 0.055, 0.60, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, yt, 0)), "acier", 10)
-	RemonteeKit.boite_en(ch, Vector3(0.05, 0.10, 0.12), Vector3(xr + 0.24, rg + 0.62, lr * 0.4), "cabine_rouge")       # feu
 	var hs: float = H_SUSP_TPH
 	_suspente_tph(hs, "alu_pince" if fornet else gris, coul, 1.55 if fornet else 2.55, fornet)
 	# caisse

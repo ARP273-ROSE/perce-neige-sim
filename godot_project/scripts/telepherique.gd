@@ -494,6 +494,10 @@ func _process_corps(delta: float) -> void:
 	if _v != 0.0 and details_visibles:
 		for pyt in _pyl_treillis:
 			(pyt as PyloneTreillis).tourner_galets(_v * delta)
+		# roues de renvoi : le brin de la cabine 0 (côté _x_brin(true)) entre en gare amont quand _v > 0
+		for rw in _roues_renvoi:
+			var v_in: float = _v if signf(float(rw[2])) == signf(_x_brin(true)) else -_v
+			(rw[0] as Node3D).rotate_object_local(Vector3.UP, float(rw[1]) * v_in * delta / TphGrandeMotte.R_ROUE_RENVOI)
 	_rebond(delta)
 	_maj_positions()
 	if _v != 0.0:
@@ -1169,10 +1173,9 @@ func _renvoi_tracteur(tra: PackedVector3Array, x0: float) -> PackedVector3Array:
 			var a: float = PI * 0.5 * (1.0 - float(k) / 8.0)
 			b.append(Vector3(x0, yc + r * sin(a), -(dc + sens * r * cos(a))))
 		if not aval and String(name) == "tph_grande_motte":
-			# gare amont : descente presque d'aplomb jusqu'à la grande roue du bas, demi-tour en travers vers l'autre
-			# voie (TphGrandeMotte.renvoi_amont, photos de l'utilisateur du 01/12/2026)
-			var R: Dictionary = TphGrandeMotte.renvoi_amont(b[b.size() - 1], y_st - 0.2, -1.0)
-			b.append_array(R["pts"])
+			# gare amont : roue de tête au bout du support, descente presque d'aplomb le long de la tour jusqu'à la roue
+			# du bas, demi-tour en travers vers l'autre voie (renvoi_gm, photos de l'utilisateur du 01/12/2026)
+			b = renvoi_gm(x0)["pts"]
 		else:
 			b.append(Vector3(x0, y_st - 1.5, -(dc + sens * r)))
 		bouts.append(b)
@@ -1515,7 +1518,7 @@ func _sabots_tph(g: Node3D, aval: bool, y0: float, z_g: float, lq: float, m_pout
 			RemonteeKit.boite_en(g, Vector3(4.85, 0.50, 0.50), Vector3(x0, y_t, z), m_poutre)
 		# poulie de renvoi du tracteur au fond du quai, derrière le chariot à quai : le tracteur arrive dessus et
 		# plonge sous le quai (_cables_tph), elle est à sa hauteur (elle était au niveau du quai, sous lui)
-		if galet:
+		if galet and not (not aval and String(name) == "tph_grande_motte"):
 			var yr2: float = float(y_rail.call(-lq, montee))
 			RemonteeKit.galet(g, Vector3(x0, yr2 - Y_TRACTEUR_TPH - 0.02 - R_RENVOI_TPH, float(z_loc.call(-(lq + R_RENVOI_TPH)))), R_RENVOI_TPH)
 		await _pause("téléphérique : sabots")
@@ -1649,11 +1652,31 @@ func _gares_grande_motte(aval: bool) -> void:
 			g.add_child(mi)
 			# (escalier d'entrée : grand escalier central de la façade, posé avec le bâtiment par GareAmont)
 	else:
-		TphGrandeMotte.gare_amont(self, g, H_CABLE_GARE, sol, Y_TRACTEUR_TPH, R_RENVOI_TPH, _lq_tph(false))
+		_roues_renvoi = TphGrandeMotte.gare_amont(self, g, H_CABLE_GARE, sol, Y_TRACTEUR_TPH, R_RENVOI_TPH, _lq_tph(false))
 	await _sabots_tph(g, aval, y_q, z_g, _lq_tph(aval), "galva_pylone", "galva_pylone", true)
 	# (en tranches : la gare d'un bloc, fusion comprise, faisait 13,5 ms sans fil, relevé du 10/11/2026)
 	await _pause("téléphérique : gare")
-	await MeshMerge.merge_par_tranches(g, [], "Gare", false, _pause.bind("téléphérique : gare, fusion"))
+	var tournent: Array = []
+	for rw in _roues_renvoi:
+		tournent.append(rw[0])
+	await MeshMerge.merge_par_tranches(g, tournent, "Gare", false, _pause.bind("téléphérique : gare, fusion"))
+
+
+## Roues de renvoi du tracteur en gare amont de la Grande Motte : [nœud, sens, x de la voie] ; elles tournent avec le
+## tracteur (retour d'essai PC/PWA du 01/12/2026 : « les poulies de renvoi du câble tracteur en haut, il faut qu'elles
+## tournent »).
+var _roues_renvoi: Array = []
+
+
+## Renvoi du tracteur de la voie x0 en gare amont de la Grande Motte (repère de la ligne) : TphGrandeMotte.renvoi_amont
+## depuis le bout du support ; commun au câble (_renvoi_tracteur) et au dessin de la gare (roues).
+func renvoi_gm(x0: float) -> Dictionary:
+	var L: float = longueur_h()
+	var lq: float = _lq_tph(false)
+	var y_st: float = terrain(L)
+	var p_arr: Vector3 = Vector3(x0, y_st + H_CABLE_GARE - Y_TRACTEUR_TPH, -(L + lq))
+	var zb: float = p_arr.z - 2.0 * TphGrandeMotte.R_ROUE_RENVOI - 0.6
+	return TphGrandeMotte.renvoi_amont(p_arr, _sol(x0, zb), -1.0, y_st)
 
 
 ## Profondeur du terrain le plus bas sous le quai (m sous la dalle).

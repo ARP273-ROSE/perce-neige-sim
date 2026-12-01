@@ -261,27 +261,67 @@ static func escalier_salle(g: Node3D, porte: Vector3, dehors: Vector3, sol: Call
 
 ## Renvoi du tracteur en gare amont (photos de l'utilisateur, 01/12/2026 : « à la fin du support il y a deux poulies
 ## pour descendre le tracteur, pas complètement à la verticale, puis deux poulies en bas pour lui faire son demi-tour ;
-## les câbles porteurs passent par-dessus et vont s'ancrer derrière ») : quittant la poulie de tête par l'arrière, le
-## tracteur descend en reculant un peu jusqu'à une grande roue à rayons, s'y enroule d'un quart de tour vers l'intérieur
-## et file en travers, sous le quai, jusqu'à l'axe (x = 0) où il rejoint celui de l'autre voie.
-## `p_haut` : point où il quitte la poulie de tête ; `y_roue` : hauteur du centre des roues ; `fond` : sens du fond de la
-## gare en z (−1 : vers −z). Repère quelconque (ligne ou gare), le même pour tout.
+## les câbles porteurs passent par-dessus et vont s'ancrer derrière » ; puis « les poulies du haut qui descendent ont
+## la même taille que celles du bas qui font le demi-tour ; celles du bas ne sont pas dans le quai mais le long de la
+## structure derrière le quai ; elles tournent ») : au bout du support, le tracteur passe sur une grande roue de tête
+## (plan vertical de la voie), s'enroule par l'arrière et descend en reculant un peu, le long de la tour, jusqu'à une
+## roue du bas de même taille, derrière le quai ; il s'y enroule d'un quart de tour vers l'intérieur et file en travers
+## jusqu'à l'axe (x = 0) où il rejoint celui de l'autre voie.
+## `p_arr` : tracteur au bout du support (hauteur du tracteur) ; `y_sol` : sol sous la roue du bas ; `fond` : sens du
+## fond de la gare en z (−1 : vers −z). Repère quelconque (ligne ou gare), le même pour tout. Rend les points du
+## câble depuis p_arr et les roues [centre, axe, rayon, sens de rotation pour un tracteur qui entre].
 const R_ROUE_RENVOI: float = 1.5
 const RECUL_DESCENTE: float = 0.6
-static func renvoi_amont(p_haut: Vector3, y_roue: float, fond: float) -> Dictionary:
-	var sg: float = signf(p_haut.x)
-	var h: float = p_haut.y - y_roue
+const H_SOUS_QUAI: float = 0.3         # du niveau du quai (y = 0 de la gare) au haut de la roue du bas (derrière le quai)
+static func renvoi_amont(p_arr: Vector3, y_sol: float, fond: float, y_quai: float = 0.0) -> Dictionary:
+	var sg: float = signf(p_arr.x)
+	var R: float = R_ROUE_RENVOI
+	var pts: PackedVector3Array = PackedVector3Array([p_arr])
+	# roue de tête : sommet à p_arr + R vers le fond
+	var top: Vector3 = p_arr + Vector3(0, 0, fond * R)
+	var ct: Vector3 = top - Vector3(0, R, 0)
+	# roue du bas : derrière le bout du quai (z_fond de plan_quai), contre la face avant de la tour, son sommet juste
+	# sous le niveau du quai (au-dessus du sol : le quai est sur pilotis)
+	var yb: float = maxf(y_quai - R - H_SOUS_QUAI, y_sol + R + 0.6)
+	var h: float = maxf(ct.y - yb, 1.0)
 	var d: Vector3 = Vector3(0.0, -h, fond * RECUL_DESCENTE).normalized()
-	var t: Vector3 = p_haut + d * (h / -d.y)
+	# sur la roue de tête : point = ct + R·(0, sin a, −fond·cos a), de a = 90° (sommet, tangente vers le fond) à a1
+	# (tangente = d : cos a1 = d.y, sin a1 = fond·d.z)
+	var a1: float = atan2(fond * d.z, d.y)
+	for k in range(13):
+		var a: float = lerpf(PI * 0.5, a1, float(k) / 12.0)
+		pts.append(ct + Vector3(0.0, sin(a), -fond * cos(a)) * R)
+	var q1: Vector3 = pts[pts.size() - 1]
+	# descente jusqu'à la roue du bas : point de tangence à la hauteur de son centre
+	var t: Vector3 = q1 + d * ((q1.y - yb) / -d.y)
 	var u: Vector3 = Vector3.RIGHT
-	var c: Vector3 = t - u * sg * R_ROUE_RENVOI
-	var pts: PackedVector3Array = PackedVector3Array([t])
-	for k in range(1, 13):
-		var an: float = -PI * 0.5 * float(k) / 12.0
-		pts.append(c + u * sg * R_ROUE_RENVOI * cos(an) - d * R_ROUE_RENVOI * sin(an))
+	var cb: Vector3 = t - u * sg * R
+	pts.append(t)
+	for k2 in range(1, 13):
+		var an: float = -PI * 0.5 * float(k2) / 12.0
+		pts.append(cb + u * sg * R * cos(an) - d * R * sin(an))
 	var bas: Vector3 = pts[pts.size() - 1]
 	pts.append(Vector3(0.0, bas.y, bas.z))
-	return {"pts": pts, "centre": c, "axe": u.cross(-d).normalized(), "haut": -d}
+	var ax_t: Vector3 = Vector3.RIGHT
+	var ax_b: Vector3 = u.cross(-d).normalized()
+	# sens de rotation (autour de l'axe) quand le tracteur entre dans la gare : signe de ((p − c) × direction)·axe
+	var s_t: float = signf((top - ct).cross(Vector3(0, 0, fond)).dot(ax_t))
+	var s_b: float = signf((t - cb).cross(d).dot(ax_b))
+	return {"pts": pts, "roues": [[ct, ax_t, R, s_t], [cb, ax_b, R, s_b]], "centre": cb, "axe": ax_b, "haut": -d}
+
+
+## Roue de renvoi qui tourne : nœud à part (hors de la fusion de la gare, méta « tourne »), axe local Y = `axe`.
+static func roue_tournante(g: Node3D, c: Vector3, axe: Vector3, r: float) -> Node3D:
+	var nd: Node3D = Node3D.new()
+	nd.name = "RoueRenvoi"
+	var x: Vector3 = axe.cross(Vector3.FORWARD if absf(axe.z) < 0.9 else Vector3.RIGHT).normalized()
+	var z: Vector3 = x.cross(axe).normalized()
+	nd.transform = Transform3D(Basis(x, axe, z), c)
+	nd.set_meta("tourne", true)
+	g.add_child(nd)
+	_roue(nd, Vector3.ZERO, Vector3.UP, r)
+	MeshMerge.merge(nd, [], "Roue")
+	return nd
 
 
 ## Roue à rayons (renvoi du tracteur) : jante à gorge, 8 rayons, moyeu ; `axe` : axe de rotation.
@@ -306,7 +346,7 @@ static func _roue(g: Node3D, c: Vector3, axe: Vector3, r: float) -> void:
 ## les deux tambours d'ancrage couchés à plat, le porteur enroulé de plusieurs spires.
 ## `y_tracteur` : tracteur sous le porteur ; `r_renvoi` : rayon de la poulie de tête ; `lq` : du nez au bout du support.
 static func gare_amont(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable, y_tracteur: float = 0.32,
-		r_renvoi: float = 0.30, lq: float = L_BAIE + 1.0) -> void:
+		r_renvoi: float = 0.30, lq: float = L_BAIE + 1.0) -> Array:
 	var xv: float = lg.voie * 0.5
 	var zf: float = -lq                   # bout des supports (fond des baies)
 	var y_sol: float = float(sol.call(0.0, -10.0))
@@ -314,7 +354,8 @@ static func gare_amont(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable, y
 	_quai_dessin(g, P, sol)
 	# porteurs en gare : rails-sabots posés par la ligne (Telepherique._sabots_tph)
 	var e2: float = VehiculeRemontee.E_PORTEURS_TPH * 0.5
-	var zs: float = zf - r_renvoi - 2.8           # tours, derrière la poulie de tête et la roue du bas
+	var zs: float = zf - 2.0 * R_ROUE_RENVOI - 2.4   # tours, derrière la roue de tête et la roue du bas
+	var roues: Array = []
 	var y_selle: float = hc + 0.9                 # sabot cintré des porteurs, en tête de tour
 	var zt: float = zf - 16.0                     # tambours d'ancrage
 	var y_massif: float = minf(float(sol.call(-xv, zt)), float(sol.call(xv, zt))) + 0.4
@@ -346,12 +387,19 @@ static func gare_amont(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable, y
 			RemonteeKit.barre(g, Vector3(xe, hc, zf + 1.0), p_selle, 0.025, "cable", 6)
 			var p_t: Vector3 = Vector3(x0 + sp * (r_t - 0.3) * 0.5, y_massif + 0.75 + 0.15 * sp, zt + r_t * 0.85)
 			RemonteeKit.barre(g, p_selle, p_t, 0.025, "cable", 6)
-		# poulie de tête du tracteur : posée par la ligne au bout du support (Telepherique._sabots_tph) ; roue du bas
-		var c_haut: Vector3 = Vector3(x0, hc - y_tracteur - 0.02 - r_renvoi, zf - r_renvoi)
-		var R: Dictionary = renvoi_amont(c_haut + Vector3(0, 0, -(r_renvoi + 0.02)), -0.2, -1.0)
-		_roue(g, R["centre"], R["axe"], R_ROUE_RENVOI)
-		# palier de la roue : deux flasques jusqu'à la semelle
-		var cr: Vector3 = R["centre"]
+		# roues de tête et du bas, de même taille, qui tournent (calcul commun avec le câble : Telepherique.renvoi_gm)
+		var R: Dictionary = lg.call("renvoi_gm", x0)
+		for rw in R["roues"]:
+			var c_l: Vector3 = (rw[0] as Vector3) - g.position
+			roues.append([roue_tournante(g, c_l, rw[1], R_ROUE_RENVOI), float(rw[3]), x0])
+		# roue de tête : arbre sur deux consoles jusqu'à la face avant de la tour
+		var c_tete: Vector3 = (R["roues"][0][0] as Vector3) - g.position
+		for sa2 in [-1.0, 1.0]:
+			var pa2: Vector3 = c_tete + Vector3(sa2 * 0.35, 0, 0)
+			RemonteeKit.poutre(g, pa2, Vector3(pa2.x, pa2.y, zs + 1.2), 0.22, 0.35, M)
+		RemonteeKit.cylindre(g, 0.12, 0.12, 0.9, Transform3D(Basis(Vector3.BACK, PI * 0.5), c_tete), "acier", 12)
+		# palier de la roue du bas : deux flasques jusqu'à la semelle
+		var cr: Vector3 = (R["centre"] as Vector3) - g.position
 		# (palier sur deux jambes jusqu'au sol : le quai est sur pilotis, 6 à 8 m au-dessus de la pente)
 		var y_pied: float = float(sol.call(cr.x, cr.z)) - 0.3
 		for sa in [-1.0, 1.0]:
@@ -373,3 +421,4 @@ static func gare_amont(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable, y
 	RemonteeKit.boite_en(g, Vector3(3.2, 2.6, 2.8), pv + Vector3(0, 1.3, 0), "blanc_plaque")
 	RemonteeKit.boite_en(g, Vector3(3.25, 1.0, 2.85), pv + Vector3(0, 1.7, 0), "vitrage_sombre")
 	RemonteeKit.boite_en(g, Vector3(3.5, 0.15, 3.1), pv + Vector3(0, 2.68, 0), "peinture_anthracite")
+	return roues
