@@ -5,7 +5,7 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
-## Prochaine version
+## 1.85.3 — 1er décembre 2026
 
 - **TPH, câbles dans les sabots de nez** (« Grande Motte et Fornet, haut et bas, même problème qu'au 3S ») : même
   cause qu'au 3S. La première portée partait du nez de la gare, alors que le sabot cintré s'avance de plusieurs mètres
