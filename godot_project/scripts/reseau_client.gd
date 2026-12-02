@@ -303,6 +303,7 @@ func _fin() -> void:
 	_bail.clear()
 	LigneRemontee.sur_geste = Callable()
 	RemonteesDomaine.choix_place_perche = Callable()
+	RemonteesDomaine.perche_libre = Callable()
 	RemonteesDomaine.compagnons = Callable()
 	RemonteesDomaine.autres_joueurs = Callable()
 	if RemonteesDomaine.corde_reseau == self:
@@ -390,6 +391,7 @@ func _recevoir(txt: String) -> void:
 			_t_horloge = 0.0
 			LigneRemontee.sur_geste = _geste_ligne
 			RemonteesDomaine.choix_place_perche = place_perche
+			RemonteesDomaine.perche_libre = perche_libre
 			RemonteesDomaine.compagnons = compagnons_a_bord
 			RemonteesDomaine.autres_joueurs = liste_joueurs
 			RemonteesDomaine.corde_reseau = self
@@ -695,7 +697,8 @@ func _lignes_a_publier() -> Array:
 const SUITE_PANNES: String = "_pannes"
 const NOM_SOL: String = "joueur_sol"
 var _a_eu_pannes: Dictionary = {}
-const ECART_SOL_MAX: float = 12.0
+# (14,3 m mesurés au sommet de Leissières entre le relief fin et la maille à 50 m)
+const ECART_SOL_MAX: float = 30.0
 
 
 ## [x, z, altitude de notre neige, notre hauteur au-dessus] à notre place ; [] à bord ou sans relief.
@@ -1133,6 +1136,30 @@ func place_perche(lg: LigneRemontee, i: int) -> int:
 		if int(e[1]) >= 0:
 			return 1 - int(e[1])
 	return 0
+
+
+## Perche à une place : pas avant que celui qui vient de partir soit à ECART_DEPART m, ni tant qu'un joueur d'identifiant
+## plus petit attend au même départ (il part d'abord ; s'il ne part pas en ATTENTE_AUTRE s, on passe).
+const ECART_DEPART: float = 7.0
+const ATTENTE_AUTRE: float = 25.0
+
+
+func perche_libre(lg: LigneRemontee, depart: Vector3, attente: float) -> bool:
+	for id in pairs:
+		var sn: Array = pairs[id]["snaps"]
+		if sn.is_empty():
+			continue
+		var der: Dictionary = sn[sn.size() - 1]
+		if maintenant() - float(der["tc"]) > 3.0:
+			continue
+		if String(der.get("l", "")) == String(lg.name):
+			var s: float = float(der["s"]) + lg.vitesse_reelle * clampf(maintenant() - float(der["tc"]), 0.0, 1.0)
+			if fposmod(s - lg.s_lancement(), maxf(lg.longueur_boucle, 1.0)) < ECART_DEPART:
+				return false
+		elif not der.has("l") and int(id) < mon_id and int(der.get("po", 1)) == 0 and attente < ATTENTE_AUTRE:
+			if Vector2(float(der["p"][0]) - depart.x, float(der["p"][2]) - depart.z).length() < 2.0:
+				return false
+	return true
 
 
 ## Deux joueurs partis ensemble sur la même perche, à la même place : celui dont l'identifiant est le plus grand

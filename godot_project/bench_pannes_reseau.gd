@@ -54,13 +54,34 @@ func _tick() -> void:
 	var q: Vector3 = _main.skieur.global_position
 	var y: float = r.hauteur_sol(q.x, q.z)
 	for k2 in range(12):
-		rc._recevoir_sol(5, [q.x, q.z, y - 2.0, 0.0])
-	ok = ok and absf(float(rc.pairs[5]["ecart_sol"]) - 2.0) < 0.05
+		rc._recevoir_sol(5, [q.x, q.z, y - 14.3, 0.0])
+	ok = ok and absf(float(rc.pairs[5]["ecart_sol"]) - 14.3) < 0.05
 	rc.pairs[5]["snaps"][0]["po"] = 1
 	for k3 in range(12):
 		rc._recevoir_sol(5, [q.x, q.z, y - 2.0, 1.2])
 	ok = ok and absf(float(rc.pairs[5]["ecart_sol"])) < 0.05
 	print("neige ", ok)
+	# perche à une place : le plus petit identifiant part d'abord, l'autre attend qu'il soit à 7 m
+	var tk: LigneRemontee = null
+	for e in _main.remontees.lignes:
+		if e[0].famille == "perche_debrayable":
+			tk = e[0]
+			break
+	_main.aller_a_remontee(tk)
+	while not tk.pret:
+		await process_frame
+	rc.mon_id = 7
+	var dq: Vector3 = tk.global_transform * tk.point_embarquement(true)
+	rc.pairs[5]["snaps"] = [{"tc": rc.maintenant(), "po": 0, "p": [dq.x, dq.y, dq.z]}]
+	var p1: bool = rc.perche_libre(tk, dq, 1.0)
+	rc.mon_id = 3
+	var p2: bool = rc.perche_libre(tk, dq, 1.0)
+	rc.pairs[5]["snaps"] = [{"tc": rc.maintenant(), "po": 0, "p": [dq.x, dq.y, dq.z], "l": String(tk.name), "s": tk.s_lancement() + 1.0}]
+	var p3: bool = rc.perche_libre(tk, dq, 1.0)
+	rc.pairs[5]["snaps"][0]["s"] = tk.s_lancement() + 15.0
+	var p4: bool = rc.perche_libre(tk, dq, 1.0)
+	ok = ok and not p1 and p2 and not p3 and p4
+	print("perche ", p1, p2, p3, p4, " ", ok)
 	rc.free()
 	# corde : un sol solide 1,5 m au-dessus de la neige calculée arrête la descente
 	var sb := StaticBody3D.new()

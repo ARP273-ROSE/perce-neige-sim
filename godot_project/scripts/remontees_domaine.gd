@@ -2088,6 +2088,14 @@ func _attendre_perche() -> void:
 	skieur.poser_skis_au_sol(cap, dt)
 	skieur._cap = cap
 	var en_place: bool = Vector2(p.x - q.x, p.z - q.z).length() < 0.3
+	# (perche à une place, en réseau : chacun la sienne — retour de jeu à deux, 03/12/2026 : « montés ensemble sur la même
+	# perche d'un TKD à une seule personne »)
+	if en_place and VehiculeRemontee.DESCRIPTIONS.get(lg.famille, ["", 1, ""])[1] < 2 and perche_libre.is_valid() \
+			and not bool(perche_libre.call(lg, q, _t_attente)):
+		if _perche_demandee:
+			_perche_demandee = false
+			lg.annuler_lancer()
+		en_place = false
 	if en_place:
 		# une seule demande par skieur (retour d'utilisateur du 16/11/2026 : « à chaque fois tu me fais partir une
 		# deuxième perche dans mon dos » — la demande était refaite à chaque image tant qu'il était en place, et
@@ -2124,6 +2132,8 @@ const ECART_PLACE_PERCHE: float = 0.35
 ## Mode réseau : place prise sur une perche (ReseauClient.place_perche : l'autre place si un autre joueur est déjà
 ## sur cette perche), sinon la première.
 static var choix_place_perche: Callable = Callable()
+## Mode réseau : la prochaine perche à une place est-elle pour nous (ReseauClient.perche_libre) ?
+static var perche_libre: Callable = Callable()
 var _perche_lat: float = 0.0            # décalage en travers du skieur sur l'archet (m), vers sa place
 
 
