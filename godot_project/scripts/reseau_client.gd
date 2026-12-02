@@ -1165,11 +1165,18 @@ func _dessiner() -> void:
 			continue
 		var cd: Dictionary = corde_pair(id, t)
 		if not cd.is_empty():
-			e["p"] = cd["p"]
+			# (jamais sous NOTRE neige : le relief diffère d'un appareil à l'autre)
+			var pc: Vector3 = cd["p"]
+			var rel_c: Node = main.get("relief") if main != null else null
+			if rel_c != null:
+				var ys: float = rel_c.hauteur_sol(pc.x, pc.z)
+				if is_finite(ys) and pc.y < ys and ys - pc.y < ECART_SOL_MAX:
+					pc.y = ys
+			e["p"] = pc
 			e["po"] = 2
 			e["cap"] = float(e["cap"]) + float(cd["psi"])
 			e.erase("bord")
-			cordes_vues.append([id, cd["a"], cd["p"]])
+			cordes_vues.append([id, cd["a"], pc])
 		pairs[id]["rendu"] = e
 		liste.append([e["p"], e["cap"], e["po"], pairs[id]["c"], pairs[id]["nom"]])
 		carte.append([Vector2((e["p"] as Vector3).x, (e["p"] as Vector3).z), pairs[id]["c"], pairs[id]["nom"], e["cap"]])

@@ -2418,6 +2418,23 @@ func _commencer_corde(lg: LigneRemontee) -> void:
 	_piquer("CORDE", lg)
 
 
+## Sol sous l'évacué : la neige calculée, ou ce qui est solide plus haut (retour de jeu à deux, 02/12/2026 : « mon frère a
+## été treuillé sous terre ») ; `defaut` si le relief n'est pas prêt.
+func _sol_corde(p: Vector3, defaut: float) -> float:
+	var y: float = relief.hauteur_sol(p.x, p.z) if relief != null else defaut
+	if not is_finite(y):
+		y = defaut
+	if is_inside_tree():
+		var rq := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 0.6, p + Vector3.DOWN * 80.0,
+			CollisionsJeu.COUCHE_DECOR | CollisionsJeu.COUCHE_RELIEF)
+		if skieur != null and is_instance_valid(skieur):
+			rq.exclude = [skieur.get_rid()]
+		var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(rq)
+		if not hit.is_empty() and (hit["normal"] as Vector3).y > 0.4:
+			y = maxf(y, (hit["position"] as Vector3).y)
+	return y
+
+
 func _descendre_corde(delta: float) -> void:
 	var lg: LigneRemontee = _corde["lg"]
 	if not is_instance_valid(lg) or not is_instance_valid(skieur):
@@ -2425,7 +2442,7 @@ func _descendre_corde(delta: float) -> void:
 		return
 	var haut: Vector3 = _ancrage_corde(lg, int(_corde["i"]), bool(_corde["cabine"]))
 	var pend: PenduleCorde = _corde["pendule"]
-	var sol: float = relief.hauteur_sol(pend.p.x, pend.p.z) if relief != null else float(_corde["sol"])
+	var sol: float = _sol_corde(pend.p, float(_corde["sol"]))
 	_corde["sol"] = sol
 	var t: float = float(_corde["t"]) + delta
 	_corde["t"] = t

@@ -12,6 +12,8 @@ func _initialize() -> void:
 
 func _tick() -> void:
 	_f += 1
+	if has_meta("parti"):
+		return
 	var r = _main.get("relief")
 	if r == null or not r.pret or _f < 30:
 		return
@@ -20,6 +22,7 @@ func _tick() -> void:
 		return
 	if _main.remontees == null or not _main.remontees.pret:
 		return
+	set_meta("parti", true)
 	var lg: LigneRemontee = _main.remontees.ligne_par_id("funival")
 	var a := ExploitationRemontee.new(lg)
 	var b := ExploitationRemontee.new(lg)
@@ -59,5 +62,21 @@ func _tick() -> void:
 	ok = ok and absf(float(rc.pairs[5]["ecart_sol"])) < 0.05
 	print("neige ", ok)
 	rc.free()
+	# corde : un sol solide 1,5 m au-dessus de la neige calculée arrête la descente
+	var sb := StaticBody3D.new()
+	sb.collision_layer = CollisionsJeu.COUCHE_DECOR
+	var cs := CollisionShape3D.new()
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(6, 0.2, 6)
+	cs.shape = bx
+	sb.add_child(cs)
+	_main.add_child(sb)
+	sb.global_position = Vector3(q.x, y + 1.4, q.z)
+	await physics_frame
+	await physics_frame
+	var ysol: float = _main.remontees._sol_corde(Vector3(q.x, y + 8.0, q.z), y)
+	ok = ok and absf(ysol - y - 1.5) < 0.05
+	print("corde ", ysol - y, " ", ok)
+	set_meta("fait", true)
 	print("BENCH_PANNES_RESEAU " + ("OK" if ok else "ECHEC"))
 	FinBanc.quitter(self, _main, 0 if ok else 1)
