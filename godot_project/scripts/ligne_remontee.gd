@@ -8389,7 +8389,7 @@ func _pique_exploitation(evt: String) -> void:
 
 ## Plafond de vitesse des pannes et du moteur de secours (fraction du nominal).
 func cap_exploitation() -> float:
-	if corde_en_cours:
+	if corde_en_cours or corde_tiers:
 		return 0.0
 	if cap_reseau >= 0.0:
 		return cap_reseau
@@ -8446,6 +8446,8 @@ func appliquer_etat_reseau(code: int, k: int, cap: float) -> void:
 ## Évacuation à la corde en cours sous un véhicule de la ligne (retour d'utilisateur du 16/11/2026 : « le TPH est
 ## reparti alors que j'étais pendu en dessous ») : la ligne ne repart pas tant que l'évacué n'a pas touché le sol.
 var corde_en_cours: bool = false
+## Mode réseau : un autre joueur descend à la corde sous un véhicule de la ligne (ReseauClient) — même attente.
+var corde_tiers: bool = false
 
 
 ## Départ refusé par une panne (portes, frein de parking, panne d'arrêt non traitée…).

@@ -19,6 +19,9 @@ var _v_max: float = 0.0
 var _y_prec: float = 0.0
 
 
+var _sol9: float = -1.0
+
+
 func _initialize() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
 	get_root().add_child(_main)
@@ -177,10 +180,21 @@ func _tick() -> void:
 				var v9: VehiculeRemontee = _lg.vehicule(rm.a_bord[1])
 				_verif("l'évacué reste sous son véhicule", sk.global_position.y < v9.global_position.y,
 					"skieur %.1f, véhicule %.1f" % [sk.global_position.y, v9.global_position.y])
-			if rm.a_bord.is_empty():
+			if rm.a_bord.is_empty() and _sol9 < 0.0:
+				_sol9 = _t
 				var sol9: float = relief.hauteur_sol(sk.global_position.x, sk.global_position.z)
 				_verif("à la demande : au sol, à pied", absf(sk.global_position.y - sol9) < 0.2 and not sk.embarque)
-				_fin()
+				var mi10: MeshInstance3D = rm.get("_corde_mi")
+				_verif("au sol : corde retirée avant le redémarrage", (mi10 == null or not mi10.visible)
+					and not _lg.corde_en_cours and _lg.vitesse_reelle <= 0.01, "%.2f m/s" % _lg.vitesse_reelle)
+			elif _sol9 >= 0.0:
+				# (retour d'essai PC/PWA du 02/12/2026) relancée pendant la descente : elle repart d'elle-même ensuite
+				if _lg.vitesse_reelle > 0.5:
+					_verif("corde retirée : la ligne relancée repart", true, "%.1f s après" % (_t - _sol9))
+					_fin()
+				elif _t - _sol9 > 30.0:
+					_verif("corde retirée : la ligne relancée repart", false, "etat %s, %.2f m/s" % [_lg.etat, _lg.vitesse_reelle])
+					_fin()
 			elif _t > 200.0:
 				_verif("à la demande : au sol", false)
 				_fin()

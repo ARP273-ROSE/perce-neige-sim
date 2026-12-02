@@ -128,6 +128,8 @@ Les 63 lignes sont posées à leur place réelle. Pour chacune :
   SKIEUR.
 - **Ski** :
   - glisse physique : pente, carres, neige, air, chasse-neige, schuss ;
+  - virages coupés : le ski taillé (rayon 30 m en géant) tient jusqu'à
+    ~4 g, charge affichée ;
   - pistes d'OpenStreetMap damées et balisées ;
   - sauts et vent.
 
@@ -140,8 +142,11 @@ Les 63 lignes sont posées à leur place réelle. Pour chacune :
 
   Le placement des portes suit le règlement FIS. Les tracés ont leur cabane
   de départ, leur ligne d'arrivée et leurs filets rouges. Les coureurs
-  réels des courses de 2021 à 2025 s'élancent avec leur dossard et leur vrai
-  temps. Partez de la cabane : votre manche est chronométrée, chaque porte
+  réels des courses de 2021 à 2025 (les 30 premiers dossards, départ et
+  arrivée aux altitudes de chaque édition) attendent derrière la cabane,
+  y entrent puis s'élancent à travers la baguette, avec leur dossard,
+  leur nom et leur vrai temps. Teinture bleue officielle au sol ; la piste
+  de course est fermée au public. Partez de la cabane : votre manche est chronométrée, chaque porte
   est contrôlée et des piques commentent votre course.
 - **À plusieurs** : PC et tablette skient dans le même salon (bouton
   MULTIJOUEUR, code à partager). Les remontées sont calées entre joueurs,
@@ -149,8 +154,16 @@ Les 63 lignes sont posées à leur place réelle. Pour chacune :
 
 ### La vie du domaine
 
-- **Skieurs des pistes** : débutants, experts, ESF. Leur affluence suit
-  l'heure.
+- **Skieurs des pistes** : débutants, experts, ESF (les élèves suivent
+  leur moniteur). Leur affluence suit l'heure et le débit des remontées en
+  marche : ils sortent à l'arrivée des appareils, patinent jusqu'à la gare
+  en bas et font la queue si elle est arrêtée.
+- **Faune** : marmottes au printemps et en été, hardes de chamois dans les
+  pentes raides, chocards autour des gares, vautour barbu au-dessus des
+  crêtes, et un dahu, très rare.
+- **Décors (PC)** : bâtiments 3D de Val d'Isère et Tignes (chalets, immeubles,
+  hôtels), routes, barrage du Chevril. Au loin, l'horizon réel jusqu'à
+  ~75 km : mont Blanc, Grand Paradis.
 - **Heure de jeu** : heure réelle de Tignes ou date choisie, accélérable
   (×10, ×60, ×360). Elle règle :
   - le Soleil et la Lune à leur vraie place, et le ciel étoilé réel ;
@@ -314,6 +327,8 @@ portage PyQt6 et Godot 2026).
 
 - **Relief et images** : IGN RGE ALTI, LiDAR HD, BD TOPO et
   orthophotographie (Licence Ouverte Etalab 2.0).
+- **Horizon lointain** : Terrain Tiles (AWS Open Data : SRTM, GMTED, EU-DEM
+  produit avec des données Copernicus).
 - **Pistes et remontées** : © les contributeurs d'OpenStreetMap (ODbL).
 - **Résultats des courses** : base de résultats publique de la FIS.
 - **Police des textes 3D** : Liberation Sans (© Red Hat, Google, SIL Open

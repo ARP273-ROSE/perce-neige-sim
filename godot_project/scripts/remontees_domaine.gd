@@ -2325,11 +2325,13 @@ func _descendre_corde(delta: float) -> void:
 	if rc != null and is_instance_valid(rc):
 		rc.call("corde_publier", 1, {"l": String(lg.name), "s": float(_corde["s"]), "a": haut, "p": p, "psi": pend.psi,
 			"lc": pend.l0})
-	# (fin : posé au sol, à 5 cm près — à 1 mm, un descendeur arrêté juste au-dessus ne finissait jamais ; ou la
-	# remontée repart, le véhicule s'éloigne de plus de 3 m de son ancrage du début : on finit au sol sous l'évacué —
-	# retour d'essai PC/PWA du 01/12/2026 « ma corde d'évacuation persiste même après que la remontée est repartie »)
+	# (fin : posé au sol, à 5 cm près — à 1 mm, un descendeur arrêté juste au-dessus ne finissait jamais. La ligne
+	# ne repart pas pendant la descente, même si on la relance : elle attend qu'on soit au sol et la corde retirée,
+	# puis repart d'elle-même — retour d'essai PC/PWA du 02/12/2026 « si on est sous la corde et que ça redémarre,
+	# t'attends qu'on soit au sol, t'enlèves la corde puis tu redémarres ». Filet de sécurité seulement : véhicule
+	# déplacé de plus de 15 m par autre chose (resynchronisation réseau) → posé au sol sous l'évacué.)
 	var a0: Vector3 = _corde.get_or_add("a0", haut)
-	var repartie: bool = Vector2(haut.x - a0.x, haut.z - a0.z).length() > 3.0
+	var repartie: bool = Vector2(haut.x - a0.x, haut.z - a0.z).length() > 15.0
 	if (p.y <= sol + 0.05 and t > T_TENU_CORDE) or repartie:
 		var pied: Vector3 = Vector3(p.x, float(_corde["sol"]) + 0.02, p.z)
 		skieur.embarque = false

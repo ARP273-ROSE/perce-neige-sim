@@ -302,6 +302,7 @@ func _fin() -> void:
 	if RemonteesDomaine.corde_reseau == self:
 		RemonteesDomaine.corde_reseau = null
 	cordes.clear()
+	_tenir_lignes_corde()
 	file_corde = FileCorde.new()
 	_file_recue = {}
 	_cacher_cordes([])
@@ -1060,6 +1061,30 @@ func _dessiner() -> void:
 	dessin.poser(liste)
 	_carte_distants(carte)
 	_cacher_cordes(cordes_vues)
+	_tenir_lignes_corde()
+
+
+## Lignes sous lesquelles un autre joueur descend à la corde (phase 1, nouvelles depuis moins de 8 s) : elles restent
+## à l'arrêt jusqu'à ce qu'il soit au sol, chez leur pilote comme chez nous (LigneRemontee.corde_tiers).
+var _lignes_tenues: Dictionary = {}
+
+
+func _tenir_lignes_corde() -> void:
+	var rd: Node = main.get("remontees") if main != null and is_instance_valid(main) else null
+	var tenues: Dictionary = {}
+	if rd != null:
+		for id in cordes:
+			var c: Dictionary = cordes[id]
+			if int(c.get("ph", -1)) == 1 and temps_local() - float(c.get("t", -1e9)) < 8.0:
+				var lg: Node = rd.get_node_or_null(NodePath(String(c["l"])))
+				if lg is LigneRemontee:
+					tenues[String(c["l"])] = lg
+	for n in _lignes_tenues:
+		if not tenues.has(n) and is_instance_valid(_lignes_tenues[n]):
+			(_lignes_tenues[n] as LigneRemontee).corde_tiers = false
+	for n in tenues:
+		(tenues[n] as LigneRemontee).corde_tiers = true
+	_lignes_tenues = tenues
 
 
 func _carte_distants(l: Array) -> void:

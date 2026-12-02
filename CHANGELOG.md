@@ -5,6 +5,53 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.85.4 — 2 décembre 2026
+
+- **Coupe du monde, coureurs** (« 5 c'est pas beaucoup, mets les 30 premiers » ; « ils apparaissent comme des
+  fantômes et déjà à pleine vitesse ») : les 30 premiers dossards de chaque édition (12 sur le Web). Ils attendent en
+  file derrière la cabane, y entrent, s'élancent à travers la baguette du chrono et s'arrêtent après l'arrivée.
+  Étiquette dossard · nom lisible de loin, sur les deux premiers de la file seulement.
+- **Altitudes réelles des tracés** (« je ne suis pas sûr que le départ du géant soit aussi haut ») : départ et arrivée
+  pris dans les résultats FIS de chaque édition (géant de la Face 2 264 à 2 300 m, slalom 2 043 à 2 070 m, descente
+  2 550 à 2 580 m, super-G 2 408 m). Le tracé se refait quand l'édition change, jamais pendant la manche du joueur.
+- **Cabane de départ** : fond ouvert par une porte, baguette de chrono pivotante qui s'ouvre au passage. **Teinture
+  bleue officielle** au sol (« tu peux rajouter du bleu par terre de manière officielle ») : lignes de porte et
+  pointillés avant le piquet tournant en slalom et géant, lignes de bord en super-G et descente.
+- **Pistes de course fermées** (« plein de bédouins sur la piste de compet ») : la foule n'y descend plus pendant les
+  courses. Élèves ESF : plus jamais retirés en route, ils suivent vraiment leur moniteur.
+- **Carving** (« je n'arrive pas à prendre 4 G dans les virages de géant, renseigne-toi ») : rayon du virage coupé
+  R = R_taille · cos(angle de carre), ski de géant FIS à 30 m de rayon de taille, carre jusqu'à 72°, accélération
+  latérale plafonnée à 38 m/s² (~4 g de charge, mesures de Gilgien et Spörri en géant de Coupe du monde). Le virage
+  coupé garde la vitesse ; charge affichée au-delà de 1,3 g. Vérifié : 3,6 g à 67 km/h.
+- **Funival** (« je ne vois absolument pas sa machinerie ; chaque quai sort de son côté, la machinerie entre les
+  deux ») : fosse ouverte sur la machinerie au milieu du bâtiment de Bellevarde, dalle percée, deux couloirs vitrés
+  depuis chaque quai avec garde-corps en verre, panneau, portillons déplacés.
+- **3S** : joues des sabots de nez amincies par le bas (le haut gardé) ; imposte de la gare aval au-dessus des
+  poulies bleues, qui tournaient dans le plafond.
+- **TPH Grande Motte, gare amont** : roues de tête et roues du demi-tour de même taille (Ø 3 m), qui tournent avec
+  le tracteur ; roues du bas sorties du quai, derrière lui le long des tours. Chariot : pièces en lévitation ou
+  inutiles retirées (axes de balanciers, vérin, projecteur, feu, blocs d'attache des bouts).
+- **TKD Col du Palet** : raccord du brin de retour depuis un pylône à 30 m au moins de l'arrivée (P14 symétrique).
+- **Bollin – Fresse** (croquis de l'utilisateur) : convoyeurs à pneus sur le contour de la gare du bas et sur la
+  traversée de l'intermédiaire, aiguillages à lames et moteur, charpente couverte continue ; pneus qui tournent.
+- **Flux réel des skieurs** : ils sortent à l'arrivée des remontées qui tournent, selon leur débit ; en bas, ils
+  patinent jusqu'à la gare et embarquent, ou font la queue si elle est arrêtée. Leur nombre sur les pistes suit la
+  part du débit en marche (vérifié : 60 → 41 voulus à l'arrêt des Marmottes, file qui se forme).
+- **Faune** : marmottes (mai à septembre, sentinelle debout, terrier), hardes de chamois en pente raide qui fuient,
+  chocards autour des gares, vautour barbu au-dessus des crêtes, dahu très rare (pattes gauches plus courtes).
+  Corps lissés et détaillés (« fais des trucs beaucoup plus jolis et détaillés » ; « drôle de tronche ton dahu ») ;
+  piques dédiées.
+- **Décors du PC** : 2 092 bâtiments 3D de la BD TOPO de l'IGN (chalets pierre et mélèze, immeubles et hôtels,
+  fenêtres par étage, toits enneigés), 1 264 tronçons de route déneigés, barrage du Chevril. **Horizon lointain**
+  réel jusqu'à ~75 km (mont Blanc, Grand Paradis, Vanoise), brume cuite (Terrain Tiles, aussi sur le Web).
+- **Évacuation à la corde** (« si on est sous la corde et que ça redémarre, t'attends qu'on soit au sol, t'enlèves
+  la corde puis tu redémarres ») : relancée pendant la descente, la ligne attend que l'évacué soit au sol et la corde
+  retirée, puis repart d'elle-même ; en réseau, aussi quand c'est un autre joueur qui descend. La corde se finit au
+  sol à 5 cm près (elle restait affichée). bench_evacuation_corde : repart 4,6 s après la pose.
+- **PC plein écran** : heure réelle, heure de jeu et météo aussi dans le bandeau du mode client.
+- **Piques** : chasse-neige expliqué en clair (plus de « pizza » ni de « frites »).
+- **README** refondu : du funiculaire au domaine complet.
+
 ## 1.85.3 — 1er décembre 2026
 
 - **TPH, câbles dans les sabots de nez** (« Grande Motte et Fornet, haut et bas, même problème qu'au 3S ») : même
