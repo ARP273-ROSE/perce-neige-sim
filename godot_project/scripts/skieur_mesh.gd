@@ -781,6 +781,47 @@ const Y_CHAUSSURE: float = 0.045
 const TIBIA_BAS: Vector3 = Vector3(0.10, 0.11 + 0.13 + Y_CHAUSSURE, 0.02)
 
 
+## Une chaussure seule, semelle à y = 0 (marche, skis à la main).
+static func botte(mat: Material) -> ArrayMesh:
+	var b: Bati = Bati.new()
+	_chaussure(b, Vector3(0.0, 0.11, 0.03), 1.0, 1.0)
+	return b.commit(mat)
+
+
+## Marche en chaussures de ski, skis debout contre l'épaule droite : `phase` = distance parcourue (m), `allure` 0 (à
+## l'arrêt) à 1. Même squelette « sans_tibias » que la glisse. Transformées : corps, bottes, cuisses, tibias, skis.
+static func poser_marche(pose: Dictionary, phase: float, allure: float) -> Dictionary:
+	var bassin: Vector3 = pose["bassin"]
+	var w: float = phase * TAU / 1.15
+	var P: Vector3 = Vector3(0.0, bassin.y + 0.02 * absf(cos(w)) * allure, 0.0)
+	var bottes: Array = []
+	var cuisses: Array = []
+	var tibias: Array = []
+	for i in range(2):
+		var sx: float = -1.0 if i == 0 else 1.0
+		var f: float = w + (PI if i == 0 else 0.0)
+		var F: Vector3 = Vector3(sx * 0.10, maxf(0.0, cos(f)) * 0.10 * allure, -sin(f) * 0.27 * allure)
+		bottes.append(Transform3D(Basis(Vector3.RIGHT, -maxf(0.0, cos(f)) * 0.25 * allure), F))
+		var A: Vector3 = F + Vector3(0.0, 0.24, 0.02)
+		var H: Vector3 = P + ((pose["hanche"][i] as Vector3) - bassin)
+		var l1: float = float(pose["l1"][i])
+		var l2: float = float(pose["l2"][i])
+		var ha: Vector3 = A - H
+		var d: float = clampf(ha.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.002)
+		var ua: Vector3 = ha.normalized()
+		var ca: float = clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+		var pp: Vector3 = (Vector3.FORWARD - ua * ua.dot(Vector3.FORWARD)).normalized()
+		var K: Vector3 = H + ua * (l1 * ca) + pp * (l1 * sqrt(maxf(1.0 - ca * ca, 0.0)))
+		cuisses.append(segment(K, H))
+		tibias.append(segment(A, K))
+	# skis debout (spatules en haut), dans la main droite, un peu penchés vers l'épaule
+	var skis: Array = []
+	for j in range(2):
+		var bs: Basis = Basis(Vector3.BACK, -0.06) * Basis(Vector3.RIGHT, PI * 0.5) * Basis(Vector3.BACK, PI * j)
+		skis.append(Transform3D(bs, Vector3(0.36 + 0.02 * j, 0.95, -0.30 - 0.05 * j)))
+	return {"corps": Transform3D(Basis.IDENTITY, P - bassin), "bottes": bottes, "cuisses": cuisses, "tibias": tibias, "skis": skis}
+
+
 ## Cuisse : tube de longueur 1 le long de +y, du genou (0) à la hanche (1), rotule comprise.
 static func cuisse(mat: Material) -> ArrayMesh:
 	var b: Bati = Bati.new()

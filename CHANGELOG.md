@@ -38,7 +38,7 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
   patinent jusqu'à la gare et embarquent, ou font la queue si elle est arrêtée. Leur nombre sur les pistes suit la
   part du débit en marche (vérifié : 60 → 41 voulus à l'arrêt des Marmottes, file qui se forme).
 - **Faune** : marmottes (mai à septembre, sentinelle debout, terrier), hardes de chamois en pente raide qui fuient,
-  chocards autour des gares, vautour barbu au-dessus des crêtes, dahu très rare (pattes gauches plus courtes).
+  chocards autour des gares, gypaète barbu au-dessus des crêtes, dahu très rare (pattes gauches plus courtes).
   Corps lissés et détaillés (« fais des trucs beaucoup plus jolis et détaillés » ; « drôle de tronche ton dahu ») ;
   piques dédiées.
 - **Décors du PC** : 2 092 bâtiments 3D de la BD TOPO de l'IGN (chalets pierre et mélèze, immeubles et hôtels,

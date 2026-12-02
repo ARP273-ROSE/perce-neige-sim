@@ -61,6 +61,7 @@ func places_cabine() -> int:
 ## monte quand _sens > 0.
 var _pax_cab: Array = [0, 0]
 var _tour_cab: int = -1
+var _pax_prec: Array = [0, 0]         # passagers du voyage précédent : ils sortent à quai
 
 
 func _tirer_cabines() -> void:
@@ -68,6 +69,7 @@ func _tirer_cabines() -> void:
 		_tour_cab = int(OccupationRemontees.heure() * 6.0)
 	for i in range(2):
 		var montee: bool = (_sens > 0.0) == (i == 0)
+		_pax_prec[i] = int(_pax_cab[i])
 		_pax_cab[i] = OccupationRemontees.occupants(self, places_cabine(), i, _tour_cab, montee)
 
 
@@ -92,13 +94,25 @@ func _maj_passagers_cabines(delta: float) -> void:
 		var v: VehiculeRemontee = _vehicules[i][0]
 		if v == null:
 			continue
-		var n: int = passagers_cabine(i)
-		if _phase == "quai" and _t_quai > T_QUAI * 0.5:
-			n = 0
+		var n: int = passagers_vus(i)
 		v.poser_passagers(n, hash([String(name), i]))
 		var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 		if cam != null:
 			_degager_autour(v, cam.global_position)
+
+
+## Passagers dessinés de la cabine i à cet instant : à quai, ceux du voyage fini sortent un à un, puis ceux du suivant
+## entrent un à un (retour d'essai PC/PWA du 02/12/2026 : « pas d'apparition ni de disparition d'un coup »).
+func passagers_vus(i: int) -> int:
+	var n: int = passagers_cabine(i)
+	if _phase != "quai":
+		return n
+	if portes_manu:
+		return int(round(n * _porte_anim)) if _t_quai > T_QUAI * 0.5 else n
+	var te: float = T_QUAI - _t_quai
+	if te < T_QUAI * 0.45:
+		return int(round(float(int(_pax_prec[i])) * (1.0 - clampf((te - 2.0) / (T_QUAI * 0.36), 0.0, 1.0))))
+	return int(round(float(n) * clampf((te - T_QUAI * 0.48) / (T_QUAI * 0.42), 0.0, 1.0)))
 
 
 func masse_cabine(i: int) -> float:

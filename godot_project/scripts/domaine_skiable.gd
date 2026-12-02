@@ -43,7 +43,7 @@ var fantome: FantomeSki = null
 signal skieur_croise(type: String)
 var skieurs: SkieursPistes = null
 var courses: TracesCourse = null
-## Faune autour de la caméra (marmottes, chamois, chocards, vautour barbu, dahu) ; ses piques passent par skieur_croise.
+## Faune autour de la caméra (marmottes, chamois, chocards, gypaète barbu, dahu) ; ses piques passent par skieur_croise.
 var faune: Faune = null
 ## Manche du joueur sur un tracé de course : annonces [fr, en] ; position du joueur fournie par main.
 signal course_annonce(fr: String, en: String)

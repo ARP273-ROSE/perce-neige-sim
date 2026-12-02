@@ -262,6 +262,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	add_to_group("skieur_joueur")
 	var cs: CollisionShape3D = CollisionShape3D.new()
 	var cap: CapsuleShape3D = CapsuleShape3D.new()
 	cap.radius = RAYON

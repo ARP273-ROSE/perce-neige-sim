@@ -62,6 +62,8 @@ STRUCTURELS = [
 ]
 # témoins fictifs des chemins structurels, admis
 PERMIS = {'/home/jdupont', 'C:\\Users\\jdupont', 'C:\\\\Users\\\\jdupont'}
+# nom d'oiseau admis dans les fichiers (faune) : accent et les deux mots exigés ; jamais dans les messages de commit
+OISEAU = re.compile(r'(?i)\bgypaètes? barbus?\b')
 EXCLUS = {'build', 'dist', '.git', '__pycache__', '.pytest_cache', 'venv', '.venv', 'node_modules'}
 
 
@@ -269,6 +271,7 @@ def test_aucune_donnee_personnelle_dans_le_depot():
             continue
         vus += 1
         texte, binaire = lire(p)
+        texte = OISEAU.sub('', texte)
         for t in sorted(set(chercher(p.name) + chercher(texte, binaire))):
             fautes.append('%s : %s' % (p.relative_to(RACINE), t))
     assert vus >= MIN_FICHIERS

@@ -159,7 +159,7 @@ Les 63 lignes sont posées à leur place réelle. Pour chacune :
   marche : ils sortent à l'arrivée des appareils, patinent jusqu'à la gare
   en bas et font la queue si elle est arrêtée.
 - **Faune** : marmottes au printemps et en été, hardes de chamois dans les
-  pentes raides, chocards autour des gares, vautour barbu au-dessus des
+  pentes raides, chocards autour des gares, gypaète barbu au-dessus des
   crêtes, et un dahu, très rare.
 - **Décors (PC)** : bâtiments 3D de Val d'Isère et Tignes (chalets, immeubles,
   hôtels), routes, barrage du Chevril. Au loin, l'horizon réel jusqu'à

@@ -305,11 +305,11 @@ const PIQUES: Dictionary = {
 		 "The choughs ride the wind. On the flat, the wind pushes you backwards."],
 	],
 	"vautour": [
-		["Là-haut, au-dessus de la crête : un vautour barbu. 2,80 m d'envergure. Il vous a déjà classé dans « pas comestible ».",
+		["Là-haut, au-dessus de la crête : un gypaète barbu. 2,80 m d'envergure. Il vous a déjà classé dans « pas comestible ».",
 		 "Up there above the ridge: a bearded vulture. 2.8 m wingspan. It has already filed you under 'not edible'."],
-		["Un vautour barbu plane sans un battement d'aile. Il mange des os. Ne tombez pas.",
+		["Un gypaète barbu plane sans un battement d'aile. Il mange des os. Ne tombez pas.",
 		 "A bearded vulture glides without a single wingbeat. It eats bones. Don't fall."],
-		["Le vautour barbu, réintroduit dans les Alpes, revenu de loin. Comme vous après la dernière bosse.",
+		["Le gypaète barbu, réintroduit dans les Alpes, revenu de loin. Comme vous après la dernière bosse.",
 		 "The bearded vulture, reintroduced to the Alps, back from the brink. Like you after that last mogul."],
 	],
 	"dahu": [

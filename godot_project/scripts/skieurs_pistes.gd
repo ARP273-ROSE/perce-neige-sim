@@ -52,7 +52,9 @@ static func coureurs_par_parcours() -> int:
 const MM_SKIS: int = 4
 const MM_CUISSES: int = 5
 const MM_TIBIAS: int = 6
-const MM_POSES: int = 7                   # skis posés à côté des skieurs tombés
+const MM_POSES: int = 7                   # skis posés à côté des skieurs tombés, skis portés à la main
+const MM_BOTTES: int = 8                  # chaussures des skieurs à pied
+const TOMBES_MAX: int = 4
 ## Type (INSTANCE_CUSTOM.a, lu par skieur.gdshader) : 1 skieur, 2 moniteur ESF, 3 compétiteur, 4 élève ESF.
 const CODE: Dictionary = {"normal": 1.0, "debutant": 1.0, "tombe": 1.0, "esf": 2.0, "comp": 3.0, "eleve": 4.0}
 const ECHELLE_ELEVE: float = 0.62
@@ -146,14 +148,14 @@ func preparer(r: ReliefBuilder) -> void:
 		SkieurMesh.passager_squelette(sq, "skis", "bonnet", mat),
 		SkieurMesh.passager_squelette(sq, "skis", "casque_f", mat),
 		SkieurMesh.passager_squelette(sq, "skis", "bonnet_f", mat), SkieurMesh.skis_aux_pieds(mat, 0.0, true, true),
-		SkieurMesh.cuisse(mat), SkieurMesh.tibia(mat), SkieurMesh.skis_aux_pieds(mat, 0.0, false, true)]
+		SkieurMesh.cuisse(mat), SkieurMesh.tibia(mat), SkieurMesh.skis_aux_pieds(mat, 0.0, false, true), SkieurMesh.botte(mat)]
 	var nm: int = _capacite()
 	for k in range(maill.size()):
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
 		mm.mesh = maill[k]
-		var ni: int = nm if k < MM_SKIS else (8 if k == MM_POSES else 2 * nm)
+		var ni: int = nm if k < MM_SKIS else (2 * (TOMBES_MAX + PLACES_GARES) if k == MM_POSES else 2 * nm)
 		mm.instance_count = ni
 		var tp: PackedFloat32Array = PackedFloat32Array()
 		tp.resize(ni * 16)
@@ -402,7 +404,21 @@ func _gares_sieges(delta: float, pc: Vector3, n_c: Array) -> void:
 	var rangs_max: int = 2 if PerfManager.allege or OS.has_feature("web") else 4
 	for st0 in _stations:
 		var lg: LigneRemontee = st0["lg"]
-		if not is_instance_valid(lg) or not lg.pret or lg.teleski() or lg.vaetvient() or lg.tricable() or lg.famille.begins_with("cabine"):
+		if not is_instance_valid(lg) or not lg.pret or lg is Funival:
+			continue
+		if lg.teleski():
+			if (st0["aval"] as Vector3).distance_to(pc) < R_GARES:
+				_file_teleski(lg, delta, rangs_max, n_c)
+			if (st0["amont"] as Vector3).distance_to(pc) < R_GARES:
+				_sortie_teleski(lg)
+			continue
+		if lg.famille.begins_with("cabine"):
+			for aval in [true, false]:
+				if (st0["aval" if aval else "amont"] as Vector3).distance_to(pc) < R_GARES:
+					if lg.vaetvient():
+						_quai_tph(lg as Telepherique, aval, n_c)
+					else:
+						_quai_cabines(lg, aval, n_c)
 			continue
 		if lg.embarquement_ouvert(true) and (st0["aval"] as Vector3).distance_to(pc) < R_GARES:
 			_file_aval(lg, rangs_max, n_c)
@@ -415,6 +431,10 @@ func _gares_sieges(delta: float, pc: Vector3, n_c: Array) -> void:
 		var q: Vector2 = (d["q"] as Vector2) + v * delta
 		d["q"] = q
 		d["e"] = float(d["e"]) + v.length() * delta
+		if d.has("pied"):
+			if _marcher(d, delta, n_c):
+				_descendus.remove_at(k)
+			continue
 		if float(d["e"]) > 14.0 and not d.has("but"):
 			# vers la piste la plus proche
 			var ech: Array = _echantillons(q, 0.0, 70.0)
@@ -527,6 +547,243 @@ func _sortie_amont(lg: LigneRemontee) -> void:
 			_descendus.append(d)
 
 
+# --- à pied : télécabines, 3S, téléphériques (demande du 02/12/2026) --------------------------------------------------
+## On sort, on marche vers le bout de la gare skis à la main, puis on chausse (T_CHAUSSE) et l'on part à ski.
+const V_PIED: float = 1.2
+const T_CHAUSSE: float = 3.0
+
+
+## Un passager sorti, à pied. Rend true quand il disparaît.
+func _marcher(d: Dictionary, delta: float, n_c: Array) -> bool:
+	var q: Vector2 = d["q"]
+	var y: float = maxf(float(d["y"]), 0.0)
+	var sol: float = _hauteur(q) + 0.02
+	if d.has("chausse"):
+		d["chausse"] = float(d["chausse"]) - delta
+		_dessiner_pied(d, Vector3(q.x, y, q.y), float(d["cap"]), float(d["e"]), 0.0, n_c)
+		if float(d["chausse"]) <= 0.0:
+			d.erase("pied")
+			d.erase("chausse")
+			d["v"] = Vector2(-sin(float(d["cap"])), -cos(float(d["cap"]))) * 2.0
+			d["e"] = 15.0
+			d["t"] = 0.0
+		return false
+	# d'abord droit dehors, puis vers le bout de la gare
+	var dir: Vector2 = d["dir1"] if float(d["e"]) < float(d["e1"]) else d["dir2"]
+	d["v"] = (d["v"] as Vector2).lerp(dir * V_PIED, minf(1.0, 3.0 * delta))
+	d["cap"] = atan2(-(d["v"] as Vector2).x, -(d["v"] as Vector2).y)
+	if float(d["e"]) > float(d["e1"]) + float(d["e_quai"]):
+		# hors de la gare : on rejoint la neige
+		d["y"] = move_toward(y, sol, 1.0 * delta)
+		if absf(float(d["y"]) - sol) < 0.05 and float(d["e"]) > float(d["e1"]) + float(d["e_quai"]) + 2.0:
+			if bool(d["skie"]):
+				d["chausse"] = T_CHAUSSE
+			elif float(d["e"]) > 45.0:
+				return true
+	_dessiner_pied(d, Vector3(q.x, float(d["y"]), q.y), float(d["cap"]), float(d["e"]), 1.0, n_c)
+	return float(d["t"]) > 70.0
+
+
+func _sortir_a_pied(p: Vector3, dehors: Vector3, long: Vector3, e1: float, e_quai: float, skie: bool) -> void:
+	if _descendus.size() >= PLACES_GARES / 2:
+		return
+	_n_ids += 1
+	var d: Dictionary = _profil_skieur(_n_ids)
+	var d1: Vector2 = Vector2(dehors.x, dehors.z).normalized()
+	var d2: Vector2 = (Vector2(long.x, long.z).normalized() + d1 * (0.15 * float(_n_ids % 3 - 1))).normalized()
+	d.merge({"pied": true, "q": Vector2(p.x, p.z), "y": p.y, "v": d1 * V_PIED, "t": 0.0, "e": 0.0, "dir1": d1, "dir2": d2,
+		"e1": e1 + 0.5 * float(_n_ids % 3), "e_quai": e_quai, "skie": skie, "cap": 0.0})
+	_descendus.append(d)
+
+
+var _a_bord_prec: Dictionary = {}         # [ligne, cabine] → passagers dessinés à l'image précédente (sorties)
+const GROUPE_VU: int = 8
+
+
+func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
+	var l: float = lg.longueur_zone(aval)
+	var m: Vector2 = lg.x_montee_cabine(l)
+	var s_m: float = lg.s_gare(aval, m.y)
+	var L: float = lg.longueur_h()
+	var y: float = (lg.global_transform * Vector3(0, lg.terrain(0.0 if aval else L) + 0.05, 0)).y
+	var bg: Basis = lg.global_transform.basis
+	var fond: Vector3 = bg * Vector3(0, 0, 1.0 if aval else -1.0)      # vers le bout de la gare, loin de la ligne
+	var ordre: Array = []
+	for i in range(lg.nombre_vehicules()):
+		var z: Array = lg.zone(lg._vehicules[i][1])
+		var d: float = fposmod(s_m - float(lg._vehicules[i][1]), lg.longueur_boucle)
+		if d < lg.longueur_boucle * 0.4:
+			ordre.append([d, i])
+		# sorties : la cabine s'est vidée d'un passager depuis l'image précédente
+		var cle: Array = [lg.get_instance_id(), i]
+		if String(z[0]) != ("gare_aval" if aval else "gare_amont"):
+			if String(z[0]) == "ligne":
+				_a_bord_prec.erase(cle)
+			continue
+		var n: int = lg.a_bord_cabine(i)
+		if float(z[1]) < l * 0.5 and _a_bord_prec.has(cle):
+			var o: Vector3 = bg * lg._dehors(float(lg._vehicules[i][1]))
+			var v: VehiculeRemontee = lg.vehicule(i)
+			for k in range(int(_a_bord_prec[cle]) - n):
+				var p: Vector3 = v.global_position + o * 1.3
+				p.y = y
+				_sortir_a_pied(p, o, fond, 1.6, 10.0, not aval)
+		_a_bord_prec[cle] = n
+	ordre.sort()
+	if ordre.is_empty() or OccupationRemontees.taux(lg, aval) <= 0.0:
+		return
+	var course: float = m.y - m.x
+	var pm: Vector3 = lg.global_transform * (lg._point_cable(lg.s_gare(aval, (m.x + m.y) * 0.5))[0] as Vector3)
+	var om: Vector3 = bg * lg._dehors(lg.s_gare(aval, (m.x + m.y) * 0.5))
+	var tm: Vector3 = om.cross(Vector3.UP)
+	var u0: float = clampf(1.0 - float(ordre[0][0]) / course, 0.0, 1.0)
+	for r in range(mini(2, ordre.size())):
+		var i2: int = ordre[r][1]
+		var n2: int = mini(_prevus_sens(lg, i2, aval), GROUPE_VU)
+		var d2: float = float(ordre[r][0])
+		for k in range(n2):
+			var base: Vector3 = pm + om * (2.2 + 0.8 * float(k / 4) + 2.2 * (float(r) - (smoothstep(0.0, 1.0, u0) if r > 0 else 0.0))) + tm * ((float(k % 4) - 1.5) * 0.75 + 0.2 * float(k / 4))
+			var d_k: float = course * (1.0 - float(k + 1) / float(n2))           # monte quand il reste d_k
+			if d2 <= d_k:
+				continue
+			var u: float = clampf(1.0 - (d2 - d_k) / 1.6, 0.0, 1.0)
+			var but: Vector3 = base
+			if u > 0.0:
+				var vc: VehiculeRemontee = lg.vehicule(i2)
+				but = vc.global_position + bg * lg._dehors(float(lg._vehicules[i2][1])) * 0.9
+			var p2: Vector3 = base.lerp(but, u)
+			p2.y = y
+			var f: Vector3 = (but - base) if u > 0.0 else -om
+			_dessiner_pied(_profil_skieur(hash([lg.get_instance_id(), i2, k, int(lg._pax_veh.get(i2, [0, 0])[1])])), p2,
+				atan2(-f.x, -f.z), u * base.distance_to(but), 1.0 if (u > 0.0 or (r == 1 and u0 > 0.0)) else 0.0, n_c)
+
+
+## Passagers qu'aura le véhicule i au prochain départ dans ce sens.
+func _prevus_sens(lg: LigneRemontee, i: int, montee: bool) -> int:
+	var e: Array = lg._pax_veh.get(i, [])
+	if not e.is_empty() and bool(e[0]) == montee:
+		return int(e[2])
+	var tour: int = (int(e[1]) + 1) if not e.is_empty() else int(OccupationRemontees.heure() * 6.0)
+	return OccupationRemontees.occupants(lg, lg.places_vehicule(), i, tour, montee)
+
+
+## Téléphérique à quai : ceux qui sortent, ceux qui attendent puis entrent (Telepherique.passagers_vus).
+func _quai_tph(lg: Telepherique, aval: bool, n_c: Array) -> void:
+	var bg: Basis = lg.global_transform.basis
+	var fond: Vector3 = bg * Vector3(0, 0, 1.0 if aval else -1.0)
+	var y: float = (lg.global_transform * Vector3(0, lg.terrain(0.0 if aval else lg.longueur_h()) + 0.05, 0)).y
+	for i in range(mini(2, lg._vehicules.size())):
+		var cle: Array = [lg.get_instance_id(), i]
+		if lg.zone_vehicule(i) != ("gare_aval" if aval else "gare_amont"):
+			continue
+		var v: VehiculeRemontee = lg.vehicule(i)
+		# (côté des portes : vers l'extérieur de la voie)
+		var o: Vector3 = bg * Vector3(signf(lg._x_brin(i == 0)), 0, 0)
+		var n: int = lg.passagers_vus(i)
+		var a_quai: bool = String(lg._phase) == "quai"
+		var sort: bool = a_quai and Telepherique.T_QUAI - lg._t_quai < Telepherique.T_QUAI * 0.45
+		if sort and _a_bord_prec.has(cle):
+			# (une sortie dessinée pour deux passagers : 60 personnes d'un coup dépasseraient les places)
+			for k in range(int(_a_bord_prec[cle]) / 2 - n / 2):
+				var p: Vector3 = v.global_position + o * 1.7 + fond * (float(_n_ids % 3 - 1) * 0.5)
+				p.y = y
+				_sortir_a_pied(p, o, fond, 1.4, 12.0, not aval)
+		_a_bord_prec[cle] = n
+		# attente : les derniers entrent en fin d'arrêt ; on ne dessine que les GROUPE_TPH plus proches de la porte
+		var total: int = lg.passagers_cabine(i)
+		var reste: int = 0
+		if a_quai and not sort:
+			reste = total - n
+		elif a_quai:
+			reste = total
+		var vus: int = mini(reste, 14)
+		var u_f: float = 0.0
+		if a_quai and not sort and total > 0:
+			u_f = fposmod(float(total) * clampf((Telepherique.T_QUAI - lg._t_quai - Telepherique.T_QUAI * 0.48) / (Telepherique.T_QUAI * 0.42), 0.0, 1.0) + 0.5, 1.0)
+		for k2 in range(vus):
+			var rg: float = maxf(float(k2) - u_f, 0.0)
+			var p2: Vector3 = v.global_position + o * (1.75 + 0.55 * rg) + fond * (0.35 * sin(float(k2) * 2.4))
+			p2.y = y
+			_dessiner_pied(_profil_skieur(hash([cle, lg._tour_cab, total - reste + k2])), p2, atan2(o.x, o.z), u_f * 0.55, 1.0 if u_f > 0.0 else 0.0, n_c)
+
+
+# --- téléskis : la file, le départ, l'arrivée (demande du 02/12/2026) --------------------------------------------------
+var _tk: Dictionary = {}                  # ligne → {"vus": {i: true}, "t": avance, "passes": rangs partis, "haut": {i: [pos]}}
+
+
+func _etat_tk(lg: LigneRemontee) -> Dictionary:
+	var c: int = lg.get_instance_id()
+	if not _tk.has(c):
+		_tk[c] = {"vus": {}, "t": 1.0, "passes": 0, "haut": {}}
+	return _tk[c]
+
+
+## La file derrière le départ : un rang avance chaque fois qu'une perche emmène le premier (LigneRemontee l'y dessine).
+func _file_teleski(lg: LigneRemontee, delta: float, rangs_max: int, n_c: Array) -> void:
+	if OccupationRemontees.taux(lg, true) <= 0.0 or lg.regime() <= 0.0:
+		return
+	var e: Dictionary = _etat_tk(lg)
+	var s0: float = float(lg._zones[0][1]) + 0.3
+	var pc0: Vector3 = lg.global_transform * (lg._point_cable(s0)[0] as Vector3)
+	var f: Vector3 = lg.global_transform.basis * Vector3(0, 0, -1)
+	f.y = 0.0
+	f = f.normalized()
+	var p0: Vector3 = pc0 - f * RemonteesDomaine.RECUL_PERCHE
+	var vus: Dictionary = {}
+	for k in range(lg.tires_indices.size()):
+		if lg.tires_positions[k].distance_to(p0) < 12.0:
+			var i: int = lg.tires_indices[k]
+			vus[i] = true
+			if not (e["vus"] as Dictionary).has(i) and lg.tires_positions[k].distance_to(p0) < 4.0 and float(e["t"]) >= 1.0:
+				e["t"] = 0.0
+				e["passes"] = int(e["passes"]) + 1
+	e["vus"] = vus
+	e["t"] = minf(1.0, float(e["t"]) + delta / 1.6)
+	var u: float = smoothstep(0.0, 1.0, float(e["t"]))
+	# (le joueur au départ ou dans la file : on lui laisse la place)
+	var jp: Vector3 = Vector3.INF
+	for m in get_tree().get_nodes_in_group("skieur_joueur"):
+		jp = (m as Node3D).global_position
+	var deux: bool = lg.famille == "perche_tbar"
+	var lat: Vector3 = f.cross(Vector3.UP)
+	var cap: float = atan2(-f.x, -f.z)
+	for r in range(rangs_max + 1):
+		var rg: float = float(r) + 1.0 - u
+		if r == rangs_max:
+			rg += 6.0 * (1.0 - u)              # (celui qui arrive)
+		var n: int = 1 if not deux or hash([int(e["passes"]) + r, 5]) % 4 == 0 else 2
+		for k2 in range(n):
+			var p: Vector3 = p0 - f * (1.6 * rg) + lat * ((float(k2) - 0.5 * float(n - 1)) * 0.76)
+			if p.distance_to(jp) < 1.4:
+				continue
+			_dessiner(_profil_skieur(hash([lg.get_instance_id(), int(e["passes"]) + r, k2])), Vector2(p.x, p.z), cap, 0.0, n_c)
+
+
+## En haut : la perche lâchée, on s'écarte de la ligne et l'on part à ski.
+func _sortie_teleski(lg: LigneRemontee) -> void:
+	var e: Dictionary = _etat_tk(lg)
+	var s1: float = float(lg._zones[1][0])
+	var haut: Dictionary = {}
+	for k in range(lg.tires_indices.size()):
+		var i: int = lg.tires_indices[k]
+		if s1 - float(lg._vehicules[i][1]) < 25.0 and s1 - float(lg._vehicules[i][1]) > -1.0:
+			if not haut.has(i):
+				haut[i] = []
+			(haut[i] as Array).append(lg.tires_positions[k])
+	var f: Vector3 = lg.global_transform.basis * Vector3(0, 0, -1)
+	var cote: Vector3 = lg.global_transform.basis * Vector3(signf(lg._x_brin(true)), 0, 0)
+	for i2 in (e["haut"] as Dictionary):
+		if haut.has(i2) or String(lg.zone(lg._vehicules[i2][1])[0]) == "ligne" or _descendus.size() > PLACES_GARES / 2:
+			continue
+		for p in e["haut"][i2]:
+			_n_ids += 1
+			var d: Dictionary = _profil_skieur(_n_ids)
+			var dv: Vector3 = f * 1.8 + cote * 1.6
+			d.merge({"q": Vector2(p.x, p.z), "v": Vector2(dv.x, dv.z), "t": 0.0, "e": 0.0})
+			_descendus.append(d)
+	e["haut"] = haut
+
+
 ## Au bout de sa piste : une autre piste qui part à moins de 30 m, vers le bas ; sinon rien.
 func _enchainer(ag: Dictionary) -> bool:
 	var q: Vector2 = _point(int(ag["i"]), float(ag["s"]))
@@ -614,7 +871,7 @@ func _process_corps(delta: float) -> void:
 			_agents.append_array(el)
 			vivants[int(ag["id"])] = ag
 	# avance et dessin
-	var n_c: Array = [0, 0, 0, 0, 0, 0]      # places prises : 4 corps, skieurs (jambes : × 2), skieurs tombés
+	var n_c: Array = [0, 0, 0, 0, 0, 0, 0]      # places prises : 4 corps, skieurs (jambes : × 2), skieurs tombés
 	_t_pique -= delta
 	positions.clear()
 	var n_front: int = 0
@@ -720,7 +977,7 @@ func _process_corps(delta: float) -> void:
 				fj.lampe.visible = fj.eclaire and Frontale.lumiere_reelle()
 	for k3 in range(_mmi.size()):
 		var mm3: MultiMesh = (_mmi[k3] as MultiMeshInstance3D).multimesh
-		var nk: int = n_c[k3] if k3 < MM_SKIS else (2 * n_c[5] if k3 == MM_POSES else 2 * n_c[4])
+		var nk: int = n_c[k3] if k3 < MM_SKIS else (2 * n_c[5] if k3 == MM_POSES else (2 * n_c[6] if k3 == MM_BOTTES else 2 * n_c[4]))
 		if nk > 0:
 			mm3.buffer = _tampons[k3]
 		mm3.visible_instance_count = nk
@@ -1049,7 +1306,7 @@ func _dessiner(ag2: Dictionary, p2: Vector2, cap: float, roll: float, n_c: Array
 			if k5 > 0:
 				for c5 in range(4):
 					_tampons[MM_SKIS + k5][j5 * 16 + 12 + c5] = _tampons[cle][ko + c5]
-	if tombe and n_c[5] < 4:
+	if tombe and n_c[5] < TOMBES_MAX:
 		for i6 in range(2):
 			var t6: Transform3D = Transform3D(bv * Basis(Vector3.UP, 0.4 + 1.1 * i6), pos + bv * Vector3(0.9 + 0.5 * i6, 0.02, 1.2 - 2.6 * i6))
 			_ecrire(_tampons[MM_POSES], n_c[5] * 2 + i6, t6.basis, t6.origin)
@@ -1058,6 +1315,42 @@ func _dessiner(ag2: Dictionary, p2: Vector2, cap: float, roll: float, n_c: Array
 	n_c[4] += 1
 	positions.append(pos)
 	return {"pos": pos, "tc": tc}
+
+## Skieur à pied, skis à la main : ag {id, casque, fille, ech}, pieds en `pos` (monde), `allure` 0..1, `phase` (m).
+func _dessiner_pied(ag: Dictionary, pos: Vector3, cap: float, phase: float, allure: float, n_c: Array) -> void:
+	var cle: int = (0 if bool(ag["casque"]) else 1) + (2 if bool(ag["fille"]) else 0)
+	if n_c[cle] >= (_mmi[cle] as MultiMeshInstance3D).multimesh.instance_count or 2 * n_c[4] + 2 > (_mmi[MM_SKIS] as MultiMeshInstance3D).multimesh.instance_count:
+		return
+	var tv: Transform3D = Transform3D(Basis(Vector3.UP, cap) * Basis.from_scale(Vector3.ONE * float(ag["ech"])), pos)
+	var r: Dictionary = SkieurMesh.poser_marche(_pose, phase, allure)
+	var tc: Transform3D = tv * (r["corps"] as Transform3D)
+	_ecrire(_tampons[cle], n_c[cle], tc.basis, tc.origin)
+	var gr: int = hash(int(ag["id"]) * 7919 + 13)
+	var coul: Array = [float(gr & 0xFF) / 255.0, float((gr >> 8) & 0xFF) / 255.0, float((gr >> 16) & 0xFF) / 255.0, float(CODE.get(String(ag["type"]), 1.0))]
+	for c in range(4):
+		_tampons[cle][n_c[cle] * 16 + 12 + c] = coul[c]
+	for i in range(2):
+		var j: int = n_c[4] * 2 + i
+		_ecrire(_tampons[MM_SKIS], j, Basis(), Vector3(0, -1000, 0))
+		for k in [MM_CUISSES, MM_TIBIAS]:
+			var t: Transform3D = tv * (r["cuisses" if k == MM_CUISSES else "tibias"][i] as Transform3D)
+			_ecrire(_tampons[k], j, t.basis, t.origin)
+			for c in range(4):
+				_tampons[k][j * 16 + 12 + c] = coul[c]
+		if 2 * n_c[6] + 2 <= (_mmi[MM_BOTTES] as MultiMeshInstance3D).multimesh.instance_count:
+			var tb: Transform3D = tv * (r["bottes"][i] as Transform3D)
+			_ecrire(_tampons[MM_BOTTES], n_c[6] * 2 + i, tb.basis, tb.origin)
+		if 2 * n_c[5] + 2 <= (_mmi[MM_POSES] as MultiMeshInstance3D).multimesh.instance_count:
+			var ts: Transform3D = tv * (r["skis"][i] as Transform3D)
+			_ecrire(_tampons[MM_POSES], n_c[5] * 2 + i, ts.basis, ts.origin)
+	n_c[cle] += 1
+	n_c[4] += 1
+	if 2 * n_c[6] + 2 <= (_mmi[MM_BOTTES] as MultiMeshInstance3D).multimesh.instance_count:
+		n_c[6] += 1
+	if 2 * n_c[5] + 2 <= (_mmi[MM_POSES] as MultiMeshInstance3D).multimesh.instance_count:
+		n_c[5] += 1
+	positions.append(pos)
+
 
 ## Transformée de la place j dans un tampon de MultiMesh (lignes de la matrice 3 × 4).
 static func _ecrire(tp: PackedFloat32Array, j: int, b: Basis, o: Vector3) -> void:

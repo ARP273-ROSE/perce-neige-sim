@@ -2,7 +2,7 @@ class_name Faune
 extends Node3D
 ## Faune du domaine autour de la caméra (point 47 de la feuille de route, retour d'essai PC/PWA : « marmottes qui se
 ## promènent, hors pistes, l'été et au printemps, cachées l'hiver ; chocards à bec jaune toute l'année, en bandes
-## autour des gares et des terrasses ; vautours barbus planant haut au-dessus des crêtes, rares ; chamois en hardes
+## autour des gares et des terrasses ; gypaètes barbus planant haut au-dessus des crêtes, rares ; chamois en hardes
 ## sur les pentes raides hors piste, toute l'année ; un dahu, pattes plus courtes d'un côté, toujours à flanc dans le
 ## même sens, très rare, pique dédiée »).
 ## Une MultiMesh par maillage (corps, ailes) ; quelques dizaines d'animaux au plus, de jour seulement. Maillages
@@ -712,7 +712,7 @@ static func _quadrupede(dahu: bool) -> ArrayMesh:
 
 
 ## Corps d'oiseau (repère : −Z devant ; ailes à part, _aile). Chocard (l ≈ 0,34) : noir lustré, bec jaune courbe,
-## pattes rouges. Vautour barbu (l ≥ 0,6) : poitrail et tête rouille-orangé, dos gris ardoise, masque noir et
+## pattes rouges. Gypaète barbu (l ≥ 0,6) : poitrail et tête rouille-orangé, dos gris ardoise, masque noir et
 ## « barbe » sous le bec, longue queue en losange.
 static func _oiseau_corps(l: float, col: Color, bec: Color) -> ArrayMesh:
 	var st := SurfaceTool.new()

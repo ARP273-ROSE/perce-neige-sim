@@ -781,6 +781,9 @@ func _maj_skieurs_perches() -> void:
 		# x, qui bascule là où l'axe de la ligne est décalé (virage) ou la poulie excentrée (TKD)
 		var tg: Vector3 = _point_cable(s)[1]
 		if tg.z >= -0.1 * tg.length():
+			# (elle redescend : son prochain passager sera tiré au sort au prochain départ)
+			if _pax_veh.has(i):
+				_pax_veh[i][0] = false
 			continue
 		if not _au_magasin.is_empty() and float(_au_magasin[i]) >= 0.0:
 			continue
@@ -900,9 +903,36 @@ func _maj_passagers_dessines(delta: float) -> void:
 			var zv: Array = zone(float(_vehicules[i][1]))
 			if float(zv[1]) < x_arret(float(zv[2])):
 				n = 0
+		if famille.begins_with("cabine") and z != "ligne":
+			n = a_bord_cabine(i)
 		v.poser_passagers(n, hash([String(name), i]))
 	if reste:
 		_pax_dessin_t = 0.3
+
+
+## Télécabine, 3S en gare : passagers à bord de la cabine i. On sort un à un dans la première moitié de la gare, on entre
+## un à un dans la seconde, portes ouvertes (retour d'essai PC/PWA du 02/12/2026). SkieursPistes dessine les mêmes gens
+## sur le quai, aux mêmes abscisses (x_montee_cabine, x_descente_cabine).
+func x_descente_cabine(l: float) -> Vector2:
+	var a: float = L_FREIN + 2.0
+	return Vector2(a, maxf(a + 1.0, minf(a + 6.0, l * 0.46)))
+
+
+func x_montee_cabine(l: float) -> Vector2:
+	var b: float = l - L_FREIN - 2.0
+	return Vector2(minf(b - 1.0, maxf(b - 6.0, l * 0.54)), b)
+
+
+func a_bord_cabine(i: int) -> int:
+	var z: Array = zone(float(_vehicules[i][1]))
+	var aval: bool = String(z[0]) == "gare_aval"
+	var x: float = float(z[1])
+	var l: float = float(z[2])
+	if x < l * 0.5:
+		var d: Vector2 = x_descente_cabine(l)
+		return int(round(passagers(i, not aval) * (1.0 - clampf((x - d.x) / (d.y - d.x), 0.0, 1.0))))
+	var m: Vector2 = x_montee_cabine(l)
+	return int(round(passagers(i, aval) * clampf((x - m.x) / (m.y - m.x), 0.0, 1.0)))
 
 
 func _maj_occupation(delta: float) -> void:
