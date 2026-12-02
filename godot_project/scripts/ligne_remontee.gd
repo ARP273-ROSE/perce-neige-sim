@@ -2888,7 +2888,8 @@ func _rail_contour() -> void:
 		RemonteeKit.tube(n, pts, 0.045, "acier", 6)
 		# suspentes du rail au carénage
 		for k in range(0, pts.size(), 10):
-			RemonteeKit.barre(n, pts[k], pts[k] + Vector3(0, Y_CAPOT + 0.9, 0), 0.03, "acier", 5)
+			RemonteeKit.barre(n, pts[k], pts[k] + Vector3(0, Y_CAPOT + 0.9, 0), 0.05, "galva_pylone", 6)
+			RemonteeKit.boite_en(n, Vector3(0.16, 0.10, 0.16), pts[k] + Vector3(0, 0.05, 0), "galva_pylone")
 		# convoyeur à pneus sur le contour (croquis de l'utilisateur, point 37 : « en bas, convoyeur à pneus au
 		# demi-tour + aiguillages ») : là où le contour est tout à fait écarté ; aiguillages à l'écart et à la jonction
 		var chemin: PackedVector3Array = PackedVector3Array()
@@ -2934,14 +2935,15 @@ func _poser_pneus_conv() -> void:
 	if _pneus_conv.is_empty():
 		return
 	var tmp: Node3D = Node3D.new()
-	RemonteeKit.cylindre(tmp, R_PNEU, R_PNEU, 0.10, Transform3D.IDENTITY, "caoutchouc", 14)
+	RemonteeKit.cylindre(tmp, R_PNEU, R_PNEU, 0.10, Transform3D.IDENTITY, "caoutchouc", 18)
 	RemonteeKit.cylindre(tmp, 0.12, 0.12, 0.16, Transform3D.IDENTITY, "galva_pylone", 10)
 	var am: ArrayMesh = ArrayMesh.new()
 	for c in tmp.get_children():
 		var mi: MeshInstance3D = c
 		var arr: Array = mi.mesh.surface_get_arrays(0)
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		am.surface_set_material(am.get_surface_count() - 1, mi.material_override)
+		# (la pièce commune porte sa matière elle-même : sans elle, des disques gris — 02/12/2026)
+		am.surface_set_material(am.get_surface_count() - 1, mi.material_override if mi.material_override != null else mi.mesh.surface_get_material(0))
 	tmp.free()
 	var old: Node = get_node_or_null("PneusConvoyeurs")
 	if old != null:
@@ -2955,6 +2957,7 @@ func _poser_pneus_conv() -> void:
 	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	mmi.name = "PneusConvoyeurs"
 	mmi.multimesh = _pneus_conv_mm
+	mmi.layers = 1 | Cabin.LAYER_VOIE
 	_enfant(mmi)
 
 
