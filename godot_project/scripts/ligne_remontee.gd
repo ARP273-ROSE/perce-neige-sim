@@ -2218,6 +2218,10 @@ const TETES_IMPOSEES: Dictionary = {"tcd10_daille": {0: 5.81, 1: 22.65, 2: 68.10
 
 
 func _imposer_tetes() -> void:
+	if teleski() and _tetes.size() == pylones.size():
+		for it in range(pylones.size()):
+			if (pylones[it] as Dictionary).has("h_min"):
+				_tetes[it] = maxf(_tetes[it], _sol_teleski(float(pylones[it]["d"])) + float(pylones[it]["h_min"]))
 	var imp: Dictionary = TETES_IMPOSEES.get(String(name), {})
 	if imp.is_empty() or _tetes.size() != pylones.size():
 		return
@@ -6248,6 +6252,10 @@ func _poser_pylones_teleski() -> void:
 				var xb: float = float(po[0]) if cote == 1 else float(po[1])
 				var autre: float = xd if cote == 1 else xm + dx
 				var dehors: float = signf(xb - autre)
+				# (TKD : fût du côté de l'autre brin, à l'intérieur de la ligne ; la perche passe dehors, écartée par les
+				# guides — dehors, elle tapait le fût ; retour d'essai du 03/12/2026, TKD du 3000)
+				if py.tkd:
+					dehors = -dehors
 				xc = xb + dehors * 0.9
 				py.voie = 1.8
 				# le brin porté est du côté opposé au fût (local x = −dehors·0,9)

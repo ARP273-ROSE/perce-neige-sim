@@ -432,7 +432,9 @@ const RETOUR_SANS: Dictionary = {"tkd_3000": [0]}
 ## Hauteur minimale du câble au-dessus du sol (m) à un pylône, sur retour d'essai : TPH de la Grande Motte, pylône
 ## unique (« le pylône est trop bas, la cabine rase le sol », 01/12/2026) — câble à 19,6 m, bas de cabine à 11 m au
 ## droit du pylône ; la fiche RM.net (« un seul pylône treillis ») ne donne pas sa hauteur : relevé à 30 m.
-const HAUTEURS_MIN: Dictionary = {"tph_grande_motte": {0: 30.0}}
+## TKD du 3000, 2e virage de la montée (rang 1) : à 4,5 m le câble y était en creux (poulie par-dessus, sans guide de
+## perche) ; relevé, il porte (03/12/2026).
+const HAUTEURS_MIN: Dictionary = {"tph_grande_motte": {0: 30.0}, "tkd_3000": {1: 6.4}}
 
 
 static func _deplacer_amont(D: Dictionary, ll: Vector2) -> Dictionary:
