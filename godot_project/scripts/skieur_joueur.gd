@@ -21,6 +21,10 @@ extends CharacterBody3D
 
 signal conduite_demandee
 signal chute                          # tombé (mur ou roche à vive allure)
+## Tombé hors du monde, remis sur la neige.
+signal repeche
+## Réseau (ReseauClient) : place à côté d'un autre joueur, ou INF.
+static var pres_d_un_joueur: Callable = Callable()
 signal hisse                          # monté sur un obstacle (Espace)
 signal choc(v: float)                  # à ski, percuté un obstacle (vitesse contre lui, m/s)
 
@@ -1332,6 +1336,13 @@ func _marcher_pas(delta: float, dir: Vector3, vite: bool) -> void:
 			if _chutes.size() >= 3 and refuge != Vector3.ZERO:
 				ou = refuge
 				_chutes.clear()
+			# (en réseau : à côté d'un autre joueur, sur notre neige, plutôt qu'au dernier endroit, qui peut retomber dans le
+			# même trou — demande du 03/12/2026)
+			if pres_d_un_joueur.is_valid():
+				var pj: Vector3 = pres_d_un_joueur.call(global_position)
+				if pj != Vector3.INF:
+					ou = pj
+					dernier_sol = pj
 			if ou == Vector3.ZERO:
 				ou = _depart_chute      # ni sol sûr ni refuge : là où la chute a commencé
 				                        # (avant : l'origine du monde, la gare basse)
@@ -1339,6 +1350,7 @@ func _marcher_pas(delta: float, dir: Vector3, vite: bool) -> void:
 			velocity = Vector3.ZERO
 			support = null
 			_chute = 0.0
+			repeche.emit()
 
 
 ## Normale horizontale de ce qui gêne (mur, marche, tête qui touche) : ZERO si rien.

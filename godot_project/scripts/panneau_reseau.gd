@@ -51,7 +51,7 @@ static func ouvrir(parent: Node, client: ReseauClient) -> CanvasLayer:
 	boite.add_theme_constant_override("separation", 12)
 	voile.add_child(boite)
 	boite.add_child(PanneauHeure.etiquette("SKIER À PLUSIEURS (PC et tablette dans le même salon)", 16))
-	var etat: Label = PanneauHeure.etiquette(client.statut, 22)
+	var etat: Label = PanneauHeure.etiquette(client.statut + ("  ·  " + client.qualite() if client.qualite() != "" else ""), 22)
 	etat.add_theme_color_override("font_color", Color(1, 1, 1))
 	boite.add_child(etat)
 	# couleur (boutons) ; nom facultatif

@@ -428,7 +428,7 @@ const PYLONES_AJOUTES: Dictionary = {"tkd_3000": [{"f": 0.632, "retour": false},
 ## Pylônes (rang dans les données) que le brin retour ne touche pas : le pylône de retour n'est pas construit (retour
 ## d'essai du 01/12/2026 : « le retour de tkd3000, enlève le pylône au milieu » — le retour va droit de la poulie de
 ## renvoi de la gare aval au pylône suivant).
-const RETOUR_SANS: Dictionary = {"tkd_3000": [0]}
+const RETOUR_SANS: Dictionary = {"tkd_3000": [0, 1]}
 ## Hauteur minimale du câble au-dessus du sol (m) à un pylône, sur retour d'essai : TPH de la Grande Motte, pylône
 ## unique (« le pylône est trop bas, la cabine rase le sol », 01/12/2026) — câble à 19,6 m, bas de cabine à 11 m au
 ## droit du pylône ; la fiche RM.net (« un seul pylône treillis ») ne donne pas sa hauteur : relevé à 30 m.

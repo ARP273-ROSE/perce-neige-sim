@@ -124,6 +124,15 @@ static func regler_texte(s: String, acc: float = 1.0, sauver_: bool = true) -> b
 	return true
 
 
+## Heure imposée (réseau : celle de l'hôte) : instant UTC exact et accélération, sans rien enregistrer.
+static func caler(t: float, acc: float) -> void:
+	_pret = true
+	choisie = true
+	acceleration = maxf(acc, 0.0)
+	_unix_ref = t
+	_ms_ref = Time.get_ticks_msec()
+
+
 static func revenir_reelle(sauver_: bool = true) -> void:
 	_pret = true
 	choisie = false

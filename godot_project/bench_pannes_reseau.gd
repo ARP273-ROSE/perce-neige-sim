@@ -82,6 +82,60 @@ func _tick() -> void:
 	var p4: bool = rc.perche_libre(tk, dq, 1.0)
 	ok = ok and not p1 and p2 and not p3 and p4
 	print("perche ", p1, p2, p3, p4, " ", ok)
+	# tombé dans un trou : à 2 m de l'autre joueur, sur notre neige ; pas s'il est à bord
+	rc.connecte = true
+	rc.pairs[5]["snaps"] = [{"tc": rc.maintenant(), "po": 0, "p": [q.x, y - 14.3, q.z]}]
+	rc.pairs[5]["h_sol"] = 0.0
+	var pl: Vector3 = rc.place_pres_d_un_joueur(q - Vector3(0, 3000, 0))
+	var ok_p: bool = pl != Vector3.INF and Vector2(pl.x - q.x, pl.z - q.z).length() < 2.2 and absf(pl.y - r.hauteur_sol(pl.x, pl.z)) < 0.3
+	rc.pairs[5]["snaps"][0]["l"] = "tsd6_bollin"
+	ok_p = ok_p and rc.place_pres_d_un_joueur(q) == Vector3.INF
+	ok = ok and ok_p
+	print("repêche ", ok_p)
+	# heure et météo de l'hôte, rendues à la sortie
+	var avant: float = HeureJeu.unix_utc()
+	rc._recevoir_monde([20500.0, 36000.0, 10.0, 2.0], 0.0)
+	var ok_m: bool = absf(HeureJeu.unix_utc() - (20500.0 * 86400.0 + 36000.0)) < 5.0 and HeureJeu.acceleration == 10.0 and Meteo.mode == "neige"
+	rc._rendre_monde()
+	ok_m = ok_m and absf(HeureJeu.unix_utc() - avant) < 60.0 and Meteo.mode != "neige"
+	ok = ok and ok_m
+	print("monde ", ok_m)
+	# réglages communs
+	a.mode = "manuel"
+	a.phares_force = 1
+	b.recevoir_pannes(a.pannes_reseau())
+	var ok_r: bool = b.mode == "manuel" and b.phares_force == 1 and b.eclairage_force == -1
+	ok = ok and ok_r
+	print("réglages ", ok_r)
+	# retard d'affichage : court si régulier, plus long si la connexion est irrégulière, borné
+	for n in range(200):
+		rc._noter_retard(5, 0.02)
+	var d1: float = rc.delai(5)
+	for n2 in range(200):
+		rc._noter_retard(5, 0.3 if n2 % 4 == 0 else 0.05)
+	var d2: float = rc.delai(5)
+	var ok_d: bool = d1 < 0.125 and d2 > 0.3 and d2 <= 0.45
+	ok = ok and ok_d
+	print("retard ", d1, " ", d2, " ", ok_d)
+	# Bollin–Fresse : décalés ensemble, les sièges restent accordés
+	var fr: LigneRemontee = _main.remontees.ligne_par_id("tsd6_fresse")
+	_main.aller_a_remontee(fr)
+	while not (fr.pret and fr.jumelee != null and fr.jumelee.pret and fr.roule and fr.jumelee.roule):
+		await process_frame
+	for w in range(120):
+		await process_frame
+	var bo: LigneRemontee = fr.jumelee
+	var s0: float = float(fr._vehicules[0][1])
+	var tb0: float = bo._t_de_s(float(bo._vehicules[1][1]))
+	var tf0: float = fr._t_de_s(s0)
+	fr.decaler_jumelees(5.0)
+	var tbm: float = (bo._tab_s.size() - 1) * 0.05
+	var tfm: float = (fr._tab_s.size() - 1) * 0.05
+	var db2: float = fposmod(bo._t_de_s(float(bo._vehicules[1][1])) - tb0, tbm)
+	var df2: float = fposmod(fr._t_de_s(float(fr._vehicules[0][1])) - tf0, tfm)
+	var ok_j: bool = absf(db2 - 5.0) < 0.1 and absf(df2 - 5.0) < 0.1
+	ok = ok and ok_j
+	print("jumelées ", df2, " ", db2, " ", ok_j)
 	rc.free()
 	# corde : un sol solide 1,5 m au-dessus de la neige calculée arrête la descente
 	var sb := StaticBody3D.new()

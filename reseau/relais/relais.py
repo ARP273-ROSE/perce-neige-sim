@@ -33,6 +33,7 @@ DELAI_ENTREE_S = 10.0
 COMPTEURS = {"connexions": 0, "refus": 0, "coupures_debit": 0, "messages": 0, "salons_crees": 0, "listes": 0}
 _par_ip: dict = {}
 _ids = itertools.count(1)
+_ouverts: set = set()          # connexions en cours (ping médian et pire dans les compteurs, sans adresse)
 
 
 def _adresse(ws) -> str:
@@ -70,6 +71,7 @@ async def gerer(ws, registre: S.Registre) -> None:
         return
     _par_ip[ip] = _par_ip.get(ip, 0) + 1
     ident = next(_ids)
+    _ouverts.add(ws)
     salon = None
     seau = S.Seau()
     try:
@@ -157,6 +159,7 @@ async def gerer(ws, registre: S.Registre) -> None:
     except ConnectionClosed:
         pass
     finally:
+        _ouverts.discard(ws)
         _par_ip[ip] = _par_ip.get(ip, 1) - 1
         if _par_ip[ip] <= 0:
             _par_ip.pop(ip, None)
@@ -169,8 +172,10 @@ async def _compteurs(registre: S.Registre) -> None:
     while True:
         await asyncio.sleep(300)
         registre.purger()
-        print("[relais] salons %d · clients %d · %s" % (len(registre.salons), sum(_par_ip.values()),
-              " · ".join("%s %d" % kv for kv in COMPTEURS.items())), flush=True)
+        p = sorted(w.latency * 1000.0 for w in list(_ouverts) if w.latency > 0.0)
+        ping = " · ping médian %d ms, pire %d ms" % (p[len(p) // 2], p[-1]) if p else ""
+        print("[relais] salons %d · clients %d · %s%s" % (len(registre.salons), sum(_par_ip.values()),
+              " · ".join("%s %d" % kv for kv in COMPTEURS.items()), ping), flush=True)
 
 
 async def principal(hote: str, port: int) -> None:

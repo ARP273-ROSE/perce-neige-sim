@@ -294,16 +294,16 @@ func _fin() -> void:
 		if is_instance_valid(lg):
 			(lg as LigneRemontee).facteur_temps = 1.0
 			(lg as LigneRemontee).cap_reseau = -1.0
+			(lg as LigneRemontee).exploitation().miroir = false
 	_cal_lignes.clear()
 	_calees.clear()
 	pilotes.clear()
-	for lf in _cal_lignes:
-		if is_instance_valid(lf):
-			(lf as LigneRemontee).exploitation().miroir = false
 	_bail.clear()
 	LigneRemontee.sur_geste = Callable()
 	RemonteesDomaine.choix_place_perche = Callable()
 	RemonteesDomaine.perche_libre = Callable()
+	SkieurJoueur.pres_d_un_joueur = Callable()
+	_rendre_monde()
 	RemonteesDomaine.compagnons = Callable()
 	RemonteesDomaine.autres_joueurs = Callable()
 	if RemonteesDomaine.corde_reseau == self:
@@ -346,6 +346,7 @@ func _process(delta: float) -> void:
 		while _ws.get_available_packet_count() > 0:
 			_recevoir(_ws.get_packet().get_string_from_utf8())
 		if connecte:
+			_journal(delta)
 			_envoyer(delta)
 			_dessiner()
 	elif st == WebSocketPeer.STATE_CLOSED:
@@ -392,6 +393,9 @@ func _recevoir(txt: String) -> void:
 			LigneRemontee.sur_geste = _geste_ligne
 			RemonteesDomaine.choix_place_perche = place_perche
 			RemonteesDomaine.perche_libre = perche_libre
+			SkieurJoueur.pres_d_un_joueur = place_pres_d_un_joueur
+			_remettre_mixte()
+			_ws.set_no_delay(true)
 			RemonteesDomaine.compagnons = compagnons_a_bord
 			RemonteesDomaine.autres_joueurs = liste_joueurs
 			RemonteesDomaine.corde_reseau = self
@@ -422,6 +426,7 @@ func _recevoir(txt: String) -> void:
 			if not pairs.has(id):
 				_nouveau_pair(id, "?", [0.8, 0.8, 0.8])
 			var sn: Array = pairs[id]["snaps"]
+			_noter_retard(id, maintenant() - float(d.get("tc", 0.0)))
 			sn.append(d)
 			sn.sort_custom(func(a, b) -> bool: return float(a["tc"]) < float(b["tc"]))
 			while sn.size() > 24:
@@ -478,6 +483,88 @@ static func code_lisible(c: String) -> String:
 
 
 # --- envoi ------------------------------------------------------------------------------------------------
+
+# --- qualité de la connexion (analyse demandée après une partie réelle, 03/12/2026 : le relais ne gardait pas le ping) ---
+## Retard d'affichage propre à chaque joueur : couvre 9 de ses messages sur 10 (au moins DELAI_RENDU, au plus DELAI_MAX),
+## au lieu de 0,12 s pour tous — une connexion irrégulière le faisait avancer par bonds.
+const DELAI_MAX: float = 0.45
+const JOURNAL: String = "user://reseau_journal.csv"
+const JOURNAL_MAX: int = 1000000
+var _t_journal: float = 0.0
+var _trou_max: float = 0.0
+var _t_dernier: Dictionary = {}
+
+
+func _noter_retard(id: int, r: float) -> void:
+	var p: Dictionary = pairs[id]
+	var l: Array = p.get_or_add("retards", [])
+	l.append(clampf(r, 0.0, 5.0))
+	if l.size() > 40:
+		l.pop_front()
+	var tl: float = temps_local()
+	if _t_dernier.has(id):
+		_trou_max = maxf(_trou_max, tl - float(_t_dernier[id]))
+	_t_dernier[id] = tl
+	if l.size() >= 10:
+		var tri: Array = l.duplicate()
+		tri.sort()
+		# (l'écart entre deux états s'ajoute : on doit avoir reçu le suivant)
+		var voulu: float = clampf(float(tri[int(tri.size() * 0.9)]) + 0.06, DELAI_RENDU, DELAI_MAX)
+		p["delai"] = lerpf(float(p.get("delai", DELAI_RENDU)), voulu, 0.08)
+
+
+func delai(id: int) -> float:
+	return float((pairs[id] as Dictionary).get("delai", DELAI_RENDU)) if pairs.has(id) else DELAI_RENDU
+
+
+## « ping 38 ms · régularité 12 ms » ; vide hors salon.
+func qualite() -> String:
+	if not connecte or _mesures.is_empty():
+		return ""
+	var l: Array = []
+	for me in _mesures:
+		l.append(float(me[0]) * 1000.0)
+	l.sort()
+	return "ping %d ms (de %d à %d)" % [roundi(l[l.size() / 2]), roundi(l[0]), roundi(l[l.size() - 1])]
+
+
+## Toutes les 10 s : ping, retards des autres (médiane, 9/10, pire), plus long silence, images par seconde. Aucun nom.
+func _journal(delta: float) -> void:
+	_t_journal += delta
+	if _t_journal < 10.0 or pairs.is_empty():
+		return
+	_t_journal = 0.0
+	var neuf: bool = not FileAccess.file_exists(JOURNAL)
+	var f: FileAccess = FileAccess.open(JOURNAL, FileAccess.WRITE if neuf else FileAccess.READ_WRITE)
+	if f == null:
+		return
+	if neuf or f.get_length() > JOURNAL_MAX:
+		f.close()
+		f = FileAccess.open(JOURNAL, FileAccess.WRITE)
+		f.store_line("date;joueurs;ping_ms;ping_min;ping_max;retard_median_ms;retard_p90;retard_max;affichage_ms;silence_max_ms;ips;gel_max_ms;reconnexions")
+	else:
+		f.seek_end()
+	var pg: Array = [0.0]
+	if not _mesures.is_empty():
+		pg = []
+		for me in _mesures:
+			pg.append(float(me[0]) * 1000.0)
+		pg.sort()
+	var rt: Array = []
+	var aff: float = 0.0
+	for id in pairs:
+		rt.append_array(pairs[id].get("retards", []))
+		aff = maxf(aff, delai(id))
+	rt.sort()
+	if rt.is_empty():
+		rt = [0.0]
+	f.store_line("%s;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d" % [Time.get_datetime_string_from_system(), pairs.size() + 1,
+		roundi(pg[pg.size() / 2]), roundi(pg[0]), roundi(pg[pg.size() - 1]), roundi(float(rt[rt.size() / 2]) * 1000.0),
+		roundi(float(rt[int(rt.size() * 0.9)]) * 1000.0), roundi(float(rt[rt.size() - 1]) * 1000.0), roundi(aff * 1000.0),
+		roundi(_trou_max * 1000.0), roundi(Engine.get_frames_per_second()), roundi(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0), _reconnexions])
+	f.close()
+	_trou_max = 0.0
+
 
 func _envoyer(delta: float) -> void:
 	_t_horloge -= delta
@@ -660,6 +747,7 @@ func _lignes_a_publier() -> Array:
 			var n: String = String(lg.name)
 			if not _active(lg) or _re.search(n) == null or pilote_de(n) != mon_id:
 				continue
+			lg.exploitation().miroir = false
 			var cap: float = clampf(lg.cap_exploitation(), 0.0, 1.5)
 			var base: Array = [n, 0.0, 0.0, clampf(lg.regime(), 0.0, 1.5), lg.etat_reseau_code(), clampi(lg.cran, 0, 9),
 				cap, []]
@@ -681,6 +769,8 @@ func _lignes_a_publier() -> Array:
 			if not xp.is_empty() or _a_eu_pannes.has(n):
 				_a_eu_pannes[n] = true
 				out.push_front([n + SUITE_PANNES, 0.0, 0.0, 0.0, 0, 0, 0.0, xp])
+	if hote_id == mon_id:
+		out.push_front([NOM_MONDE, 0.0, 0.0, 0.0, 0, 0, 0.0, _monde_local()])
 	var sol: Array = _sol_local()
 	if not sol.is_empty():
 		out.push_front([NOM_SOL, 0.0, 0.0, 0.0, 0, 0, 0.0, sol])
@@ -696,6 +786,78 @@ func _lignes_a_publier() -> Array:
 
 const SUITE_PANNES: String = "_pannes"
 const NOM_SOL: String = "joueur_sol"
+## Heure de jeu et météo : celles de l'hôte pour tout le salon (affluence, horaires, courses, nuit et vent en dépendent ;
+## chacun avait les siennes). Reprises à la sortie. [jours, secondes du jour (UTC), accélération, rang du mode météo]
+const NOM_MONDE: String = "monde_jeu"
+var _monde_avant: Array = []
+
+
+func _monde_local() -> Array:
+	var t: float = HeureJeu.unix_utc()
+	return [floorf(t / 86400.0), snappedf(fposmod(t, 86400.0), 0.01), HeureJeu.acceleration, float(maxi(Meteo.MODES.find(Meteo.mode), 0))]
+
+
+func _recevoir_monde(x: Array, age: float) -> void:
+	if x.size() < 4:
+		return
+	if _monde_avant.is_empty():
+		_monde_avant = [HeureJeu.choisie, HeureJeu.unix_utc(), HeureJeu.acceleration, temps_local(), Meteo.mode]
+	var acc: float = clampf(float(x[2]), 0.0, 3600.0)
+	var t: float = float(x[0]) * 86400.0 + float(x[1]) + clampf(age, 0.0, 5.0) * acc
+	if absf(t - HeureJeu.unix_utc()) > 2.0 + 2.0 * acc or absf(acc - HeureJeu.acceleration) > 0.01:
+		HeureJeu.caler(t, acc)
+		if main != null:
+			main.set("_t_jour", 0.0)
+	var m: String = String(Meteo.MODES[clampi(int(x[3]), 0, Meteo.MODES.size() - 1)])
+	if m != Meteo.mode:
+		Meteo.prendre(m)
+
+
+func _rendre_monde() -> void:
+	if _monde_avant.is_empty():
+		return
+	if bool(_monde_avant[0]):
+		HeureJeu.caler(float(_monde_avant[1]) + (temps_local() - float(_monde_avant[3])) * float(_monde_avant[2]), float(_monde_avant[2]))
+	else:
+		HeureJeu.revenir_reelle(false)
+	Meteo.prendre(String(_monde_avant[4]))
+	_monde_avant = []
+
+
+## Tombé dans un trou du décor : place libre à côté d'un autre joueur, sur NOTRE neige (pas celle de l'autre : le relief
+## diffère) ; INF si personne n'est dehors, à pied ou à ski.
+func place_pres_d_un_joueur(p: Vector3) -> Vector3:
+	var rel: ReliefBuilder = main.get("relief") if main != null else null
+	if not connecte or rel == null or not rel.pret:
+		return Vector3.INF
+	var best: Vector3 = Vector3.INF
+	var dmin: float = INF
+	for id in pairs:
+		var sn: Array = pairs[id]["snaps"]
+		if sn.is_empty():
+			continue
+		var der: Dictionary = sn[sn.size() - 1]
+		if maintenant() - float(der["tc"]) > 5.0 or der.has("l") or not int(der.get("po", 1)) in [0, 1]:
+			continue
+		# (sous terre, sur un quai ou un toit : on ne le rejoint pas)
+		if absf(float(pairs[id].get("h_sol", 0.0))) > 1.0:
+			continue
+		var q: Vector3 = _v3(der["p"])
+		var d: float = q.distance_to(p)
+		if d >= dmin:
+			continue
+		for k in range(8):
+			var a: float = TAU * float(k) / 8.0
+			var x: float = q.x + cos(a) * 2.0
+			var z: float = q.z + sin(a) * 2.0
+			var y: float = rel.hauteur_sol(x, z)
+			if is_finite(y) and absf(y - rel.hauteur_sol(q.x, q.z)) < 1.5:
+				best = Vector3(x, y + 0.15, z)
+				dmin = d
+				break
+	return best
+
+
 var _a_eu_pannes: Dictionary = {}
 # (14,3 m mesurés au sommet de Leissières entre le relief fin et la maille à 50 m)
 const ECART_SOL_MAX: float = 30.0
@@ -720,6 +882,7 @@ func _recevoir_sol(id: int, x: Array) -> void:
 	if x.size() < 4 or not pairs.has(id) or rel == null or not rel.pret:
 		return
 	var h: float = float(x[3])
+	pairs[id]["h_sol"] = h
 	var sn: Array = pairs[id]["snaps"]
 	var a_ski: bool = not sn.is_empty() and int(sn[sn.size() - 1].get("po", 1)) == 0
 	var e: float = 0.0
@@ -741,6 +904,10 @@ func _caler(d: Dictionary, id: int) -> void:
 		var n: String = String(e[0])
 		if n == PN_CMD:
 			_recevoir_drapeaux(id, int(e[1]), int(e[5]))
+			continue
+		if n == NOM_MONDE:
+			if id == hote_id:
+				_recevoir_monde(e[7], age)
 			continue
 		if n == NOM_SOL:
 			_recevoir_sol(id, e[7])
@@ -804,8 +971,14 @@ func _caler(d: Dictionary, id: int) -> void:
 			if absf(ecart) > esp * 0.25 and (int(_calees.get(lg, -1)) != lg.constructions or not dessus):
 				# première fois depuis sa construction, loin de la place du pilote : d'un coup plutôt qu'en 10 s (à la
 				# perche prise aussitôt arrivés, l'autre aurait été dessiné sur la perche voisine)
-				lg.decaler_phase(ecart)
-				ecart = 0.0
+				# (tronçons jumelés : decaler_phase ne fait rien sur eux ; l'écart, cru rattrapé, restait — Fresse, 28 m,
+				# bancs du 02/12/2026)
+				if jm != null:
+					if lg.decaler_jumelees(ecart / maxf(lg.vitesse, 0.1)):
+						ecart = 0.0
+				else:
+					lg.decaler_phase(ecart)
+					ecart = 0.0
 			_calees[lg] = lg.constructions
 			f = 1.0 if absf(ecart) < 0.02 else clampf(1.0 + ecart / (v * GAIN_CALAGE_S), 1.0 - FACTEUR_MAX,
 				1.0 + FACTEUR_MAX)
@@ -865,6 +1038,7 @@ func _geste_ligne(lg: LigneRemontee, ordre: String = "", arg: Variant = null) ->
 	if _ordre_distant or not connecte or lg == null or not is_instance_valid(lg) or _re.search(String(lg.name)) == null:
 		return
 	_demander(String(lg.name))
+	lg.exploitation().miroir = false          # (notre geste : nos règles, le temps que la main arrive)
 	# la commande elle-même part à tout le salon : chacun l'exécute, pilote ou pas (l'arrêt d'un joueur qui n'a pas
 	# la main n'est plus défait par l'état du pilote, et une ligne pas encore construite chez l'autre naît arrêtée)
 	if ordre in ORDRES and _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
@@ -1105,7 +1279,7 @@ func liste_joueurs() -> Array:
 		var sn: Array = pairs[id]["snaps"]
 		if sn.is_empty() or maintenant() - float(sn[sn.size() - 1]["tc"]) > 3.0:
 			continue
-		var e: Dictionary = etat_pair(id, maintenant() - DELAI_RENDU)
+		var e: Dictionary = etat_pair(id, maintenant() - delai(id))
 		if not e.is_empty():
 			out.append([e["p"], String(sn[sn.size() - 1].get("l", ""))])
 	return out
@@ -1162,6 +1336,19 @@ func perche_libre(lg: LigneRemontee, depart: Vector3, attente: float) -> bool:
 	return true
 
 
+## Bollin–Fresse séparé avant d'entrer dans le salon : remis en mixé (le mode de tous), sinon les sièges ne s'accordent pas.
+func _remettre_mixte() -> void:
+	var rd: Node = main.get("remontees") if main != null else null
+	if rd == null:
+		return
+	for e in rd.get("lignes"):
+		var lg: LigneRemontee = e[0]
+		if is_instance_valid(lg) and lg.separe and lg.jumelee != null and is_instance_valid(lg.jumelee):
+			lg.separe = false
+			lg.jumelee.separe = false
+			(lg if lg.role == "haut" else lg.jumelee).synchroniser()
+
+
 ## Deux joueurs partis ensemble sur la même perche, à la même place : celui dont l'identifiant est le plus grand
 ## change de côté (chacun le sait de son côté, sans échange de plus).
 func _places_perche() -> void:
@@ -1182,11 +1369,11 @@ func _dessiner() -> void:
 	if dessin == null or not is_instance_valid(dessin):
 		dessin = SkieursDistants.new()
 		main.add_child(dessin)
-	var t: float = maintenant() - DELAI_RENDU
 	var liste: Array = []
 	var carte: Array = []
 	var cordes_vues: Array = []
 	for id in pairs:
+		var t: float = maintenant() - delai(id)
 		var e: Dictionary = etat_pair(id, t)
 		if e.is_empty():
 			continue

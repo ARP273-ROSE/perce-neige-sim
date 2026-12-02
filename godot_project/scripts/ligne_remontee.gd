@@ -8625,6 +8625,18 @@ func decaler_phase(ds: float) -> void:
 		_noyau_vehicules(_noyau)
 
 
+## Tronçons jumelés (Bollin–Fresse) : les deux avancés du même temps, leurs sièges restent accordés.
+func decaler_jumelees(dt: float) -> bool:
+	if jumelee == null or not is_instance_valid(jumelee) or _tab_s.size() < 2 or jumelee._tab_s.size() < 2:
+		return false
+	for l2 in [self, jumelee]:
+		for e in l2._vehicules:
+			e[1] = l2._s_de_t(l2._t_de_s(float(e[1])) + dt)
+		if l2._noyau != null:
+			l2._noyau_vehicules(l2._noyau)
+	return true
+
+
 ## État et cran reçus du pilote de la ligne : l'arrêt d'urgence et l'arrêt passent par leurs fonctions (onde du
 ## câble, comme si on avait appuyé), le reste est posé tel quel.
 func appliquer_etat_reseau(code: int, k: int, cap: float) -> void:

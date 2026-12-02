@@ -66,6 +66,14 @@ static func choisir(m: String) -> void:
 	_calculer()
 
 
+## Mode pris sans l'enregistrer (réseau : celui de l'hôte).
+static func prendre(m: String) -> void:
+	_init_une_fois()
+	if m in MODES:
+		mode = m
+		_calculer()
+
+
 static func _calculer() -> void:
 	if mode == "neige":
 		cond = {"temp": -6.0, "vent": 7.0, "rafales": 13.0, "dir": 300.0, "nuages": 1.0, "neige": 2.0, "visibilite": 2000.0,
