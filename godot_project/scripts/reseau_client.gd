@@ -29,6 +29,7 @@ signal liste_recue(salons: Array)
 
 const PERIODE_ETAT: float = 0.1
 const PERIODE_LIGNES: float = 0.5
+const TAILLE_MESSAGE: int = 960
 const LIGNES_PAR_MESSAGE: int = 12        # (1 Ko par message au plus, côté relais)
 const MESSAGES_LIGNES: int = 2            # messages d'état des remontées par période, au plus
 const BAIL_S: float = 60.0                # la main sur une remontée, sans geste, se perd après une minute
@@ -296,6 +297,9 @@ func _fin() -> void:
 	_cal_lignes.clear()
 	_calees.clear()
 	pilotes.clear()
+	for lf in _cal_lignes:
+		if is_instance_valid(lf):
+			(lf as LigneRemontee).exploitation().miroir = false
 	_bail.clear()
 	LigneRemontee.sur_geste = Callable()
 	RemonteesDomaine.choix_place_perche = Callable()
@@ -506,7 +510,16 @@ func _envoyer(delta: float) -> void:
 					if m * LIGNES_PAR_MESSAGE + k >= dl.size():
 						break
 					morceau.append(dl[(debut + m * LIGNES_PAR_MESSAGE + k) % dl.size()])
-				_envoyer_txt(JSON.stringify({"t": "lignes", "tc": maintenant(), "d": morceau}), false)
+				# (jamais plus gros que ce que le relais accepte : il couperait la connexion ; ce qui dépasse part dans
+				# un message de plus)
+				while not morceau.is_empty():
+					var bout: Array = morceau.duplicate()
+					var txt: String = JSON.stringify({"t": "lignes", "tc": maintenant(), "d": bout})
+					while txt.length() > TAILLE_MESSAGE and bout.size() > 1:
+						bout.pop_back()
+						txt = JSON.stringify({"t": "lignes", "tc": maintenant(), "d": bout})
+					_envoyer_txt(txt, false)
+					morceau = morceau.slice(bout.size())
 			_rotation += n_msg
 	_envoyer_corde(delta)
 	if hote_id == mon_id:
@@ -661,6 +674,14 @@ func _lignes_a_publier() -> Array:
 				base[1] = -1.0
 				base[2] = clampf(lg.vitesse_reelle, -39.9, 39.9)
 			out.append(base)
+			# (pannes de nos lignes : une ligne à part, ignorée des versions d'avant ; tant qu'il y en a eu)
+			var xp: Array = lg.exploitation().pannes_reseau()
+			if not xp.is_empty() or _a_eu_pannes.has(n):
+				_a_eu_pannes[n] = true
+				out.push_front([n + SUITE_PANNES, 0.0, 0.0, 0.0, 0, 0, 0.0, xp])
+	var sol: Array = _sol_local()
+	if not sol.is_empty():
+		out.push_front([NOM_SOL, 0.0, 0.0, 0.0, 0, 0, 0.0, sol])
 	if _drap >= 0:
 		out.push_front([PN_CMD, float(_drap_seq), 0.0, 0.0, 0, clampi(_drap, 0, 9), 0.0, []])
 	var ph: Variant = main.get("physics") if main != null else null
@@ -669,6 +690,40 @@ func _lignes_a_publier() -> Array:
 		out.append([PN, clampf(float(c[0]), 0.0, 99999.0), clampf(float(c[1]), -39.9, 39.9), 0.0,
 			3 if bool(ph.emergency) else 0, 0, 1.0, [float(c[2]), 1.0 if bool(ph.doors_open) else 0.0]])
 	return out
+
+
+const SUITE_PANNES: String = "_pannes"
+const NOM_SOL: String = "joueur_sol"
+var _a_eu_pannes: Dictionary = {}
+const ECART_SOL_MAX: float = 12.0
+
+
+## [x, z, altitude de notre neige, notre hauteur au-dessus] à notre place ; [] à bord ou sans relief.
+func _sol_local() -> Array:
+	var sk: SkieurJoueur = main.get("skieur") if main != null else null
+	var rel: ReliefBuilder = main.get("relief") if main != null else null
+	if sk == null or not sk.actif or sk.embarque or rel == null or not rel.pret:
+		return []
+	var p: Vector3 = sk.global_position
+	var y: float = rel.hauteur_sol(p.x, p.z)
+	if not is_finite(y):
+		return []
+	return [clampf(p.x, -39999.0, 39999.0), clampf(p.z, -39999.0, 39999.0), clampf(y, -499.0, 5999.0), clampf(p.y - y, -999.0, 999.0)]
+
+
+## Écart entre notre neige et la sienne au même point, lissé ; nul s'il est sur un quai, un pylône ou sous terre.
+func _recevoir_sol(id: int, x: Array) -> void:
+	var rel: ReliefBuilder = main.get("relief") if main != null else null
+	if x.size() < 4 or not pairs.has(id) or rel == null or not rel.pret:
+		return
+	var h: float = float(x[3])
+	var sn: Array = pairs[id]["snaps"]
+	var a_ski: bool = not sn.is_empty() and int(sn[sn.size() - 1].get("po", 1)) == 0
+	var e: float = 0.0
+	if h > -0.6 and h < (6.0 if a_ski else 0.5):
+		var y: float = rel.hauteur_sol(float(x[0]), float(x[1]))
+		e = y - float(x[2]) if is_finite(y) and absf(y - float(x[2])) < ECART_SOL_MAX else 0.0
+	pairs[id]["ecart_sol"] = lerpf(float(pairs[id].get("ecart_sol", e)), e, 0.6)
 
 
 ## État publié par un joueur : seules les remontées dont il est le pilote sont prises.
@@ -683,6 +738,15 @@ func _caler(d: Dictionary, id: int) -> void:
 		var n: String = String(e[0])
 		if n == PN_CMD:
 			_recevoir_drapeaux(id, int(e[1]), int(e[5]))
+			continue
+		if n == NOM_SOL:
+			_recevoir_sol(id, e[7])
+			continue
+		if n.ends_with(SUITE_PANNES):
+			var np: String = n.trim_suffix(SUITE_PANNES)
+			var lp: LigneRemontee = rd.call("_ligne_nommee", np)
+			if lp != null and pilote_de(np) == id and not (_prise.has(np) and tl - float(_prise[np]) < ATTENTE_PRISE):
+				lp.exploitation().recevoir_pannes(e[7])
 			continue
 		if pilote_de(n) != id or (_prise.has(n) and tl - float(_prise[n]) < ATTENTE_PRISE):
 			continue
@@ -702,6 +766,7 @@ func _caler(d: Dictionary, id: int) -> void:
 		if not lg.pret:
 			continue
 		_cal_lignes[lg] = tl
+		lg.exploitation().miroir = true
 		if lg.vaetvient() and lg is Telepherique:
 			(lg as Telepherique).appliquer_reseau(e[7], age)
 			calages += 1
@@ -750,6 +815,7 @@ func _caler(d: Dictionary, id: int) -> void:
 		if not is_instance_valid(lg2) or tl - float(_cal_lignes[lg2]) > 3.0:
 			if is_instance_valid(lg2):
 				(lg2 as LigneRemontee).facteur_temps = 1.0
+				(lg2 as LigneRemontee).exploitation().miroir = false
 				(lg2 as LigneRemontee).cap_reseau = -1.0
 			_cal_lignes.erase(lg2)
 
@@ -934,6 +1000,9 @@ func etat_pair(id: int, t: float) -> Dictionary:
 		cap = float(der["cap"])
 		ref = der
 	var out: Dictionary = {"p": p, "cap": cap, "po": int(ref["po"])}
+	# à ski ou à pied sur la neige : sur NOTRE neige (reliefs différents d'un appareil à l'autre : il était vu enfoncé)
+	if not ref.has("l") and int(ref["po"]) in [0, 1]:
+		out["p"] = p + Vector3.UP * float((pairs[id] as Dictionary).get("ecart_sol", 0.0))
 	# à bord : dans le véhicule de notre ligne qui est à sa place
 	if ref.has("l"):
 		var pv: Vector3 = _place_a_bord(id, ref, t)
