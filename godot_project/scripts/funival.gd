@@ -1428,9 +1428,10 @@ func _roue_mach(g: Node3D, c: Vector3, axe: Vector3, r: float, rayons: int, motr
 	g.add_child(nd)
 	# jante à gorge garnie de cuivre, rayons, moyeu. Le câble (rayon 26 mm, axe à r) se pose SUR la garniture : elle
 	# montait 4 cm au-dessus de son axe et il y disparaissait (retour d'essai PC/PWA du 02/12/2026)
+	# (joues plus basses que l'axe du câble : 7 cm plus hautes, elles le cachaient encore, vu de côté)
 	RemonteeKit.tube(nd, RemonteeKit.arc(Vector3.ZERO, Vector3.RIGHT, Vector3.BACK, r - 0.19, 0.0, TAU, 64), 0.11, "bleu_poulie_funi", 8)
 	for dy in [-0.12, 0.12]:
-		RemonteeKit.tube(nd, RemonteeKit.arc(Vector3(0, dy, 0), Vector3.RIGHT, Vector3.BACK, r + 0.02, 0.0, TAU, 64), 0.05, "bleu_poulie_funi", 6)
+		RemonteeKit.tube(nd, RemonteeKit.arc(Vector3(0, dy, 0), Vector3.RIGHT, Vector3.BACK, r - 0.062, 0.0, TAU, 64), 0.05, "bleu_poulie_funi", 6)
 	RemonteeKit.tube(nd, RemonteeKit.arc(Vector3.ZERO, Vector3.RIGHT, Vector3.BACK, r - 0.086, 0.0, TAU, 64), 0.06, "cuivre_garniture", 6)
 	for k in range(rayons):
 		var a: float = TAU * float(k) / rayons

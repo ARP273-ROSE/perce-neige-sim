@@ -1120,6 +1120,16 @@ var _espace_prec: bool = false
 const HISSER_MAX: float = 2.2
 
 
+## Un obstacle à hauteur de genou dans le mètre devant lui (bouton SE HISSER des tablettes).
+func obstacle_devant() -> bool:
+	if not is_inside_tree() or not is_on_floor():
+		return false
+	var av: Vector3 = Vector3(-sin(_cap), 0.0, -cos(_cap))
+	var a: Vector3 = global_position + Vector3.UP * (MARCHE_MAX + 0.08)
+	var rq := PhysicsRayQueryParameters3D.create(a, a + av * 1.1, collision_mask, [get_rid()])
+	return not get_world_3d().direct_space_state.intersect_ray(rq).is_empty()
+
+
 ## À pied, au sol : se hisse sur l'obstacle devant (là où il regarde), de la plus petite hauteur qui passe jusqu'à
 ## HISSER_MAX, gares comprises. Rien si le dessus n'est pas plat ou si la tête cogne. Vrai s'il est monté.
 func hisser() -> bool:

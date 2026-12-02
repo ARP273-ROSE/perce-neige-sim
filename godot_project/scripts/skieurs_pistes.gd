@@ -427,7 +427,12 @@ func _gares_sieges(delta: float, pc: Vector3, n_c: Array) -> void:
 	var rangs_max: int = 2 if PerfManager.allege or OS.has_feature("web") else 4
 	for st0 in _stations:
 		var lg: LigneRemontee = st0["lg"]
-		if not is_instance_valid(lg) or not lg.pret or lg is Funival:
+		if not is_instance_valid(lg) or not lg.pret:
+			continue
+		if lg is Funival:
+			for av_f in [true, false]:
+				if (st0["aval" if av_f else "amont"] as Vector3).distance_to(pc) < R_GARES:
+					_quai_funival(lg as Funival, av_f, n_c)
 			continue
 		if lg.teleski():
 			if (st0["aval"] as Vector3).distance_to(pc) < R_GARES:
@@ -591,6 +596,13 @@ func _marcher(d: Dictionary, delta: float, n_c: Array) -> bool:
 			d["e"] = 15.0
 			d["t"] = 0.0
 		return false
+	# (Funival : le long des gradins, à la hauteur du quai ; hors de vue au bout)
+	if d.has("funi"):
+		var lf: Funival = d["funi"]
+		if not is_instance_valid(lf) or float(d["e"]) > float(d["e1"]) + float(d["e_quai"]):
+			return true
+		var loc_f: Vector3 = lf.global_transform.affine_inverse() * Vector3(q.x, 0.0, q.y)
+		d["y"] = (lf.global_transform * Vector3(0, VehiculeFunival.y_plancher_monde(lf, clampf(-loc_f.z, 0.0, lf.longueur_h())), 0)).y
 	# d'abord droit dehors, puis vers le bout de la gare
 	var dir: Vector2 = d["dir1"] if float(d["e"]) < float(d["e1"]) else d["dir2"]
 	d["v"] = (d["v"] as Vector2).lerp(dir * V_PIED, minf(1.0, 3.0 * delta))
@@ -728,6 +740,48 @@ func _quai_tph(lg: Telepherique, aval: bool, n_c: Array) -> void:
 			var p2: Vector3 = v.global_position + o * (1.75 + 0.55 * rg) + fond * (0.35 * sin(float(k2) * 2.4))
 			p2.y = y
 			_dessiner_pied(_profil_skieur(hash([cle, lg._tour_cab, total - reste + k2])), p2, atan2(o.x, o.z), u_f * 0.55, 1.0 if u_f > 0.0 else 0.0, n_c)
+
+
+## Funival à quai : deux rangs à chaque porte, des deux côtés, qui entrent peu à peu ; ceux du voyage fini sortent par les
+## portes et suivent les gradins (un dessiné pour FUNI_PART passagers).
+const FUNI_PART: int = 6
+
+
+func _quai_funival(lg: Funival, aval: bool, n_c: Array) -> void:
+	var fond: Vector3 = lg.global_transform.basis * Vector3(0, 0, 1.0 if aval else -1.0)
+	for i in range(mini(2, lg._vehicules.size())):
+		if lg.zone_vehicule(i) != ("gare_aval" if aval else "gare_amont") or not (lg.vehicule(i) is VehiculeFunival):
+			continue
+		var v: VehiculeFunival = lg.vehicule(i)
+		var cle: Array = [lg.get_instance_id(), i]
+		var a_quai: bool = String(lg._phase) == "quai"
+		var te: float = Telepherique.T_QUAI - lg._t_quai
+		var sort: bool = a_quai and te < Telepherique.T_QUAI * 0.45
+		var n: int = lg.passagers_vus(i)
+		if sort and _a_bord_prec.has(cle):
+			for k in range(int(_a_bord_prec[cle]) / FUNI_PART - n / FUNI_PART):
+				var kp: int = (_n_ids * 5) % VehiculeFunival.N_COMP
+				var sx: float = 1.0 if _n_ids % 2 == 0 else -1.0
+				var z: float = VehiculeFunival.z_comp(kp)
+				var p: Vector3 = v.global_transform * Vector3(sx * (VehiculeFunival.DEMI_LARGEUR + 0.3), v.y_plancher(z), z)
+				_sortir_a_pied(p, v.global_transform.basis.x * sx, fond, 0.7, 14.0, false)
+				if not _descendus.is_empty():
+					(_descendus[_descendus.size() - 1] as Dictionary)["funi"] = lg
+		_a_bord_prec[cle] = n
+		var total: int = lg.passagers_cabine(i)
+		if not a_quai or total <= 0:
+			continue
+		var q: float = 2.0 * (1.0 if sort else clampf(1.0 - (te - Telepherique.T_QUAI * 0.48) / (Telepherique.T_QUAI * 0.42), 0.0, 1.0)) * clampf(float(total) / float(lg.places_cabine()) * 1.6, 0.0, 1.0)
+		for kc in range(VehiculeFunival.N_COMP):
+			for sx2 in [-1.0, 1.0]:
+				for pr in range(2):
+					var rang: float = q - 1.0 - float(pr)
+					if rang <= -1.0:
+						continue
+					var z2: float = VehiculeFunival.z_comp(kc) + 0.22 * float(pr) - 0.1
+					var w: Vector3 = v.global_transform * Vector3(sx2 * (VehiculeFunival.DEMI_LARGEUR + 0.95 + 0.75 * rang), v.y_plancher(VehiculeFunival.z_comp(kc)), z2)
+					var dv: Vector3 = v.global_transform.basis.x * sx2
+					_dessiner_pied(_profil_skieur(hash([cle, lg._tour_cab, kc, sx2, pr])), w, atan2(dv.x, dv.z), q * 0.75, 0.0 if sort or q >= 2.0 else 1.0, n_c)
 
 
 # --- téléskis : la file, le départ, l'arrivée (demande du 02/12/2026) --------------------------------------------------
@@ -1169,8 +1223,8 @@ func _avancer_coureurs(delta: float, c: Vector2, pc: Vector3, n_c: Array) -> voi
 			var dd: Dictionary = _dessiner(x, q, cap, roll, n_c)
 			if dd.is_empty():
 				continue
-			# (en file, seuls les deux premiers ont leur étiquette : sinon un paquet illisible)
-			if etat == "file" and file.find(x) >= 2:
+			# (en file, seul le premier a son étiquette : sinon un paquet illisible)
+			if etat == "file" and file.find(x) >= 1:
 				txt = ""
 			_poser_dossard(nd, dd["tc"], int(x["dossard"]), txt)
 			nd += 1

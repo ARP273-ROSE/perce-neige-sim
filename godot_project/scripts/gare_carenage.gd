@@ -90,8 +90,11 @@ func _balayer(prof: Array, y0: float, z0: float, z1: float, mat: Callable) -> vo
 			var a: Array = prof[i]
 			var b: Array = prof[i + 1]
 			var m: String = mat.call((float(a[1]) + float(b[1])) * 0.5)
-			_quad(m, Vector3(sx * a[0], y0 + a[1], z0), Vector3(sx * b[0], y0 + b[1], z0),
-				Vector3(sx * b[0], y0 + b[1], z1), Vector3(sx * a[0], y0 + a[1], z1))
+			# (les deux pans tournés dans le même sens : sinon leurs normales s'annulaient au faîte, d'où une bande grise)
+			var za: float = z0 if sx > 0.0 else z1
+			var zb: float = z1 if sx > 0.0 else z0
+			_quad(m, Vector3(sx * a[0], y0 + a[1], za), Vector3(sx * b[0], y0 + b[1], za),
+				Vector3(sx * b[0], y0 + b[1], zb), Vector3(sx * a[0], y0 + a[1], zb))
 
 
 ## Bout arrondi en plan : la section tourne autour de l'axe vertical en
@@ -394,8 +397,10 @@ func _toit_continu(g: Node3D, y0: float, zc: float, prof: Array, mat: Callable) 
 			for i in range(prof.size() - 1):
 				var a: Array = prof[i]
 				var e: Array = prof[i + 1]
-				_quad(mat.call((float(a[1]) + float(e[1])) * 0.5), pt.call(k, sx * float(a[0]), float(a[1])), pt.call(k, sx * float(e[0]), float(e[1])),
-					pt.call(k + 1, sx * float(e[0]), float(e[1])), pt.call(k + 1, sx * float(a[0]), float(a[1])), true)
+				var ka: int = k if sx > 0.0 else k + 1
+				var kb: int = k + 1 if sx > 0.0 else k
+				_quad(mat.call((float(a[1]) + float(e[1])) * 0.5), pt.call(ka, sx * float(a[0]), float(a[1])), pt.call(ka, sx * float(e[0]), float(e[1])),
+					pt.call(kb, sx * float(e[0]), float(e[1])), pt.call(kb, sx * float(a[0]), float(a[1])))
 			# dessous : bord extérieur, au-delà de la fente des suspentes
 			_quad("blanc_plaque", pt.call(k, sx * (R + 0.60), 0.0), pt.call(k, sx * Ro, 0.0), pt.call(k + 1, sx * Ro, 0.0), pt.call(k + 1, sx * (R + 0.60), 0.0), true)
 	var rh: float = _r_a(prof, 1.3)

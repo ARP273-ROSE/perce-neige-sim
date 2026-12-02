@@ -3,7 +3,7 @@
 ##   godot --headless --fixed-fps 60 --path godot_project -s bench_quais_3d.gd
 extends SceneTree
 
-const CAS: Array = [["tk", false], ["tbar", false], ["tcd", true], ["3s", true], ["tph", true]]
+const CAS: Array = [["tk", false], ["tbar", false], ["tcd", true], ["3s", true], ["tph", true], ["funi", true]]
 var _main: Node = null
 var _f: int = 0
 var _ok: bool = true
@@ -41,7 +41,7 @@ func _verif(label: String, cond: bool, detail: String = "") -> void:
 
 func _genre(lg: LigneRemontee) -> String:
 	if lg is Funival:
-		return ""
+		return "funi"
 	if lg.vaetvient():
 		return "tph"
 	if lg.tricable():
@@ -109,6 +109,11 @@ func _tick() -> void:
 	if g == "tk" or g == "tbar":
 		op = Vector3(xb + signf(xb) * 6.0, y + 2.2, z0 - sg * 14.0)
 		ci = Vector3(xb, y + 1.0, z0 - sg * 4.0)
+	if g == "funi" and _lg._vehicules.size() > 0:
+		# au bout du quai, dans l'axe, au-dessus des gradins
+		var d_q: float = (_lg as Funival)._x_quai(aval) + (-19.0 if aval else 12.0)
+		op = Vector3(5.5, _lg.y_voie(clampf(d_q, 0.0, L)) + 6.0, -d_q)
+		ci = Vector3(1.5, _lg.y_voie(clampf((_lg as Funival)._x_quai(aval), 0.0, L)) + 1.5, -(_lg as Funival)._x_quai(aval))
 	_cam.global_position = _lg.global_transform * op
 	_cam.look_at(_lg.global_transform * ci, Vector3.UP)
 	# (le joueur derrière la caméra : le détail des lignes se règle sur lui)
@@ -131,7 +136,7 @@ func _tick() -> void:
 		_cacher(get_root())
 		RenderingServer.force_draw()
 		get_root().get_texture().get_image().save_png("res://../../_shots_tmp/q_%s_%s_%d.png" % [g, "aval" if aval else "amont", _t])
-	if _t >= (820 if _images else (9000 if g == "tph" else 3000)):
+	if _t >= (820 if _images else (9000 if g in ["tph", "funi"] else 3000)):
 		print("%s %s %s : dessinés %d au plus, sorties %d, saut %.2f m" % [g, _lg.name, "aval" if aval else "amont", _dessin_max, _sorties, _saut])
 		_verif("%s : personne ne saute" % g, _saut < 0.35, "%.2f m par image" % _saut)
 		if aval:

@@ -1918,7 +1918,7 @@ func _seulement_support(i: int) -> bool:
 		for g in (pylones[i] as Dictionary).get(c, []):
 			if String(g[1]) != "S":
 				return false
-	return not (pylones[i] as Dictionary).has("reconstitue")
+	return true
 
 
 func _equilibrer_galets() -> void:
@@ -1948,7 +1948,9 @@ func _equilibrer_galets() -> void:
 					continue
 				var t: float = terrain(float(pylones[i]["d"]))
 				var av: float = _tetes[i]
-				_garde_sol_seul = (i == 0 and _nez_par_pylone[0]) or (i == n - 1 and _nez_par_pylone[1])
+				# (près des gares, même règle : la hauteur GPS y est trop imprécise)
+				var pres: bool = minf(float(pylones[i]["d"]), longueur_h() - float(pylones[i]["d"])) < 60.0
+				_garde_sol_seul = pres or (i == 0 and _nez_par_pylone[0]) or (i == n - 1 and _nez_par_pylone[1])
 				var g0: float = minf(_garde_portee(i), 0.0)
 				var g1: float = minf(_garde_portee(i + 1), 0.0)
 				# (porteur au bout de la ligne : il ne peut que descendre — Datcha P12, Cugnai P9 : câble monté au-dessus de
@@ -1956,7 +1958,7 @@ func _equilibrer_galets() -> void:
 				var bout: bool = (i == 0 and _nez_par_pylone[0]) or (i == n - 1 and _nez_par_pylone[1])
 				for dh in ([-pas] if bout else [pas, -pas]):
 					var h: float = av + float(dh)
-					if absf(h - float(h0[i])) > EQ_COURSE + 1e-3 or h < t + (4.5 if bout else maxf(h_min_pylone(i), 4.0)) or h > t + h_max_pylone(i):
+					if absf(h - float(h0[i])) > EQ_COURSE * (1.5 if pres else 1.0) + 1e-3 or h < t + (4.5 if bout else maxf(h_min_pylone(i), 4.0)) or h > t + h_max_pylone(i):
 						continue
 					_tetes[i] = h
 					if _garde_portee(i) < g0 - 1e-3 or _garde_portee(i + 1) < g1 - 1e-3:
