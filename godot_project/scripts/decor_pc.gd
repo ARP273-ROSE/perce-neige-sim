@@ -15,6 +15,7 @@ const H_ETAGE: float = 2.9
 
 var relief: ReliefBuilder = null
 var pret: bool = false
+var _n_tri: int = 0
 var _mats: Dictionary = {}
 
 
@@ -25,6 +26,25 @@ static func disponible() -> bool:
 func _mat(nom: String) -> Material:
 	if not _mats.has(nom):
 		match nom:
+			"f_bois", "f_bois2", "f_bois3", "f_vert", "f_pierre", "f_crepi", "f_neige", "f_poutre", "f_lauze", "f_gris":
+				# façades procédurales (facade.gdshader) : [genre, teinte claire, teinte sombre]
+				var fp: Array = {"f_bois": [0, Color(0.56, 0.33, 0.16), Color(0.36, 0.19, 0.09)], "f_bois2": [0, Color(0.36, 0.20, 0.11), Color(0.20, 0.11, 0.06)],
+					"f_bois3": [0, Color(0.47, 0.38, 0.29), Color(0.30, 0.24, 0.19)], "f_vert": [1, Color(0.50, 0.29, 0.14), Color(0.30, 0.16, 0.08)],
+					"f_pierre": [2, Color(0.56, 0.53, 0.48), Color(0.36, 0.34, 0.32)], "f_crepi": [3, Color(0.88, 0.85, 0.78), Color(0.8, 0.78, 0.7)],
+					"f_neige": [4, Color.WHITE, Color.WHITE], "f_poutre": [5, Color(0.30, 0.17, 0.09), Color(0.20, 0.11, 0.06)],
+					"f_lauze": [6, Color(0.40, 0.39, 0.38), Color(0.24, 0.24, 0.25)], "f_gris": [3, Color(0.60, 0.58, 0.54), Color(0.5, 0.5, 0.5)]}[nom]
+				var sm := ShaderMaterial.new()
+				sm.shader = load("res://scripts/facade.gdshader")
+				sm.set_shader_parameter("genre", fp[0])
+				sm.set_shader_parameter("teinte", fp[1])
+				sm.set_shader_parameter("teinte2", fp[2])
+				_mats[nom] = sm
+			"f_vitre":
+				var mv := StandardMaterial3D.new()
+				mv.albedo_color = Color(0.10, 0.13, 0.17)
+				mv.roughness = 0.08
+				mv.metallic = 0.6
+				_mats[nom] = mv
 			"route":
 				var m := StandardMaterial3D.new()
 				m.albedo_color = Color(0.20, 0.20, 0.21)
@@ -66,7 +86,12 @@ func construire(r: ReliefBuilder) -> void:
 		if _sur_gare(pts, c):
 			n_ecartes += 1
 			continue
-		_batiment(_sts(carres, c), pts, style, hm, ht)
+		var ys: Vector2 = _sols(pts)
+		_batiment(_sts(carres, c), pts, style, hm, ht, ys.x, ys.y)
+		var cd: Vector2i = Vector2i(floori(c.x / CASE_DET), floori(c.y / CASE_DET))
+		if not _cases_det.has(cd):
+			_cases_det[cd] = []
+		(_cases_det[cd] as Array).append([pts, style, hm, ht, ys.x, ys.y])
 		if Time.get_ticks_msec() - t0 > 4:
 			await get_tree().process_frame
 			t0 = Time.get_ticks_msec()
@@ -91,6 +116,7 @@ func construire(r: ReliefBuilder) -> void:
 	_poser(carres, "Barrage", PORTEE_BATI)
 	_poser(routes, "Routes", PORTEE_ROUTES)
 	pret = true
+	print("[Decor] triangles de base : %d" % _n_tri)
 	print("[Decor] %d bâtiments (%d écartés : gares et lignes), %d barrages, %d carrés" % [nb - n_ecartes, n_ecartes, nba, n_bati])
 
 
@@ -230,105 +256,259 @@ static func _orienter(pts: PackedVector2Array) -> PackedVector2Array:
 	return pts
 
 
-## Bâtiment : murs extrudés sur l'emprise (soubassement, étage), fenêtres sur les longs murs, toit.
-func _batiment(d: Dictionary, pts0: PackedVector2Array, style: int, hm: float, ht: float) -> void:
-	var pts: PackedVector2Array = _orienter(pts0)
-	var n: int = pts.size()
-	var y_min: float = INF
-	var y_max: float = -INF
+func _sols(pts: PackedVector2Array) -> Vector2:
+	var v: Vector2 = Vector2(INF, -INF)
 	for p in pts:
 		var y: float = _sol(p)
-		y_min = minf(y_min, y)
-		y_max = maxf(y_max, y)
-	var y0: float = y_min - 0.4
-	# deux pans seulement si l'emprise remplit presque son rectangle (sinon le toit déborde des bâtiments en L) et si la
-	# pente est celle d'un toit (moins de 45°) : une grande hauteur LiDAR est plutôt un étage en retrait
+		v = Vector2(minf(v.x, y), maxf(v.y, y))
+	return v
+
+
+# --- détails de près ----------------------------------------------------------------------------------------------
+## Charpente, encadrements, volets, barreaux, chevrons : des milliers de faces par bâtiment, calculées sur un autre fil
+## pour les seuls carrés de CASE_DET m autour de la caméra, et rendues quand on s'éloigne.
+const CASE_DET: float = 150.0
+const PORTEE_DET: float = 330.0
+var _cases_det: Dictionary = {}                # Vector2i → [[contour, style, hm, ht, y_min, y_max], …]
+var _det_pose: Dictionary = {}                 # Vector2i → MeshInstance3D
+var _tache: int = -1
+var _case_tache: Vector2i = Vector2i.ZERO
+var _res_tache: Array = []
+var _t_det: float = 0.0
+
+
+func _process(delta: float) -> void:
+	if _cases_det.is_empty():
+		return
+	if _tache >= 0:
+		if not WorkerThreadPool.is_task_completed(_tache):
+			return
+		WorkerThreadPool.wait_for_task_completion(_tache)
+		_tache = -1
+		_poser_detail()
+		return
+	_t_det -= delta
+	if _t_det > 0.0:
+		return
+	_t_det = 0.25
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var q: Vector2 = Vector2(cam.global_position.x, cam.global_position.z)
+	for k in _det_pose.keys():
+		if ((Vector2(k) + Vector2(0.5, 0.5)) * CASE_DET).distance_to(q) > PORTEE_DET + 180.0:
+			(_det_pose[k] as Node).queue_free()
+			_det_pose.erase(k)
+	var best: float = PORTEE_DET
+	var choix: Variant = null
+	for k2 in _cases_det:
+		var dk: float = ((Vector2(k2) + Vector2(0.5, 0.5)) * CASE_DET).distance_to(q)
+		if dk < best and not _det_pose.has(k2):
+			best = dk
+			choix = k2
+	if choix != null:
+		_case_tache = choix
+		_tache = WorkerThreadPool.add_task(_calculer_detail.bind(_cases_det[choix]))
+
+
+func _calculer_detail(liste: Array) -> void:
+	var d: Dictionary = {"#detail": true}
+	for e in liste:
+		_batiment(d, e[0], e[1], e[2], e[3], e[4], e[5])
+	var out: Array = []
+	for m in d:
+		if not String(m).begins_with("#"):
+			out.append([String(m), (d[m] as SurfaceTool).commit_to_arrays()])
+	_res_tache = out
+
+
+func _poser_detail() -> void:
+	var am := ArrayMesh.new()
+	for e in _res_tache:
+		var arr: Array = e[1]
+		if arr[Mesh.ARRAY_VERTEX] == null or (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+			continue
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		am.surface_set_material(am.get_surface_count() - 1, _mat(String(e[0])))
+	_res_tache = []
+	var mi := MeshInstance3D.new()
+	mi.name = "Det_%d_%d" % [_case_tache.x, _case_tache.y]
+	mi.mesh = am
+	mi.layers = 1 | Cabin.LAYER_VOIE
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_det_pose[_case_tache] = mi
+
+
+func _exit_tree() -> void:
+	if _tache >= 0:
+		WorkerThreadPool.wait_for_task_completion(_tache)
+		_tache = -1
+
+
+## Bâtiment de montagne : soubassement de pierre, étages de planches, poutres d'angle et de plancher, fenêtres à petits
+## bois et volets, porte, balcons à barreaux, toit épais à pannes débordantes, neige, cheminée.
+func _batiment(d: Dictionary, pts0: PackedVector2Array, style: int, hm: float, ht: float, y_min: float = INF, y_max: float = -INF) -> void:
+	var pts: PackedVector2Array = _orienter(pts0)
+	var n: int = pts.size()
+	if y_max < y_min:
+		var ys0: Vector2 = _sols(pts)
+		y_min = ys0.x
+		y_max = ys0.y
+	var y0: float = y_min - 0.6
 	var ro: Array = _rect_oriente(pts)
 	var surf: float = 0.0
 	for i0 in range(n):
 		surf += pts[i0].cross(pts[(i0 + 1) % n]) * 0.5
-	var plein: bool = absf(surf) > 0.82 * 4.0 * float(ro[1]) * float(ro[2])
-	var toit_pente: bool = ht > 1.2 and style != 3 and plein
-	ht = minf(ht, 0.9 * float(ro[2]))
-	# (hauteurs mesurées au LiDAR, depuis le sol le plus BAS de l'emprise : comptées du plus haut, les bâtiments en
-	# pente étaient trop grands — retour d'essai PC/PWA du 02/12/2026)
-	var y1: float = maxf(y_min + hm, y_max + 1.0)
-	var mat_bas: String = "pierre" if style == 0 else ("beton" if style == 3 else "crepi")
-	# chalets tout mélèze, résidences de Val d'Isère et Tignes : pierre ou crépi en bas, bois en haut ou partout (tirage
-	# stable d'après la place du bâtiment)
+	surf = absf(surf)
+	# deux pans si l'emprise remplit presque son rectangle et si la largeur est celle d'un chalet ou d'une résidence
+	var plein: bool = surf > 0.82 * 4.0 * float(ro[1]) * float(ro[2])
+	var pans: bool = style != 3 and plein and float(ro[2]) < 11.0
+	ht = clampf(ht, 0.45 * float(ro[2]), 0.62 * float(ro[2])) if pans else ht
+	# (hauteurs LiDAR depuis le sol le plus bas)
+	var y1: float = maxf(y_min + hm, y_max + (2.4 if style == 0 else 2.8))
 	var tir: int = hash(Vector2i(roundi(pts[0].x), roundi(pts[0].y)))
-	var mat_haut: String = "bois_meleze" if style == 0 else ("bois_fonce" if style == 3 else ["crepi", "bois_meleze", "bois_fonce"][tir % 3])
-	if style == 0 and tir % 4 == 0:
-		mat_haut = "bois_fonce"
-	var y_soub: float = minf(y_max + (1.2 if style == 0 else 2.8), y1 - 0.5) if style != 3 else y0
-	if style in [1, 2]:
-		mat_bas = "pierre" if tir % 2 == 0 else "crepi"
+	var bois: String = ["f_bois", "f_bois2", "f_bois3", "f_bois"][tir % 4]
+	var mur: String = bois if style == 0 else (bois if style != 3 else "f_vert")
+	var bas: String = "f_pierre"
+	var y_soub: float = minf(y_max + (1.3 if style == 0 else 3.0), y1 - 1.2) if style != 3 else y0
+	var long_max: float = 0.0
+	for i1 in range(n):
+		long_max = maxf(long_max, pts[i1].distance_to(pts[(i1 + 1) % n]))
+	var porte_faite: bool = false
 	for i in range(n):
 		var a: Vector2 = pts[i]
 		var b: Vector2 = pts[(i + 1) % n]
 		var lg: float = a.distance_to(b)
 		if lg < 0.05:
 			continue
-		if style != 3:
-			_quad(_st(d, mat_bas), Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(b.x, y_soub, b.y), Vector3(a.x, y_soub, a.y))
-		_quad(_st(d, mat_haut), Vector3(a.x, y_soub, a.y), Vector3(b.x, y_soub, b.y), Vector3(b.x, y1, b.y), Vector3(a.x, y1, a.y))
-		if lg < 3.0 or style == 3:
-			continue
+		var base: bool = not bool(d.get("#detail", false))
+		if style != 3 and base:
+			_quad(_st(d, bas), Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(b.x, y_soub, b.y), Vector3(a.x, y_soub, a.y))
+		if base:
+			_quad(_st(d, mur), Vector3(a.x, y_soub, a.y), Vector3(b.x, y_soub, b.y), Vector3(b.x, y1, b.y), Vector3(a.x, y1, a.y))
 		var t: Vector2 = (b - a) / lg
 		var nm: Vector2 = Vector2(-t.y, t.x)             # vers l'extérieur
-		var nf: int = int(lg / (3.4 if style == 0 else 3.0))
-		var etages: int = maxi(1, int((y1 - y_max - 0.4) / H_ETAGE))
+		if style == 3 or lg < 2.2:
+			continue
+		# poutres : d'angle, sous le toit, et au-dessus de la pierre
+		_poutre(d, a, nm, t, y_soub - 0.1, y1, 0.30)
+		_lisse(d, a, b, nm, y_soub - 0.12, 0.26, 0.03)
+		_lisse(d, a, b, nm, y1 - 0.26, 0.26, 0.12)
+		if lg < 3.0:
+			continue
+		var nf: int = maxi(1, int(lg / (2.9 if style == 0 else 3.1)))
+		var etages: int = maxi(1, int((y1 - y_max - 0.2) / H_ETAGE))
 		for e in range(etages):
-			var yb: float = y_max + 0.9 + float(e) * H_ETAGE
-			if yb + 1.25 > y1 - 0.15:
+			var yb: float = y_max + 0.95 + float(e) * H_ETAGE
+			if yb + 1.15 > y1 - 0.35:
 				break
+			var balcon: bool = lg > 5.5 and (e > 0 or style == 0) and (e > 0 or lg > 0.8 * long_max) and etages > 1 and e > 0
+			if e > 0:
+				_lisse(d, a, b, nm, yb - 1.10, 0.20, 0.07)
 			for k in range(nf):
 				var u: float = (float(k) + 0.5) * lg / float(nf)
-				var w: float = 0.50 if style == 0 else 0.70
-				var h_f: float = 1.15
-				# (porte-fenêtre derrière un balcon)
-				var balcon: bool = e > 0 and lg > 6.0
-				var y_b: float = yb - (0.75 if balcon else 0.0)
-				_fenetre(d, a + t * u, t, nm, y_b, w, h_f + (0.75 if balcon else 0.0), style == 0)
-			# balcons de bois filants aux étages (longues façades)
-			if e > 0 and lg > 6.0:
-				var m0: float = 0.6
-				_balcon(d, a + t * m0, b - t * m0, nm, yb - 0.80, 1.1)
-	if toit_pente:
-		_toit_deux_pans(d, pts, y1, ht, style)
+				if e == 0 and not porte_faite and lg > 0.75 * long_max and k == nf / 2:
+					porte_faite = true
+					_porte(d, a + t * u, t, nm, yb - 0.95, style)
+					continue
+				_fenetre(d, a + t * u, t, nm, yb - (0.75 if balcon else 0.0), 0.52 if style == 0 else 0.62, 1.15 + (0.75 if balcon else 0.0), style == 0 or tir % 2 == 0)
+			if balcon:
+				_balcon(d, a + t * 0.35, b - t * 0.35, nm, yb - 0.80, 1.25)
+	if pans:
+		_toit_deux_pans(d, pts, y1, ht, style, mur, tir)
 	else:
 		_toit_plat(d, pts, y1)
 
 
-## Fenêtre : cadre clair, vitre sombre, volets de bois (chalets), devant le mur.
+func _boite(d: Dictionary, mat: String, o: Vector3, x: Vector3, y: Vector3, z: Vector3, det: bool = false) -> void:
+	if det != bool(d.get("#detail", false)):
+		return
+	# (o : un coin ; x, y, z : arêtes ; six faces tournées vers l'extérieur)
+	var st: SurfaceTool = _st(d, mat)
+	var c: Vector3 = o + (x + y + z) * 0.5
+	for f in [[o, x, y], [o + z, x, y], [o, y, z], [o + x, y, z], [o, z, x], [o + y, z, x]]:
+		var p: Vector3 = f[0]
+		var e1: Vector3 = f[1]
+		var e2: Vector3 = f[2]
+		var nf: Vector3 = e1.cross(e2)
+		if nf.dot(p + (e1 + e2) * 0.5 - c) > 0.0:
+			_quad(st, p, p + e1, p + e1 + e2, p + e2)
+		else:
+			_quad(st, p, p + e2, p + e1 + e2, p + e1)
+
+
+static func _v3(q: Vector2, y: float) -> Vector3:
+	return Vector3(q.x, y, q.y)
+
+
+## Poteau d'angle.
+func _poutre(d: Dictionary, p: Vector2, nm: Vector2, t: Vector2, y0: float, y1: float, l: float) -> void:
+	_boite(d, "f_poutre", _v3(p - t * l * 0.5 - nm * 0.05, y0), _v3(t * l, 0.0), Vector3(0, y1 - y0, 0), _v3(nm * 0.16, 0.0), true)
+
+
+## Poutre horizontale le long du mur.
+func _lisse(d: Dictionary, a: Vector2, b: Vector2, nm: Vector2, y: float, h: float, ep: float) -> void:
+	_boite(d, "f_poutre", _v3(a - nm * 0.02, y), _v3(b - a, 0.0), Vector3(0, h, 0), _v3(nm * ep, 0.0), true)
+
+
+## Fenêtre : encadrement de bois, vitre, petits bois, appui, volets ouverts.
 func _fenetre(d: Dictionary, p: Vector2, t: Vector2, nm: Vector2, y: float, w: float, h: float, volets: bool) -> void:
-	var o: Vector2 = nm * 0.04
-	var o2: Vector2 = nm * 0.07
-	_panneau(d, "cabine_blanche", p + o, t, w + 0.09, y - 0.08, y + h + 0.08)
-	_panneau(d, "vitre_teintee", p + o2, t, w, y, y + h)
+	_panneau(d, "f_vitre", p + nm * 0.035, t, w, y, y + h)
+	for e in [[-w - 0.09, 0.10, -0.06, h + 0.12], [w - 0.01, 0.10, -0.06, h + 0.12]]:
+		_boite(d, "f_poutre", _v3(p + t * float(e[0]), y + float(e[2])), _v3(t * float(e[1]), 0.0), Vector3(0, float(e[3]), 0), _v3(nm * 0.09, 0.0), true)
+	_boite(d, "f_poutre", _v3(p - t * (w + 0.16), y + h), _v3(t * (2.0 * w + 0.32), 0.0), Vector3(0, 0.16, 0), _v3(nm * 0.13, 0.0), true)
+	_boite(d, "f_poutre", _v3(p - t * (w + 0.16), y - 0.12), _v3(t * (2.0 * w + 0.32), 0.0), Vector3(0, 0.10, 0), _v3(nm * 0.18, 0.0), true)
+	# petits bois
+	_boite(d, "cabine_blanche", _v3(p - t * 0.03, y), _v3(t * 0.06, 0.0), Vector3(0, h, 0), _v3(nm * 0.06, 0.0), true)
+	_boite(d, "cabine_blanche", _v3(p - t * w, y + h * 0.60), _v3(t * 2.0 * w, 0.0), Vector3(0, 0.05, 0), _v3(nm * 0.055, 0.0), true)
 	if volets:
 		for sx in [-1.0, 1.0]:
-			_panneau(d, "bois_fonce", p + o + t * (float(sx) * (w + 0.09 + w * 0.5)), t, w * 0.5, y - 0.05, y + h + 0.05)
+			var q: Vector2 = p + t * (float(sx) * (w + 0.10 + w * 0.5) - w * 0.5)
+			_boite(d, "f_vert", _v3(q, y - 0.04), _v3(t * w, 0.0), Vector3(0, h + 0.08, 0), _v3(nm * 0.07, 0.0), true)
+			for yv in [0.18, 0.78]:
+				_boite(d, "f_poutre", _v3(q, y + h * float(yv)), _v3(t * w, 0.0), Vector3(0, 0.09, 0), _v3(nm * 0.10, 0.0), true)
 
 
-func _panneau(d: Dictionary, mat: String, p: Vector2, t: Vector2, w: float, y0: float, y1: float) -> void:
+## Porte pleine sous son auvent.
+func _porte(d: Dictionary, p: Vector2, t: Vector2, nm: Vector2, y: float, style: int) -> void:
+	var w: float = 0.55 if style == 0 else 0.95
+	_panneau(d, "f_vert" if style == 0 else "f_vitre", p + nm * 0.05, t, w, y, y + 2.15)
+	for sx in [-1.0, 1.0]:
+		_boite(d, "f_poutre", _v3(p + t * (float(sx) * (w + 0.07) - 0.08), y), _v3(t * 0.16, 0.0), Vector3(0, 2.25, 0), _v3(nm * 0.14, 0.0), true)
+	_boite(d, "f_poutre", _v3(p - t * (w + 0.5), y + 2.35), _v3(t * (2.0 * w + 1.0), 0.0), Vector3(0, 0.12, 0), _v3(nm * 1.1, 0.0), true)
+	_boite(d, "f_neige", _v3(p - t * (w + 0.5), y + 2.47), _v3(t * (2.0 * w + 1.0), 0.0), Vector3(0, 0.20, 0), _v3(nm * 1.1, 0.0), true)
+
+
+func _panneau(d: Dictionary, mat: String, p: Vector2, t: Vector2, w: float, y0: float, y1: float, det: bool = false) -> void:
+	if det != bool(d.get("#detail", false)):
+		return
 	var a: Vector2 = p - t * w
 	var b: Vector2 = p + t * w
 	_quad(_st(d, mat), Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(b.x, y1, b.y), Vector3(a.x, y1, a.y))
 
 
-## Balcon de bois : dalle, garde-corps plein à mi-hauteur et main courante.
+## Balcon : plancher sur corbeaux, barreaux découpés, main courante, neige sur la lisse.
 func _balcon(d: Dictionary, a: Vector2, b: Vector2, nm: Vector2, y: float, prof: float) -> void:
-	var a2: Vector2 = a + nm * prof
-	var b2: Vector2 = b + nm * prof
-	var st: SurfaceTool = _st(d, "bois_fonce")
-	_quad_haut(st, Vector3(a.x, y, a.y), Vector3(b.x, y, b.y), Vector3(b2.x, y, b2.y), Vector3(a2.x, y, a2.y))
-	for e in [[y - 0.16, y + 0.12], [y + 0.22, y + 0.62], [y + 0.92, y + 1.02]]:
-		_quad(st, Vector3(a2.x, e[0], a2.y), Vector3(b2.x, e[0], b2.y), Vector3(b2.x, e[1], b2.y), Vector3(a2.x, e[1], a2.y))
-		_quad(st, Vector3(b2.x, e[0], b2.y), Vector3(a2.x, e[0], a2.y), Vector3(a2.x, e[1], a2.y), Vector3(b2.x, e[1], b2.y))
-		_quad(st, Vector3(a.x, e[0], a.y), Vector3(a2.x, e[0], a2.y), Vector3(a2.x, e[1], a2.y), Vector3(a.x, e[1], a.y))
-		_quad(st, Vector3(b2.x, e[0], b2.y), Vector3(b.x, e[0], b.y), Vector3(b.x, e[1], b.y), Vector3(b2.x, e[1], b2.y))
-	_quad(st, Vector3(b.x, y - 0.16, b.y), Vector3(a.x, y - 0.16, a.y), Vector3(a2.x, y - 0.16, a2.y), Vector3(b2.x, y - 0.16, b2.y))
+	var l: float = a.distance_to(b)
+	var t: Vector2 = (b - a) / l
+	_boite(d, "f_poutre", _v3(a, y - 0.14), _v3(b - a, 0.0), Vector3(0, 0.14, 0), _v3(nm * prof, 0.0))
+	var nc: int = maxi(2, int(l / 2.6))
+	for k in range(nc + 1):
+		var q: Vector2 = a + t * (l * float(k) / float(nc) - 0.08)
+		_boite(d, "f_poutre", _v3(q, y - 0.36), _v3(t * 0.16, 0.0), Vector3(0, 0.22, 0), _v3(nm * (prof - 0.15), 0.0), true)
+		_boite(d, "f_poutre", _v3(q + nm * (prof - 0.12), y), _v3(t * 0.12, 0.0), Vector3(0, 1.02, 0), _v3(nm * 0.12, 0.0), true)
+	for e in [[0.10, 0.10], [0.96, 0.10]]:
+		_boite(d, "f_poutre", _v3(a + nm * (prof - 0.11), y + float(e[0])), _v3(b - a, 0.0), Vector3(0, float(e[1]), 0), _v3(nm * 0.10, 0.0))
+	_boite(d, "f_neige", _v3(a + nm * (prof - 0.12), y + 1.06), _v3(b - a, 0.0), Vector3(0, 0.07, 0), _v3(nm * 0.13, 0.0))
+	# barreaux (planches larges, un jour sur deux)
+	if not bool(d.get("#detail", false)):
+		return
+	var nb: int = int(l / 0.30)
+	for k2 in range(nb):
+		var q2: Vector2 = a + t * (l * (float(k2) + 0.5) / float(nb)) + nm * (prof - 0.06)
+		_panneau(d, "f_vert", q2, t, 0.09, y + 0.20, y + 0.96, true)
+		_panneau(d, "f_vert", q2 - nm * 0.02, -t, 0.09, y + 0.20, y + 0.96, true)
 
 
 ## Rectangle orienté de l'emprise (axe du plus long côté) : [centre, demi-longueur, demi-largeur, axe].
@@ -364,57 +544,97 @@ static func _etendues(pts: PackedVector2Array, ax: Vector2) -> Array:
 	return [a0, a1, b0, b1]
 
 
-## Toit à deux pans sur le rectangle orienté, débord de 0,7 m, faîtage selon la longueur ; neige dessus, rives
-## sombres, pignons de mélèze (chalets) ou crépi.
-func _toit_deux_pans(d: Dictionary, pts: PackedVector2Array, y1: float, ht: float, style: int) -> void:
+## Toit à deux pans : chevrons et pannes apparents sous le débord, rives épaisses, lauze en bas de pente, manteau de
+## neige, pignons de planches verticales avec leur lucarne, cheminée de pierre coiffée.
+func _toit_deux_pans(d: Dictionary, pts: PackedVector2Array, y1: float, ht: float, style: int, mur: String, tir: int) -> void:
 	var r: Array = _rect_oriente(pts)
 	var c: Vector2 = r[0]
-	var deb: float = 1.1 if style == 0 else 0.8
-	var hl: float = float(r[1]) + deb
-	var hw: float = float(r[2]) + deb
+	var L: float = r[1]
+	var W: float = r[2]
+	var deb: float = 1.25 if style == 0 else 0.9
+	var hl: float = L + deb
+	var hw: float = W + deb
 	var ax: Vector2 = r[3]
 	var nr: Vector2 = Vector2(-ax.y, ax.x)
 	var yr: float = y1 + ht
-	var ye: float = y1 - deb * ht / maxf(float(r[2]), 0.5)        # bas du pan au débord
+	var pente: float = ht / maxf(W, 0.5)
+	var ye: float = y1 - deb * pente
 	var P := func(u: float, v: float, y: float) -> Vector3:
 		var q: Vector2 = c + ax * u + nr * v
 		return Vector3(q.x, y, q.y)
+	var ep: float = 0.22
+	var ne: float = 0.42 if tir % 2 == 0 else 0.55
 	for s in [-1.0, 1.0]:
-		var a: Vector3 = P.call(-hl, s * hw, ye)
-		var b: Vector3 = P.call(hl, s * hw, ye)
-		var cc: Vector3 = P.call(hl, 0.0, yr)
-		var dd: Vector3 = P.call(-hl, 0.0, yr)
-		var n_haut: Vector3 = Vector3(0, 0.45, 0)         # (manteau de neige)
-		# neige (dessus), tôle sombre (dessous et tranche)
-		_quad_haut(_st(d, "neige_damee"), a + n_haut, b + n_haut, cc + n_haut, dd + n_haut)
-		# (dessous du débord : face tournée vers le sol)
-		if (b - a).cross(cc - a).y > 0.0:
-			_quad(_st(d, "toit_brun"), a, dd, cc, b)
-		else:
-			_quad(_st(d, "toit_brun"), a, b, cc, dd)
-		_quad(_st(d, "toit_brun"), a, a + n_haut, b + n_haut, b)
-	# pignons (triangles du mur jusqu'au faîtage)
-	var mat_p: String = "bois_meleze" if style == 0 else "crepi"
+		var bas: Vector3 = P.call(-hl, s * hw, ye)
+		var haut: Vector3 = P.call(-hl, 0.0, yr)
+		var lon: Vector3 = (P.call(hl, 0.0, yr) as Vector3) - haut
+		# voligeage (dessous, rives, égout) puis neige, un peu en retrait de l'égout (lauzes visibles)
+		_boite(d, "f_poutre", bas, lon, haut - bas, Vector3(0, ep, 0))
+		_boite(d, "f_lauze", bas + Vector3(0, ep, 0), lon, (haut - bas) * 0.10, Vector3(0, 0.06, 0))
+		var b2: Vector3 = bas + (haut - bas) * 0.07 + Vector3(0, ep, 0) + lon.normalized() * 0.12
+		_boite(d, "f_neige", b2, lon - lon.normalized() * 0.24, haut - bas - (haut - bas) * 0.07, Vector3(0, ne, 0))
+		# chevrons sous l'égout
+		var nch: int = int(2.0 * hl / 1.1)
+		for k in range(nch + 1):
+			var u: float = lerpf(-hl + 0.15, hl - 0.15, float(k) / float(nch))
+			var p0: Vector3 = P.call(u - 0.06, s * hw, ye - 0.14)
+			var p1: Vector3 = P.call(u - 0.06, s * (W - 0.1), ye - 0.14 + (deb + 0.1) * pente)
+			_boite(d, "f_poutre", p0, _v3(ax * 0.12, 0.0), p1 - p0, Vector3(0, 0.14, 0), true)
+	# pannes qui dépassent des pignons, faîtière comprise
 	for su in [-1.0, 1.0]:
-		var u0: float = su * float(r[1])
-		var g0: Vector3 = P.call(u0, -float(r[2]), y1)
-		var g1: Vector3 = P.call(u0, float(r[2]), y1)
-		var g2: Vector3 = P.call(u0, 0.0, yr)
-		if su > 0.0:
-			_tri(_st(d, mat_p), g0, g2, g1)
+		for v in [0.0, -0.5 * W, 0.5 * W, -W, W]:
+			var yv: float = yr - absf(v) * pente - 0.30
+			var o: Vector3 = P.call(su * (L - 0.2), float(v) - 0.11, yv)
+			_boite(d, "f_poutre", o, _v3(ax * su * (deb + 0.1), 0.0), _v3(nr * 0.22, 0.0), Vector3(0, 0.28, 0), true)
+		# pignon
+		var g0: Vector3 = P.call(su * L, -W, y1)
+		var g1: Vector3 = P.call(su * L, W, y1)
+		var g2: Vector3 = P.call(su * L, 0.0, yr)
+		var mp: String = "f_vert" if mur != "f_crepi" else "f_bois"
+		if bool(d.get("#detail", false)):
+			pass
+		elif su > 0.0:
+			_tri(_st(d, mp), g0, g2, g1)
 		else:
-			_tri(_st(d, mat_p), g0, g1, g2)
+			_tri(_st(d, mp), g0, g1, g2)
+		# lucarne du pignon, poinçon et entrait
+		var nm: Vector2 = ax * su
+		var t: Vector2 = Vector2(nm.y, -nm.x)
+		var pc: Vector2 = c + ax * (su * L)
+		_boite(d, "f_poutre", P.call(su * (L + 0.02), -W, y1 - 0.05), _v3(nr * 2.0 * W, 0.0), Vector3(0, 0.28, 0), _v3(nm * 0.14, 0.0))
+		if ht > 2.0:
+			_fenetre(d, pc, t, nm, y1 + 0.55, 0.45, minf(1.0, ht - 1.3), false)
+			if style == 0 and W > 3.5:
+				_balcon(d, pc - t * W * 0.45, pc + t * W * 0.45, nm, y1 - 0.02, 1.1)
+	# cheminée
+	if style == 0 or tir % 3 == 0:
+		var pu: float = (0.35 if tir % 2 == 0 else -0.3) * L
+		var pv: float = 0.35 * W
+		var yc: float = yr - pv * pente
+		_boite(d, "f_pierre", P.call(pu - 0.4, pv - 0.35, yc - 0.3), _v3(ax * 0.8, 0.0), _v3(nr * 0.7, 0.0), Vector3(0, ht * 0.35 + 1.5, 0))
+		var ych: float = yc - 0.3 + ht * 0.35 + 1.5
+		_boite(d, "f_lauze", P.call(pu - 0.55, pv - 0.5, ych + 0.22), _v3(ax * 1.1, 0.0), _v3(nr * 1.0, 0.0), Vector3(0, 0.09, 0))
+		_boite(d, "f_neige", P.call(pu - 0.5, pv - 0.45, ych + 0.31), _v3(ax * 1.0, 0.0), _v3(nr * 0.9, 0.0), Vector3(0, 0.20, 0))
+		for sq in [[-0.36, -0.31], [0.26, -0.31], [-0.36, 0.21], [0.26, 0.21]]:
+			_boite(d, "f_pierre", P.call(pu + float(sq[0]), pv + float(sq[1]), ych), _v3(ax * 0.12, 0.0), _v3(nr * 0.12, 0.0), Vector3(0, 0.23, 0))
 
 
-## Toit plat : dalle enneigée sur l'emprise (éventail depuis le centre), acrotère.
+## Toit plat (grandes résidences) : neige sur l'emprise triangulée, bandeau de bois en débord.
 func _toit_plat(d: Dictionary, pts: PackedVector2Array, y1: float) -> void:
-	var c: Vector2 = _centre(pts)
 	var n: int = pts.size()
+	var tri: PackedInt32Array = Geometry2D.triangulate_polygon(pts)
+	for k in range(0, tri.size() if not bool(d.get("#detail", false)) else 0, 3):
+		_tri(_st(d, "f_neige"), _v3(pts[tri[k]], y1 + 0.50), _v3(pts[tri[k + 1]], y1 + 0.50), _v3(pts[tri[k + 2]], y1 + 0.50), true)
 	for i in range(n):
 		var a: Vector2 = pts[i]
 		var b: Vector2 = pts[(i + 1) % n]
-		_tri(_st(d, "neige_damee"), Vector3(c.x, y1 + 0.3, c.y), Vector3(b.x, y1 + 0.3, b.y), Vector3(a.x, y1 + 0.3, a.y), true)
-		_quad(_st(d, "toit_bardeaux"), Vector3(a.x, y1, a.y), Vector3(b.x, y1, b.y), Vector3(b.x, y1 + 0.35, b.y), Vector3(a.x, y1 + 0.35, a.y))
+		var lg: float = a.distance_to(b)
+		if lg < 0.05:
+			continue
+		var t: Vector2 = (b - a) / lg
+		var nm: Vector2 = Vector2(-t.y, t.x)
+		_boite(d, "f_poutre", _v3(a - t * 0.3, y1 - 0.15), _v3(t * (lg + 0.6), 0.0), Vector3(0, 0.45, 0), _v3(nm * 0.55, 0.0))
+		_boite(d, "f_neige", _v3(a - t * 0.2, y1 + 0.30), _v3(t * (lg + 0.4), 0.0), Vector3(0, 0.20, 0), _v3(nm * 0.42, 0.0))
 
 
 ## Route déneigée des villages et des accès : chaussée bombée, bas-côtés, bourrelets de neige du chasse-neige, ligne
@@ -527,6 +747,7 @@ func _poser(carres: Dictionary, nom: String, portee: float) -> void:
 			for iv in range(vs.size()):
 				vs[iv] -= c
 			arr[Mesh.ARRAY_VERTEX] = vs
+			_n_tri += vs.size() / 3
 			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 			am.surface_set_material(am.get_surface_count() - 1, _mat(String(m)))
 		if am.get_surface_count() == 0:

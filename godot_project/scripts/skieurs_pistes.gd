@@ -395,6 +395,10 @@ func _profil_skieur(graine: int) -> Dictionary:
 
 
 func _gares_sieges(delta: float, pc: Vector3, n_c: Array) -> void:
+	# (pistes fermées : plus personne aux gares)
+	if OccupationRemontees.affluence_pistes() <= 0.0:
+		_descendus.clear()
+		return
 	var rangs_max: int = 2 if PerfManager.allege or OS.has_feature("web") else 4
 	for st0 in _stations:
 		var lg: LigneRemontee = st0["lg"]
