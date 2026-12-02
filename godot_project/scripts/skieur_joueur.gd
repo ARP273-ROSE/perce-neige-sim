@@ -1242,7 +1242,13 @@ func _marcher_pas(delta: float, dir: Vector3, vite: bool) -> void:
 		# (seuil plafonné : à la course, 16 km/h, les marches ralentissent au-delà du quart de la vitesse et il
 		# « contournait » l'escalier au lieu de le monter — 24/11/2026)
 		if _avance_moy < minf(0.25 * v_cible.length(), 0.5) and _marche_t > 0.4:
-			_contourner(voulu, _normale_obstacle())
+			# (une marche devant se monte avant de se contourner : il oscillait de 3 cm de côté devant la 6e marche de la
+			# gare du funiculaire, sans fin — bench_conduite, 02/12/2026)
+			if _monter_marche_au_mieux(voulu):
+				velocity.x = v_cible.x
+				velocity.z = v_cible.z
+			else:
+				_contourner(voulu, _normale_obstacle())
 		_marche_t += delta
 	else:
 		_avance_moy = 0.0

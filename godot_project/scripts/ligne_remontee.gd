@@ -1487,9 +1487,16 @@ func _sol_teleski(d: float) -> float:
 
 ## Hauteur exigée du câble chargé au-dessus du sol en d : la mesure GPS où
 ## elle existe, sinon la garde réglementaire (réduite près des gares).
+## Pylône de bout (_equilibrer_galets) : la hauteur GPS près d'une gare (±10 m) ne retient plus sa tête, seule la garde
+## réelle du véhicule au sol compte.
+var _garde_sol_seul: bool = false
+
+
 func _garde_exigee(d: float) -> float:
 	var gm: float = _garde_mesuree(d)
 	var pres_gare: float = smoothstep(0.0, 40.0, minf(d, longueur_h() - d))
+	if gm > 0.0 and _garde_sol_seul:
+		return lerpf(H_CABLE_GARE - 0.5, GARDE_VEHICULE, pres_gare)
 	if gm > 0.0:
 		# (mesure GPS : jamais assez basse pour que le véhicule touche la neige)
 		return maxf(gm, lerpf(H_CABLE_GARE - 0.5, GARDE_VEHICULE, pres_gare))
@@ -1906,6 +1913,14 @@ func _exces_galets(i: int) -> float:
 	return e
 
 
+func _seulement_support(i: int) -> bool:
+	for c in ["montee", "descente"]:
+		for g in (pylones[i] as Dictionary).get(c, []):
+			if String(g[1]) != "S":
+				return false
+	return not (pylones[i] as Dictionary).has("reconstitue")
+
+
 func _equilibrer_galets() -> void:
 	if tricable() or vaetvient() or teleski() or _tetes.size() != pylones.size() or pylones.size() < 3:
 		return
@@ -1916,7 +1931,8 @@ func _equilibrer_galets() -> void:
 	for i in range(n):
 		var p: Dictionary = pylones[i]
 		fige.append(imp.has(int(p.get("k", -1))) or p.has("alt_cable") or bool(p.get("croisement", false))
-			or (i == 0 and _nez_par_pylone[0]) or (i == n - 1 and _nez_par_pylone[1]))
+			or (i == 0 and _nez_par_pylone[0] and not _seulement_support(i))
+			or (i == n - 1 and _nez_par_pylone[1] and not _seulement_support(i)))
 	var ex: Array = []
 	for i in range(n):
 		ex.append(_exces_galets(i))
@@ -1932,11 +1948,15 @@ func _equilibrer_galets() -> void:
 					continue
 				var t: float = terrain(float(pylones[i]["d"]))
 				var av: float = _tetes[i]
+				_garde_sol_seul = (i == 0 and _nez_par_pylone[0]) or (i == n - 1 and _nez_par_pylone[1])
 				var g0: float = minf(_garde_portee(i), 0.0)
 				var g1: float = minf(_garde_portee(i + 1), 0.0)
-				for dh in [pas, -pas]:
+				# (porteur au bout de la ligne : il ne peut que descendre — Datcha P12, Cugnai P9 : câble monté au-dessus de
+				# la gare puis redescendu vers elle, 36° et 18° sur 4 galets)
+				var bout: bool = (i == 0 and _nez_par_pylone[0]) or (i == n - 1 and _nez_par_pylone[1])
+				for dh in ([-pas] if bout else [pas, -pas]):
 					var h: float = av + float(dh)
-					if absf(h - float(h0[i])) > EQ_COURSE + 1e-3 or h < t + maxf(h_min_pylone(i), 4.0) or h > t + h_max_pylone(i):
+					if absf(h - float(h0[i])) > EQ_COURSE + 1e-3 or h < t + (4.5 if bout else maxf(h_min_pylone(i), 4.0)) or h > t + h_max_pylone(i):
 						continue
 					_tetes[i] = h
 					if _garde_portee(i) < g0 - 1e-3 or _garde_portee(i + 1) < g1 - 1e-3:
@@ -1953,6 +1973,7 @@ func _equilibrer_galets() -> void:
 						av = h
 						bouge = true
 						break
+				_garde_sol_seul = false
 				_tetes[i] = av
 			if not bouge:
 				break

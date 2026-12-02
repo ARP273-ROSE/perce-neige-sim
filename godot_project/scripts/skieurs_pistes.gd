@@ -388,6 +388,29 @@ var _rangs_passes: Dictionary = {}        # ligne → rangs déjà partis (ident
 var _dernier_siege: Dictionary = {}       # ligne → siège en cours d'embarquement
 
 
+## Véhicules près d'une gare (indices), relevés deux fois par seconde : parcourir toute la ligne à chaque image faisait
+## chuter le rythme du jeu (relevé du banc réseau, 02/12/2026).
+var _proches_cache: Dictionary = {}       # [ligne, aval ?] → [instant, indices]
+const RELEVE_PROCHES: float = 0.5
+const AMONT_GARE: float = 320.0           # m avant la gare : les prochains véhicules de la file
+
+
+func _proches(lg: LigneRemontee, aval: bool) -> PackedInt32Array:
+	var cle: int = lg.get_instance_id() * 2 + int(aval)
+	var t: float = float(Time.get_ticks_msec()) * 0.001
+	var e: Array = _proches_cache.get(cle, [])
+	if not e.is_empty() and t - float(e[0]) < RELEVE_PROCHES and t >= float(e[0]) and lg.nombre_vehicules() == int(e[2]):
+		return e[1]
+	var s0: float = float(lg._zones[0 if aval else 1][0]) - AMONT_GARE
+	var l: float = AMONT_GARE + lg.longueur_zone(aval) + 12.0
+	var out := PackedInt32Array()
+	for i in range(lg.nombre_vehicules()):
+		if fposmod(float(lg._vehicules[i][1]) - s0, lg.longueur_boucle) < l:
+			out.append(i)
+	_proches_cache[cle] = [t, out, lg.nombre_vehicules()]
+	return out
+
+
 func _profil_skieur(graine: int) -> Dictionary:
 	var h: int = hash(graine)
 	var r: float = float(h & 0xFFFF) / 65535.0
@@ -480,7 +503,7 @@ func _file_aval(lg: LigneRemontee, rangs_max: int, n_c: Array) -> void:
 	var s_a: float = lg.s_gare(true, xa)
 	# sièges dans l'ordre où ils vont se présenter à la ligne d'arrêt
 	var ordre: Array = []
-	for i in range(lg.nombre_vehicules()):
+	for i in _proches(lg, true):
 		if lg.role == "bas" and lg.contour_exterieur(i):
 			continue
 		var d: float = fposmod(s_a - float(lg._vehicules[i][1]), lg.longueur_boucle)
@@ -521,7 +544,7 @@ func _sortie_amont(lg: LigneRemontee) -> void:
 	if _descendus.size() > PLACES_GARES / 2:
 		return
 	var xd: float = lg.x_debarquement(false)
-	for i in range(lg.nombre_vehicules()):
+	for i in _proches(lg, false):
 		var z: Array = lg.zone(lg._vehicules[i][1])
 		var cle: Array = [lg.get_instance_id(), i]
 		if z[0] != "gare_amont" or float(z[1]) < xd:
@@ -609,7 +632,7 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 	var bg: Basis = lg.global_transform.basis
 	var fond: Vector3 = bg * Vector3(0, 0, 1.0 if aval else -1.0)      # vers le bout de la gare, loin de la ligne
 	var ordre: Array = []
-	for i in range(lg.nombre_vehicules()):
+	for i in _proches(lg, aval):
 		var z: Array = lg.zone(lg._vehicules[i][1])
 		var d: float = fposmod(s_m - float(lg._vehicules[i][1]), lg.longueur_boucle)
 		if d < lg.longueur_boucle * 0.4:

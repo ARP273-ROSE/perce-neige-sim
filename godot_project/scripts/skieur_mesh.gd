@@ -46,7 +46,7 @@ const POSES: Array[String] = ["skis", "libre", "telephone", "enfant", "assis"]
 # épaisseur, décalage avant/arrière]
 const PROFIL_TORSE: Array = [[0.0, 0.196, 0.142, -0.002], [0.12, 0.188, 0.136, 0.0], [0.30, 0.180, 0.130, 0.0],
 	[0.50, 0.188, 0.134, -0.008], [0.68, 0.198, 0.140, -0.016], [0.80, 0.198, 0.130, -0.010],
-	[0.88, 0.186, 0.118, -0.002], [0.94, 0.156, 0.106, 0.004], [1.0, 0.090, 0.084, 0.010]]
+	[0.88, 0.200, 0.120, -0.002], [0.94, 0.182, 0.108, 0.004], [0.98, 0.135, 0.094, 0.008], [1.0, 0.090, 0.084, 0.010]]
 
 
 ## Surface du torse (veste) à la hauteur relative t et au décalage latéral
@@ -126,7 +126,7 @@ class Bati extends RefCounted:
 		arrays[Mesh.ARRAY_TEX_UV2] = u2
 		arrays[Mesh.ARRAY_INDEX] = i_haut
 		var lods: Dictionary = {}
-		if i_bas.size() > 0:
+		if i_bas.size() > 0 and i_bas.size() < i_haut.size():
 			lods[0.012] = i_bas      # ~1 cm d'écart : au-delà de quelques mètres
 		var m: ArrayMesh = ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods)
@@ -489,18 +489,22 @@ static func passager_squelette(s: Dictionary, pose: String, coiffe: String, mat:
 		var co: Vector3 = s["coude_" + c3]
 		var po: Vector3 = s["poignet_" + c3]
 		var ma: Vector3 = s["main_" + c3]
-		_ellipsoide(b, ep + Vector3(-sxa * 0.014, -0.016, 0.0) * k, Vector3(0.066, 0.060, 0.072) * k,
+		_ellipsoide(b, ep + Vector3(-sxa * 0.030, -0.030, 0.0) * k, Vector3(0.066, 0.060, 0.076) * k,
 			Basis.IDENTITY, P_VESTE)
 		var lat_bras: Vector3 = Vector3(0.0, 0.0, 1.0).cross(co - ep).normalized()
 		if lat_bras.length() < 0.5:
 			lat_bras = Vector3.RIGHT
 		var dir_av: Vector3 = (po - co).normalized()
 		var manchette: Vector3 = po - dir_av * 0.03 * k
-		_tube(b, [ep, ep.lerp(co, 0.5), co, co.lerp(manchette, 0.55), manchette, po],
-			[0.068 * k, 0.064 * k, 0.059 * k, 0.056 * k, 0.054 * k, 0.050 * k],
-			[0.068 * k, 0.064 * k, 0.060 * k, 0.056 * k, 0.054 * k, 0.050 * k],
-			P_VESTE, lat_bras, false, false,
-			[P_VESTE, P_VESTE, P_VESTE, P_VESTE, P_VESTE2, P_VESTE2])
+		# (épaule arrondie : la manche naît dans le torse, sans bord carré — retour d'essai du 02/12/2026)
+		var axe_b: Vector3 = (co - ep).normalized()
+		var ep0: Vector3 = ep + Vector3(-sxa * 0.034, -0.026, 0.0) * k
+		_tube(b, [ep0 - axe_b * 0.052 * k, ep0 - axe_b * 0.038 * k, ep0 - axe_b * 0.012 * k, ep0 + axe_b * 0.030 * k,
+			ep.lerp(co, 0.5), co, co.lerp(manchette, 0.55), manchette, po],
+			[0.018 * k, 0.044 * k, 0.062 * k, 0.067 * k, 0.064 * k, 0.059 * k, 0.056 * k, 0.054 * k, 0.050 * k],
+			[0.018 * k, 0.044 * k, 0.064 * k, 0.068 * k, 0.064 * k, 0.060 * k, 0.056 * k, 0.054 * k, 0.050 * k],
+			P_VESTE, lat_bras, true, false,
+			[P_VESTE, P_VESTE, P_VESTE, P_VESTE, P_VESTE, P_VESTE, P_VESTE, P_VESTE2, P_VESTE2])
 		_gant(b, po, ma, sxa, k)
 	# -- tête
 	var tang: Basis = Basis(Vector3.RIGHT, -float(s.tangage))
@@ -825,15 +829,15 @@ static func poser_marche(pose: Dictionary, phase: float, allure: float) -> Dicti
 ## Cuisse : tube de longueur 1 le long de +y, du genou (0) à la hanche (1), rotule comprise.
 static func cuisse(mat: Material) -> ArrayMesh:
 	var b: Bati = Bati.new()
-	_tube(b, [Vector3(0.0, -0.03, 0.0), Vector3.ZERO, Vector3(0.0, 0.5, 0.0), Vector3(0.0, 1.0, 0.0)],
-		[0.068, 0.074, 0.086, 0.082], [0.072, 0.079, 0.088, 0.084], P_PANTALON, Vector3.RIGHT, true, true)
+	_tube(b, [Vector3(0.0, -0.20, 0.0), Vector3(0.0, -0.16, 0.0), Vector3(0.0, -0.08, 0.0), Vector3.ZERO, Vector3(0.0, 0.5, 0.0), Vector3(0.0, 1.0, 0.0)],
+		[0.022, 0.050, 0.072, 0.077, 0.086, 0.082], [0.024, 0.053, 0.076, 0.081, 0.088, 0.084], P_PANTALON, Vector3.RIGHT, true, true)
 	return b.commit(mat)
 
 
 static func tibia(mat: Material) -> ArrayMesh:
 	var b: Bati = Bati.new()
-	_tube(b, [Vector3.ZERO, Vector3(0.0, 0.15, 0.0), Vector3(0.0, 0.5, 0.0), Vector3(0.0, 1.0, 0.0)],
-		[0.090, 0.084, 0.074, 0.073], [0.094, 0.086, 0.078, 0.078], P_PANTALON, Vector3.RIGHT, true, false)
+	_tube(b, [Vector3.ZERO, Vector3(0.0, 0.15, 0.0), Vector3(0.0, 0.5, 0.0), Vector3(0.0, 1.0, 0.0), Vector3(0.0, 1.10, 0.0), Vector3(0.0, 1.16, 0.0)],
+		[0.090, 0.084, 0.076, 0.076, 0.060, 0.024], [0.094, 0.086, 0.080, 0.080, 0.062, 0.026], P_PANTALON, Vector3.RIGHT, true, true)
 	return b.commit(mat)
 
 

@@ -10,6 +10,9 @@ varying vec3 v_alb;
 varying float v_rough;
 varying float v_metal;
 varying float v_emis;
+varying vec3 v_loc;
+varying vec3 v_nl;
+varying float v_tissu;      // 0 rien, 1 veste unie, 2 doudoune matelassée, 3 pantalon, 4 pantalon à bande
 
 const vec3 VESTES[16] = vec3[16](
 	vec3(0.045, 0.045, 0.052), vec3(0.06, 0.09, 0.22), vec3(0.08, 0.20, 0.58), vec3(0.62, 0.06, 0.06),
@@ -126,6 +129,11 @@ void vertex() {
 	else if (part == 21) { c = au_choix(h(g + 23.0), 9, 10); rough = 0.30; }
 	else if (part == 22) { c = vec3(0.55, 0.70, 0.95); rough = 0.20; emis = 0.9; }
 	else if (part == 23) { c = h(g + 24.0) < 0.5 ? au_choix(h(g + 14.0), 8, 8) : au_choix(h(g + 25.0), 8, 8); rough = 0.95; }
+	v_loc = VERTEX;
+	v_nl = NORMAL;
+	v_tissu = 0.0;
+	if (part == 1 || part == 2) { v_tissu = (!comp && !esf && h(g + 30.0) < 0.42) ? 2.0 : 1.0; }
+	if (part == 3 && !comp) { v_tissu = h(g + 31.0) < 0.3 ? 4.0 : 3.0; }
 	v_alb = c;
 	v_rough = rough;
 	v_metal = metal;
@@ -133,7 +141,20 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = v_alb;
+	// tissus vus de près (02/12/2026) : boudins de doudoune, plis, bande du pantalon, ombre sous les bras et à l'ourlet
+	vec3 a = v_alb;
+	float pres = 1.0 - smoothstep(12.0, 30.0, length(VERTEX));
+	if (v_tissu > 0.5) {
+		float pli = sin(v_loc.y * 61.0 + sin(v_loc.x * 23.0) * 1.7 + sin(v_loc.z * 19.0)) * sin(v_loc.x * 37.0 + v_loc.y * 11.0);
+		a *= 1.0 + 0.05 * pli * pres;
+		if (v_tissu > 1.5 && v_tissu < 2.5) {
+			float q = fract(v_loc.y * 16.0);
+			a *= mix(1.0, 0.70 + 0.36 * smoothstep(0.0, 0.40, q) * smoothstep(1.0, 0.80, q), pres);
+		}
+		if (v_tissu > 3.5 && abs(v_nl.x) > 0.93) { a = mix(a, vec3(0.85), 0.75); }
+		if (v_tissu < 2.5) { a *= mix(0.80, 1.0, smoothstep(0.72, 0.98, v_loc.y)); }
+	}
+	ALBEDO = a;
 	ROUGHNESS = v_rough;
 	METALLIC = v_metal;
 	EMISSION = v_alb * v_emis;

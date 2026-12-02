@@ -729,7 +729,11 @@ func _caler(d: Dictionary, id: int) -> void:
 		elif k >= 0 and absf(v) >= 0.3 and absf(vh - v) <= maxf(0.05, 0.08 * absf(vh)):
 			# (aussi au démarrage et au freinage, pas seulement à pleine vitesse : après un arrêt les deux repartent
 			# presque ensemble, l'écart est rattrapé dès qu'elles roulent)
-			if int(_calees.get(lg, -1)) != lg.constructions and absf(ecart) > esp * 0.25:
+			# (aussi après un gel de l'image, 02/12/2026 : jusqu'à un demi-espacement de retard, rattrapé en une minute à
+			# quelques % — un autre joueur y était dessiné à 40 m ; sauf si l'on est soi-même à bord de la ligne)
+			var ab: Array = rd.get("a_bord")
+			var dessus: bool = not ab.is_empty() and (ab[0] == lg or (jm != null and ab[0] == jm))
+			if absf(ecart) > esp * 0.25 and (int(_calees.get(lg, -1)) != lg.constructions or not dessus):
 				# première fois depuis sa construction, loin de la place du pilote : d'un coup plutôt qu'en 10 s (à la
 				# perche prise aussitôt arrivés, l'autre aurait été dessiné sur la perche voisine)
 				lg.decaler_phase(ecart)
@@ -979,7 +983,13 @@ func _place_a_bord(id: int, ref: Dictionary, t: float) -> Vector3:
 	if not lg.vehicule_a_jour(jv):
 		return Vector3.INF
 	var o: Vector3 = Vector3(ref["o"][0], ref["o"][1], ref["o"][2])
-	return lg.vehicule(jv).global_transform * o
+	# (version allégée : loin du skieur, le nœud du véhicule n'est plus déplacé, le joueur y restait figé jusqu'à 65 m de
+	# sa vraie place — banc réseau, 02/12/2026 ; la place vient alors du câble)
+	var nv: Node3D = lg.vehicule(jv)
+	var pc: Vector3 = lg._pos_vehicule(jv, float(lg._vehicules[jv][1]))
+	if nv.position.distance_to(pc) > 3.0:
+		return lg.global_transform * pc + nv.global_transform.basis * o
+	return nv.global_transform * o
 
 
 ## Notre véhicule le plus proche de l'abscisse `s` d'une ligne : [indice, distance] ([-1, INF] sans véhicule).
