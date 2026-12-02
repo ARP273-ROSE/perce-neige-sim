@@ -7720,8 +7720,26 @@ func _pylone_lod(py: PyloneRemontee) -> void:
 		return
 	var t: Array = m.surface_get_arrays(0)
 	var v: PackedVector3Array = t[Mesh.ARRAY_VERTEX]
+	# (cuit sur le relief à 25 m : sur le relief fin, le pied descend jusqu'à 2,6 m plus bas et la tête suivait, sous le
+	# câble ; la tête allégée est calée sur la vraie, le fût s'allonge d'autant — Tovière P8, 02/12/2026)
+	var haut_vrai: float = -INF
+	for vi in py.find_children("*", "MeshInstance3D", true, false):
+		var bb: AABB = (vi as MeshInstance3D).get_aabb()
+		var xf: Transform3D = Transform3D.IDENTITY
+		var nd: Node = vi
+		while nd != null and nd != py:
+			xf = (nd as Node3D).transform * xf
+			nd = nd.get_parent()
+		haut_vrai = maxf(haut_vrai, (xf * bb).end.y)
+	var haut_l2: float = -INF
+	for q in v:
+		haut_l2 = maxf(haut_l2, q.y)
+	var dy: float = haut_vrai - haut_l2 if haut_vrai > 2.0 and absf(haut_vrai - haut_l2) < 12.0 else 0.0
 	for i in range(v.size()):
-		v[i] = py.transform * v[i]
+		var q2: Vector3 = v[i]
+		if q2.y > minf(3.0, haut_l2 * 0.5):
+			q2.y += dy
+		v[i] = py.transform * q2
 	_pyl_l2.append([py, v, t[Mesh.ARRAY_COLOR], t[Mesh.ARRAY_INDEX]])
 	_pyl_pres.append(0)
 	py.set_meta("lod_loin", true)
