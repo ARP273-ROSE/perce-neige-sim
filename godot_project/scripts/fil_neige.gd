@@ -135,6 +135,9 @@ func _construire() -> void:
 	var mi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	mi.multimesh = _poignees
 	add_child(mi)
+	# (le soleil n'éclaire que cette couche)
+	for v in find_children("*", "VisualInstance3D", true, false):
+		(v as VisualInstance3D).layers = 1 | Cabin.LAYER_VOIE
 
 
 func _process(delta: float) -> void:
@@ -207,6 +210,9 @@ func _tirer(sk: SkieurJoueur, delta: float, marche: bool) -> void:
 		_tenu = true
 		_v = 0.0
 		domaine.message.emit("Poignée attrapée — %s (tourner ou freiner pour lâcher)" % nom)
+		var mn: Node = get_tree().root.get_node_or_null("Main")
+		if mn != null and mn.has_method("_dire_pique") and randf() < 0.4:
+			mn.call("_dire_pique", "fil_neige")
 	if _tenu:
 		# tiré le long du câble, à 45 cm à côté, mise en vitesse douce ; posé sur la neige à chaque image (la physique des
 		# skis, à l'arrêt, annulait la traction)

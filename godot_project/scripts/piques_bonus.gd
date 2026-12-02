@@ -8,6 +8,169 @@
 extends RefCounted
 
 const BONUS: Dictionary = {
+	# --- pannes ajoutées le 02/12/2026
+	"PANNE_EMBRAYAGE_COMMUN": [
+		["La pince n'a pas bien pris le câble. Elle est comme vous le matin : il lui faut un deuxième essai.",
+		 "The grip didn't catch the rope. Like you in the morning, it needs a second try."],
+		["Embrayage refusé. Le siège reste en gare, au chaud, et il a raison.",
+		 "Attachment rejected. The chair stays in, warm. Wise chair."],
+	],
+	"PANNE_POSITION_CABLE_COMMUN": [
+		["Le câble n'est pas à sa place. On lui avait pourtant montré.",
+		 "The rope is out of place. And it had been told."],
+		["Deux centimètres de travers, et tout s'arrête. Le câble est maniaque.",
+		 "Two centimetres off and everything stops. The rope is fussy."],
+	],
+	"PANNE_ANTICOLLISION_COMMUN": [
+		["Deux sièges se sont trop rapprochés. Ils se connaissaient.",
+		 "Two chairs got too close. They knew each other."],
+		["Un siège traîne en gare. Il voulait revoir sa maman.",
+		 "A chair is dawdling in the station. It missed its mum."],
+	],
+	"PANNE_REFERMETURE_PINCE_COMMUN": [
+		["Une pince ne veut pas se refermer. Elle bâille.",
+		 "One grip won't close. It's yawning."],
+		["La pince reste ouverte. Comme la discussion avec le mécanicien.",
+		 "The grip stays open. So does the argument with the mechanic."],
+	],
+	"PANNE_PNEUS_LANCEUR_COMMUN": [
+		["Les pneus du lanceur ont lâché. Ce n'étaient pas des pneus neige.",
+		 "The launcher tyres gave up. They weren't snow tyres."],
+		["Crevaison en gare. La roue de secours est dans l'autre vallée.",
+		 "Flat tyre in the station. The spare is in the next valley."],
+	],
+	"PANNE_SURVITESSE_COMMUN": [
+		["Trop vite ! Le télésiège s'est pris pour vous.",
+		 "Too fast! The lift thought it was you."],
+		["Survitesse. Enfin un appareil qui avait envie d'arriver.",
+		 "Overspeed. Finally a lift that wanted to get there."],
+	],
+	"PANNE_DEVIRE_COMMUN": [
+		["La ligne voulait repartir en arrière. On a tous eu envie un lundi.",
+		 "The line tried to go backwards. We've all had Mondays like that."],
+		["Antidévirage déclenché : on monte, on ne descend pas. C'est écrit sur le panneau.",
+		 "Anti-rollback: we go up, not down. Says so on the sign."],
+	],
+	"PANNE_ROULEMENT_POULIE_COMMUN": [
+		["La poulie chauffe. C'est bien la seule, ici.",
+		 "The wheel is running hot. The only warm thing around."],
+		["Roulement chaud : on ralentit, on souffle dessus.",
+		 "Hot bearing: we slow down and blow on it."],
+	],
+	"PANNE_PRESSION_HUILE_COMMUN": [
+		["Plus assez d'huile. La tartiflette, elle, en a trop.",
+		 "Not enough oil. The tartiflette has plenty."],
+		["Pression d'huile basse. Celle du mécanicien monte.",
+		 "Oil pressure low. The mechanic's is rising."],
+	],
+	"PANNE_ORAGE_COMMUN": [
+		["Orage. Vous tenez deux bâtons en métal, juste pour information.",
+		 "Thunderstorm. You're holding two metal poles. Just saying."],
+		["On arrête pour l'orage. Le ciel fait les éclairages.",
+		 "Stopped for the storm. The sky is doing the lighting."],
+	],
+	"PANNE_BOUTON_ARRET_COMMUN": [
+		["Quelqu'un a appuyé sur le bouton rouge. Il était rouge, il était gros, il a craqué.",
+		 "Someone pressed the red button. It was red, it was big, they cracked."],
+		["Bouton d'arrêt. Personne ne l'a touché. Comme d'habitude.",
+		 "Stop button. Nobody touched it. As usual."],
+	],
+	"PANNE_CHUTE_DEBARQUEMENT_COMMUN": [
+		["Chute à l'arrivée. Le public du télésiège attribue un 6.",
+		 "Fall at the top. The chairlift audience gives it a 6."],
+		["Il s'est levé trop tard. Ou trop tôt. En tout cas, pas longtemps.",
+		 "Got up too late. Or too early. Not for long, anyway."],
+	],
+	"PANNE_CHOC_VEHICULE_COMMUN": [
+		["Le siège a tapé quelqu'un. Le siège n'a rien.",
+		 "The chair hit someone. The chair is fine."],
+		["Rester sur le passage des sièges : mauvaise idée, confirmée.",
+		 "Standing in the chairs' path: bad idea, now confirmed."],
+	],
+	"PANNE_USAGER_HORS_TRACE_COMMUN": [
+		["Quelqu'un est couché sur la trace. Il dit qu'il se repose.",
+		 "Someone is lying on the track. Says they're resting."],
+		["Perche lâchée, skieur posé. On attend qu'il se range.",
+		 "Bar dropped, skier parked. Waiting for them to move."],
+	],
+	"PANNE_PINCE_FIXE_GLISSE_COMMUN": [
+		["Un siège a glissé sur le câble. Il voulait changer de voisin.",
+		 "A chair slid along the rope. It wanted new neighbours."],
+		["La pince a pris du jeu. Nous, du retard.",
+		 "The grip got loose. We got late."],
+	],
+	"PANNE_MAGASIN_PERCHES_COMMUN": [
+		["Les perches se sont emmêlées. Comme vos écouteurs.",
+		 "The bars got tangled. Like your earphones."],
+		["Magasin bloqué : fermé pour inventaire.",
+		 "Magazine jammed: closed for stocktaking."],
+	],
+	"PANNE_CORDE_PERCHE_COMMUN": [
+		["La corde de la perche s'effiloche. Elle a tiré trop de monde après la raclette.",
+		 "The bar's rope is fraying. Too many people after raclette."],
+		["Perche fatiguée. On la laisse dormir.",
+		 "Tired bar. We let it sleep."],
+	],
+	"PANNE_DETECTION_PORTE_QUAI_COMMUN": [
+		["Le portillon du quai est ouvert. On n'est pas pressés, lui non plus.",
+		 "The platform gate is open. No hurry, apparently."],
+		["Fermez le portillon. Non, l'autre côté.",
+		 "Close the gate. No, the other way."],
+	],
+	"PANNE_VITESSE_ENTREE_COMMUN": [
+		["La cabine arrivait trop vite. Le quai a eu peur.",
+		 "The cabin came in too fast. The platform got scared."],
+		["Arrivée musclée. Le café du conducteur est sur la vitre.",
+		 "Muscular arrival. The driver's coffee is on the window."],
+	],
+	"PANNE_BALANCEMENT_COMMUN": [
+		["La cabine balance. C'est compris dans le forfait.",
+		 "The cabin swings. It's included in the pass."],
+		["On ralentit, le temps que l'estomac rattrape la cabine.",
+		 "Slowing down so your stomach can catch up."],
+	],
+	"PANNE_FOURREAU_3S_COMMUN": [
+		["Un galet claque. Il compte les pylônes.",
+		 "A wheel is knocking. It's counting the towers."],
+		["Tac, tac, tac : le chariot fait des claquettes.",
+		 "Tap, tap, tap: the carriage is dancing."],
+	],
+	"PANNE_F_MOU_COMMUN": [
+		["Le câble a eu un coup de mou. Comme tout le monde vers 14 h.",
+		 "The rope went slack. Like everyone at 2 pm."],
+		["Mou de câble. Il s'est repris tout de suite.",
+		 "Rope slack. It pulled itself together."],
+	],
+	"PANNE_F_DESENFUMAGE_COMMUN": [
+		["On sort, on descend, on s'éloigne de la fumée. Sans discuter.",
+		 "Out, down, away from the smoke. No arguing."],
+		["Évacuation. Les skis restent là, vous non.",
+		 "Evacuation. The skis stay. You don't."],
+	],
+	"PANNE_F_ECLAIRAGE_COMMUN": [
+		["Plus de lumière dans le tunnel. On ne manque pas grand-chose.",
+		 "Lights out in the tunnel. You're not missing much."],
+		["Le tunnel dans le noir : enfin une vraie ambiance de montagne.",
+		 "Tunnel in the dark: proper mountain mood at last."],
+	],
+	"PANNE_F_OBSTACLE_COMMUN": [
+		["Quelque chose sur la voie. Une moufle, sans doute la vôtre.",
+		 "Something on the track. A mitten. Probably yours."],
+		["Obstacle signalé. On espère que ce n'est pas le dahu.",
+		 "Obstacle reported. Let's hope it isn't the dahu."],
+	],
+	"PANNE_F_GALET_VOIE_COMMUN": [
+		["Un galet ne tourne plus. Il dit qu'il a assez donné.",
+		 "One roller won't turn. Says it has done its bit."],
+		["Galet bloqué : le câble le caresse, sans succès.",
+		 "Seized roller: the rope keeps stroking it, no luck."],
+	],
+	"PANNE_F_NEIGE_VOIE_COMMUN": [
+		["De la neige sur la voie. Dans une station de ski. Qui l'eût cru.",
+		 "Snow on the track. At a ski resort. Who knew."],
+		["On passe doucement : le rail a mis son bonnet.",
+		 "Going slowly: the rail is wearing a hat."],
+	],
 	# --- remontées : arrêts ---------------------------------------------------------------------------------------
 	"ARRET_COMMUN": [
 		["Ça s'arrête. Quand ça s'arrête, c'est que ça ne marche plus. Et quand ça ne marche plus… on attend que ça remarche.",

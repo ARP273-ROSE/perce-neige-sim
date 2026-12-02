@@ -971,7 +971,7 @@ static func _maillages_passagers() -> Dictionary:
 	var mat: ShaderMaterial = SkieurMesh.materiau()
 	var m: Dictionary = {}
 	for pose in ["assis", "skis"]:
-		for coiffe in ["casque", "bonnet"]:
+		for coiffe in ["casque", "bonnet", "casque_f", "bonnet_f"]:
 			m["p:%s:%s" % [pose, coiffe]] = SkieurMesh.passager(pose, coiffe, mat)
 	m["g:skis_pieds"] = SkieurMesh.skis_aux_pieds(mat)
 	m["g:skis"] = SkieurMesh.skis(mat)
@@ -1048,13 +1048,18 @@ func _creer_passagers(graine: int) -> void:
 			# (place_assise : les pieds, 0,42 m devant le bassin ; le corps recule d'autant, comme le skieur assis)
 			t0.origin += t0.basis * Vector3(0.0, 0.0, SkieurJoueur.RECUL_ASSIS)
 		var taille: float = rng.randf_range(0.94, 1.06)
+		# (même diversité que sur les pistes : moniteurs ESF, élèves, compétiteurs — SkieursPistes.CODE)
+		var rt: float = rng.randf()
+		var code: float = 2.0 if rt < 0.05 else (4.0 if rt < 0.15 else (3.0 if rt < 0.19 else 1.0))
+		if code == 4.0 and siege:
+			taille = 0.74
 		var base: Transform3D = t0 * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * taille), Vector3.ZERO)
 		if not assis:
 			# (peu tourné : les skis tenus à la main, 0,34 m sur le côté, ne doivent pas sortir des parois)
 			base = base * Transform3D(Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)), Vector3.ZERO)
-		var cle_p: String = "p:%s:%s" % ["assis" if assis else "skis", "casque" if rng.randf() < 0.72 else "bonnet"]
+		var cle_p: String = "p:%s:%s" % ["assis" if assis else "skis", ("casque" if rng.randf() < 0.72 or code > 1.5 else "bonnet") + ("_f" if rng.randf() < 0.45 else "")]
 		(xf[cle_p] as Array).append(base)
-		(cu[cle_p] as Array).append(Color(rng.randf(), rng.randf(), rng.randf(), 1.0))
+		(cu[cle_p] as Array).append(Color(rng.randf(), rng.randf(), rng.randf(), code))
 		var g_mat: Color = Color(rng.randf(), rng.randf(), rng.randf(), 1.0)
 		if siege:
 			# skis aux pieds, sous le siège (chevilles du skieur assis : 0,11 m de haut, 0,43 m devant)

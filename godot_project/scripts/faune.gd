@@ -57,13 +57,20 @@ func preparer(r: ReliefBuilder) -> void:
 	for k in mailles:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
 		mm.mesh = mailles[k]
 		mm.instance_count = int(nmax[k])
 		mm.visible_instance_count = 0
 		var mi := MultiMeshInstance3D.new()
 		mi.name = "Faune_" + k
 		mi.multimesh = mm
-		mi.material_override = mat
+		match String(k):
+			"chamois", "dahu":
+				mi.material_override = _matiere_pattes(0.60, 0.56, -0.38, 0.82, 0.50)
+			"marmotte":
+				mi.material_override = _matiere_pattes(0.12, 0.09, -9.0, 0.2, 0.60)
+			_:
+				mi.material_override = mat
 		mi.top_level = true
 		mi.extra_cull_margin = PORTEE_CIEL
 		# (sans ombre portée, comme les skieurs : petites et lointaines, elles s'ombraient elles-mêmes et sortaient noires)
@@ -125,6 +132,72 @@ func _process(delta: float) -> void:
 			croise.emit(t)
 	for k3 in _mm:
 		(_mm[k3] as MultiMeshInstance3D).multimesh.visible_instance_count = int(_n[k3])
+
+
+## Pattes qui marchent, tête qui broute (demande du 02/12/2026 : « ils peuvent marcher avec leurs pattes ») : le nuanceur
+## fait tourner chaque patte autour de la hanche (allure diagonale) et baisse le cou. Donnée d'instance : phase (tours),
+## amplitude (0 à 1), cou baissé (0 à 1).
+const NUANCEUR_PATTES: String = """
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform float hanche = 0.6;
+uniform float seuil = 0.5;
+uniform float angle_max = 0.55;
+uniform float cou_z = -0.36;
+uniform float cou_y = 0.8;
+void vertex() {
+	float ph = INSTANCE_CUSTOM.r * 6.2831853;
+	float am = INSTANCE_CUSTOM.g;
+	if (VERTEX.y < seuil) {
+		float cote = VERTEX.x > 0.0 ? 1.0 : -1.0;
+		float bout = VERTEX.z > 0.05 ? 1.0 : -1.0;
+		float phase = ph + (cote * bout > 0.0 ? 0.0 : 3.14159265);
+		float w = smoothstep(seuil, seuil * 0.6, VERTEX.y);
+		float a = sin(phase) * angle_max * am * w;
+		float lever = max(cos(phase), 0.0) * am * 0.10 * hanche * w;
+		float dy = VERTEX.y - hanche;
+		float zc = bout > 0.0 ? 0.36 : -0.26;
+		float dz = VERTEX.z - zc;
+		if (hanche < 0.3) { zc = bout > 0.0 ? 0.14 : -0.12; dz = VERTEX.z - zc; }
+		VERTEX.y = hanche + dy * cos(a) - dz * sin(a) + lever;
+		VERTEX.z = zc + dz * cos(a) + dy * sin(a);
+	} else if (VERTEX.z < cou_z && INSTANCE_CUSTOM.b > 0.001) {
+		float k = smoothstep(cou_z, cou_z - 0.12, VERTEX.z) * INSTANCE_CUSTOM.b;
+		float a2 = 1.15 * k;
+		float dy2 = VERTEX.y - cou_y;
+		float dz2 = VERTEX.z - cou_z;
+		VERTEX.y = cou_y + dy2 * cos(a2) + dz2 * sin(a2);
+		VERTEX.z = cou_z + dz2 * cos(a2) - dy2 * sin(a2);
+	}
+	VERTEX.y += abs(sin(ph)) * am * 0.03 * hanche;
+}
+void fragment() {
+	ALBEDO = COLOR.rgb;
+}
+"""
+
+
+static func _matiere_pattes(hanche: float, seuil: float, cou_z: float, cou_y: float, angle: float) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = NUANCEUR_PATTES
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	for e in [["hanche", hanche], ["seuil", seuil], ["cou_z", cou_z], ["cou_y", cou_y], ["angle_max", angle]]:
+		m.set_shader_parameter(e[0], e[1])
+	return m
+
+
+## Pose avec sa démarche : phase avancée de la distance parcourue (`pas` : longueur d'une foulée), amplitude selon v.
+func _poser_marche(nom: String, xf: Transform3D, m: Dictionary, v: float, pas: float, delta: float, broute: float) -> void:
+	m["ph"] = fposmod(float(m.get("ph", 0.0)) + v * delta / pas, 1.0)
+	m["am"] = move_toward(float(m.get("am", 0.0)), clampf(v / 0.5, 0.0, 1.0) if v < 1.5 else 1.0, 3.0 * delta)
+	m["br"] = move_toward(float(m.get("br", 0.0)), broute, 0.8 * delta)
+	var mm: MultiMesh = (_mm[nom] as MultiMeshInstance3D).multimesh
+	var i: int = int(_n.get(nom, 0))
+	if i >= mm.instance_count:
+		return
+	mm.set_instance_custom_data(i, Color(float(m["ph"]), float(m["am"]), float(m["br"]), 1.0))
+	_poser(nom, xf)
 
 
 func _poser(nom: String, xf: Transform3D) -> void:
@@ -285,7 +358,10 @@ func _marmottes(gr: Dictionary, pc: Vector3, delta: float) -> void:
 		# (au terrier : elles s'enfoncent)
 		p.y -= float(m["cache"]) * 0.5
 		var b: Basis = _repere(p, float(m["cap"]), relief.normale_sol(q.x, q.y, 1.0))
-		_poser("marmotte_debout" if m["etat"] == "debout" or proche else "marmotte", Transform3D(b, p))
+		if m["etat"] == "debout" or proche:
+			_poser("marmotte_debout", Transform3D(b, p))
+		else:
+			_poser_marche("marmotte", Transform3D(b, p), m, 0.5, 0.35, delta, 0.0)
 
 
 func _chamois(gr: Dictionary, pc: Vector3, delta: float) -> void:
@@ -324,7 +400,7 @@ func _chamois(gr: Dictionary, pc: Vector3, delta: float) -> void:
 		cq += q
 		var p: Vector3 = _sol(q)
 		var b: Basis = _repere(p, float(m["cap"]), n) if not dahu else Basis(Vector3.UP, float(m["cap"]))
-		_poser("dahu" if dahu else "chamois", Transform3D(b, p))
+		_poser_marche("dahu" if dahu else "chamois", Transform3D(b, p), m, v, 2.6 if v > 3.0 else 0.9, delta, 1.0 if String(m["etat"]) == "broute" and v <= 0.0 else 0.0)
 	if not gr["membres"].is_empty():
 		cq /= float(gr["membres"].size())
 		gr["vu_en"] = _sol(cq)

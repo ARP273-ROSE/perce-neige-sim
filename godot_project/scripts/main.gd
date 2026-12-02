@@ -2705,6 +2705,9 @@ func _creer_skieur() -> void:
 		if commandes_skieur != null:
 			commandes_skieur.message("Chute ! CHAUSSER (E) pour rechausser", 5.0))
 	skieur.choc.connect(_pique_choc)
+	skieur.hisse.connect(func() -> void:
+		if randf() < 0.35:
+			_dire_pique("hisser"))
 	commandes_skieur = CommandesSkieur.new()
 	commandes_skieur.name = "CommandesSkieur"
 	commandes_skieur.skieur = skieur
@@ -2717,6 +2720,28 @@ func _creer_skieur() -> void:
 	vues_remontee.main = self
 	vues_remontee.skieur = skieur
 	add_child(vues_remontee)
+
+
+## Pique à l'entrée d'une piste d'une autre couleur, à ski et lancé, au plus une toutes les 3 min (02/12/2026).
+var _couleur_piste: int = -1
+var _ms_pique_piste: int = -100000
+
+
+func _dire_pique(cle: String) -> void:
+	var paire: Array = PiquesSkieurs.pique(cle)
+	if not paire.is_empty() and commandes_skieur != null:
+		var lang: String = challenge.lang if challenge != null else "fr"
+		commandes_skieur.pique(String(paire[1]) if lang == "en" else String(paire[0]))
+
+
+func _pique_piste(coul: int) -> void:
+	if coul < 0 or coul > 3 or skieur == null or not skieur.chausse or skieur._v_ski.length() < 2.0 or coul == _couleur_piste:
+		return
+	_couleur_piste = coul
+	var ms: int = Time.get_ticks_msec()
+	if ms - _ms_pique_piste > 180000:
+		_ms_pique_piste = ms
+		_dire_pique("piste_%d" % coul)
 
 
 ## Le skieur s'écrase : pylône (fût à moins de 4 m), portillons d'une gare (embarquement à moins de 14 m), ou autre.
@@ -3419,6 +3444,7 @@ func _maj_skieur() -> void:
 			else:
 				var pi: Array = domaine.piste_sous(skieur.global_position, 1.0)
 				_sur_piste = not domaine.hors_piste(skieur.global_position)
+				_pique_piste(int(pi[1]))
 				if str(pi[0]) != "":
 					info += " · %s%s" % [pi[0], (" (%s)" % PistesDonnees.NOMS_COULEURS[pi[1]]) if int(pi[1]) >= 0 else ""]
 				elif int(pi[1]) >= 0:
@@ -3803,6 +3829,12 @@ func _maj_nuit(delta: float, dehors: bool) -> void:
 			decor = DecorPC.new()
 			decor.name = "DecorPC"
 			add_child(decor)
+			# entrées du Perce-Neige (bas, haut)
+			for s_pn in [0.0, PNConstants.LENGTH]:
+				var x_pn: Vector3 = tunnel.transform_at(s_pn).origin
+				decor.points_gares.append(Vector2(x_pn.x, x_pn.z))
+			if domaine != null:
+				decor.hors_piste = func(q: Vector2) -> bool: return domaine.sur_piste(q, DecorPC.R_PISTE) == q and domaine.hors_piste(Vector3(q.x, 0.0, q.y))
 			if remontees != null:
 				for e_d in remontees.lignes:
 					decor.lignes.append(e_d[0])

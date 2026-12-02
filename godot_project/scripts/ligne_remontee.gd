@@ -865,7 +865,7 @@ func _maj_passagers_dessines(delta: float) -> void:
 		_maj_skieurs_perches()
 		return
 	_pax_dessin_t += delta
-	if _pax_dessin_t < 0.3:
+	if _pax_dessin_t < 0.1:
 		return
 	_pax_dessin_t = 0.0
 	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
@@ -892,6 +892,14 @@ func _maj_passagers_dessines(delta: float) -> void:
 		var n: int = passagers(i, montee)
 		if (z == "gare_amont" and montee) or (z == "gare_aval" and not montee):
 			n = 0
+			# (télésiège, en haut : assis jusqu'au point où l'on se lève — SkieursPistes._sortie_amont y pose les mêmes)
+			if montee and not famille.begins_with("cabine") and not vaetvient() and float(zone(float(_vehicules[i][1]))[1]) < x_debarquement(false):
+				n = passagers(i, true)
+		elif z == "gare_aval" and montee and not famille.begins_with("cabine") and not vaetvient():
+			# en bas : assis une fois la ligne d'arrêt passée, quand le rang de la file y arrive
+			var zv: Array = zone(float(_vehicules[i][1]))
+			if float(zv[1]) < x_arret(float(zv[2])):
+				n = 0
 		v.poser_passagers(n, hash([String(name), i]))
 	if reste:
 		_pax_dessin_t = 0.3
@@ -2610,9 +2618,33 @@ func elargissement(aval: bool) -> float:
 	return DECAL_CONTOUR if (role == "bas" and aval) else 0.0
 
 
+## Mode SÉPARÉ (02/12/2026) : les deux lignes indépendantes, les sièges restent sur chacune ; on descend à Bollin et on
+## remonte dans Fresse. Par défaut, mode mixé. Le changement se fait lignes arrêtées (regler_separe).
+var separe: bool = false
+
+
+## "" si fait, sinon pourquoi pas.
+func regler_separe(oui: bool) -> String:
+	if jumelee == null or not is_instance_valid(jumelee):
+		return "Pas de ligne jumelée"
+	if sur_geste.is_valid():
+		return "Pas possible en réseau : les deux lignes restent mixées"
+	if regime() > 0.001 or jumelee.regime() > 0.001:
+		return "Arrêter d'abord les deux lignes"
+	separe = oui
+	jumelee.separe = oui
+	if not oui:
+		(jumelee if role == "bas" else self).synchroniser()
+	if _noyau != null:
+		_noyau_vehicules(_noyau)
+	if jumelee._noyau != null:
+		jumelee._noyau_vehicules(jumelee._noyau)
+	return ""
+
+
 ## Le siège i passe d'un tronçon à l'autre (siège de Fresse).
 func traverse(i: int) -> bool:
-	if jumelee == null:
+	if jumelee == null or separe:
 		return false
 	return role == "haut" or i % 2 == 1
 
@@ -2621,7 +2653,7 @@ func traverse(i: int) -> bool:
 ## Bollin) : Fresse à droite, Bollin à gauche, face à la ligne (retour
 ## d'utilisateur, 24/10/2026), le contour extérieur étant du côté du brin montée.
 func contour_exterieur(i: int) -> bool:
-	if jumelee == null or role != "bas":
+	if jumelee == null or role != "bas" or separe:
 		return false
 	return traverse(i) == sens_droite
 
@@ -2964,6 +2996,8 @@ func rail_traversee() -> void:
 		_aiguillage(n, chemin[0], t0, dehors[0], false)
 		_aiguillage(n, chemin[chemin.size() - 1], t1, dehors[dehors.size() - 1], true)
 	MeshMerge.merge(n, _pneus_conv_noeuds(), "Traversee")
+	for v in n.find_children("*", "VisualInstance3D", true, false):
+		(v as VisualInstance3D).layers = 1 | Cabin.LAYER_VOIE          # (posé après la ligne : éclairé par le soleil)
 	_poser_pneus_conv()
 
 
@@ -5123,7 +5157,8 @@ const PORTILLONS_MOBILES: float = 60.0
 ## Bollin–Fresse en mode mixé (par défaut) : on ne monte qu'en bas de Bollin ; à l'intermédiaire, ni vers le bas ni vers
 ## Fresse (02/12/2026).
 func embarquement_ouvert(aval: bool) -> bool:
-	return not ((role == "haut" and aval) or (role == "bas" and not aval))
+	# (séparé : on embarque en bas de Fresse)
+	return not ((role == "haut" and aval and not separe) or (role == "bas" and not aval))
 
 
 ## Le véhicule (indice) qui passe au point d'embarquement de la gare (aval
@@ -8437,7 +8472,7 @@ func _cible_regime() -> float:
 
 
 func _jumelee_couplee() -> bool:
-	return jumelee != null and is_instance_valid(jumelee) and jumelee.roule and jumelee.vitesse_reelle >= 0.0
+	return jumelee != null and not separe and is_instance_valid(jumelee) and jumelee.roule and jumelee.vitesse_reelle >= 0.0
 
 
 ## Tronçons jumelés (Bollin – Fresse : les sièges passent de l'un à l'autre à la gare intermédiaire) : un seul

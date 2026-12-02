@@ -26,6 +26,7 @@ var _panne: Label
 var _journal: Label
 var _trajet: Label
 var _fiche: Label
+var _b_separe: Button
 var _fiche_de: LigneRemontee = null
 var _d_prec: float = NAN
 var _descend: bool = false
@@ -50,6 +51,14 @@ func _ready() -> void:
 	var b_f: Button = _bouton(col, "FICHE DE LA REMONTÉE", Color(0.25, 0.35, 0.55))
 	_fiche = _texte(col, 15, Color(0.92, 0.95, 1.0), true)
 	_fiche.visible = false
+	# Bollin–Fresse : mixé (par défaut) ou séparé, lignes arrêtées
+	_b_separe = _bouton(col, "MODE SÉPARÉ", Color(0.35, 0.30, 0.50))
+	_b_separe.pressed.connect(func() -> void:
+		if ligne != null and is_instance_valid(ligne) and ligne.jumelee != null:
+			var r: String = ligne.regler_separe(not ligne.separe)
+			var dom: Node = ligne.get_parent()
+			if dom is RemonteesDomaine:
+				(dom as RemonteesDomaine).message.emit(r if r != "" else ("Lignes séparées" if ligne.separe else "Lignes mixées")))
 	b_f.pressed.connect(func() -> void:
 		_fiche.visible = not _fiche.visible
 		if _fiche.visible and ligne != null and is_instance_valid(ligne):
@@ -204,6 +213,8 @@ func _process_corps(_delta: float) -> void:
 	var fs: bool = ligne.etat != "marche" and v <= 0.0
 	var fp: bool = ligne.etat == "urgence"
 	_trajet.text = _texte_trajet()
+	_b_separe.visible = ligne.jumelee != null
+	_b_separe.text = "MODE MIXÉ" if ligne.separe else "MODE SÉPARÉ"
 	if _fiche.visible and _fiche_de != ligne:
 		_fiche_de = ligne
 		_fiche.text = FichesRemontees.texte(ligne)

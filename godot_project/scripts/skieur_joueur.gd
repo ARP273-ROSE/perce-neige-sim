@@ -21,6 +21,7 @@ extends CharacterBody3D
 
 signal conduite_demandee
 signal chute                          # tombé (mur ou roche à vive allure)
+signal hisse                          # monté sur un obstacle (Espace)
 signal choc(v: float)                  # à ski, percuté un obstacle (vitesse contre lui, m/s)
 
 const RAYON: float = 0.14              # de profil : il passe entre deux porte-skis
@@ -1132,6 +1133,7 @@ func hisser() -> bool:
 				if global_position.y > y0 + 0.12:
 					velocity = Vector3.ZERO
 					dernier_sol = global_position
+					hisse.emit()
 					return true
 				global_position = p0
 	return false
