@@ -122,7 +122,7 @@ func _face(prof: Array, y0: float, z: float, mat: Callable) -> void:
 
 ## Dessous plat, avec la fente des suspentes qui suit la boucle des
 ## véhicules (droite le long du quai, demi-cercle autour de la poulie).
-func _dessous(y0: float, z0: float, zc: float, sg: float, R: float, Ro: float, z_ar: float, mat: String) -> void:
+func _dessous(y0: float, z0: float, zc: float, sg: float, R: float, Ro: float, z_ar: float, mat: String, bord: bool = true) -> void:
 	var r_in: float = R - 0.55
 	var r_out: float = R + 0.60 + elarg          # fente : les deux contours
 	for sx in [-1.0, 1.0]:
@@ -142,7 +142,8 @@ func _dessous(y0: float, z0: float, zc: float, sg: float, R: float, Ro: float, z
 		if z_ar != zc:
 			e0 = _au_bord(o, c0, Ro, z_ar)
 			e1 = _au_bord(o, c1, Ro, z_ar)
-		_quad(mat, o + c0 * r_out, e0, e1, o + c1 * r_out, true)
+		if bord:
+			_quad(mat, o + c0 * r_out, e0, e1, o + c1 * r_out, true)
 
 
 func _au_bord(o: Vector3, c: Vector3, Ro: float, z_ar: float) -> Vector3:
@@ -353,6 +354,57 @@ func _dline(g: Node3D, znez: float, zc: float) -> void:
 	_poteau(g, z_colonne(znez, zc), y0, "peinture_gris", true, 0.42)
 
 
+static func profil_uni(Ro: float) -> Array:
+	var prof: Array = [[Ro, 0.0], [Ro, 0.55], [Ro - 0.20, 0.75], [Ro * 0.80, 2.05]]
+	prof.append_array(_voute(Ro * 0.80, 2.05, 2.55, 2.2, 6))
+	return prof
+
+
+## Bollin–Fresse, intermédiaire : toit et structure d'une poulie à l'autre, en suivant l'angle des deux lignes (demande du
+## 02/12/2026 : « un bout de toit de gare avec l'angle, pour faire un bâtiment continu » ; orthophoto IGN : bâtiment blanc
+## coudé). Construit avec la gare du haut de Bollin, même section ; repère de la gare `g` (sol à y = 0).
+func _toit_continu(g: Node3D, y0: float, zc: float, prof: Array, mat: Callable) -> void:
+	var b: LigneRemontee = lg.jumelee
+	var xf: Transform3D = lg.xf_monde.affine_inverse() * b.xf_monde
+	var y_sol: float = lg.terrain(lg.longueur_h())
+	var c0: Vector3 = Vector3(0, y0, zc)
+	var c1: Vector3 = xf * Vector3(0, b.terrain(0.0) + b.H_CABLE_GARE + LigneRemontee.Y_CAPOT, b.l_gare)
+	c1.y -= y_sol
+	var d1: Vector3 = xf.basis * Vector3(0, 0, -1)
+	d1.y = 0.0
+	d1 = d1.normalized()
+	var m: float = Vector2(c1.x - c0.x, c1.z - c0.z).length() * 0.38
+	var p1: Vector3 = c0 + Vector3(0, 0, -1) * m
+	var p2: Vector3 = c1 - d1 * m
+	var R: float = lg.voie * 0.5
+	var Ro: float = R + LigneRemontee.D_CAPOT
+	var ns: int = 14
+	var cs: Array = []
+	var xs: Array = []
+	for k in range(ns + 1):
+		var u: float = float(k) / ns
+		cs.append(c0.bezier_interpolate(p1, p2, c1, u))
+		var t: Vector3 = c0.bezier_derivative(p1, p2, c1, u)
+		t.y = 0.0
+		t = t.normalized()
+		xs.append(Vector3(-t.z, 0, t.x))
+	var pt := func(k: int, r: float, h: float) -> Vector3: return (cs[k] as Vector3) + (xs[k] as Vector3) * r + Vector3(0, h, 0)
+	for k in range(ns):
+		for sx in [-1.0, 1.0]:
+			for i in range(prof.size() - 1):
+				var a: Array = prof[i]
+				var e: Array = prof[i + 1]
+				_quad(mat.call((float(a[1]) + float(e[1])) * 0.5), pt.call(k, sx * float(a[0]), float(a[1])), pt.call(k, sx * float(e[0]), float(e[1])),
+					pt.call(k + 1, sx * float(e[0]), float(e[1])), pt.call(k + 1, sx * float(a[0]), float(a[1])), true)
+			# dessous : bord extérieur, au-delà de la fente des suspentes
+			_quad("blanc_plaque", pt.call(k, sx * (R + 0.60), 0.0), pt.call(k, sx * Ro, 0.0), pt.call(k + 1, sx * Ro, 0.0), pt.call(k + 1, sx * (R + 0.60), 0.0), true)
+	var rh: float = _r_a(prof, 1.3)
+	for k4 in [2, 5, 8, 11]:
+		for sx2 in [-1.0, 1.0]:
+			var lat: Vector3 = xs[k4]
+			RemonteeKit.boite(g, Vector3(0.05, 0.75, 1.6), Transform3D(Basis(lat, Vector3.UP, lat.cross(Vector3.UP)), pt.call(k4, sx2 * (rh + 0.02), 1.3)), "vitrage_sombre")
+
+
 ## Doppelmayr années 1990 (Paquis, Chaudannes) : capot blanc à pans coupés
 ## sur une jupe grise, bout arrondi autour de la poulie avec un bandeau
 ## de vitres, colonnes blanches.
@@ -362,8 +414,9 @@ func _uni(g: Node3D, znez: float, zc: float) -> void:
 	var Ro: float = R + LigneRemontee.D_CAPOT + elarg
 	var y0: float = lg.H_CABLE_GARE + LigneRemontee.Y_CAPOT
 	var z0: float = znez - sg * 0.6
-	var prof: Array = [[Ro, 0.0], [Ro, 0.55], [Ro - 0.20, 0.75], [Ro * 0.80, 2.05]]
-	prof.append_array(_voute(Ro * 0.80, 2.05, 2.55, 2.2, 6))
+	var prof: Array = profil_uni(Ro)
+	# (intermédiaire de Bollin–Fresse : pas de bout arrondi, le toit continue jusqu'à l'autre gare — _toit_continu)
+	var continu: bool = lg.gare_continue(sg > 0.0)
 	var mat := func(h: float) -> String:
 		return "peinture_gris" if h < 0.55 else "blanc_plaque"
 	_balayer(prof, y0, z0, zc, mat)
@@ -371,9 +424,12 @@ func _uni(g: Node3D, znez: float, zc: float) -> void:
 		if h > 0.85 and h < 1.75 and phi > 0.35 and phi < PI - 0.35:
 			return "vitrage_sombre"
 		return mat.call(h)
-	_tourner(prof, y0, zc, sg, 0.0, PI, 28, mat_bout)
+	if not continu:
+		_tourner(prof, y0, zc, sg, 0.0, PI, 28, mat_bout)
 	_face(prof, y0, z0, mat)
-	_dessous(y0, z0, zc, sg, R, Ro, zc, "blanc_plaque")
+	_dessous(y0, z0, zc, sg, R, Ro, zc, "blanc_plaque", not continu)
+	if continu and sg < 0.0:
+		_toit_continu(g, y0, zc, prof, mat)
 	_valider(g, "Capot")
 	# hublots rectangulaires le long des flancs
 	var rh: float = _r_a(prof, 1.3)

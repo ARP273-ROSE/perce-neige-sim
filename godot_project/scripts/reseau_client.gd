@@ -299,6 +299,8 @@ func _fin() -> void:
 	_bail.clear()
 	LigneRemontee.sur_geste = Callable()
 	RemonteesDomaine.choix_place_perche = Callable()
+	RemonteesDomaine.compagnons = Callable()
+	RemonteesDomaine.autres_joueurs = Callable()
 	if RemonteesDomaine.corde_reseau == self:
 		RemonteesDomaine.corde_reseau = null
 	cordes.clear()
@@ -384,6 +386,8 @@ func _recevoir(txt: String) -> void:
 			_t_horloge = 0.0
 			LigneRemontee.sur_geste = _geste_ligne
 			RemonteesDomaine.choix_place_perche = place_perche
+			RemonteesDomaine.compagnons = compagnons_a_bord
+			RemonteesDomaine.autres_joueurs = liste_joueurs
 			RemonteesDomaine.corde_reseau = self
 			_statut("Salon %s — %d joueur(s)" % [code_lisible(code), pairs.size() + 1])
 		"arrivee":
@@ -1009,6 +1013,38 @@ func _sur_la_perche(lg: LigneRemontee, i: int) -> Array:
 			continue
 		var ox: float = float(der["o"][0])
 		out.append([int(id), (1 if ox > 0.0 else 0) if absf(ox) > 0.15 else -1])
+	return out
+
+
+## (RemonteesDomaine.autres_joueurs) Les autres joueurs du salon : [[position, ligne où il est à bord ou ""], …].
+func liste_joueurs() -> Array:
+	var out: Array = []
+	for id in pairs:
+		var sn: Array = pairs[id]["snaps"]
+		if sn.is_empty() or maintenant() - float(sn[sn.size() - 1]["tc"]) > 3.0:
+			continue
+		var e: Dictionary = etat_pair(id, maintenant() - DELAI_RENDU)
+		if not e.is_empty():
+			out.append([e["p"], String(sn[sn.size() - 1].get("l", ""))])
+	return out
+
+
+## (RemonteesDomaine.compagnons) Joueurs à bord de la ligne : [[véhicule chez nous, décalage en travers], …] ; états de
+## moins de 2 s.
+func compagnons_a_bord(lg: LigneRemontee) -> Array:
+	var out: Array = []
+	if lg == null or lg.longueur_boucle <= 0.0:
+		return out
+	for id in pairs:
+		var sn: Array = pairs[id]["snaps"]
+		if sn.is_empty():
+			continue
+		var der: Dictionary = sn[sn.size() - 1]
+		if String(der.get("l", "")) != String(lg.name) or maintenant() - float(der["tc"]) > 2.0:
+			continue
+		var pv: Array = vehicule_proche(lg, float(der["s"]) + lg.vitesse_reelle * clampf(maintenant() - float(der["tc"]), 0.0, 1.0))
+		if int(pv[0]) >= 0 and float(pv[1]) <= lg.espacement * 0.35:
+			out.append([int(pv[0]), float(der["o"][0])])
 	return out
 
 

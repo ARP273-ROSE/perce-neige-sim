@@ -814,22 +814,26 @@ func _poser_dossard(k: int, tc: Transform3D, no: int, etiquette: String = "") ->
 		et.name = "Etiquette"
 		et.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		# (taille fixe à l'écran : lisible de loin aussi, où un texte de 25 cm n'était qu'un point)
-		et.font_size = 40
+		et.font_size = 32
 		et.fixed_size = true
-		et.pixel_size = 0.0011
-		et.outline_size = 14
+		et.pixel_size = 0.0006
+		et.outline_size = 8
 		et.modulate = Color(1.0, 0.92, 0.25)
 		et.outline_modulate = Color(0.0, 0.0, 0.0, 1.0)
 		et.shaded = false
 		et.position = Vector3(0.0, 0.95, 0.0)
-		et.visibility_range_end = 450.0
+		et.visibility_range_end = 220.0
 		d.add_child(et)
 		add_child(d)
 		_dossards.append(d)
 	var dn: Node3D = _dossards[k]
 	dn.visible = true
 	dn.global_transform = tc * Transform3D(Basis(), Vector3(0.0, Y_DOSSARD, 0.0))
-	(dn.get_node("Etiquette") as Label3D).text = etiquette
+	var et2: Label3D = dn.get_node("Etiquette")
+	et2.text = etiquette
+	# (d'aplomb au-dessus des pieds : dans le repère du buste, elle passait sous la neige quand il se couche en virage —
+	# retour d'essai PC/PWA du 02/12/2026)
+	et2.global_position = tc.origin + Vector3.UP * 2.35
 	if int(dn.get_meta("no", -1)) != no:
 		dn.set_meta("no", no)
 		var m: ArrayMesh = RemonteeKit.maillage_texte(str(no), 64, 0.0028, 4.0, HORIZONTAL_ALIGNMENT_CENTER, true)

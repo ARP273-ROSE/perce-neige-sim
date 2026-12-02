@@ -15,7 +15,10 @@ const V_FUNI: float = 12.0              # m/s (fiche)
 ## Accélération et freinage de service : 0,18 m/s² en moyenne de 0 à 10 m/s, mesurés sur la trace GPS d'un
 ## passage réel (26/04/2026, départ de La Daille : 56 s pour atteindre 10 m/s ; calcul Sage
 ## « trace.sage » du Funival). Freinage pris égal (non mesuré : tunnel sans GPS).
-const A_FUNI: float = 0.18
+## Remplacé le 02/12/2026 (demande de l'utilisateur : « garde la même accélération et décélération que Perce-Neige », son
+## GPS décrochait dans le véhicule) : 0,30 m/s² en marche, 0,25 m/s² au ralentissement avant la gare.
+const A_FUNI: float = PNConstants.A_TARGET
+const A_FREIN_FUNI: float = PNConstants.A_NATURAL_UP
 ## Marche en ligne à V_FUNI (12 m/s de la fiche), ralentie à V_EVIT pour attaquer le croisement, reprise à V_FUNI une fois
 ## le véhicule sorti des aiguillages, puis ralentie pour arriver à V_QUAI au début du quai (consigne d'utilisateur du
 ## 10/11/2026, qui prime sur le calage sur la durée de la vidéo de la montée).
@@ -35,7 +38,7 @@ const J_ACCOSTAGE: float = 0.30
 ## (courbes de vitesse, avec leur anticipation) sans saut ; T_SUIVI, temps de rattrapage d'un écart de vitesse.
 const J_SERVICE: float = 0.40
 const T_SUIVI: float = 0.5
-## Courbe de freinage tracée à 85 % du freinage de service : à 100 %, le véhicule la suivait en retard.
+## Freinage avant le quai : A_FREIN_FUNI ; le véhicule peut freiner un peu plus fort (A_FREIN_FUNI / K_COURBE) pour rester sur la courbe. Accostage tracé à 85 %.
 const K_COURBE: float = 0.85
 ## Attente à quai : 45 s (téléphérique), prolongée tant que le skieur marche dans le véhicule ou sur ses quais, portes
 ## ouvertes, jusqu'à T_QUAI_MAX (« le funi part trop vite quand on monte l'escalier en gare aval, pas le temps d'aller
@@ -1412,6 +1415,8 @@ const X_DEV_MACH: float = 0.2         # demi-écart des deux poulies de déviati
 const L_HORIZ_MACH: float = 3.0       # des poulies à 45° aux poulies horizontales
 var _roues_mach: Array = []           # [nœud, axe local, vitesse angulaire (rad) par mètre de câble]
 var _s_mach: float = NAN
+var _mats_mach: Dictionary = {}        # brin → matière du câble de la machinerie
+var _phase_mach: float = 0.0
 
 
 func _roue_mach(g: Node3D, c: Vector3, axe: Vector3, r: float, rayons: int, motrice: bool, t_cable: Vector3, p_cable: Vector3, sens: float) -> void:
@@ -1421,11 +1426,12 @@ func _roue_mach(g: Node3D, c: Vector3, axe: Vector3, r: float, rayons: int, motr
 	var z: Vector3 = x.cross(axe).normalized()
 	nd.transform = Transform3D(Basis(x, axe, z), c)
 	g.add_child(nd)
-	# jante à gorge garnie de cuivre, rayons, moyeu
-	RemonteeKit.tube(nd, RemonteeKit.arc(Vector3.ZERO, Vector3.RIGHT, Vector3.BACK, r - 0.10, 0.0, TAU, 64), 0.11, "bleu_poulie_funi", 8)
+	# jante à gorge garnie de cuivre, rayons, moyeu. Le câble (rayon 26 mm, axe à r) se pose SUR la garniture : elle
+	# montait 4 cm au-dessus de son axe et il y disparaissait (retour d'essai PC/PWA du 02/12/2026)
+	RemonteeKit.tube(nd, RemonteeKit.arc(Vector3.ZERO, Vector3.RIGHT, Vector3.BACK, r - 0.19, 0.0, TAU, 64), 0.11, "bleu_poulie_funi", 8)
 	for dy in [-0.12, 0.12]:
 		RemonteeKit.tube(nd, RemonteeKit.arc(Vector3(0, dy, 0), Vector3.RIGHT, Vector3.BACK, r + 0.02, 0.0, TAU, 64), 0.05, "bleu_poulie_funi", 6)
-	RemonteeKit.tube(nd, RemonteeKit.arc(Vector3.ZERO, Vector3.RIGHT, Vector3.BACK, r - 0.02, 0.0, TAU, 64), 0.06, "cuivre_garniture", 6)
+	RemonteeKit.tube(nd, RemonteeKit.arc(Vector3.ZERO, Vector3.RIGHT, Vector3.BACK, r - 0.086, 0.0, TAU, 64), 0.06, "cuivre_garniture", 6)
 	for k in range(rayons):
 		var a: float = TAU * float(k) / rayons
 		var u: Vector3 = Vector3(cos(a), 0, sin(a))
@@ -1528,10 +1534,12 @@ func _machinerie_amont() -> void:
 			RemonteeKit.poutre(g, Vector3(xd + sx * 0.55, y_sol, cd.z + sz * 1.2), cd + Vector3(sx * 0.55, 0, 0), 0.25, 0.25, "acier_noir", Vector3.RIGHT)
 	# brin du fond, d'une poulie horizontale à l'autre
 	var fond: PackedVector3Array = PackedVector3Array([pts_cable[-1][pts_cable[-1].size() - 1], pts_cable[1][pts_cable[1].size() - 1]])
-	var mc: Material = RemonteeKit.materiau_cable_tracteur(52.0)
+	# (torons qui défilent avec le véhicule 1, comme les poulies ; les deux tracés vont de la voie vers le fond, le câble
+	# entre par le brin −1 et sort par le brin +1 : deux matières, phases opposées — retour d'essai PC/PWA du 02/12/2026)
+	_mats_mach = {-1: RemonteeKit.materiau_cable_tracteur(52.0), 1: RemonteeKit.materiau_cable_tracteur(52.0)}
 	for side in [-1, 1]:
-		RemonteeKit.tube(g, pts_cable[side], 0.026, "cable", 8, mc)
-	RemonteeKit.tube(g, fond, 0.026, "cable", 8, mc)
+		RemonteeKit.tube(g, pts_cable[side], 0.026, "cable", 8, _mats_mach[side])
+	RemonteeKit.tube(g, fond, 0.026, "cable", 8, _mats_mach[-1])
 	# salle : sol vert, triangle blanc entre les poulies à 45°, murs blancs à soubassement rouge, plafond sous la dalle
 	var z0: float = -(L - 0.55)          # (le mur vitré du bout de la salle amont, à L − 0,35, ferme la salle)
 	var z1: float = (c_h[1] as Vector3).z - R_MOT_MACH - 2.2
@@ -1597,6 +1605,9 @@ func _tourner_machinerie() -> void:
 	_s_mach = _s
 	if absf(ds) < 1e-5:
 		return
+	_phase_mach = fposmod(_phase_mach + ds, 0.45)       # (un pas de toron : boucle sans saut)
+	for side in _mats_mach:
+		(_mats_mach[side] as ShaderMaterial).set_shader_parameter("cable_phase", -float(side) * _phase_mach)
 	for e in _roues_mach:
 		var nd: Node3D = e[0]
 		if is_instance_valid(nd):
@@ -3043,7 +3054,7 @@ func _process_corps(delta: float) -> void:
 			var a_ff: float = 0.0
 			if etat == "marche" and va > 0.0:
 				a_ff = (_v_permise(sr + _sens * va * delta, but) - vc) / delta
-			var a_frein: float = A_ACCOSTAGE if reste <= longueur_quai_nez() + 1.0 else A_FUNI
+			var a_frein: float = A_ACCOSTAGE if reste <= longueur_quai_nez() + 1.0 else A_FREIN_FUNI / K_COURBE
 			var a_vise: float = clampf(a_ff + (vc - va) / T_SUIVI, -a_frein, A_FUNI)
 			_a = move_toward(_a, a_vise, J_SERVICE * delta)
 			va = maxf(va + _a * delta, 0.0)
@@ -3086,11 +3097,11 @@ func _v_permise(sr: float, but: float) -> float:
 	var h_r: float = (s_de_d(centre_evitement() + h_ev) - s_de_d(centre_evitement() - h_ev)) * 0.5
 	var hors: float = maxf(absf(sr - s_c) - h_r, 0.0)
 	if (sr < s_c) == (_sens > 0.0) or hors <= 0.0:
-		v_max = minf(v_max, sqrt(V_EVIT * V_EVIT + 2.0 * A_FUNI * hors))
+		v_max = minf(v_max, sqrt(V_EVIT * V_EVIT + 2.0 * A_FREIN_FUNI * hors))
 	var s_but: float = s_de_d(but)
 	var reste: float = maxf((s_but - sr) * _sens, 0.0)
 	var l_quai: float = absf(s_but - s_de_d(but - _sens * longueur_quai_nez()))
-	v_max = minf(v_max, sqrt(V_QUAI * V_QUAI + 2.0 * A_FUNI * K_COURBE * maxf(reste - l_quai, 0.0)))
+	v_max = minf(v_max, sqrt(V_QUAI * V_QUAI + 2.0 * A_FREIN_FUNI * maxf(reste - l_quai, 0.0)))
 	v_max = minf(v_max, sqrt(V_APPROCHE * V_APPROCHE + 2.0 * A_ACCOSTAGE * K_COURBE * maxf(reste - _r_arret() - L_APPROCHE, 0.0)))
 	return v_max
 

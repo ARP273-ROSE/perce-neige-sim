@@ -21,6 +21,7 @@ extends CharacterBody3D
 
 signal conduite_demandee
 signal chute                          # tombé (mur ou roche à vive allure)
+signal choc(v: float)                  # à ski, percuté un obstacle (vitesse contre lui, m/s)
 
 const RAYON: float = 0.14              # de profil : il passe entre deux porte-skis
 const TAILLE: float = 1.76
@@ -236,6 +237,7 @@ const CHUTE_S: float = 2.5
 ## le critère « roche » (pente > 37°) tombait sur toute piste raide. Gardé,
 ## éteint.
 const CHUTES_ACTIVES: bool = false
+const V_PIQUE_CHOC: float = 4.0          # m/s (14 km/h) contre l'obstacle : pique de choc
 const Y_SKI: float = 0.10                # skis posés 10 cm au-dessus du sol calculé (sinon
 										 # les tuiles du relief, maillées autrement, les cachent)
 var _chute_t: float = 0.0
@@ -952,6 +954,11 @@ func _process_corps(delta: float) -> void:
 		dir = _suivre_chemin()
 		vite = course_auto
 	_marcher(delta, dir, vite)
+	# Espace : se hisser sur l'obstacle devant soi (demande du 02/12/2026 : « remonter sur le quai du 3S »)
+	var esp: bool = Input.is_physical_key_pressed(KEY_SPACE) or (touches_ext & 32) != 0
+	if esp and not _espace_prec:
+		hisser()
+	_espace_prec = esp
 	_anti_piege(delta, dir.length() > 0.05)
 	_trouver_support()
 	_animer(delta, dir)
@@ -1104,6 +1111,29 @@ func _ouvrage_devant(dir: Vector3) -> bool:
 		if own != null and (own as Node).has_meta("relief"):
 			continue                   # (le relief qui monte devant : une pente, pas un ouvrage)
 		return true
+	return false
+
+
+var _espace_prec: bool = false
+const HISSER_MAX: float = 2.2
+
+
+## À pied, au sol : se hisse sur l'obstacle devant (là où il regarde), de la plus petite hauteur qui passe jusqu'à
+## HISSER_MAX, gares comprises. Rien si le dessus n'est pas plat ou si la tête cogne. Vrai s'il est monté.
+func hisser() -> bool:
+	if chausse or embarque or assis or support != null or not is_on_floor():
+		return false
+	var av: Vector3 = Vector3(-sin(_cap), 0.0, -cos(_cap))
+	for h in [0.5, 0.8, 1.1, 1.4, 1.7, 2.0, HISSER_MAX]:
+		for l in [0.30, 0.55, 0.85]:
+			var y0: float = global_position.y
+			var p0: Vector3 = global_position
+			if _monter_marche(av * float(l), float(h), 0.85):
+				if global_position.y > y0 + 0.12:
+					velocity = Vector3.ZERO
+					dernier_sol = global_position
+					return true
+				global_position = p0
 	return false
 
 
@@ -1713,6 +1743,10 @@ func _glisser(delta: float, cmd: Vector2, schuss: bool) -> void:
 		_chuter()
 		return
 	if mur != Vector3.ZERO:
+		# (piques quand on s'écrase, retour d'essai PC/PWA du 02/12/2026 : vitesse contre l'obstacle, de face)
+		var v_choc: float = -v.dot(mur)
+		if v_choc > V_PIQUE_CHOC and chemin.is_empty():
+			choc.emit(v_choc)
 		if dp.dot(mur) < 0.0:
 			dp -= mur * dp.dot(mur)
 		if v.dot(mur) < 0.0:

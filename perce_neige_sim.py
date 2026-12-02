@@ -7928,6 +7928,7 @@ class GameWidget(QWidget):
         (4, (Qt.Key.Key_Q, Qt.Key.Key_A, Qt.Key.Key_Left)),
         (8, (Qt.Key.Key_D, Qt.Key.Key_Right)),
         (16, (Qt.Key.Key_Shift,)),
+        (32, (Qt.Key.Key_Space,)),      # à pied : se hisser sur un obstacle
     )
 
     def __init__(self, parent: QWidget | None = None) -> None:

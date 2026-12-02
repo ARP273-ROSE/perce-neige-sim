@@ -1057,6 +1057,12 @@ func _maj_bandeau(delta: float) -> void:
 func _placer_bandeau() -> void:
 	var y: float = 2.0
 	var vh: float = get_viewport().get_visible_rect().size.y
+	# taille gardée quand l'interface est réduite (4K : content_scale_factor < 1) ; PC plein écran : la barre de boutons Qt
+	# recouvre le haut de la vue sans que Godot la connaisse → bandeau en bas (retour d'essai PC/PWA du 02/12/2026)
+	var taille: int = roundi(18.0 / clampf(get_tree().root.content_scale_factor, 0.4, 1.0)) if client_mode else 13
+	if _bandeau.get_theme_font_size("font_size") != taille:
+		_bandeau.add_theme_font_size_override("font_size", taille)
+	var ht: float = _bandeau.get_combined_minimum_size().y if client_mode else 18.0
 	var obstacles: Array = []
 	for c in get_tree().root.find_children("*", "BaseButton", true, false) \
 			+ get_tree().root.find_children("*", "PanelContainer", true, false) \
@@ -1068,6 +1074,19 @@ func _placer_bandeau() -> void:
 	var w: float = _bandeau.get_combined_minimum_size().x
 	var vw: float = get_viewport().get_visible_rect().size.x
 	var x0: float = (vw - w) * 0.5
+	if client_mode:
+		var yb: float = vh - ht - 6.0
+		for _passe2 in range(4):
+			var r2: Rect2 = Rect2(x0, yb, w, ht)
+			var y3: float = yb
+			for o2 in obstacles:
+				if (o2 as Rect2).intersects(r2):
+					y3 = minf(y3, (o2 as Rect2).position.y - ht - 4.0)
+			if y3 == yb:
+				break
+			yb = y3
+		_bandeau.position = Vector2(x0, maxf(yb, 0.5 * vh))
+		return
 	for _passe in range(4):
 		var r: Rect2 = Rect2(x0, y, w, 18.0)
 		var y2: float = y
@@ -2685,6 +2704,7 @@ func _creer_skieur() -> void:
 	skieur.chute.connect(func() -> void:
 		if commandes_skieur != null:
 			commandes_skieur.message("Chute ! CHAUSSER (E) pour rechausser", 5.0))
+	skieur.choc.connect(_pique_choc)
 	commandes_skieur = CommandesSkieur.new()
 	commandes_skieur.name = "CommandesSkieur"
 	commandes_skieur.skieur = skieur
@@ -2697,6 +2717,38 @@ func _creer_skieur() -> void:
 	vues_remontee.main = self
 	vues_remontee.skieur = skieur
 	add_child(vues_remontee)
+
+
+## Le skieur s'écrase : pylône (fût à moins de 4 m), portillons d'une gare (embarquement à moins de 14 m), ou autre.
+var _ms_choc: int = -100000
+
+
+func _pique_choc(_v: float) -> void:
+	var ms: int = Time.get_ticks_msec()
+	if ms - _ms_choc < 6000 or skieur == null:
+		return
+	_ms_choc = ms
+	var p: Vector3 = skieur.global_position
+	var cle: String = "choc"
+	if remontees != null:
+		for e in remontees.lignes:
+			var lg: LigneRemontee = e[0]
+			if not is_instance_valid(lg) or not lg.pret:
+				continue
+			var l: Vector3 = lg.to_local(p)
+			if absf(l.x) > 30.0 or -l.z < -40.0 or -l.z > lg.longueur_h() + 40.0:
+				continue
+			for py in lg.pylones:
+				if absf(-l.z - float(py["d"])) < 4.0 and absf(l.x) < 4.0:
+					cle = "choc_pylone"
+			if cle == "choc" and not lg.vaetvient():
+				for aval in [true, false]:
+					if Vector2(l.x, l.z).distance_to(Vector2(lg.point_embarquement(aval).x, lg.point_embarquement(aval).z)) < 14.0:
+						cle = "choc_portillon"
+	var paire: Array = PiquesSkieurs.pique(cle)
+	if not paire.is_empty() and commandes_skieur != null:
+		var lang: String = challenge.lang if challenge != null else "fr"
+		commandes_skieur.pique(String(paire[1]) if lang == "en" else String(paire[0]))
 
 
 ## Mode réseau : client du relais, créé à la première ouverture du panneau RÉSEAU (rien hors réseau).
@@ -3442,6 +3494,11 @@ func _maj_skieur() -> void:
 	commandes_skieur.set_exploitation(_exploitation_pc if client_mode else (auto_operator != null and auto_operator.enabled))
 	var retenue: bool = (not dedans and (skieur.support != null or en_gare)) \
 		or a_pied_tunnel or (skieur_auto != null and skieur_auto.descend())
+	# (réseau : on est à bord et un autre joueur est tout près, pas encore monté — on l'attend, 02/12/2026)
+	if dedans and not retenue and RemonteesDomaine.autres_joueurs.is_valid() and _gare_skieur > 0:
+		for j in RemonteesDomaine.autres_joueurs.call():
+			if String(j[1]) != ReseauClient.PN and (j[0] as Vector3).distance_to(skieur.global_position) < Telepherique.R_GROUPE:
+				retenue = true
 	# ce qu'il entend : 0 rame, 1 gare basse, 2 dehors, 3 gare haute, 4 tunnel
 	var ec: int = 0
 	if skieur.support != null and not sur_rame:
@@ -3746,6 +3803,9 @@ func _maj_nuit(delta: float, dehors: bool) -> void:
 			decor = DecorPC.new()
 			decor.name = "DecorPC"
 			add_child(decor)
+			if remontees != null:
+				for e_d in remontees.lignes:
+					decor.lignes.append(e_d[0])
 			decor.construire(relief)
 	# fenêtres des villages et des chalets
 	if villages == null and ecl > 0.0:

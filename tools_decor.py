@@ -10,7 +10,7 @@ voie du Perce-Neige).
 
 decor.bin, petit-boutiste : 'PNDC', u32 version (1), u32 nb de bâtiments, u32 nb de routes, u32 nb de barrages.
   Bâtiment : u8 n points, u8 style (0 chalet / maison, 1 immeuble, 2 hôtel ou commerce, 3 bâtiment léger),
-             u16 hauteur des murs (dm), u16 hauteur du toit (dm), i32 x0, i32 z0 (dm), puis (n−1) × i16 dx, dz (dm,
+             u16 égout au-dessus du sol le plus bas (dm), u16 du toit (dm, égout au faîtage ; LiDAR HD, repli BD TOPO), i32 x0, i32 z0 (dm), puis (n−1) × i16 dx, dz (dm,
              par rapport au point précédent).
   Route : u16 n points, u8 largeur (dm/2), u8 importance (1 à 6), i32 x0, z0 (dm), (n−1) × i16 dx, dz (dm).
   Barrage : u8 n points, i32 x0, z0, (n−1) × i16 dx, dz (dm).
@@ -96,6 +96,91 @@ def aire(r):
     return 0.5 * abs(sum(r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1] for i in range(len(r) - 1)))
 
 
+# --- hauteurs réelles : LiDAR HD de l'IGN (MNS et MNT, Licence Ouverte Etalab 2.0), au pas de 1 m -------------------
+TUILE = 500.0
+COUCHE = "IGNF_LIDAR-HD_%s_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93"
+
+
+import functools
+
+
+@functools.lru_cache(maxsize=24)
+def tuile(quoi, i, j, cache):
+    """Altitudes (500 × 500, rangées du nord au sud) du carré i, j ; None si le service n'a rien."""
+    import numpy as np
+    f = os.path.join(cache, "lidar_%s_%d_%d.npy" % (quoi, i, j))
+    if os.path.exists(f):
+        a = np.load(f)
+        return a if a.size else None
+    n = int(TUILE)
+    x0, z0 = i * TUILE, j * TUILE
+    u = ("https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=" + COUCHE % quoi
+         + "&STYLES=&CRS=EPSG:4326&BBOX=%.8f,%.8f,%.8f,%.8f&WIDTH=%d&HEIGHT=%d&FORMAT=image/geotiff" % (
+             LAT_O - (z0 + TUILE) / M_LAT, LON_O + x0 / M_LON, LAT_O - z0 / M_LAT, LON_O + (x0 + TUILE) / M_LON, n, n))
+    for essai in range(5):
+        try:
+            b = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "pn-sim-carto/1.0"}), timeout=120).read()
+            break
+        except Exception as e:
+            print(" reprise", str(e)[:80], flush=True)
+            time.sleep(5 + 10 * essai)
+    else:
+        return None
+    a = np.zeros(0, "f4")
+    if b[:4] == b"II*\0":
+        off = struct.unpack("<I", b[4:8])[0]
+        T = {}
+        for k in range(struct.unpack("<H", b[off:off + 2])[0]):
+            t, ty, ct, v = struct.unpack("<HHII", b[off + 2 + 12 * k:off + 14 + 12 * k])
+            T[t] = (ct, v)
+        if T.get(259, (1, 1))[1] == 1:
+            def liste(t):
+                ct, v = T[t]
+                return [v] if ct == 1 else list(struct.unpack("<%dI" % ct, b[v:v + 4 * ct]))
+            brut = b"".join(b[p:p + c] for p, c in zip(liste(273), liste(279)))
+            a = np.frombuffer(brut, "<f4").reshape(n, n).copy()
+            a[(a < 500.0) | (a > 4500.0)] = np.nan
+    np.save(f, a)
+    time.sleep(0.15)
+    return a if a.size else None
+
+
+def mesurer(r, cache):
+    """(égout, faîtage) en m au-dessus du sol le plus bas de l'emprise, ou None si le LiDAR ne la couvre pas."""
+    import numpy as np
+    x0, x1 = min(p[0] for p in r), max(p[0] for p in r)
+    z0, z1 = min(p[1] for p in r), max(p[1] for p in r)
+    toit, sol = [], []
+    X, Z = np.meshgrid(np.arange(x0 + 0.5, x1, 1.0), np.arange(z0 + 0.5, z1, 1.0))
+    X, Z = X.ravel(), Z.ravel()
+    dans = np.zeros(X.shape, bool)
+    bord = np.full(X.shape, 1e9)
+    for k in range(len(r)):
+        a, b = r[k], r[(k + 1) % len(r)]
+        c = ((a[1] > Z) != (b[1] > Z))
+        dans ^= c & (X < (b[0] - a[0]) * (Z - a[1]) / ((b[1] - a[1]) or 1e-9) + a[0])
+        L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 or 1e-9
+        t = np.clip(((X - a[0]) * (b[0] - a[0]) + (Z - a[1]) * (b[1] - a[1])) / L2, 0, 1)
+        bord = np.minimum(bord, np.hypot(X - a[0] - t * (b[0] - a[0]), Z - a[1] - t * (b[1] - a[1])))
+    sel = dans & (bord > 1.0)
+    if sel.sum() < 6:
+        sel = dans
+    for x, z in zip(X[sel], Z[sel]):
+        i, j = math.floor(x / TUILE), math.floor(z / TUILE)
+        s, m = tuile("MNS", i, j, cache), tuile("MNT", i, j, cache)
+        if s is None or m is None:
+            return None
+        u, v = int(x - i * TUILE), int(z - j * TUILE)
+        toit.append(s[v, u])
+        sol.append(m[v, u])
+    toit, sol = np.array(toit), np.array(sol)
+    ok = np.isfinite(toit) & np.isfinite(sol)
+    if ok.sum() < 5 or ok.mean() < 0.6:
+        return None
+    bas = float(np.percentile(sol[ok], 5))
+    return float(np.percentile(toit[ok], 15)) - bas, float(np.percentile(toit[ok], 93)) - bas
+
+
 def suite(pts):
     """i32 x0, z0 puis deltas i16 (décimètres) ; découpe si un delta dépasse ±3,2 km (jamais ici)."""
     b = bytearray()
@@ -119,7 +204,7 @@ def main():
         return d
 
     bat = bytearray()
-    nb = 0
+    nb = n_mes = n_rep = 0
     for f in lire("batiment"):
         p = f["properties"]
         if p.get("etat_de_l_objet") not in (None, "En service"):
@@ -141,6 +226,18 @@ def main():
             u = (p.get("usage_1") or "") + " " + (p.get("nature") or "")
             style = 3 if p.get("construction_legere") else (2 if ("Commercial" in u or "Industriel" in u or "Sportif" in u) else
                                                             (1 if (h > 13.0 or aire(r + [r[0]]) > 600.0) else 0))
+            me = mesurer(r, cache) if cache else None
+            if me:
+                h, toit = me[0], me[1] - me[0]
+                n_mes += 1
+                if me[1] < 2.0:          # (rien de bâti au-dessus du sol : démoli ou erreur)
+                    continue
+            else:
+                # (repli BD TOPO : hauteur à l'égout)
+                n_rep += 1
+            h = max(h, 2.2)
+            if nb % 200 == 0:
+                print(nb, "bâtiments,", n_mes, "mesurés", flush=True)
             bat += struct.pack("<BBHH", len(r), style, int(min(h, 80.0) * 10), int(toit * 10)) + suite(r)
             nb += 1
     rou = bytearray()
@@ -182,7 +279,7 @@ def main():
         s.write(bat)
         s.write(rou)
         s.write(bar)
-    print("bâtiments", nb, "routes", nr, "barrages", nba, "Ko", os.path.getsize(SORTIE) >> 10)
+    print("mesurés", n_mes, "repli", n_rep, "bâtiments", nb, "routes", nr, "barrages", nba, "Ko", os.path.getsize(SORTIE) >> 10)
 
 
 if __name__ == "__main__":

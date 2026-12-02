@@ -53,6 +53,8 @@ func construire(r: ReliefBuilder) -> void:
 	var nba: int = tete.decode_u32(16)
 	var carres: Dictionary = {}           # Vector2i → {matière → SurfaceTool}
 	var t0: int = Time.get_ticks_msec()
+	var n_ecartes: int = 0
+	_relever_gares()
 	for i in range(nb):
 		var h: PackedByteArray = f.get_buffer(6)
 		var n: int = h[0]
@@ -61,6 +63,9 @@ func construire(r: ReliefBuilder) -> void:
 		var ht: float = float(h.decode_u16(4)) * 0.1
 		var pts: PackedVector2Array = _suite(f, n)
 		var c: Vector2 = _centre(pts)
+		if _sur_gare(pts, c):
+			n_ecartes += 1
+			continue
 		_batiment(_sts(carres, c), pts, style, hm, ht)
 		if Time.get_ticks_msec() - t0 > 4:
 			await get_tree().process_frame
@@ -69,9 +74,9 @@ func construire(r: ReliefBuilder) -> void:
 	for i2 in range(nr):
 		var h2: PackedByteArray = f.get_buffer(4)
 		var n2: int = h2.decode_u16(0)
-		var larg: float = float(h2[2]) * 0.2
-		var pts2: PackedVector2Array = _suite(f, n2)
-		_route(routes, pts2, larg)
+		_suite(f, n2)
+		# (plus de routes : l'hiver elles sont sous la neige, et le ruban gris coupait les pistes — retour d'essai PC/PWA
+		# du 02/12/2026 ; les points sont lus pour avancer dans le fichier)
 		if Time.get_ticks_msec() - t0 > 4:
 			await get_tree().process_frame
 			t0 = Time.get_ticks_msec()
@@ -82,7 +87,45 @@ func construire(r: ReliefBuilder) -> void:
 	_poser(carres, "Bati", PORTEE_BATI)
 	_poser(routes, "Routes", PORTEE_ROUTES)
 	pret = true
-	print("[Decor] %d bâtiments, %d tronçons de route, %d barrages, %d carrés" % [nb, nr, nba, carres.size()])
+	print("[Decor] %d bâtiments (%d écartés : gares et lignes), %d barrages, %d carrés" % [nb - n_ecartes, n_ecartes, nba, carres.size()])
+
+
+## Emprises de nos gares et couloirs des lignes [repère inverse, longueur, demi-largeur, longueur de gare] : la BD TOPO
+## contient les gares réelles, qui se posaient sur les nôtres (retour d'essai PC/PWA du 02/12/2026).
+var lignes: Array = []
+var _emprises: Array = []
+const MARGE_GARE: float = 22.0
+const COULOIR: float = 7.0
+
+
+func _relever_gares() -> void:
+	_emprises.clear()
+	for lg in lignes:
+		if is_instance_valid(lg):
+			_emprises.append([(lg as Node3D).global_transform.affine_inverse(), float(lg.longueur_h()), float(lg.l_gare)])
+
+
+func _sur_gare(pts: PackedVector2Array, c: Vector2) -> bool:
+	var tous: PackedVector2Array = pts.duplicate()
+	tous.append(c)
+	for e in _emprises:
+		var inv: Transform3D = e[0]
+		var L: float = e[1]
+		var lgare: float = float(e[2]) + 12.0
+		# (contour échantillonné : une gare peut tomber entre deux sommets d'un long bâtiment)
+		for k in range(tous.size()):
+			var a: Vector2 = tous[k]
+			var b: Vector2 = tous[(k + 1) % tous.size()]
+			var n: int = maxi(1, int(a.distance_to(b) / 5.0))
+			for j in range(n):
+				var q: Vector2 = a.lerp(b, float(j) / float(n))
+				var l: Vector3 = inv * Vector3(q.x, inv.origin.y, q.y)
+				var d: float = -l.z
+				if absf(l.x) < COULOIR and d > -lgare and d < L + lgare:
+					return true
+				if absf(l.x) < MARGE_GARE and ((d > -lgare and d < 12.0) or (d > L - 12.0 and d < L + lgare)):
+					return true
+	return false
 
 
 func _suite(f: FileAccess, n: int) -> PackedVector2Array:
@@ -121,9 +164,19 @@ func _st(d: Dictionary, nom: String) -> SurfaceTool:
 
 func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
 	var n: Vector3 = (b - a).cross(c - a).normalized()
-	for v in [a, b, c, a, c, d]:
+	# (face avant de Godot : sens horaire vu de devant — dans l'autre ordre, les murs tournés vers l'extérieur étaient
+	# éliminés et l'on voyait l'intérieur des murs du fond, fenêtres flottantes ; retour d'essai PC/PWA du 02/12/2026)
+	for v in [a, c, b, a, d, c]:
 		st.set_normal(n)
 		st.add_vertex(v)
+
+
+## Quadrilatère tourné vers le ciel, quel que soit l'ordre donné.
+func _quad_haut(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	if (b - a).cross(c - a).y < 0.0:
+		_quad(st, a, d, c, b)
+	else:
+		_quad(st, a, b, c, d)
 
 
 func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, vers_haut: bool = false) -> void:
@@ -134,7 +187,7 @@ func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, vers_haut: bool =
 		b = c
 		c = t
 		n = -n
-	for v in [a, b, c]:
+	for v in [a, c, b]:
 		st.set_normal(n)
 		st.add_vertex(v)
 
@@ -168,9 +221,18 @@ func _batiment(d: Dictionary, pts0: PackedVector2Array, style: int, hm: float, h
 		y_min = minf(y_min, y)
 		y_max = maxf(y_max, y)
 	var y0: float = y_min - 0.4
-	var toit_pente: bool = ht > 0.8 and style != 3
-	var mur: float = maxf(hm - (ht if toit_pente else 0.0), 2.4)
-	var y1: float = y_max + mur
+	# deux pans seulement si l'emprise remplit presque son rectangle (sinon le toit déborde des bâtiments en L) et si la
+	# pente est celle d'un toit (moins de 45°) : une grande hauteur LiDAR est plutôt un étage en retrait
+	var ro: Array = _rect_oriente(pts)
+	var surf: float = 0.0
+	for i0 in range(n):
+		surf += pts[i0].cross(pts[(i0 + 1) % n]) * 0.5
+	var plein: bool = absf(surf) > 0.82 * 4.0 * float(ro[1]) * float(ro[2])
+	var toit_pente: bool = ht > 1.2 and style != 3 and plein
+	ht = minf(ht, 0.9 * float(ro[2]))
+	# (hauteurs mesurées au LiDAR, depuis le sol le plus BAS de l'emprise : comptées du plus haut, les bâtiments en
+	# pente étaient trop grands — retour d'essai PC/PWA du 02/12/2026)
+	var y1: float = maxf(y_min + hm, y_max + 1.0)
 	var mat_bas: String = "pierre" if style == 0 else ("beton" if style == 3 else "crepi")
 	var mat_haut: String = "bois_meleze" if style == 0 else ("bois_fonce" if style == 3 else "crepi")
 	var y_soub: float = minf(y_max + 1.2, y1 - 0.5) if style == 0 else y0
@@ -186,7 +248,7 @@ func _batiment(d: Dictionary, pts0: PackedVector2Array, style: int, hm: float, h
 		# fenêtres : une tous les 3 m sur les murs de plus de 3 m, à chaque étage
 		if lg >= 3.0 and style != 3:
 			var t: Vector2 = (b - a) / lg
-			var o: Vector2 = Vector2(t.y, -t.x) * 0.04        # (devant le mur, vers l'extérieur)
+			var o: Vector2 = Vector2(-t.y, t.x) * 0.04        # (devant le mur, vers l'extérieur)
 			var nf: int = int(lg / 3.0)
 			var etages: int = maxi(1, int((y1 - y_max - 0.6) / H_ETAGE))
 			for e in range(etages):
@@ -259,12 +321,12 @@ func _toit_deux_pans(d: Dictionary, pts: PackedVector2Array, y1: float, ht: floa
 		var dd: Vector3 = P.call(-hl, 0.0, yr)
 		var n_haut: Vector3 = Vector3(0, 0.25, 0)
 		# neige (dessus), tôle sombre (dessous et tranche)
-		if s > 0.0:
-			_quad(_st(d, "neige_damee"), a + n_haut, dd + n_haut, cc + n_haut, b + n_haut)
-			_quad(_st(d, "toit_brun"), a, b, cc, dd)
-		else:
-			_quad(_st(d, "neige_damee"), a + n_haut, b + n_haut, cc + n_haut, dd + n_haut)
+		_quad_haut(_st(d, "neige_damee"), a + n_haut, b + n_haut, cc + n_haut, dd + n_haut)
+		# (dessous du débord : face tournée vers le sol)
+		if (b - a).cross(cc - a).y > 0.0:
 			_quad(_st(d, "toit_brun"), a, dd, cc, b)
+		else:
+			_quad(_st(d, "toit_brun"), a, b, cc, dd)
 		_quad(_st(d, "toit_brun"), a, a + n_haut, b + n_haut, b)
 	# pignons (triangles du mur jusqu'au faîtage)
 	var mat_p: String = "bois_meleze" if style == 0 else "crepi"

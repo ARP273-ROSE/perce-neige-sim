@@ -25,6 +25,8 @@ var _b_portes: Button
 var _panne: Label
 var _journal: Label
 var _trajet: Label
+var _fiche: Label
+var _fiche_de: LigneRemontee = null
 var _d_prec: float = NAN
 var _descend: bool = false
 var _long_cache: Dictionary = {}     # [ligne, montée] → abscisses et longueurs cumulées le long du câble
@@ -44,6 +46,15 @@ func _ready() -> void:
 	add_child(col)
 	_titre = _texte(col, 24, Color(1, 1, 1), true)
 	_sous_titre = _texte(col, 16, Color(0.75, 0.82, 0.92), true)
+	# fiche de la vraie remontée (demande du 02/12/2026)
+	var b_f: Button = _bouton(col, "FICHE DE LA REMONTÉE", Color(0.25, 0.35, 0.55))
+	_fiche = _texte(col, 15, Color(0.92, 0.95, 1.0), true)
+	_fiche.visible = false
+	b_f.pressed.connect(func() -> void:
+		_fiche.visible = not _fiche.visible
+		if _fiche.visible and ligne != null and is_instance_valid(ligne):
+			_fiche_de = ligne
+			_fiche.text = FichesRemontees.texte(ligne))
 	var l_v: HBoxContainer = HBoxContainer.new()
 	col.add_child(l_v)
 	_vitesse = _texte(l_v, 40, Color(0.55, 1.0, 0.65))
@@ -193,6 +204,9 @@ func _process_corps(_delta: float) -> void:
 	var fs: bool = ligne.etat != "marche" and v <= 0.0
 	var fp: bool = ligne.etat == "urgence"
 	_trajet.text = _texte_trajet()
+	if _fiche.visible and _fiche_de != ligne:
+		_fiche_de = ligne
+		_fiche.text = FichesRemontees.texte(ligne)
 	_freins.text = "Frein de service : %s · Frein de poulie : %s" % ["SERRÉ" if fs or ligne.etat == "arret_normal" else "desserré",
 		"SERRÉ" if fp else "desserré"]
 	for k in range(_crans.size()):
@@ -272,7 +286,34 @@ func _texte_trajet() -> String:
 	var tout: float = _longueur(brin, L)
 	if not montee:
 		fait = tout - fait
-	return "Parcouru %s · reste %s (sur %s)" % [_m(fait), _m(maxf(tout - fait, 0.0)), _m(tout)]
+	var txt: String = "Parcouru %s · reste %s (sur %s)" % [_m(fait), _m(maxf(tout - fait, 0.0)), _m(tout)]
+	if not ab.is_empty() and ab[0] == ligne:
+		txt += _arrivee(maxf(tout - fait, 0.0), d, montee)
+	return txt
+
+
+## Heure d'arrivée estimée (heure de jeu), à bord seulement : reste à la vitesse du moment, ou pour le Funival selon sa
+## courbe de vitesse (ralentis compris). Vide à l'arrêt. Le temps accéléré n'accélère pas la remontée : il avance d'autant
+## l'heure d'arrivée.
+func _arrivee(reste: float, d: float, montee: bool) -> String:
+	var v: float = ligne.vitesse_reelle
+	if v < 0.5 or reste < 1.0:
+		return ""
+	var t: float = reste / v
+	if ligne is Funival:
+		var fu: Funival = ligne
+		var but: float = fu.longueur_h() if montee else 0.0
+		if absf(float(fu._sens)) > 0.0 and not ((fu._sens > 0.0) == montee):
+			return ""
+		t = 0.0
+		var sr: float = fu.s_de_d(d)
+		var s_but: float = fu.s_de_d(but)
+		var n: int = maxi(1, int(reste / 10.0))
+		for k in range(n):
+			t += (reste / float(n)) / maxf(fu._v_permise(lerpf(sr, s_but, (float(k) + 0.5) / float(n)), but), 0.5)
+	var u: float = HeureJeu.unix_utc() + t * HeureJeu.acceleration
+	var h: Dictionary = Time.get_datetime_dict_from_unix_time(int(u) + HeureJeu.decalage_paris(u))
+	return " · arrivée vers %02d:%02d" % [int(h["hour"]), int(h["minute"])]
 
 
 func _m(x: float) -> String:
@@ -281,6 +322,10 @@ func _m(x: float) -> String:
 
 ## Longueur de câble de la gare aval jusqu'à l'abscisse horizontale d (brin montant ou descendant), par pas de 5 m.
 func _longueur(montee: bool, d: float) -> float:
+	if ligne is Funival:
+		# (le long des rails : son y_cable est une chaînette entre gares, 2 876 m affichés pour 2 281 m de voie — retour
+		# d'essai PC/PWA du 02/12/2026)
+		return absf((ligne as Funival).s_de_d(d) - (ligne as Funival).s_de_d(0.0))
 	var cle: String = "%d|%s" % [ligne.get_instance_id(), montee]
 	if not _long_cache.has(cle):
 		var L: float = ligne.longueur_h()

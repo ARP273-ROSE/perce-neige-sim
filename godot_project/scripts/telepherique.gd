@@ -197,7 +197,7 @@ var _t_pique_attente: int = -1000000
 
 
 func _attendre_skieur(delta: float) -> bool:
-	if _skieur_attendu() or _skieur_marche_quai() or _skieur_dans_porte():
+	if _skieur_attendu() or _skieur_marche_quai() or _skieur_dans_porte() or _groupe_incomplet():
 		# (une pique quand l'attente commence, pas plus d'une toutes les deux minutes)
 		if _t_attente <= 0.0 and Time.get_ticks_msec() - _t_pique_attente > 120000:
 			_t_pique_attente = Time.get_ticks_msec()
@@ -206,6 +206,44 @@ func _attendre_skieur(delta: float) -> bool:
 	else:
 		_t_attente = maxf(_t_attente - delta, 0.0)
 	return _t_attente > 0.0
+
+
+## Mode réseau : plusieurs joueurs à R_GROUPE m d'un véhicule à quai (ou dedans), et pas tous à bord — on attend que tout
+## le monde monte (demande du 02/12/2026), jusqu'à T_QUAI_MAX comme pour un skieur qui arrive.
+const R_GROUPE: float = 20.0
+
+
+func _groupe_incomplet() -> bool:
+	if not RemonteesDomaine.autres_joueurs.is_valid() or not is_inside_tree():
+		return false
+	var autres: Array = RemonteesDomaine.autres_joueurs.call()
+	if autres.is_empty():
+		return false
+	var l: Array = autres.duplicate()
+	var mn: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root.get_node_or_null("Main")
+	var sk: Node = mn.get("skieur") if mn != null else null
+	if sk is Node3D and sk.get("actif"):
+		var rd: Node = get_parent()
+		var ab: Array = rd.get("a_bord") if rd != null and rd.get("a_bord") != null else []
+		l.append([(sk as Node3D).global_position, String(name) if not ab.is_empty() and ab[0] == self else ""])
+	var dc: Vector2 = _demi_caisse()
+	for e in _vehicules:
+		var inv: Transform3D = (e[0] as Node3D).global_transform.affine_inverse()
+		var dedans: int = 0
+		var pres: int = 0
+		for j in l:
+			var loc: Vector3 = inv * (j[0] as Vector3)
+			var dx: float = maxf(absf(loc.x) - dc.x, 0.0)
+			var dz: float = maxf(absf(loc.z) - dc.y, 0.0)
+			if absf(loc.y) > 12.0 or Vector2(dx, dz).length() > R_GROUPE:
+				continue
+			pres += 1
+			if dx <= 0.0 and dz <= 0.0:
+				dedans += 1
+		# (personne dedans : ils passent peut-être seulement, le véhicule n'attend pas pour eux)
+		if pres >= 2 and dedans >= 1 and dedans < pres:
+			return true
+	return false
 
 
 ## Demi-largeur et demi-longueur de la caisse (embrasure des portes).

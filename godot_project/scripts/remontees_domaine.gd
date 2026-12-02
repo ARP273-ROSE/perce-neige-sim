@@ -202,6 +202,7 @@ func construire(r: ReliefBuilder) -> void:
 	_caisses_au_chargement()
 	# double tapis de la tête de Solaise (demande d'utilisateur du 12/11/2026)
 	TapisRoulant.poser_tous(self, relief)
+	FilNeige.poser_tous(self, relief)
 	pret = true
 	print("[Remontees] %d lignes posées" % lignes.size())
 
@@ -263,6 +264,34 @@ const PYLONE_SORTIE_GARE: float = 12.0
 const COMPOS_IMPOSEES: Dictionary = {"tcd10_daille": {2: [[6, "C"]]},
 	"tsd6_palafour": {14: {"montee": [[12, "C"]], "descente": [[10, "C"]]}},
 	"tcd10_vallon_iseran": {1: [[12, "S"]]}}
+## Relevés « gauche / droite » lus « montée / descente » : sur ces six lignes, TOUS les pylônes support dont les deux
+## brins diffèrent avaient plus de galets à la descente (33 sur 33), alors que la montée, plus chargée, en demande au
+## moins autant ; les autres lignes qui diffèrent sont toutes dans le bon sens (audit des relevés, retour d'essai
+## PC/PWA du 02/12/2026). Brins échangés.
+const BRINS_ECHANGES: Array = ["tsd4_vanoise", "tsf4_village", "tsd6_laisinant", "tsd4_datcha", "tsd6_glacier", "tsf4_cema"]
+## Relevés à un seul nombre par pylône (le même des deux côtés) : la descente avait pris 8 galets par défaut. Rangs
+## concernés (vide : tous).
+const BRINS_EGAUX: Dictionary = {"tsd4_cascade": [], "tsf3_mont_blanc": [2], "tke2_montet": [2]}
+## Cascade, P8 « 4S/4C » et P14 « 6S/6C » dans ce relevé sans colonne de descente : galets dessous et dessus, les deux
+## côtés pareils (lecture probable, comme les batteries mixtes « SC » des autres relevés).
+const BATTERIES_MIXTES: Dictionary = {"tsd4_cascade": {7: [[8, "SC"]], 13: [[12, "SC"]]}}
+
+
+static func _galets_cotes(cle_l: String, kp: int, q: Dictionary) -> void:
+	if not q.has("montee") or not q.has("descente"):
+		return
+	var mixte: Dictionary = BATTERIES_MIXTES.get(cle_l, {})
+	if mixte.has(kp):
+		q["montee"] = (mixte[kp] as Array).duplicate(true)
+		q["descente"] = (mixte[kp] as Array).duplicate(true)
+	elif BRINS_EGAUX.has(cle_l) and ((BRINS_EGAUX[cle_l] as Array).is_empty() or kp in (BRINS_EGAUX[cle_l] as Array)):
+		q["descente"] = (q["montee"] as Array).duplicate(true)
+	elif cle_l in BRINS_ECHANGES:
+		var m: Variant = q["montee"]
+		q["montee"] = q["descente"]
+		q["descente"] = m
+
+
 const RECULS_AMONT: Dictionary = {"tsd6_fontaine_froide": 28.0, "tcd8_brevieres": 32.0}
 ## Croisements [dessus, dessous] : un pylône à deux étages au point de
 ## croisement, la ligne du dessous plafonnée, celle du dessus au moins
@@ -607,6 +636,7 @@ func _poser(D: Dictionary) -> void:
 			for sens in ["montee", "descente"]:
 				if q.has(sens):
 					q[sens] = PyloneRemontee.compo_mini(q[sens])
+		_galets_cotes(cle_l, kp, q)
 		# (compositions corrigées sur retour d'essai : voir COMPOS_IMPOSEES)
 		var ci: Dictionary = COMPOS_IMPOSEES.get(cle_l, {})
 		if kp in (RETOUR_SANS.get(cle_l, []) as Array):
@@ -1521,6 +1551,8 @@ func _embarquement() -> void:
 		_suivre_siege()
 		return
 	if _attente_tk != null:
+		if _rejoindre_compagnon(skieur.global_position):
+			return
 		_attendre_perche()
 		return
 	_surveiller_reste_cabine()
@@ -1530,6 +1562,8 @@ func _embarquement() -> void:
 	_repos = maxf(0.0, _repos - get_process_delta_time())
 	var p: Vector3 = skieur.global_position
 	if _repos > 0.0:
+		return
+	if _rejoindre_compagnon(p):
 		return
 	for lg0 in _lignes_gares(p):
 		var lg: LigneRemontee = lg0
@@ -1561,6 +1595,102 @@ func _embarquement() -> void:
 					return
 
 
+## Mode réseau (ReseauClient.compagnons) : joueurs à bord de la ligne → [[véhicule, décalage en travers], …].
+static var compagnons: Callable = Callable()
+const R_COMPAGNON: float = 20.0          # m (demande du 02/12/2026 ; 9 d'abord)
+## Mode réseau (ReseauClient.autres_joueurs) : [[position, ligne où il est à bord ou ""], …], états récents.
+static var autres_joueurs: Callable = Callable()
+
+
+## Deux joueurs côte à côte (ou presque) dans la file montent ensemble (demande du 02/12/2026) : quand l'autre vient de
+## prendre un siège, une cabine ou un archet biplace et que son véhicule est encore à moins de R_COMPAGNON du point
+## d'embarquement et de nous, on prend place à côté de lui. Plus loin, chacun prend le sien.
+func _rejoindre_compagnon(p: Vector3) -> bool:
+	if not compagnons.is_valid():
+		return false
+	for lg0 in _lignes_gares(p):
+		var lg: LigneRemontee = lg0
+		if not lg.pret or not lg.is_processing() or lg is Funival or lg.vaetvient() or not _pres_des_gares(lg, p):
+			continue
+		for e in compagnons.call(lg):
+			var i: int = int(e[0])
+			if i < 0 or i >= lg.nombre_vehicules() or not lg.vehicule_a_jour(i):
+				continue
+			var v: VehiculeRemontee = lg.vehicule(i)
+			var pv: Vector3 = v.global_position
+			if Vector2(pv.x - p.x, pv.z - p.z).length() > R_COMPAGNON:
+				continue
+			for aval in [true, false]:
+				if lg.teleski() and not aval:
+					continue
+				var q: Vector3 = lg.global_transform * lg.point_embarquement(aval)
+				if Vector2(q.x - p.x, q.z - p.z).length() > R_COMPAGNON or Vector2(q.x - pv.x, q.z - pv.z).length() > R_COMPAGNON:
+					continue
+				if not lg.teleski() and not lg.embarquement_ouvert(aval):
+					continue
+				if lg.teleski():
+					if VehiculeRemontee.DESCRIPTIONS.get(lg.famille, ["", 1, ""])[1] < 2 or _places_prises(lg, i).size() >= 2 or not skieur.chausse:
+						continue
+					_attente_tk = null
+					_prendre_archet(lg, i)
+					return true
+				var prises: Array = _places_prises(lg, i)
+				var n: int = mini(v.places, 6) if v.cabine else v.places
+				var kp: int = int(prises[0]) if not prises.is_empty() else 0
+				var k: int = -1
+				for d in range(1, n):
+					for sg in [1, -1]:
+						var kk: int = kp + d * int(sg)
+						if kk >= 0 and kk < n and not kk in prises and k < 0:
+							k = kk
+				if k < 0:
+					continue
+				var zn: String = "gare_aval" if aval else "gare_amont"
+				if v.cabine:
+					if lg.zone_vehicule(i) != zn:
+						continue
+					_asseoir_cabine(lg, i, k, zn, zn == "gare_amont")
+				else:
+					_asseoir_siege(lg, i, k, aval)
+				message.emit("Ensemble — %s" % lg.nom_ligne)
+				return true
+	return false
+
+
+## Places prises par les autres joueurs du véhicule i (d'après leur décalage en travers).
+func _places_prises(lg: LigneRemontee, i: int) -> Array:
+	var out: Array = []
+	if not compagnons.is_valid():
+		return out
+	var v: VehiculeRemontee = lg.vehicule(i)
+	for e in compagnons.call(lg):
+		if int(e[0]) != i:
+			continue
+		var x: float = float(e[1])
+		if lg.teleski():
+			out.append(1 if x > 0.0 else 0)
+		elif v.cabine:
+			out.append(clampi(int(round(x / 0.40 + 2.5)), 0, 5) if lg.tricable() else clampi(int(round(x / 0.46)) + 2, 0, 4))
+		else:
+			out.append(clampi(int(floor((x + (0.50 * v.places + 0.20) * 0.5 - 0.10) / 0.50)), 0, v.places - 1))
+	return out
+
+
+## Archet biplace `i` pris avec un compagnon déjà dessus : l'autre place.
+func _prendre_archet(lg: LigneRemontee, i: int) -> void:
+	_perche_demandee = false
+	lg.annuler_lancer()
+	a_bord = [lg, i, _choisir_place_perche(lg, i), true, false, "perche"]
+	skieur.embarque = true
+	_perche_lat = 0.0
+	lg.perche_joueur = i
+	_etat_bord = lg.etat
+	_perche_x = RECUL_PERCHE
+	_perche_vs = 0.0
+	_suivre_perche()
+	message.emit("Ensemble — %s" % lg.nom_ligne)
+
+
 ## Le skieur est-il à la place du siège `i` qui arrive ? Si oui, il s'assoit.
 func _essayer_siege(lg: LigneRemontee, i: int, aval: bool, p: Vector3) -> bool:
 	if not lg.vehicule_a_jour(i):
@@ -1573,29 +1703,35 @@ func _essayer_siege(lg: LigneRemontee, i: int, aval: bool, p: Vector3) -> bool:
 	if absf(loc.x) < W * 0.5 + 0.15 and loc.z > place0.z - 0.6 and loc.z < place0.z + 0.35 \
 			and absf(loc.y - place0.y) < 1.2:
 		var k: int = clampi(int(floor((absf(loc.x) * signf(loc.x) + W * 0.5 - 0.10) / 0.50)), 0, v.places - 1)
-		# le télésiège se prend chaussé (retour d'utilisateur, 23/10/2026) :
-		# à pied, on chausse au portillon
-		var evt: String = "FRAUDE" if _fraude(lg, aval) else ""
-		if not skieur.chausse:
-			skieur.basculer_ski(true)
-			if evt == "" and not _depose_recente():
-				evt = "PIETON"
-		if evt == "" and not aval:
-			evt = "RESTE" if not _arrivee_siege.is_empty() and _arrivee_siege[0] == lg \
-					and _t - float(_arrivee_siege[1]) < 90.0 else "DESCENTE"
-		_guet = []
-		a_bord = [lg, i, k, aval, false]
-		_etat_bord = lg.etat
-		skieur.support = null
-		skieur.embarque = true
-		skieur.asseoir(_cap(v), true)
-		_suivre_siege()
-		var dest: String = lg.jumelee.nom_ligne if (aval and lg.role == "bas" and lg.traverse(i)) else lg.nom_ligne
-		message.emit("Assis — %s" % dest)
-		if evt != "":
-			_piquer(evt, lg)
+		_asseoir_siege(lg, i, k, aval)
 		return true
 	return false
+
+
+## Assis à la place `k` du siège `i`.
+func _asseoir_siege(lg: LigneRemontee, i: int, k: int, aval: bool) -> void:
+	var v: VehiculeRemontee = lg.vehicule(i)
+	# le télésiège se prend chaussé (retour d'utilisateur, 23/10/2026) :
+	# à pied, on chausse au portillon
+	var evt: String = "FRAUDE" if _fraude(lg, aval) else ""
+	if not skieur.chausse:
+		skieur.basculer_ski(true)
+		if evt == "" and not _depose_recente():
+			evt = "PIETON"
+	if evt == "" and not aval:
+		evt = "RESTE" if not _arrivee_siege.is_empty() and _arrivee_siege[0] == lg \
+				and _t - float(_arrivee_siege[1]) < 90.0 else "DESCENTE"
+	_guet = []
+	a_bord = [lg, i, k, aval, false]
+	_etat_bord = lg.etat
+	skieur.support = null
+	skieur.embarque = true
+	skieur.asseoir(_cap(v), true)
+	_suivre_siege()
+	var dest: String = lg.jumelee.nom_ligne if (aval and lg.role == "bas" and lg.traverse(i)) else lg.nom_ligne
+	message.emit("Assis — %s" % dest)
+	if evt != "":
+		_piquer(evt, lg)
 
 
 ## Pylône dont l'échelle est à portée de main (demande d'utilisateur, 03/11/2026), sinon null.
@@ -1805,33 +1941,39 @@ func _entrer_cabine(lg: LigneRemontee, p: Vector3) -> bool:
 		var k: int = clampi(int(round(loc.x / 0.40 + 2.5)), 0, 5) if lg.tricable() else clampi(int(round(loc.x / 0.46)) + 2, 0, 4)
 		if lg.vaetvient():
 			k = clampi(int(round(loc.z / 1.0)) + 2, 0, 4)
-		# on monte en cabine à pied : chaussé, on déchausse et les skis vont
-		# au porte-skis, sur les vantaux des portes (retour d'utilisateur, 23/10/2026)
-		var skis: bool = skieur.chausse
-		_guet = []
-		_etat_bord = lg.etat
-		var evt: String = "CHAUSSE" if skis else ("DESCENTE" if zn == "gare_amont" and not lg.vaetvient() else "")
-		if not _reste_cabine.is_empty() and _reste_cabine[0] == lg and _reste_cabine[1] == i:
-			evt = "RESTE"
-		_reste_cabine = []
-		if skis:
-			skieur.basculer_ski()
-		v.porte_skis(skis)
-		a_bord = [lg, i, k, zn == "gare_aval", avant]
-		_bord_cle = ""                     # (à sa place, pas au bout de la cabine du trajet d'avant)
-		skieur.support = null
-		skieur.embarque = true
-		if not lg.vaetvient():
-			skieur.asseoir(_cap(v, avant), true)
-		else:
-			skieur.velocity = Vector3.ZERO          # debout, à la barre
-		skieur._skis.visible = false        # skis au porte-skis, ou à ses pieds
-		_suivre_siege()
-		message.emit(("Skis au porte-skis — assis — %s" if skis else "Assis — %s") % lg.nom_ligne)
-		if evt != "":
-			_piquer(evt, lg)
+		_asseoir_cabine(lg, i, k, zn, avant)
 		return true
 	return false
+
+
+## Assis à la place `k` de la cabine `i` (en gare `zn`), banquette avant ou arrière.
+func _asseoir_cabine(lg: LigneRemontee, i: int, k: int, zn: String, avant: bool) -> void:
+	var v: VehiculeRemontee = lg.vehicule(i)
+	# on monte en cabine à pied : chaussé, on déchausse et les skis vont
+	# au porte-skis, sur les vantaux des portes (retour d'utilisateur, 23/10/2026)
+	var skis: bool = skieur.chausse
+	_guet = []
+	_etat_bord = lg.etat
+	var evt: String = "CHAUSSE" if skis else ("DESCENTE" if zn == "gare_amont" and not lg.vaetvient() else "")
+	if not _reste_cabine.is_empty() and _reste_cabine[0] == lg and _reste_cabine[1] == i:
+		evt = "RESTE"
+	_reste_cabine = []
+	if skis:
+		skieur.basculer_ski()
+	v.porte_skis(skis)
+	a_bord = [lg, i, k, zn == "gare_aval", avant]
+	_bord_cle = ""                     # (à sa place, pas au bout de la cabine du trajet d'avant)
+	skieur.support = null
+	skieur.embarque = true
+	if not lg.vaetvient():
+		skieur.asseoir(_cap(v, avant), true)
+	else:
+		skieur.velocity = Vector3.ZERO          # debout, à la barre
+	skieur._skis.visible = false        # skis au porte-skis, ou à ses pieds
+	_suivre_siege()
+	message.emit(("Skis au porte-skis — assis — %s" if skis else "Assis — %s") % lg.nom_ligne)
+	if evt != "":
+		_piquer(evt, lg)
 
 
 ## Assis dans un siège de Fresse sur le tronçon de Bollin : à la sortie de la

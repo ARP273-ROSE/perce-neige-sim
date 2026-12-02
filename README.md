@@ -235,6 +235,7 @@ L'écran d'accueil (F1) reprend ces touches.
 | Touche                     | Action                                     |
 |----------------------------|--------------------------------------------|
 | `Z` `Q` `S` `D` / flèches  | Avancer (en courant ; `Maj` pour marcher)  |
+| `Espace`                   | À pied : se hisser sur un obstacle (2,2 m au plus) |
 | À ski                      | `Q` / `D` tourner, `Z` pousser, `S` chasse-neige, `Maj` schuss |
 | `E`                        | Agir : chausser, piloter, lâcher la perche, corde |
 | `G`                        | Grimper à l'échelle d'un pylône            |

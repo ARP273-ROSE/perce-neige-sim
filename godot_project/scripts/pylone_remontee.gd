@@ -575,6 +575,16 @@ func _train_structure(c: Array) -> void:
 		# enfermait les galets dans une cage (retour d'utilisateur, 07/11/2026, d'après ses photos du P1)
 		y_p = hauteur_cable() - 0.85
 		h_r = 0.75
+	# fût resté droit sur une ligne en pente (pylône à deux étages d'un croisement) : la passerelle suit quand même le
+	# train de galets, comme sur les fûts inclinés (retour d'essai PC/PWA du 02/12/2026)
+	var droit: bool = inclinaison == 0.0 and absf(pente) > deg_to_rad(0.5)
+	if droit:
+		var pench: Node3D = Node3D.new()
+		pench.position = Vector3(0.0, hauteur_cable(), 0.0)
+		pench.rotation.x = pente
+		_n.add_child(pench)
+		_n = pench
+		y_p -= hauteur_cable()
 	_passerelle(Vector3(xp, y_p, 0), Vector3(0.95, 0.0, lc))
 	_rambarde(Vector3(xp - ext * 0.47, y_p, -lc * 0.5), Vector3(xp - ext * 0.47, y_p, lc * 0.5), h_r)
 	# (plus de second étage de passerelles pendu sous la tête, le long du fût : retour d'essai PC du 29/11/2026,

@@ -196,7 +196,6 @@ func _sabot_segments(e: Dictionary, sx: float, y_c: Callable, m: String, i_debut
 		var y: float = float(y_c.call(z, montee))
 		for k in range(2):
 			(dessus[k] as PackedVector3Array).append(Vector3(x0 + (k - 0.5) * ecart_porteurs, y - 0.0285 - 0.05, z))
-		var c: Vector3 = Vector3(x0, y - 1.40, z)
 		var p: Vector3 = Vector3(x0 - sx * 1.0, y - 0.98, z)
 		rampe.append(Vector3(x0 - sx * 1.42, y + 0.10, z))
 		# joues : une plaque cintrée sous chaque porteur, de la poutre jusqu'à lui (il repose sur son chant) ; les
@@ -207,14 +206,17 @@ func _sabot_segments(e: Dictionary, sx: float, y_c: Callable, m: String, i_debut
 		for k3 in [-0.5, 0.5]:
 			joues.append(Vector3(x0 + k3 * ecart_porteurs, y - 0.53, z))
 		if i > 0:
-			RemonteeKit.poutre(self, prec[0], c, 0.60, 0.85, m)
-			RemonteeKit.poutre(self, prec[1], p, 0.90, 0.04, "caillebotis")
+			RemonteeKit.poutre(self, prec[0], p, 0.90, 0.04, "caillebotis")
 			for k4 in range(2):
-				RemonteeKit.poutre(self, prec[2][k4], joues[k4], 0.06, 0.92, m)
+				RemonteeKit.poutre(self, prec[1][k4], joues[k4], 0.06, 0.92, m)
+		# (plus de poutre pleine sous les galets — retour d'essai PC/PWA du 02/12/2026 : de fines traverses relient les
+		# deux joues sous le passage des galets ; console jusqu'à la passerelle)
+		RemonteeKit.poutre(self, Vector3(x0 - ecart_porteurs * 0.5, y - 0.99, z), Vector3(x0 + ecart_porteurs * 0.5, y - 0.99, z), 0.08, 0.08, m)
 		if i % 2 == 0:
+			RemonteeKit.poutre(self, Vector3(x0, y - 1.03, z), Vector3(x0 - sx * 1.42, y - 1.03, z), 0.08, 0.08, m)
 			# garde-corps
 			RemonteeKit.barre(self, Vector3(x0 - sx * 1.42, y - 0.98, z), Vector3(x0 - sx * 1.42, y + 0.10, z), 0.02, "galva", 5)
-		prec = [c, p, joues]
+		prec = [p, joues]
 	e["rampe"] = rampe
 	e["prec"] = prec
 
@@ -262,6 +264,11 @@ func _tete(z: float, y_c: Callable, m: String) -> void:
 	var xe: float = voie * 0.5 + 0.7
 	RemonteeKit.poutre(self, Vector3(-xe + 0.4, y - DESSOUS_POUTRE - 0.15, z), Vector3(xe - 0.4, y - DESSOUS_POUTRE - 0.15, z), 0.30, 0.20, m)
 	for sx in [-1.0, 1.0]:
+		# jambes de la traverse aux joues du sabot (la poutre pleine portait les joues)
+		var y_s: float = float(y_c.call(z, signf(sx) == signf(x_montee)))
+		for kj in [-0.5, 0.5]:
+			var xj: float = sx * voie * 0.5 + kj * ecart_porteurs
+			RemonteeKit.poutre(self, Vector3(xj, y - DESSOUS_POUTRE - 0.15, z), Vector3(xj, y_s - 0.95, z), 0.14, 0.14, m)
 		var bas: Vector3 = Vector3(sx * X_TETE, y - DESSOUS_POUTRE, z)
 		var haut: Vector3 = Vector3(sx * X_TETE, y + 2.5, z)
 		RemonteeKit.poutre(self, bas, haut, 0.18, 0.18, m)

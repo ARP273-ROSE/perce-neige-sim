@@ -885,7 +885,7 @@ func _a_bord_funi(delta: float, lg: LigneRemontee) -> void:
 	var reste: float = absf(but - d_v)
 	if not _funi_ral_on and v > 0.5:
 		var lq: float = fv.longueur_quai_nez() if fv != null else 0.0
-		var d_fr: float = minf(maxf(reste - lq, 0.0), v * v / (2.0 * Funival.A_FUNI * Funival.K_COURBE))
+		var d_fr: float = minf(maxf(reste - lq, 0.0), v * v / (2.0 * Funival.A_FREIN_FUNI))
 		var t_reste: float = maxf(reste - lq - d_fr, 0.0) / v + 2.0 * d_fr / v + lq / Funival.V_QUAI + 2.0
 		if t_reste <= FUNI_RALENTI:
 			_funi_ral_on = true

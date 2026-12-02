@@ -513,6 +513,7 @@ func _construire_corps() -> void:
 	# creux au calcul des têtes et saillant une fois les nez posés — P2 du TCD de la Daille, +1°)
 	_compressions_appuyees()
 	_imposer_tetes()
+	await _equilibrer_galets()
 	_galets_du_bon_cote()
 	if teleski() or tricable():
 		await _construire_boucle(true)       # (magasin, départ, quais du 3S se posent dessus)
@@ -566,8 +567,10 @@ func _construire_corps() -> void:
 		if role != "haut":
 			await _portillons(true)
 			await _pause("portillons")
-		await _portillons(false)
-		await _pause("portillons")
+		# (Bollin–Fresse, mode mixé : on n'embarque qu'en bas, pas à l'intermédiaire — 02/12/2026)
+		if role != "bas":
+			await _portillons(false)
+			await _pause("portillons")
 		if role == "bas":
 			await _double_embarquement()
 			await _pause("double embarquement")
@@ -1828,6 +1831,95 @@ func _angles_minimaux() -> void:
 	_garde_au_sol(true)
 
 
+## Partage de l'angle entre pylônes voisins (retour d'essai PC/PWA du 02/12/2026 : Tovière, le dernier pylône pliait le
+## câble de 25° et l'avant-dernier de 4°, les trois en support d'après la fiche ; audit : 108 brins à plus de 2° par
+## galet). Les têtes voisines d'un pylône trop chargé bougent par petits pas (EQ_COURSE m au plus) tant que cela baisse
+## l'excès total d'angle par galet, sans sortir des hauteurs mesurées, sans perdre de garde au sol et sans décoller le
+## câble d'un galet. Pylônes de nez, têtes imposées, câble d'altitude connue et croisements ne bougent pas.
+const EQ_COURSE: float = 4.0
+const EQ_SEUIL_S: float = 1.5 * PI / 180.0
+const EQ_SEUIL_C: float = 1.2 * PI / 180.0
+
+
+func _exces_galets(i: int) -> float:
+	var e: float = 0.0
+	for montee in [true, false]:
+		var ns: int = 0
+		var nc: int = 0
+		for g in (pylones[i] as Dictionary).get("montee" if montee else "descente", []):
+			var n: int = int(g[0]) if g[0] != null else 2
+			match String(g[1]):
+				"S": ns += n
+				"C": nc += n
+				_:
+					ns += n / 2
+					nc += n / 2
+		if ns + nc == 0:
+			continue
+		var dev: float = deviation_pylone(i, montee)
+		var lim: float = float(maxi(ns, 1)) * EQ_SEUIL_S if dev > 0.0 else float(maxi(nc, 1)) * EQ_SEUIL_C
+		var x: float = maxf(absf(dev) - lim, 0.0) / float(maxi(ns + nc, 2))
+		# (galets du mauvais côté, ou câble qui ne fait plus qu'effleurer)
+		if ns > 0 and nc == 0:
+			x += 2.0 * maxf(float(ns) * DEV_MIN_PAR_GALET_S - dev, 0.0) / float(ns)
+		elif nc > 0 and ns == 0:
+			x += 2.0 * maxf(dev + float(nc) * DEV_MIN_PAR_GALET_C, 0.0) / float(nc)
+		e += x * x
+	return e
+
+
+func _equilibrer_galets() -> void:
+	if tricable() or vaetvient() or teleski() or _tetes.size() != pylones.size() or pylones.size() < 3:
+		return
+	var n: int = pylones.size()
+	var imp: Dictionary = TETES_IMPOSEES.get(String(name), {})
+	var h0: Array = _tetes.duplicate()
+	var fige: Array = []
+	for i in range(n):
+		var p: Dictionary = pylones[i]
+		fige.append(imp.has(int(p.get("k", -1))) or p.has("alt_cable") or bool(p.get("croisement", false))
+			or (i == 0 and _nez_par_pylone[0]) or (i == n - 1 and _nez_par_pylone[1]))
+	var ex: Array = []
+	for i in range(n):
+		ex.append(_exces_galets(i))
+	for pas in [1.0, 0.5, 0.25]:
+		for it in range(12):
+			await _pause("galets")
+			var bouge: bool = false
+			for i in range(n):
+				if fige[i]:
+					continue
+				var local: float = float(ex[i]) + (float(ex[i - 1]) if i > 0 else 0.0) + (float(ex[i + 1]) if i < n - 1 else 0.0)
+				if local < 1e-8:
+					continue
+				var t: float = terrain(float(pylones[i]["d"]))
+				var av: float = _tetes[i]
+				var g0: float = minf(_garde_portee(i), 0.0)
+				var g1: float = minf(_garde_portee(i + 1), 0.0)
+				for dh in [pas, -pas]:
+					var h: float = av + float(dh)
+					if absf(h - float(h0[i])) > EQ_COURSE + 1e-3 or h < t + maxf(h_min_pylone(i), 4.0) or h > t + h_max_pylone(i):
+						continue
+					_tetes[i] = h
+					if _garde_portee(i) < g0 - 1e-3 or _garde_portee(i + 1) < g1 - 1e-3:
+						continue
+					var e0: float = _exces_galets(i)
+					var em: float = _exces_galets(i - 1) if i > 0 else 0.0
+					var ep: float = _exces_galets(i + 1) if i < n - 1 else 0.0
+					if e0 + em + ep < local * 0.98:
+						ex[i] = e0
+						if i > 0:
+							ex[i - 1] = em
+						if i < n - 1:
+							ex[i + 1] = ep
+						av = h
+						bouge = true
+						break
+				_tetes[i] = av
+			if not bouge:
+				break
+
+
 func _capacite(p: Dictionary) -> Array:
 	var n_s: int = 0
 	var n_c: int = 0
@@ -2512,11 +2604,10 @@ var _synchro: bool = false
 ## Gare aval du tronçon bas : élargie du contour extérieur (double
 ## embarquement : « deux fois plus large que les autres »).
 func elargissement(aval: bool) -> float:
-	# (bas : double contour en aval, rail extérieur de la traversée en amont ;
-	# haut : rail extérieur en aval)
+	# (seul le bas a le double contour ; les deux gares de l'intermédiaire sont normales, 02/12/2026)
 	if jumelee == null:
 		return 0.0
-	return DECAL_CONTOUR if (role == "bas" or aval) else 0.0
+	return DECAL_CONTOUR if (role == "bas" and aval) else 0.0
 
 
 ## Le siège i passe d'un tronçon à l'autre (siège de Fresse).
@@ -2831,35 +2922,37 @@ func rail_traversee() -> void:
 	n.name = "RailTraversee"
 	_enfant(n)
 	var pts: PackedVector3Array = PackedVector3Array()
+	var haut: PackedVector3Array = PackedVector3Array()
 	for p in _trav_pts:
 		pts.append(p + Vector3(0, 0.01, 0))
+		haut.append(p + Vector3(0, Y_CAPOT + 0.9, 0))
 	RemonteeKit.tube(n, pts, 0.045, "acier", 6)
-	for k in range(0, pts.size(), 3):
-		RemonteeKit.barre(n, pts[k], pts[k] + Vector3(0, Y_CAPOT + 0.9, 0), 0.03, "acier", 5)
-	# convoyeur à pneus sur toute la traversée, aiguillages au départ et à l'arrivée, et une charpente couverte qui
-	# relie les deux gares (croquis de l'utilisateur, point 37 : « à l'intermédiaire, structure de gare continue,
-	# deux grandes poulies, débarquement Bollin, aiguillage vers Fresse »)
+	# poutre d'une gare à l'autre, sans poteau (02/12/2026 : « il n'y a pas des poteaux en plein milieu ») ; le rail y pend
+	for k0 in range(haut.size() - 1):
+		RemonteeKit.poutre(n, haut[k0], haut[k0 + 1], 0.30, 0.45, "galva_pylone", Vector3.UP)
+	for k in range(0, pts.size(), 4):
+		RemonteeKit.barre(n, pts[k], haut[k], 0.03, "acier", 5)
 	var chemin: PackedVector3Array = PackedVector3Array()
 	var dehors: Array = []
 	var tot: float = _trav_cum[_trav_cum.size() - 1]
 	var o_prec: Vector3 = Vector3.ZERO
 	var u: float = 0.0
 	while u <= tot:
-		var p0: Vector3 = _sur_traversee(u / tot)
-		var p1: Vector3 = _sur_traversee(minf(u + 0.5, tot) / tot)
+		var p0: Vector3 = _sur_pneus(u)
+		var p1: Vector3 = _sur_pneus(minf(u + 0.5, tot))
 		var t: Vector3 = Vector3(p1.x - p0.x, 0, p1.z - p0.z)
 		if t.length() < 1e-3:
 			u += 0.31
 			continue
 		t = t.normalized()
 		var o: Vector3 = Vector3(t.z, 0, -t.x)
-		if o_prec != Vector3.ZERO and o.dot(o_prec) < 0.0:
-			o = -o
-		elif o_prec == Vector3.ZERO:
-			# (côté des pneus : celui du lanceur d'où partent les sièges)
-			var s_n: float = s_gare(role == "bas", 0.0) if role == "haut" else s_gare(false, 0.0)
-			if o.dot(_dehors(s_n)) < 0.0:
+		if o_prec == Vector3.ZERO:
+			# (côté des pneus : celui du rail d'où partent les sièges)
+			var e_t: Array = _bouts_traversee()
+			if o.dot(_dehors(float(e_t[0][0]) + float(e_t[2]) - 1.0)) < 0.0:
 				o = -o
+		elif o.dot(o_prec) < 0.0:
+			o = -o
 		o_prec = o
 		chemin.append(p0)
 		dehors.append(o)
@@ -2870,38 +2963,6 @@ func rail_traversee() -> void:
 		var t1: Vector3 = (chemin[chemin.size() - 1] - chemin[chemin.size() - 3]).normalized()
 		_aiguillage(n, chemin[0], t0, dehors[0], false)
 		_aiguillage(n, chemin[chemin.size() - 1], t1, dehors[dehors.size() - 1], true)
-		# charpente couverte : portiques tous les 3 m, toiture au-dessus du rail, d'une gare à l'autre
-		var k2: int = 0
-		var toit: PackedVector3Array = PackedVector3Array()
-		while k2 < chemin.size():
-			var c: Vector3 = chemin[k2]
-			var oo: Vector3 = dehors[k2]
-			var y_h: float = c.y + Y_CAPOT + 1.1
-			var y_b: float = minf(_sol(c.x, c.z), c.y - 0.5)
-			for sx in [-1.0, 1.0]:
-				var pied: Vector3 = c + oo * (sx * 2.6)
-				RemonteeKit.poutre(n, Vector3(pied.x, y_b, pied.z), Vector3(pied.x, y_h, pied.z), 0.22, 0.22, "galva_pylone", oo)
-			RemonteeKit.poutre(n, c - oo * 2.7 + Vector3(0, y_h - c.y, 0), c + oo * 2.7 + Vector3(0, y_h - c.y, 0), 0.25, 0.35, "galva_pylone", Vector3.UP)
-			toit.append(c + Vector3(0, y_h - c.y + 0.25, 0))
-			k2 += 10
-		if toit.size() >= 2:
-			var st: SurfaceTool = SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			for k3 in range(toit.size() - 1):
-				var a: Vector3 = toit[k3]
-				var b2: Vector3 = toit[k3 + 1]
-				var ob: Vector3 = Vector3((b2 - a).z, 0, -(b2 - a).x).normalized() * 3.0
-				for tri in [[a - ob, b2 - ob, b2 + ob], [a - ob, b2 + ob, a + ob]]:
-					for v in tri:
-						st.set_normal(Vector3.UP)
-						st.add_vertex(v)
-			var mi: MeshInstance3D = MeshInstance3D.new()
-			mi.name = "ToitTraversee"
-			mi.mesh = MeshMerge.valider(st)
-			var m: StandardMaterial3D = (RemonteeKit.mat("cabine_blanche") as StandardMaterial3D).duplicate()
-			m.cull_mode = BaseMaterial3D.CULL_DISABLED
-			mi.material_override = m
-			n.add_child(mi)
 	MeshMerge.merge(n, _pneus_conv_noeuds(), "Traversee")
 	_poser_pneus_conv()
 
@@ -2913,89 +2974,94 @@ func _w_contour(x: float, l: float) -> float:
 	return smoothstep(L_FREIN * 0.5, L_FREIN, x) * (1.0 - smoothstep(xa + 2.0, xa + 9.0, x))
 
 
-## Traversée de l'intermédiaire par les sièges de Fresse (repère de cette
-## ligne), d'après la description de la gare (retour d'utilisateur, 25/10/2026) :
-## lanceur qui ralentit, rail extérieur qui longe la poulie de demi-tour de
-## son tronçon (chaque poulie dans sa partie de gare), virage au coude du
-## bâtiment, rail extérieur le long de la poulie de l'autre tronçon, lanceur
-## de départ. Montée (tronçon bas) : nez de Bollin → nez de Fresse ;
-## descente (tronçon haut) : nez de Fresse → nez de Bollin.
+## Traversée de l'intermédiaire par les sièges de Fresse (repère de cette ligne). Deux gares normales tête-bêche
+## (description du 02/12/2026) : le siège suit le rail de sa gare comme les autres jusqu'à l'amorce du demi-tour ;
+## là, l'aiguillage l'envoie droit sur la ligne de pneus, qui rejoint l'autre gare à la fin de son demi-tour, puis son
+## rail jusqu'au nez. Montée (tronçon bas) : nez de Bollin → nez de Fresse ; descente (tronçon haut) : l'inverse.
+## Sur les deux parties communes, l'abscisse est celle de la boucle : les écarts avec les autres sièges sont gardés.
+## Sur les pneus (_trav_pts), la vitesse raccorde sans saut celles des deux bouts.
 var _trav_pts: PackedVector3Array = PackedVector3Array()
 var _trav_cum: PackedFloat32Array = PackedFloat32Array()
+
+
+## [zone de ce tronçon, zone de l'autre, abscisse du siège où commencent les pneus, distance à la fin où ils finissent]
+func _bouts_traversee() -> Array:
+	var z: Array = _zones[1] if role == "bas" else _zones[0]
+	var zb: Array = jumelee._zones[0] if role == "bas" else jumelee._zones[1]
+	var l: float = float(z[1]) - float(z[0])
+	return [z, zb, l_gare if role == "bas" else minf(l_gare, l * 0.4), jumelee.l_gare]
 
 
 func _construire_traversee() -> void:
 	var b: LigneRemontee = jumelee
 	var xf: Transform3D = xf_monde.affine_inverse() * b.xf_monde
-	var D: float = DECAL_CONTOUR
-	var debut: Array = []                 # points de ce tronçon, du nez vers le coude
-	var fin: Array = []                   # points de l'autre, du coude vers son nez
-	var L: float = longueur_h()
-	var Lb: float = b.longueur_h()
-	if role == "bas":
-		var xm: float = _x_brin(true)
-		var sx: float = signf(xm)
-		var y: float = terrain(L) + H_CABLE_GARE
-		var zc: float = -L - l_gare
-		var R: float = voie * 0.5
-		debut = [Vector3(xm, y, -L), Vector3(xm + sx * D, y, -L - L_FREIN), Vector3(xm + sx * D, y, zc - R - 2.0)]
-		var xmf: float = b._x_brin(true)
-		var sf: float = signf(xmf)
-		var yf: float = b.terrain(0.0) + b.H_CABLE_GARE
-		var Rf: float = b.voie * 0.5
-		fin = [Vector3(xmf + sf * D, yf, b.l_gare + Rf + 2.0), Vector3(xmf + sf * D, yf, L_FREIN), Vector3(xmf, yf, 0.0)]
-	else:
-		var xd: float = _x_brin(false)
-		var sd: float = signf(xd)
-		var y2: float = terrain(0.0) + H_CABLE_GARE
-		var R2: float = voie * 0.5
-		debut = [Vector3(xd, y2, 0.0), Vector3(xd + sd * D, y2, L_FREIN), Vector3(xd + sd * D, y2, l_gare + R2 + 2.0)]
-		var xdb: float = b._x_brin(false)
-		var sdb: float = signf(xdb)
-		var yb: float = b.terrain(Lb) + b.H_CABLE_GARE
-		var Rb: float = b.voie * 0.5
-		var zcb: float = -Lb - b.l_gare
-		fin = [Vector3(xdb + sdb * D, yb, zcb - Rb - 2.0), Vector3(xdb + sdb * D, yb, -Lb - L_FREIN), Vector3(xdb, yb, -Lb)]
-	var pts: Array = debut.duplicate()
-	var fin_l: Array = []
-	for q in fin:
-		fin_l.append(xf * (q as Vector3))
-	# virage : Bézier entre la sortie du rail de ce tronçon et l'entrée de
-	# l'autre, point de contrôle au croisement des deux axes
-	var p2: Vector3 = debut[2]
-	var d0: Vector3 = (debut[2] as Vector3) - (debut[1] as Vector3)
-	var q2: Vector3 = fin_l[0]
-	var d2: Vector3 = (fin_l[1] as Vector3) - (fin_l[0] as Vector3)
-	var a2: Vector2 = Vector2(p2.x, p2.z)
-	var u2: Vector2 = Vector2(d0.x, d0.z).normalized()
-	var c2: Vector2 = Vector2(q2.x, q2.z)
-	var v2: Vector2 = Vector2(d2.x, d2.z).normalized()
-	var c: Vector3 = (p2 + q2) * 0.5
-	var den: float = u2.cross(v2)
-	if absf(den) > 0.02:
-		var t: float = (c2 - a2).cross(v2) / den
-		if t > 0.0:
-			var q: Vector2 = a2 + u2 * t
-			c = Vector3(q.x, (p2.y + q2.y) * 0.5, q.y)
-	for k in range(1, 12):
-		var u: float = float(k) / 12.0
-		pts.append(p2 * ((1.0 - u) * (1.0 - u)) + c * (2.0 * u * (1.0 - u)) + q2 * (u * u))
-	pts.append_array(fin_l)
-	_trav_pts = PackedVector3Array(pts)
+	var e: Array = _bouts_traversee()
+	var sa: float = float(e[0][0]) + float(e[2])
+	var sb: float = float(e[1][1]) - float(e[3])
+	var p0: Vector3 = point(sa)[0]
+	var t0: Vector3 = (p0 - (point(sa - 0.5)[0] as Vector3)).normalized()
+	var q0: Vector3 = xf * (b.point(sb)[0] as Vector3)
+	var t1: Vector3 = ((xf * (b.point(sb + 0.5)[0] as Vector3)) - q0).normalized()
+	var m: float = p0.distance_to(q0)
+	_trav_pts = PackedVector3Array()
+	for k in range(0, 41):
+		_trav_pts.append(p0.bezier_interpolate(p0 + t0 * m * 0.4, q0 - t1 * m * 0.4, q0, float(k) / 40.0))
 	_trav_cum = PackedFloat32Array([0.0])
 	for k2 in range(1, _trav_pts.size()):
 		_trav_cum.append(_trav_cum[k2 - 1] + _trav_pts[k2].distance_to(_trav_pts[k2 - 1]))
+	# partie libre : les pneus et le rail de Fresse, où ne passent que les sièges qui traversent (tous ceux de Fresse)
+	_libre_pts = PackedVector3Array()
+	if role == "haut":
+		for k3 in range(0, 13):
+			_libre_pts.append(point(float(e[0][0]) + float(e[2]) * float(k3) / 12.0)[0])
+	for k4 in range(0 if role == "bas" else 1, _trav_pts.size()):
+		_libre_pts.append(_trav_pts[k4])
+	if role == "bas":
+		for k5 in range(1, 13):
+			_libre_pts.append(xf * (b.point(sb + float(e[3]) * float(k5) / 12.0)[0] as Vector3))
+	_libre_cum = PackedFloat32Array([0.0])
+	for k6 in range(1, _libre_pts.size()):
+		_libre_cum.append(_libre_cum[k6 - 1] + _libre_pts[k6].distance_to(_libre_pts[k6 - 1]))
+
+
+var _libre_pts: PackedVector3Array = PackedVector3Array()
+var _libre_cum: PackedFloat32Array = PackedFloat32Array()
+
+
+static func _le_long(pts: PackedVector3Array, cum: PackedFloat32Array, d: float) -> Vector3:
+	for k in range(1, pts.size()):
+		if d <= cum[k]:
+			var t: float = (d - cum[k - 1]) / maxf(cum[k] - cum[k - 1], 1e-4)
+			return pts[k - 1].lerp(pts[k], clampf(t, 0.0, 1.0))
+	return pts[pts.size() - 1]
+
+
+## Point à la distance d (m) le long des pneus.
+func _sur_pneus(d: float) -> Vector3:
+	if _trav_pts.size() < 2:
+		_construire_traversee()
+	return _le_long(_trav_pts, _trav_cum, d)
 
 
 func _sur_traversee(u: float) -> Vector3:
 	if _trav_pts.size() < 2:
 		_construire_traversee()
-	var cible: float = clampf(u, 0.0, 1.0) * _trav_cum[_trav_cum.size() - 1]
-	for k in range(1, _trav_pts.size()):
-		if cible <= _trav_cum[k]:
-			var t: float = (cible - _trav_cum[k - 1]) / maxf(_trav_cum[k] - _trav_cum[k - 1], 1e-4)
-			return _trav_pts[k - 1].lerp(_trav_pts[k], t)
-	return _trav_pts[_trav_pts.size() - 1]
+	var e: Array = _bouts_traversee()
+	var l: float = float(e[0][1]) - float(e[0][0])
+	var x: float = clampf(u, 0.0, 1.0) * l
+	# rail de Bollin partagé avec les sièges qui font le demi-tour : même abscisse qu'eux
+	if role == "bas" and x <= float(e[2]):
+		return point(float(e[0][0]) + x)[0]
+	if role == "haut" and l - x <= float(e[3]):
+		var xf: Transform3D = xf_monde.affine_inverse() * jumelee.xf_monde
+		return xf * (jumelee.point(float(e[1][1]) - (l - x))[0] as Vector3)
+	var x0: float = float(e[2]) if role == "bas" else 0.0
+	var lm: float = maxf(l - (float(e[2]) if role == "bas" else float(e[3])), 0.01)
+	var tot: float = _libre_cum[_libre_cum.size() - 1]
+	var w: float = (x - x0) / lm
+	var pente: float = minf(lm / maxf(tot, 0.01), 2.5)
+	var h: float = w * w * (3.0 - 2.0 * w) + pente * (w * (1.0 - w) * (1.0 - w) - w * w * (1.0 - w))
+	return _le_long(_libre_pts, _libre_cum, h * tot)
 
 
 ## Tronçons jumelés, véhicule i en gare : hors de la boucle de sa ligne (contour extérieur de la gare du bas,
@@ -3518,7 +3584,10 @@ func x_arret(l: float) -> float:
 
 
 ## Abscisse (dans la zone de gare) où l'on se lève du siège.
-func x_debarquement() -> float:
+## (Bollin, en haut : au milieu du demi-tour, à 90° de la montée, hors du passage des sièges de Fresse — 02/12/2026.)
+func x_debarquement(aval: bool = true) -> float:
+	if jumelee != null and role == "bas" and not aval:
+		return l_gare + (longueur_zone(false) - 2.0 * l_gare) * 0.5
 	return l_gare - 3.0 if fixe() else L_FREIN + 1.0
 
 
@@ -4121,6 +4190,11 @@ func _mat_capot(nom: String) -> Material:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mats_capot[nom] = m
 	return m
+
+
+## Les deux gares de l'intermédiaire de Bollin–Fresse (haut de Bollin, bas de Fresse) : un seul bâtiment.
+func gare_continue(aval: bool) -> bool:
+	return jumelee != null and style_gare() == "doppelmayr_uni" and jumelee.style_gare() == "doppelmayr_uni" and ((role == "bas" and not aval) or (role == "haut" and aval))
 
 
 ## Carénage BMF : coque blanche en gélule du nez de la gare jusqu'au-delà de
@@ -5046,10 +5120,16 @@ const PORTILLONS_MOBILES: float = 60.0
 
 # --- embarquement ------------------------------------------------------------------
 
+## Bollin–Fresse en mode mixé (par défaut) : on ne monte qu'en bas de Bollin ; à l'intermédiaire, ni vers le bas ni vers
+## Fresse (02/12/2026).
+func embarquement_ouvert(aval: bool) -> bool:
+	return not ((role == "haut" and aval) or (role == "bas" and not aval))
+
+
 ## Le véhicule (indice) qui passe au point d'embarquement de la gare (aval
 ## ou amont), juste après le demi-tour, encore à vitesse d'embarquement.
 func vehicule_a_embarquer(aval: bool) -> int:
-	if role == "haut" and aval:
+	if not embarquement_ouvert(aval):
 		return -1
 	if teleski():
 		# la perche qui passe au lanceur (TKD) ou au droit du tapis
@@ -5080,7 +5160,7 @@ func vehicule_a_embarquer(aval: bool) -> int:
 ## d'abord.
 func vehicules_a_embarquer(aval: bool) -> Array:
 	var o: Array = []
-	if teleski() or (role == "haut" and aval):
+	if teleski() or not embarquement_ouvert(aval):
 		var i0: int = vehicule_a_embarquer(aval)
 		return [i0] if i0 >= 0 else []
 	var nom: String = "gare_aval" if aval else "gare_amont"
@@ -5251,7 +5331,7 @@ func arrivee(i: int) -> Array:
 	if z[0] == "ligne":
 		return []
 	var x: float = z[1]
-	var xd: float = x_debarquement()
+	var xd: float = x_debarquement(z[0] == "gare_aval")
 	if traverse(i) and ((role == "bas" and z[0] == "gare_amont") or (role == "haut" and z[0] == "gare_aval")):
 		return []             # il traverse l'intermédiaire : on reste assis
 	if x > xd - 1.0 and x < xd + 1.0:
@@ -5300,6 +5380,10 @@ func point_embarquement(aval: bool) -> Vector3:
 ## Point (local) de débarquement : sur le quai, à côté du véhicule arrêté.
 func point_debarquement(aval: bool) -> Vector3:
 	var L: float = longueur_h()
+	if jumelee != null and role == "bas" and not aval:
+		var pm: Array = point(s_gare(false, x_debarquement(false)))
+		var q: Vector3 = (pm[0] as Vector3) + _dehors(s_gare(false, x_debarquement(false))) * 1.6
+		return Vector3(q.x, terrain(L) + 0.05, q.z)
 	var x: float = _x_brin(not aval)
 	var z: float = x_debarquement() if aval else (-L - x_debarquement())
 	return Vector3(x + signf(x) * 1.6, terrain(0.0 if aval else L) + 0.05, z)
