@@ -21,6 +21,7 @@ const DOSSIER: String = "res://sounds/remontees/"
 const N_GARES: int = 4                 # gares entendues à la fois
 const PAS_GALET: float = 0.52
 var _gares: Array = []                 # AudioStreamPlayer3D
+var _repos: AudioStreamPlayer3D = null  # Funival, machinerie : la ventilation, hauteur fixe
 var _ligne: AudioStreamPlayer = null   # à bord : vent / intérieur
 var _lanceur: AudioStreamPlayer = null
 ## Skis sur la neige, tiré par une perche (retour d'essai PC du 29/11/2026 : « le bruit des skis sur un TKD et un
@@ -108,6 +109,13 @@ func _ready() -> void:
 		_reglage_web3d(p)
 		add_child(p)
 		_gares.append([p, null])
+	_repos = AudioStreamPlayer3D.new()
+	_repos.unit_size = 9.0
+	_repos.max_distance = 90.0
+	_repos.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	_reglage_web3d(_repos)
+	add_child(_repos)
+	_repos.stream = _sons["funi_machines_repos"]
 	_ligne = _joueur()
 	_lanceur = _joueur()
 	_lanceur.stream = _sons["lanceur"]
@@ -319,7 +327,31 @@ func _choisir_gares(sk: Vector3) -> void:
 		e2[1] = lg2
 
 
+## Régime (0 à 1) : au Funival, la vitesse vraie du véhicule (Telepherique.regime() rend toujours 1 — salle des machines
+## au même son quelle que soit la vitesse, retour d'essai du 03/12/2026).
+func _regime(lg: LigneRemontee) -> float:
+	if lg is Funival:
+		return clampf(absf((lg as Funival)._v) / Funival.V_FUNI, 0.0, 1.0)
+	return lg.regime()
+
+
+## Ventilation de la machinerie : toujours la même, à l'arrêt comme en marche.
+func _maj_repos(delta: float) -> void:
+	var cible: float = -60.0
+	for e in _gares:
+		if e[1] != null and is_instance_valid(e[1]) and (e[0] as AudioStreamPlayer3D).stream == _sons["funi_machines_pleine"]:
+			_repos.global_position = (e[0] as AudioStreamPlayer3D).global_position
+			cible = -6.0 + GAIN_AMBIANCE
+	if cible > -60.0 and not _repos.playing:
+		_repos.volume_db = -60.0
+		_repos.play()
+	_repos.volume_db = move_toward(_repos.volume_db, cible, delta * 40.0)
+	if cible <= -60.0 and _repos.volume_db <= -59.0 and _repos.playing:
+		_repos.stop()
+
+
 func _maj_gares(delta: float) -> void:
+	_maj_repos(delta)
 	for e in _gares:
 		var p3: AudioStreamPlayer3D = e[0]
 		if e[1] != null and not is_instance_valid(e[1]):
@@ -331,7 +363,7 @@ func _maj_gares(delta: float) -> void:
 				if p3.volume_db <= -59.0:
 					p3.stop()
 			continue
-		var r: float = clampf(lg.regime(), 0.0, 1.0)
+		var r: float = clampf(_regime(lg), 0.0, 1.0)
 		# téléphériques, vu du quai (retour d'utilisateur du 25/11/2026 : « on entend une décélération en boucle ») : la
 		# marche en boucle à vitesse constante ; au freinage, la prise du ralentissement, sa fin calée sur l'arrêt prévu
 		if _prises(lg) == "tph" and lg is Telepherique:
@@ -822,31 +854,25 @@ func _a_bord_ou_funival() -> Array:
 const SONS_FUNI: Array = [["funi_quai_bas", "remontees/funi_quai_bas", true], ["funi_gare_haut", "remontees/funi_gare_haut", true],
 	["funi_dehors", "remontees/funi_dehors", true], ["funi_tunnel", "remontees/funi_tunnel", true],
 	["funi_buzzer", "remontees/funi_buzzer", false], ["funi_portes", "remontees/funi_portes", false],
-	["funi_buzzer_depart", "remontees/funi_buzzer_depart", false], ["funi_depart", "remontees/funi_depart", false],
-	["funi_entree_tunnel", "remontees/funi_entree_tunnel", false], ["funi_ralenti_evit", "remontees/funi_ralenti_evit", false],
-	["funi_croisement", "remontees/funi_croisement", false], ["funi_reprise", "remontees/funi_reprise", false],
-	["funi_ralenti", "remontees/funi_ralenti", false], ["funi_compresseur", "remontees/funi_compresseur", false],
-	["funi_ouverture", "remontees/funi_ouverture", false], ["funi_machines", "remontees/funi_machines", true],
-	["funi_quai_haut", "remontees/funi_quai_haut", true], ["funi_machines_pleine", "remontees/funi_machines_pleine", true],
+	["funi_buzzer_depart", "remontees/funi_buzzer_depart", false],
+	["funi_entree_tunnel", "remontees/funi_entree_tunnel", false],
+	["funi_croisement", "remontees/funi_croisement", false],
+	["funi_compresseur", "remontees/funi_compresseur", false],
+	["funi_ouverture", "remontees/funi_ouverture", false],
+	["funi_quai_haut", "remontees/funi_quai_haut", true], ["funi_machines_repos", "remontees/funi_machines_repos", true], ["funi_machines_pleine", "remontees/funi_machines_pleine", true],
 	["funi_buzzer_haut", "remontees/funi_buzzer_haut", false], ["funi_d_portes", "remontees/funi_d_portes", false],
-	["funi_d_depart", "remontees/funi_d_depart", false], ["funi_d_croisement", "remontees/funi_d_croisement", false],
+	["funi_d_croisement", "remontees/funi_d_croisement", false],
 	["funi_d_tunnel", "remontees/funi_d_tunnel", true], ["funi_d_sortie", "remontees/funi_d_sortie", false],
-	["funi_d_dehors", "remontees/funi_d_dehors", true], ["funi_d_quai", "remontees/funi_d_quai", false],
+	["funi_d_dehors", "remontees/funi_d_dehors", true],
 	["funi_d_ouverture", "remontees/funi_d_ouverture", false]]
-const FUNI_RALENTI: float = 103.0        # s : funi_ralenti, du début du freinage (5:39) à l'arrêt (7:22)
 const FUNI_BUZZER_HAUT: float = 3.0      # s : buzzer de départ en haut
 const FUNI_BUZZER_DEPART: float = 6.0    # s : funi_buzzer_depart, fini à l'instant du départ
 const FUNI_ENTREE_TUNNEL: float = 6.0    # s : dans funi_entree_tunnel, l'entrée sous la roche
-const FUNI_EVIT_AVANT: float = 31.0      # s avant la rencontre : début du ralentissement (3:29, rencontre vers 4:00)
-const FUNI_CROIS_AVANT: float = 11.0     # s avant la rencontre : début de la prise du croisement (3:49)
-const FUNI_CROIS_DUREE: float = 22.0
+const FUNI_EVIT_DEMI: float = 80.0       # m de part et d'autre du centre de l'évitement (20 s à 8 m/s)
 var _funi_phase: String = ""
 var _funi_t_arrivee: float = -100.0
 var _funi_ouv_jouee: bool = false
 var _funi_etapes: Dictionary = {}       # étapes déjà jouées du trajet ou du quai en cours
-var _funi_ral_on: bool = false
-var _funi_t_crois: float = -100.0
-var _funi_ecart: float = INF                  # écart précédent entre les deux véhicules (ils se rapprochent ?)
 
 
 func _a_bord_funi(delta: float, lg: LigneRemontee) -> void:
@@ -863,13 +889,10 @@ func _a_bord_funi(delta: float, lg: LigneRemontee) -> void:
 			_funi_t_arrivee = _t
 			_funi_ouv_jouee = false
 			_coup(lg, "funi_compresseur")
-		elif _funi_phase == "quai" and not tp.portes_manu:
-			_coup(lg, "funi_depart" if monte else "funi_d_depart")
 		_funi_phase = tp._phase
 		_funi_etapes.clear()
-		_funi_ral_on = false
-	# (longues prises — départ, ralentissements, croisement — : posées sur la boucle de roulement, qui reste en fond,
-	# baissée comme sous tout coup — comme au Perce-Neige ; effacée, ses creux laissaient des silences, 26/11/2026)
+	# (départ, ralentissements, reprise : plus de prises à durée fixe, qui accéléraient à vitesse constante — retour
+	# d'essai du 03/12/2026 ; la boucle de roulement, prise à vitesse constante, suit la vitesse vraie)
 	if tp._phase == "quai":
 		var en_bas: bool = d_v < lg.longueur_h() * 0.5
 		_ambiance(delta, lg, "funi_quai_bas" if en_bas else "funi_gare_haut", -6.0)
@@ -893,44 +916,31 @@ func _a_bord_funi(delta: float, lg: LigneRemontee) -> void:
 		else:
 			_etape_funi(lg, "buzzer_haut", tp._t_quai < FUNI_BUZZER_HAUT)
 		return
-	if monte:
+	if monte and v < 1.5 and fv != null and d_v > fv.longueur_h() * 0.5:
+		_ambiance(delta, lg, "funi_gare_haut", -6.0)       # (accostage : on entend la gare)
+	elif monte:
 		_ambiance(delta, lg, "funi_tunnel" if dedans else "funi_dehors", -6.0)
 	else:
 		_ambiance(delta, lg, "funi_d_tunnel" if dedans else "funi_d_dehors", -6.0)
 		# sortie du tunnel : 3 s avant le portail dans la prise
-		if dedans and v > 1.0 and fv != null and (d_v - fv.portail_d) / v < 3.0:
+		if dedans and v > 8.0 and fv != null and (d_v - fv.portail_d) / v < 3.0:
 			_etape_funi(lg, "d_sortie", true)
 	# entrée du tunnel (en montant) : l'instant d'entrée de la prise sur le portail
-	if fv != null and monte and not dedans and v > 1.0:
+	if fv != null and monte and not dedans and v > 8.0:
 		var t_portail: float = (fv.portail_d - d_v) / v
 		if t_portail > 0.0 and t_portail < FUNI_ENTREE_TUNNEL:
 			_etape_funi(lg, "tunnel", true)
-	# arrivée : la fin de la prise du ralentissement sur l'arrêt prévu
-	var but: float = tp._x_quai(not monte)
-	var reste: float = absf(but - d_v)
-	if not _funi_ral_on and v > 0.5:
-		var lq: float = fv.longueur_quai_nez() if fv != null else 0.0
-		var d_fr: float = minf(maxf(reste - lq, 0.0), v * v / (2.0 * Funival.A_FREIN_FUNI))
-		var t_reste: float = maxf(reste - lq - d_fr, 0.0) / v + 2.0 * d_fr / v + lq / Funival.V_QUAI + 2.0
-		if t_reste <= FUNI_RALENTI:
-			_funi_ral_on = true
-			if not monte:
-				_etape_funi(lg, "d_quai", t_reste <= 21.0)
-				_funi_ral_on = _funi_etapes.has("d_quai")
-			else:
-				_coup_a(lg, "funi_ralenti", FUNI_RALENTI - t_reste)
-	# évitement : les deux véhicules se rapprochent à 2 v
-	var ecart: float = absf(float(tp._vehicules[0][1]) - float(tp._vehicules[1][1]))
-	var avant: float = ecart / maxf(2.0 * v, 1.0)
-	if v > 1.0 and ecart < _funi_ecart and not _funi_ral_on:
-		_etape_funi(lg, "evit", avant < FUNI_EVIT_AVANT and avant > FUNI_CROIS_AVANT)
-		if avant < FUNI_CROIS_AVANT and not _funi_etapes.has("crois"):
-			_funi_etapes["crois"] = true
-			_funi_t_crois = _t
-			_coup(lg, "funi_croisement" if monte else "funi_d_croisement")
-	if _funi_etapes.has("crois") and _t - _funi_t_crois > FUNI_CROIS_DUREE and not _funi_ral_on:
-		_etape_funi(lg, "reprise", true)
-	_funi_ecart = ecart
+	# croisement : la prise suit la place du véhicule dans l'évitement, éteinte dès qu'il en sort ou qu'il s'arrête
+	var ev: bool = fv != null and absf(d_v - fv.centre_evitement()) < FUNI_EVIT_DEMI and v > 4.0
+	var nom_cr: String = "funi_croisement" if monte else "funi_d_croisement"
+	if ev and (d_v < fv.centre_evitement()) == monte:
+		_etape_funi(lg, "crois" if monte else "d_crois", true)
+	if not ev:
+		for p in [_coup3s, _coup3s_b]:
+			if p.playing and p.stream == _sons[nom_cr]:
+				p.volume_db = move_toward(p.volume_db, -50.0, delta * 25.0)
+				if p.volume_db <= -49.0:
+					p.stop()
 
 
 ## Une étape du Funival, jouée une fois par trajet ou par quai, dès que sa condition est vraie.
@@ -939,7 +949,7 @@ func _etape_funi(lg: LigneRemontee, etape: String, ok: bool) -> void:
 		_funi_etapes[etape] = true
 		_coup(lg, {"buzzer": "funi_buzzer", "portes": "funi_portes", "buzzer_depart": "funi_buzzer_depart",
 			"tunnel": "funi_entree_tunnel", "d_portes": "funi_d_portes", "buzzer_haut": "funi_buzzer_haut",
-			"d_sortie": "funi_d_sortie", "d_quai": "funi_d_quai", "evit": "funi_ralenti_evit", "reprise": "funi_reprise"}[etape])
+			"d_sortie": "funi_d_sortie", "crois": "funi_croisement", "d_crois": "funi_d_croisement"}[etape])
 
 
 ## Boucle d'ambiance à bord, changée en fondu ; abaissée pendant les coups,
@@ -959,7 +969,7 @@ func _ambiance(delta: float, lg: LigneRemontee, son: String, base: float) -> voi
 	cible += _accord_vitesse(lg, son)[0]
 	# (boucles de quai du Funival : ce sont les sons de l'arrêt — éteintes à l'arrêt, le quai était muet)
 	var a_l_arret: bool = son.ends_with("_arrete") or son in ["funi_quai_bas", "funi_gare_haut"]
-	if lg.regime() < 0.02 and not a_l_arret:
+	if _regime(lg) < 0.02 and not a_l_arret:
 		cible = base - 20.0
 	if _ligne.stream != _sons[son]:
 		_ligne.volume_db = move_toward(_ligne.volume_db, -50.0, delta * 80.0)
@@ -982,7 +992,10 @@ func _ambiance(delta: float, lg: LigneRemontee, son: String, base: float) -> voi
 func _accord_vitesse(lg: LigneRemontee, son: String) -> Array:
 	if son.ends_with("_arrete") or son.begins_with("tph") or son in ["funi_quai_bas", "funi_gare_haut"]:
 		return [0.0, 1.0]
-	var r: float = clampf(lg.regime(), 0.0, 1.0)
+	var r: float = clampf(_regime(lg), 0.0, 1.0)
+	if son.begins_with("funi_"):
+		# (mesuré sur la vidéo, du freinage à l'arrêt : 20·log(v), −5 dB à 7 m/s, −9 à 4,5 m/s)
+		return [maxf(20.0 * log(maxf(r, 0.02)) / log(10.0), -26.0), lerpf(0.8, 1.0, r)]
 	if son.contains("gare") or son.contains("motrice") or son.contains("arrivee"):
 		return [20.0 * log(maxf(r, 0.08)) / log(10.0), lerpf(0.6, 1.0, r)]
 	return [10.0 * log(maxf(r, 0.1)) / log(10.0), lerpf(0.8, 1.0, r)]

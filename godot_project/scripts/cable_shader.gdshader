@@ -240,6 +240,9 @@ void vertex() {
 		if (dd != 0.0) {
 			VERTEX.y += UV2.x * dd;
 			VERTEX.z -= dd;
+			// (l'abscisse des torons suit l'anneau : sinon le dessin restait collé à l'anneau et le câble semblait
+			// glisser dans la pince — retour d'essai du 03/12/2026 ; la boucle monte sur le brin montée)
+			UV.y += (montee ? 1.0 : -1.0) * dd * sqrt(1.0 + UV2.x * UV2.x) / uv_y_to_meters;
 		}
 		VERTEX.y -= fleche_points(-VERTEX.z, montee);
 	}
