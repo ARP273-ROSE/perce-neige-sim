@@ -5,6 +5,15 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.87.1 — 3 décembre 2026
+
+- **Sons du Funival** (retour d'essai PC/PWA) : plus d'accélération ni de freinage entendus à vitesse constante ; les
+  boucles sont prises à vitesse constante et suivent la vitesse vraie. Le bruit du croisement suit la place du véhicule.
+- **Salle des machines du Funival** : le treuil suit la vitesse (hauteur et force), la ventilation reste constante.
+- **Câble des remontées** : le dessin des torons ne glisse plus par rapport à la pince, vu du siège.
+- **Vérifié** : bancs des sons, de la salle des machines, du Funival, du câble et des remontées réussis ; câble comparé
+  en images, caméra liée à la pince (écart nul). Bancs complets non relancés ; sons mesurés, pas écoutés.
+
 ## 1.87.0 — 3 décembre 2026
 
 - **À plusieurs** : on monte dans le même siège, la même télécabine, la même cabine de 3S ou de téléphérique (64 m
