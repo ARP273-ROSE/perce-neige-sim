@@ -75,6 +75,10 @@ static func taux(lg: Node, montee: bool, h: float = -1.0) -> float:
 ## Passagers d'un véhicule (0..places), tirés au départ de la gare : `tour` change à chaque passage en gare,
 ## de sorte qu'un même véhicule n'a pas toujours la même charge ; sans hasard (mêmes valeurs à chaque partie).
 static func occupants(lg: Node, places: int, idx: int, tour: int, montee: bool, h: float = -1.0) -> int:
+	return pour_groupe(lg, places, _tirage(lg, places, idx, tour, montee, h), montee)
+
+
+static func _tirage(lg: Node, places: int, idx: int, tour: int, montee: bool, h: float) -> int:
 	var t: float = taux(lg, montee, h)
 	if t <= 0.0 or places <= 0:
 		return 0
@@ -91,6 +95,62 @@ static func occupants(lg: Node, places: int, idx: int, tour: int, montee: bool, 
 	var m: float = float(places) * t
 	var sd: float = sqrt(float(places) * t * (1.0 - t))
 	return clampi(int(round(m + sd * rng.randfn())), 0, places)
+
+
+## Mode réseau (demande du 03/12/2026) : le groupe monte ensemble. Il reste toujours autant de places libres que de
+## joueurs dans le salon (véhicule vide si le groupe dépasse sa capacité), et le véhicule est privatisé (personne
+## d'autre) quand deux joueurs au moins sont à R_PRIVE m de la gare de départ. Téléskis : seulement la privatisation.
+const R_PRIVE: float = 150.0
+static var _j_liste: Array = []        # positions de tous les joueurs du salon, relevées toutes les 0,2 s
+static var _j_t: int = -1000000
+static var _j_src: int = 0             # (empreinte seulement : garder la fonction la retiendrait après sa fermeture)
+
+
+## Positions des joueurs du salon, le nôtre compris ([] hors réseau ou seul).
+static func joueurs(lg: Node) -> Array:
+	var c: Callable = RemonteesDomaine.autres_joueurs
+	if not c.is_valid():
+		return []
+	if c.hash() != _j_src or Time.get_ticks_msec() - _j_t > 200:
+		_j_src = c.hash()
+		_j_t = Time.get_ticks_msec()
+		_j_liste = []
+		for j in c.call():
+			_j_liste.append(j[0])
+		var rd: Node = lg.get_parent()
+		var sk: Variant = rd.get("skieur") if rd != null else null
+		if not _j_liste.is_empty() and sk is Node3D and is_instance_valid(sk) and sk.get("actif"):
+			_j_liste.append((sk as Node3D).global_position)
+	return _j_liste
+
+
+## Deux joueurs au moins près de la gare où l'on monte dans ce sens.
+static func groupe_en_gare(lg: Node, montee: bool) -> bool:
+	if not (lg is LigneRemontee) or not lg.is_inside_tree():
+		return false
+	var l: Array = joueurs(lg)
+	if l.size() < 2:
+		return false
+	var ln: LigneRemontee = lg
+	var g: Vector3 = ln.global_transform * Vector3(0, 0, 0.0 if montee else -ln.longueur_h())
+	var n: int = 0
+	for p in l:
+		if Vector2(p.x - g.x, p.z - g.z).length() < R_PRIVE:
+			n += 1
+	return n >= 2
+
+
+static func pour_groupe(lg: Node, places: int, n: int, montee: bool) -> int:
+	if n <= 0:
+		return n
+	var j: int = joueurs(lg).size()
+	if j < 2:
+		return n
+	if groupe_en_gare(lg, montee):
+		return 0
+	if lg is LigneRemontee and (lg as LigneRemontee).teleski():
+		return n
+	return mini(n, maxi(places - j, 0))
 
 
 ## Masse moyenne de passagers par véhicule (kg) dans un sens.

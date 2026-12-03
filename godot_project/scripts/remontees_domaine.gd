@@ -1626,26 +1626,35 @@ func basculer_toit() -> void:
 
 ## Mode réseau (ReseauClient.compagnons) : joueurs à bord de la ligne → [[véhicule, décalage en travers], …].
 static var compagnons: Callable = Callable()
-const R_COMPAGNON: float = 20.0          # m (demande du 02/12/2026 ; 9 d'abord)
+const R_COMPAGNON: float = 30.0          # m (demandes des 02 et 03/12/2026)
 ## Mode réseau (ReseauClient.autres_joueurs) : [[position, ligne où il est à bord ou ""], …], états récents.
 static var autres_joueurs: Callable = Callable()
 
 
-## Deux joueurs côte à côte (ou presque) dans la file montent ensemble (demande du 02/12/2026) : quand l'autre vient de
-## prendre un siège, une cabine ou un archet biplace et que son véhicule est encore à moins de R_COMPAGNON du point
-## d'embarquement et de nous, on prend place à côté de lui. Plus loin, chacun prend le sien.
+## Deux joueurs près de la même gare montent ensemble (demandes des 02 et 03/12/2026) : quand l'autre vient de prendre un
+## siège, une cabine (télécabine, 3S, téléphérique) ou un archet biplace encore au départ, à moins de R_COMPAGNON de nous
+## (tout le quai pour les cabines : R_CABINE), on prend place avec lui. Véhicule complet ou parti : chacun prend le
+## suivant. Funival : on y entre librement à pied. Perche à une place : chacun la sienne.
+const R_CABINE: float = 64.0
+const V_REJOINDRE: float = 6.0           # m/s : plus vite, on ne fait que passer
+
+
 func _rejoindre_compagnon(p: Vector3) -> bool:
-	if not compagnons.is_valid():
+	if not compagnons.is_valid() or Vector2(skieur.velocity.x, skieur.velocity.z).length() > V_REJOINDRE:
 		return false
 	for lg0 in _lignes_gares(p):
 		var lg: LigneRemontee = lg0
-		if not lg.pret or not lg.is_processing() or lg is Funival or lg.vaetvient() or not _pres_des_gares(lg, p):
+		if not lg.pret or not lg.is_processing() or lg is Funival or not _pres_des_gares(lg, p):
 			continue
 		for e in compagnons.call(lg):
 			var i: int = int(e[0])
 			if i < 0 or i >= lg.nombre_vehicules() or not lg.vehicule_a_jour(i):
 				continue
 			var v: VehiculeRemontee = lg.vehicule(i)
+			if v.cabine:
+				if _rejoindre_cabine(lg, i, v, p):
+					return true
+				continue
 			var pv: Vector3 = v.global_position
 			if Vector2(pv.x - p.x, pv.z - p.z).length() > R_COMPAGNON:
 				continue
@@ -1655,7 +1664,7 @@ func _rejoindre_compagnon(p: Vector3) -> bool:
 				var q: Vector3 = lg.global_transform * lg.point_embarquement(aval)
 				if Vector2(q.x - p.x, q.z - p.z).length() > R_COMPAGNON or Vector2(q.x - pv.x, q.z - pv.z).length() > R_COMPAGNON:
 					continue
-				if not lg.teleski() and not lg.embarquement_ouvert(aval):
+				if absf(q.y - p.y) > 8.0 or not lg.teleski() and not lg.embarquement_ouvert(aval):
 					continue
 				if lg.teleski():
 					if VehiculeRemontee.DESCRIPTIONS.get(lg.famille, ["", 1, ""])[1] < 2 or _places_prises(lg, i).size() >= 2 or not skieur.chausse:
@@ -1663,34 +1672,54 @@ func _rejoindre_compagnon(p: Vector3) -> bool:
 					_attente_tk = null
 					_prendre_archet(lg, i)
 					return true
-				var prises: Array = _places_prises(lg, i)
-				var n: int = mini(v.places, 6) if v.cabine else v.places
-				var kp: int = int(prises[0]) if not prises.is_empty() else 0
-				var k: int = -1
-				for d in range(1, n):
-					for sg in [1, -1]:
-						var kk: int = kp + d * int(sg)
-						if kk >= 0 and kk < n and not kk in prises and k < 0:
-							k = kk
+				var k: int = _place_libre(_places_prises(lg, i), v.places)
 				if k < 0:
 					continue
-				var zn: String = "gare_aval" if aval else "gare_amont"
-				if v.cabine:
-					# (on entre à pied dans la cabine de son choix : seulement si l'on est déjà contre celle de l'autre — monté
-					# en fin de quai au 3S, on se retrouvait dans la cabine du début ; retour d'essai du 03/12/2026)
-					var lc: Vector3 = v.global_transform.affine_inverse() * p
-					var dm: Vector2 = lg.demi_interieur()
-					if lg.zone_vehicule(i) != zn or absf(lc.x) > dm.x + 0.6 or absf(lc.z) > dm.y + 0.6:
-						continue
-					_asseoir_cabine(lg, i, k, zn, zn == "gare_amont")
-				else:
-					_asseoir_siege(lg, i, k, aval)
+				_asseoir_siege(lg, i, k, aval)
 				message.emit("Ensemble — %s" % lg.nom_ligne)
 				return true
 	return false
 
 
-## Places prises par les autres joueurs du véhicule i (d'après leur décalage en travers).
+## La cabine `i` d'un compagnon est encore au départ, portes ouvertes ou sur le quai, et on est sur ce quai : on y entre.
+func _rejoindre_cabine(lg: LigneRemontee, i: int, v: VehiculeRemontee, p: Vector3) -> bool:
+	var zn: String = lg.zone_vehicule(i)
+	if zn == "ligne" or (not _sortie_cabine.is_empty() and _sortie_cabine[0] == lg and int(_sortie_cabine[1]) == i) \
+			or (not _reste_cabine.is_empty() and _reste_cabine[0] == lg and int(_reste_cabine[1]) == i):
+		return false
+	var pv: Vector3 = v.global_position
+	if Vector2(pv.x - p.x, pv.z - p.z).length() > (R_COMPAGNON if not lg.tricable() else R_CABINE) \
+			or absf(p.y - v.to_global(v.place_assise(0)).y) > 4.0:
+		return false
+	var aval: bool = zn == "gare_aval"
+	if lg.vaetvient():
+		if not (lg as Telepherique).portes_ouvertes():
+			return false
+	else:
+		# (moitié arrivée : on y descend ; au départ, jusqu'à la sortie de la gare)
+		var z: Array = lg.zone(float(lg._vehicules[i][1]))
+		if not lg.embarquement_ouvert(aval) or float(z[1]) < float(z[2]) * 0.5:
+			return false
+	var k: int = _place_libre(_places_prises(lg, i), 5 if not lg.tricable() else 6)
+	if k < 0:
+		return false
+	_asseoir_cabine(lg, i, k, zn, not aval)
+	message.emit("Ensemble — %s" % lg.nom_ligne)
+	return true
+
+
+## Place libre la plus proche d'un compagnon (-1 : complet).
+static func _place_libre(prises: Array, n: int) -> int:
+	var kp: int = int(prises[0]) if not prises.is_empty() else 0
+	for d in range(0 if prises.is_empty() else 1, n):
+		for sg in [1, -1]:
+			var k: int = kp + d * int(sg)
+			if k >= 0 and k < n and not k in prises:
+				return k
+	return -1
+
+
+## Places prises par les autres joueurs du véhicule i (d'après leur décalage, en travers ; en long au téléphérique).
 func _places_prises(lg: LigneRemontee, i: int) -> Array:
 	var out: Array = []
 	if not compagnons.is_valid():
@@ -1702,8 +1731,10 @@ func _places_prises(lg: LigneRemontee, i: int) -> Array:
 		var x: float = float(e[1])
 		if lg.teleski():
 			out.append(1 if x > 0.0 else 0)
+		elif lg.vaetvient():
+			out.append(clampi(int(round(float(e[2]) if e.size() > 2 else 0.0)) + 2, 0, 4))
 		elif v.cabine:
-			out.append(clampi(int(round(x / 0.40 + 2.5)), 0, 5) if lg.tricable() else clampi(int(round(x / 0.46)) + 2, 0, 4))
+			out.append(clampi(int(round(x / 0.45 + 2.5)), 0, 5) if lg.tricable() else clampi(int(round(x / 0.46)) + 2, 0, 4))
 		else:
 			out.append(clampi(int(floor((x + (0.50 * v.places + 0.20) * 0.5 - 0.10) / 0.50)), 0, v.places - 1))
 	return out

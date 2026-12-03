@@ -13,7 +13,7 @@ const AGE_MAX_FILE: float = 30.0
 ## Répit par genre (s) : pas deux fois la même pique de ce genre avant ce délai.
 const REPIT: Dictionary = {
 	"ARRIVEE": 0.0, "DEPART": 0.0, "COUPURE": 30.0, "RECONNEXION": 30.0, "HOTE_MOI": 60.0, "HOTE_AUTRE": 60.0,
-	"LATENCE": 150.0, "LOIN": 300.0, "FROLE": 40.0, "MEME_VEHICULE": 180.0, "PILOTE": 120.0, "URGENCE": 30.0,
+	"LATENCE": 150.0, "LOIN": 300.0, "FROLE": 40.0, "MEME_VEHICULE": 180.0, "PRIVATISE": 150.0, "PILOTE": 120.0, "URGENCE": 30.0,
 	"PLUS_RAPIDE": 120.0, "SEUL": 300.0,
 	# descente à la corde à plusieurs (événements ponctuels de ReseauClient, une fois par descente)
 	"CORDE_FILE_PREMIER": 0.0, "CORDE_FILE_APRES": 0.0, "CORDE_AUTRE_DESCEND": 0.0, "CORDE_AUTRE_TOURNE": 0.0,
@@ -93,6 +93,8 @@ func observer(t: float, o: Dictionary, dt: float = 0.5) -> Array:
 	for pr in pairs:
 		var n: String = String(pr.get("nom", ""))
 		var d: float = float(pr.get("dist", 0.0))
+		if _front("prive:" + n, bool(o.get("a_bord", false)) and bool(pr.get("bord", false)) and d < MEME_VEH_M * 2.0 and bool(o.get("prive", false))):
+			candidats.append(["PRIVATISE", n, d, 0.0])
 		if _front("meme:" + n, bool(o.get("a_bord", false)) and bool(pr.get("bord", false)) and d < MEME_VEH_M):
 			candidats.append(["MEME_VEHICULE", n, d, 0.0])
 		if _front("frole:" + n, d < FROLE_M and float(pr.get("v_rel", 0.0)) > FROLE_V_REL

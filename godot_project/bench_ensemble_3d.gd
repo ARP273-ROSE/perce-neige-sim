@@ -1,11 +1,15 @@
 ## Banc « embarquer ensemble » (mode réseau, compagnon simulé) : un autre joueur vient de prendre le siège qui part ; à
-## 4 m on monte à côté de lui, à 45 m non (rayon 20 m).
+## 4 m on monte à côté de lui, à 45 m non (rayon 30 m) ; 3S, télécabine, téléphérique : même cabine, même à 40 m au 3S,
+## 20 m ailleurs ; places gardées pour le groupe, véhicule privatisé quand deux joueurs sont à la gare.
 extends SceneTree
 
 var _main: Node = null
 var _f: int = 0
 var _lg: LigneRemontee = null
 var _tp: Telepherique = null
+var _suite: Array = []              # lignes à cabines à essayer : [ligne, écart]
+var _t0: int = 0
+var _parti: bool = false
 var _t: int = 0
 var _ph: int = 0
 var _siege: int = -1
@@ -63,7 +67,7 @@ func _tick() -> void:
 		_lg = _main.remontees.ligne_par_id("tsd6_grattalu")
 		_main.aller_a_remontee(_lg)
 		return
-	if not _lg.pret or not _lg.roule:
+	if _ph < 5 and (not _lg.pret or not _lg.roule):
 		return
 	_t += 1
 	if _t < 300:
@@ -118,8 +122,102 @@ func _tick() -> void:
 		_verif("téléphérique : tous dedans → part", not tp._groupe_incomplet(), "")
 		RemonteesDomaine.autres_joueurs = func() -> Array: return [[xv.origin, String(tp.name)], [xv * Vector3(60, 0, 0), ""]]
 		_verif("téléphérique : l'autre à 60 m → part", not tp._groupe_incomplet(), "")
+		_places_gardees()
 		RemonteesDomaine.autres_joueurs = Callable()
-		_fin()
-	if _t > 6000:
+		_suite = [[_tp, 18.0]]
+		var tri: LigneRemontee = null
+		var tcd: LigneRemontee = null
+		for e2 in rd.lignes:
+			var l2: LigneRemontee = e2[0]
+			if l2.tricable():
+				tri = l2
+			elif l2.famille.begins_with("cabine") and not l2.vaetvient() and l2.jumelee == null:
+				tcd = l2
+		_suite.append([tri, 40.0])
+		_suite.append([tcd, 15.0])
+		_ph = 5
+	elif _ph == 5:
+		rd.quitter()
+		RemonteesDomaine.compagnons = Callable()
+		if _suite.is_empty():
+			_fin()
+			return
+		_main.aller_a_remontee(_suite[0][0])
+		_t0 = _t
+		_parti = false
+		_ph = 6
+	elif _ph == 6:
+		_essai_cabine(_suite[0][0], float(_suite[0][1]), rd)
+	if _t > 20000:
 		_verif("délai", false, "phase %d" % _ph)
 		_fin()
+
+
+## Compagnon dans une cabine au départ, nous à `ecart` m sur le quai : même cabine, autre place.
+func _essai_cabine(lg: LigneRemontee, ecart: float, rd: RemonteesDomaine) -> void:
+	if not lg.pret or _t - _t0 < 400:
+		return
+	if not _parti:
+		rd._repos = 1.0e6              # (pas d'embarquement tant que le compagnon n'est pas placé)
+		rd._sortie_cabine = []
+		rd._reste_cabine = []
+		for i in range(lg.nombre_vehicules()):
+			var ok: bool = lg.zone_vehicule(i) == "gare_aval" and lg.vehicule_a_jour(i)
+			if ok and lg.vaetvient():
+				ok = (lg as Telepherique).portes_ouvertes()
+			elif ok:
+				var z: Array = lg.zone(float(lg._vehicules[i][1]))
+				ok = float(z[1]) > float(z[2]) * 0.55 and float(z[1]) < float(z[2]) * 0.8
+			if not ok:
+				continue
+			_siege = i
+			_parti = true
+			break
+		if not _parti:
+			if _t - _t0 > 6000:
+				_verif("cabine au départ : %s" % lg.name, false, "aucune")
+				_suite.pop_front()
+				_ph = 5
+			return
+		RemonteesDomaine.compagnons = func(l: LigneRemontee) -> Array: return [[_siege, 0.0, 0.0]] if l == lg else []
+		rd._repos = 0.0
+		_t0 = _t - 400
+	var v: VehiculeRemontee = lg.vehicule(_siege)
+	if rd.a_bord.is_empty() and _t - _t0 < 460:
+		var arr: Vector3 = lg.global_transform.basis * Vector3(0, 0, ecart)
+		_main.skieur.global_position = Vector3(v.global_position.x + arr.x, v.to_global(v.place_assise(0)).y, v.global_position.z + arr.z)
+		_main.skieur.velocity = Vector3.ZERO
+		return
+	var b: Array = rd.a_bord
+	_verif("%s à %.0f m : même cabine, autre place" % [lg.name, ecart], b.size() >= 3 and b[0] == lg and int(b[1]) == _siege
+		and not rd._places_prises(lg, _siege).has(int(b[2])), "cabine %d, à bord %s" % [_siege, str(b.slice(1, 3))])
+	_suite.pop_front()
+	_ph = 5
+
+
+## Places gardées : joueurs loin de la gare → autant de places libres que de joueurs ; groupe à la gare → vide.
+func _places_gardees() -> void:
+	OccupationRemontees.heure_forcee = 10.25
+	var g: Vector3 = _lg.global_position
+	_main.skieur.global_position = g + Vector3(3000, 0, 0)
+	for nb in [1, 3, 9]:
+		RemonteesDomaine.autres_joueurs = func() -> Array:
+			var l: Array = []
+			for k in range(nb):
+				l.append([g + Vector3(2000 + k, 0, 0), ""])
+			return l
+		var pl: int = _lg.places_vehicule()
+		var mx: int = 0
+		for i in range(200):
+			mx = maxi(mx, OccupationRemontees.occupants(_lg, pl, i, 1, true))
+		_verif("%d joueurs, %d places" % [nb + 1, pl], mx <= maxi(pl - nb - 1, 0), "%d passagers au plus" % mx)
+	RemonteesDomaine.autres_joueurs = func() -> Array: return [[g, ""], [g + Vector3(20, 0, 0), ""]]
+	var tot: int = 0
+	for i2 in range(200):
+		tot += OccupationRemontees.occupants(_lg, _lg.places_vehicule(), i2, 1, true)
+	_verif("groupe à la gare : privatisé", tot == 0, "%d" % tot)
+	RemonteesDomaine.autres_joueurs = Callable()
+	for i3 in range(200):
+		tot += OccupationRemontees.occupants(_lg, _lg.places_vehicule(), i3, 1, true)
+	_verif("seul : remontées remplies comme avant", tot > 0, "%d" % tot)
+	OccupationRemontees.heure_forcee = -1.0

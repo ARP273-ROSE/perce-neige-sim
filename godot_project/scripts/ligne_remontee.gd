@@ -906,8 +906,31 @@ func _maj_passagers_dessines(delta: float) -> void:
 		if famille.begins_with("cabine") and z != "ligne":
 			n = a_bord_cabine(i)
 		v.poser_passagers(n, hash([String(name), i]))
+		var assis: Array = _places_joueurs(i, v)
+		v.degager_passagers(assis, 0.25 if not assis.is_empty() else 0.0)
 	if reste:
 		_pax_dessin_t = 0.3
+
+
+## Places des joueurs (le nôtre, ceux du salon) dans le véhicule i, repère des passagers dessinés : personne d'autre n'y
+## est dessiné.
+func _places_joueurs(i: int, v: VehiculeRemontee) -> Array:
+	var out: Array = []
+	var rd: RemonteesDomaine = get_parent() as RemonteesDomaine
+	if rd == null:
+		return out
+	var l: Array = []
+	if rd.a_bord.size() >= 5 and rd.a_bord[0] == self and int(rd.a_bord[1]) == i:
+		l.append([int(rd.a_bord[2]), bool(rd.a_bord[4])])
+	if RemonteesDomaine.compagnons.is_valid():
+		for k in rd._places_prises(self, i):
+			l.append([int(k), false])
+			if v.cabine:
+				l.append([int(k), true])
+	for e in l:
+		var b: Basis = Basis(Vector3.UP, PI) if e[1] else Basis.IDENTITY
+		out.append(v.place_assise(e[0], e[1]) - (v.pivot if v._susp != null else Vector3.ZERO) + b * Vector3(0, 0, SkieurJoueur.RECUL_ASSIS))
+	return out
 
 
 ## Télécabine, 3S en gare : passagers à bord de la cabine i. On sort un à un dans la première moitié de la gare, on entre

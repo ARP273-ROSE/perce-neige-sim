@@ -88,6 +88,11 @@ func _maj_passagers_cabines(delta: float) -> void:
 	if _pax_dessin_t < 0.3:
 		return
 	_pax_dessin_t = 0.0
+	# (groupe de joueurs arrivé pendant l'attente, avant que les passagers n'entrent : cabine privatisée)
+	if _phase == "quai" and _tour_cab >= 0 and T_QUAI - _t_quai < T_QUAI * 0.48:
+		for ic in range(2):
+			if int(_pax_cab[ic]) > 0 and OccupationRemontees.groupe_en_gare(self, (_sens > 0.0) == (ic == 0)):
+				_pax_cab[ic] = 0
 	for i in range(mini(2, _vehicules.size())):
 		if not is_instance_valid(_vehicules[i][0]):
 			continue

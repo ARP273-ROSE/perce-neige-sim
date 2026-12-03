@@ -1289,7 +1289,7 @@ func liste_joueurs() -> Array:
 ## moins de 2 s.
 func compagnons_a_bord(lg: LigneRemontee) -> Array:
 	var out: Array = []
-	if lg == null or lg.longueur_boucle <= 0.0:
+	if lg == null or (lg.longueur_boucle <= 0.0 and not lg.vaetvient()):
 		return out
 	for id in pairs:
 		var sn: Array = pairs[id]["snaps"]
@@ -1298,9 +1298,13 @@ func compagnons_a_bord(lg: LigneRemontee) -> Array:
 		var der: Dictionary = sn[sn.size() - 1]
 		if String(der.get("l", "")) != String(lg.name) or maintenant() - float(der["tc"]) > 2.0:
 			continue
+		# (va-et-vient calés d'état complet : le même véhicule, par son numéro)
+		if lg.vaetvient():
+			out.append([int(der.get("i", -1)), float(der["o"][0]), float(der["o"][2])])
+			continue
 		var pv: Array = vehicule_proche(lg, float(der["s"]) + lg.vitesse_reelle * clampf(maintenant() - float(der["tc"]), 0.0, 1.0))
 		if int(pv[0]) >= 0 and float(pv[1]) <= lg.espacement * 0.35:
-			out.append([int(pv[0]), float(der["o"][0])])
+			out.append([int(pv[0]), float(der["o"][0]), float(der["o"][2])])
 	return out
 
 
@@ -1476,6 +1480,14 @@ func observation() -> Dictionary:
 	o["ma_vitesse"] = mv.length()
 	var rd: Node = main.get("remontees")
 	var ab: Array = rd.get("a_bord") if rd != null else []
+	# (seuls entre joueurs : aucun autre passager dans le véhicule ; pas aux téléskis)
+	if ab.size() >= 2 and ab[0] is LigneRemontee and is_instance_valid(ab[0]) and not (ab[0] as LigneRemontee).teleski():
+		var lb: LigneRemontee = ab[0]
+		var ib: int = int(ab[1])
+		if lb is Telepherique:
+			o["prive"] = not (lb is Funival) and (lb as Telepherique).passagers_cabine(ib) == 0
+		else:
+			o["prive"] = lb.zone_vehicule(ib) == "ligne" and lb.passagers(ib, signf(lb.vehicule(ib).position.x) == signf(lb._x_brin(true))) == 0
 	o["a_bord"] = not ab.is_empty() or (main.has_method("_rame_du_skieur") and main.call("_rame_du_skieur") != null)
 	for id in pairs:
 		var e: Dictionary = pairs[id].get("rendu", {})
