@@ -5,6 +5,8 @@ extends RefCounted
 ## chasse-neige ou tombés par terre déchaussés ; tu fais toutes les phrases sarcastiques associées quand on les
 ## croise »). [français, anglais] ; tirage sans répéter les dernières.
 
+const _PHYSIQUE = preload("res://scripts/piques_physique.gd")
+
 const PIQUES: Dictionary = {
 	"piste_0": [
 		["Piste verte. Prenez votre temps. De toute façon, elle est plate.",
@@ -327,7 +329,7 @@ static var _derniers: Dictionary = {}
 
 ## Une pique [fr, en] pour ce type de skieur ; jamais deux fois de suite la même.
 static func pique(type: String) -> Array:
-	var l: Array = PIQUES.get(type, [])
+	var l: Array = PIQUES.get(type, _PHYSIQUE.BONUS.get(type, []))
 	if l.is_empty():
 		return []
 	var d: int = int(_derniers.get(type, -1))

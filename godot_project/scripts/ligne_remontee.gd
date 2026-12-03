@@ -2163,6 +2163,9 @@ func _compressions_nez_tsf(L: float) -> void:
 		var d_nez: float = 0.0 if aval else L
 		if _compression(pylones[i]):
 			continue
+		# (tête imposée : le pylône reste celui de la fiche)
+		if (TETES_IMPOSEES.get(String(name), {}) as Dictionary).has(int((pylones[i] as Dictionary).get("k", -1))):
+			continue
 		# (pylône d'extrémité à plus de NEZ_PYLONE : pas de pylône de nez, c'est la batterie de galets du nez de gare
 		# qui fait le raccord, en compression quand la ligne monte — pas d'angle hors des galets)
 		if absf(float(pylones[i]["d"]) - d_nez) >= NEZ_PYLONE:
@@ -2213,8 +2216,11 @@ func _compressions_nez_tsf(L: float) -> void:
 ## compression du pylône 1 sont quasi à plat comparés à ceux juste avant, qui font tout le travail, ça doit être mieux
 ## réparti ») : P2 relevé (11,9 m, porteur) ; P1 à 6,4 m, la courbe de 24,4° partagée en deux (SageMath) : 12,2° à la
 ## batterie du nez de gare, 12,2° à P1.
+## Cugnai, deux derniers pylônes (fiche : « 8S » tous deux, 5 à 9 m et 4 à 8 m) : le dernier avait été changé en
+## compression et l'avant-dernier montait 4 m au-dessus de la gare, 32° (03/12/2026).
 const TETES_IMPOSEES: Dictionary = {"tcd10_daille": {0: 5.81, 1: 22.65, 2: 68.10},
-	"tcd10_vallon_iseran": {0: 6.4, 1: 34.0}}
+	"tcd10_vallon_iseran": {0: 6.4, 1: 34.0},
+	"tsf4_cugnai": {7: 217.2, 8: 215.3}}
 
 
 func _imposer_tetes() -> void:

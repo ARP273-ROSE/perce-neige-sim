@@ -8,6 +8,7 @@
 extends RefCounted
 
 const _SUITE = preload("res://scripts/piques_bonus2.gd")
+const _SUITE3 = preload("res://scripts/piques_bonus3.gd")
 
 const BONUS: Dictionary = {
 	# --- pannes ajoutées le 02/12/2026
@@ -434,4 +435,4 @@ const BONUS: Dictionary = {
 
 ## Liste `nom` de la banque (vide si rien).
 static func liste(nom: String) -> Array:
-	return BONUS.get(nom, []) + _SUITE.BONUS.get(nom, [])
+	return BONUS.get(nom, []) + _SUITE.BONUS.get(nom, []) + _SUITE3.BONUS.get(nom, [])

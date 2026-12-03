@@ -2705,6 +2705,12 @@ func _creer_skieur() -> void:
 		if commandes_skieur != null:
 			commandes_skieur.message("Chute ! CHAUSSER (E) pour rechausser", 5.0))
 	skieur.choc.connect(_pique_choc)
+	skieur.repeche.connect(func() -> void:
+		if collisions != null:
+			collisions.assurer_autour(skieur.global_position)
+		_dire_pique("phys_trou_noir"))
+	skieur.chute.connect(func() -> void:
+		_pique_phys("phys_newton", 0.6))
 	skieur.hisse.connect(func() -> void:
 		if randf() < 0.35:
 			_dire_pique("hisser"))
@@ -2720,6 +2726,57 @@ func _creer_skieur() -> void:
 	vues_remontee.main = self
 	vues_remontee.skieur = skieur
 	add_child(vues_remontee)
+
+
+## Piques de physique, au moment qui convient (demande du 03/12/2026) : grande vitesse, saut, tunnel, sommet d'une
+## remontée, grand froid, brouillard. Chaque genre au plus une fois toutes les 4 min, deux piques à 40 s d'écart au moins.
+var _ms_phys: Dictionary = {}
+var _ms_phys_dernier: int = -100000
+var _t_vol: float = 0.0
+var _t_vite: float = 0.0
+var _t_phys: float = 0.0
+var _etait_a_bord: bool = false
+
+
+func _pique_phys(cle: String, proba: float = 1.0) -> bool:
+	var ms: int = Time.get_ticks_msec()
+	if ms - _ms_phys_dernier < 40000 or ms - int(_ms_phys.get(cle, -1000000)) < 240000 or randf() > proba:
+		return false
+	_ms_phys_dernier = ms
+	_ms_phys[cle] = ms
+	_dire_pique(cle)
+	return true
+
+
+func _piques_physique(dt: float, dans_tunnel: bool) -> void:
+	if skieur == null or not skieur.actif:
+		return
+	var v: float = skieur._v_ski.length() if skieur.chausse else 0.0
+	_t_vite = _t_vite + dt if v > 25.0 else 0.0
+	if _t_vite > 2.0:
+		_t_vite = -60.0
+		_pique_phys("phys_vitesse", 0.8)
+	var h: float = skieur.global_position.y - relief.hauteur_sol(skieur.global_position.x, skieur.global_position.z) if relief != null and relief.pret else 0.0
+	_t_vol = _t_vol + dt if skieur.chausse and not skieur.embarque and h > 0.8 and h < 60.0 and v > 5.0 else 0.0
+	if _t_vol > 1.0:
+		_t_vol = -30.0
+		_pique_phys("phys_apesanteur", 0.8)
+	if _t_vite < 0.0:
+		_t_vite = minf(0.0, _t_vite + dt)
+	var a_bord: bool = remontees != null and not remontees.a_bord.is_empty()
+	if _etait_a_bord and not a_bord and skieur.global_position.y > 2700.0:
+		_pique_phys("phys_sommet", 0.35)
+	_etait_a_bord = a_bord
+	_t_phys += dt
+	if _t_phys < 20.0:
+		return
+	_t_phys = 0.0
+	if dans_tunnel and skieur.support == null:
+		_pique_phys("phys_tunnel", 0.5)
+	elif float(Meteo.cond.get("visibilite", 60000.0)) < 800.0:
+		_pique_phys("phys_brouillard", 0.25)
+	elif float(Meteo.cond.get("temp", 0.0)) < -12.0:
+		_pique_phys("phys_froid", 0.15)
 
 
 ## Pique à l'entrée d'une piste d'une autre couleur, à ski et lancé, au plus une toutes les 3 min (02/12/2026).
@@ -2770,6 +2827,8 @@ func _pique_choc(_v: float) -> void:
 				for aval in [true, false]:
 					if Vector2(l.x, l.z).distance_to(Vector2(lg.point_embarquement(aval).x, lg.point_embarquement(aval).z)) < 14.0:
 						cle = "choc_portillon"
+	if cle == "choc" and randf() < 0.5:
+		cle = "phys_antimatiere"
 	var paire: Array = PiquesSkieurs.pique(cle)
 	if not paire.is_empty() and commandes_skieur != null:
 		var lang: String = challenge.lang if challenge != null else "fr"
@@ -3509,6 +3568,7 @@ func _maj_skieur() -> void:
 			else "Voie libre : la rame peut repartir", 4.0)
 	_maj_issues()
 	_piques_occasions(get_process_delta_time(), en_gare, a_pied_tunnel)
+	_piques_physique(get_process_delta_time(), _dans_tunnel)
 	_securite_skieur()
 	commandes_skieur.set_evacuation_possible(evacuation_possible())
 	# chaussé ou déchaussé sans le bouton (boucle auto, lâcher de perche, chute, arrivée en gare…) : le
