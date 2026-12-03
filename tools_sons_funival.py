@@ -18,10 +18,10 @@ SR = t.SR
 FIXES = (299.5, 392.0, 444.0, 599.0, 790.0)
 # nom, piste, début, fin, niveau (dB efficace)
 BOUCLES = (
-    ("funi_dehors", 0, 125, 145, -16), ("funi_tunnel", 0, 180, 206, -16), ("funi_gare_haut", 0, 428, 435, -24),
+    ("funi_dehors", 0, 137, 162, -16), ("funi_tunnel", 0, 180, 206, -16), ("funi_gare_haut", 0, 428, 435, -24),
     ("funi_quai_bas", 0, 35, 40, -18),
-    ("funi_d_tunnel", 1, 1262, 1276, -16), ("funi_d_dehors", 1, 1280, 1302, -16))
-COUPS = (("funi_croisement", 0, 229, 249), ("funi_d_croisement", 1, 1228, 1248))
+    ("funi_d_tunnel", 1, 1262, 1276, -16), ("funi_d_dehors", 1, 1280, 1298, -16))
+COUPS = (("funi_croisement", 0, 229, 247),)      # (descente : le bruit y monte de 180 à 250 Hz, celui de la montée sert aux deux)
 MACHINES = (("funi_machines_pleine", 973, 996, -13), ("funi_quai_haut", 650, 659, -17))
 
 

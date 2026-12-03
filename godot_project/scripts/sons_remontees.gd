@@ -861,7 +861,6 @@ const SONS_FUNI: Array = [["funi_quai_bas", "remontees/funi_quai_bas", true], ["
 	["funi_ouverture", "remontees/funi_ouverture", false],
 	["funi_quai_haut", "remontees/funi_quai_haut", true], ["funi_machines_repos", "remontees/funi_machines_repos", true], ["funi_machines_pleine", "remontees/funi_machines_pleine", true],
 	["funi_buzzer_haut", "remontees/funi_buzzer_haut", false], ["funi_d_portes", "remontees/funi_d_portes", false],
-	["funi_d_croisement", "remontees/funi_d_croisement", false],
 	["funi_d_tunnel", "remontees/funi_d_tunnel", true], ["funi_d_sortie", "remontees/funi_d_sortie", false],
 	["funi_d_dehors", "remontees/funi_d_dehors", true],
 	["funi_d_ouverture", "remontees/funi_d_ouverture", false]]
@@ -932,12 +931,11 @@ func _a_bord_funi(delta: float, lg: LigneRemontee) -> void:
 			_etape_funi(lg, "tunnel", true)
 	# croisement : la prise suit la place du véhicule dans l'évitement, éteinte dès qu'il en sort ou qu'il s'arrête
 	var ev: bool = fv != null and absf(d_v - fv.centre_evitement()) < FUNI_EVIT_DEMI and v > 4.0
-	var nom_cr: String = "funi_croisement" if monte else "funi_d_croisement"
 	if ev and (d_v < fv.centre_evitement()) == monte:
-		_etape_funi(lg, "crois" if monte else "d_crois", true)
+		_etape_funi(lg, "crois", true)
 	if not ev:
 		for p in [_coup3s, _coup3s_b]:
-			if p.playing and p.stream == _sons[nom_cr]:
+			if p.playing and p.stream == _sons["funi_croisement"]:
 				p.volume_db = move_toward(p.volume_db, -50.0, delta * 25.0)
 				if p.volume_db <= -49.0:
 					p.stop()
@@ -949,7 +947,7 @@ func _etape_funi(lg: LigneRemontee, etape: String, ok: bool) -> void:
 		_funi_etapes[etape] = true
 		_coup(lg, {"buzzer": "funi_buzzer", "portes": "funi_portes", "buzzer_depart": "funi_buzzer_depart",
 			"tunnel": "funi_entree_tunnel", "d_portes": "funi_d_portes", "buzzer_haut": "funi_buzzer_haut",
-			"d_sortie": "funi_d_sortie", "crois": "funi_croisement", "d_crois": "funi_d_croisement"}[etape])
+			"d_sortie": "funi_d_sortie", "crois": "funi_croisement"}[etape])
 
 
 ## Boucle d'ambiance à bord, changée en fondu ; abaissée pendant les coups,
