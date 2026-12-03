@@ -268,6 +268,7 @@ func _sols(pts: PackedVector2Array) -> Vector2:
 ## pour les seuls carrés de CASE_DET m autour de la caméra, et rendues quand on s'éloigne.
 const CASE_DET: float = 150.0
 const PORTEE_DET: float = 330.0
+const PORTEE_DET_LENTE: float = 200.0         # (machine lente : puce intégrée, ou qualité baissée d'elle-même)
 var _cases_det: Dictionary = {}                # Vector2i → [[contour, style, hm, ht, y_min, y_max], …]
 var _det_pose: Dictionary = {}                 # Vector2i → MeshInstance3D
 var _tache: int = -1
@@ -294,11 +295,12 @@ func _process(delta: float) -> void:
 	if cam == null:
 		return
 	var q: Vector2 = Vector2(cam.global_position.x, cam.global_position.z)
+	var portee: float = PORTEE_DET_LENTE if PerfManager.allege or PerfManager.cran_courant >= 3 else PORTEE_DET
 	for k in _det_pose.keys():
-		if ((Vector2(k) + Vector2(0.5, 0.5)) * CASE_DET).distance_to(q) > PORTEE_DET + 180.0:
+		if ((Vector2(k) + Vector2(0.5, 0.5)) * CASE_DET).distance_to(q) > portee + 180.0:
 			(_det_pose[k] as Node).queue_free()
 			_det_pose.erase(k)
-	var best: float = PORTEE_DET
+	var best: float = portee
 	var choix: Variant = null
 	for k2 in _cases_det:
 		var dk: float = ((Vector2(k2) + Vector2(0.5, 0.5)) * CASE_DET).distance_to(q)
@@ -317,6 +319,8 @@ func _calculer_detail(liste: Array) -> void:
 	var out: Array = []
 	for m in d:
 		if not String(m).begins_with("#"):
+			# (indexé : 4 sommets par face au lieu de 6)
+			(d[m] as SurfaceTool).index()
 			out.append([String(m), (d[m] as SurfaceTool).commit_to_arrays()])
 	_res_tache = out
 
@@ -750,6 +754,7 @@ func _poser(carres: Dictionary, nom: String, portee: float) -> void:
 		var y_moy: float = 0.0
 		for m in carres[k]:
 			var st: SurfaceTool = carres[k][m]
+			st.index()
 			var arr: Array = st.commit_to_arrays()
 			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 			if vs.is_empty():
@@ -760,7 +765,7 @@ func _poser(carres: Dictionary, nom: String, portee: float) -> void:
 			for iv in range(vs.size()):
 				vs[iv] -= c
 			arr[Mesh.ARRAY_VERTEX] = vs
-			_n_tri += vs.size() / 3
+			_n_tri += (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
 			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 			am.surface_set_material(am.get_surface_count() - 1, _mat(String(m)))
 		if am.get_surface_count() == 0:

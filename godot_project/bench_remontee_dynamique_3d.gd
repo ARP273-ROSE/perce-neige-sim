@@ -153,21 +153,32 @@ func _initialize() -> void:
 		_verif("gare : rail au même niveau autour de la poulie ; poulie plus petite que la voie",
 			y_max - y_min < 0.02 and lg.rayon_poulie() < lg.voie * 0.5 - 0.3,
 			"écart de niveau %.3f m ; poulie Ø %.2f m pour une voie de %.2f m" % [y_max - y_min, 2.0 * lg.rayon_poulie(), lg.voie])
-		# 3. galets : une pince au droit d'un pylône
-		var q: Array = lg._pyl[3]
-		var py: PyloneRemontee = q[0]
-		var mob: Node3D = py.mobiles[0]
-		var base: Vector3 = mob.position
-		var dmax: float = 0.0
-		var u: float = 3.0
-		while u > -3.0:
-			py.passage(true, u)
-			for e in py._paires[true]:
-				dmax = maxf(dmax, ((e[0] as Node3D).position - (e[1] as Vector3)).length())
-			u -= 0.02
-		py.repos(true)
-		_verif("galets : les paires bougent au passage de la pince, puis reviennent au repos",
-			dmax > 0.01 and dmax < 0.05 and mob.position.distance_to(base) < 1e-4, "déplacement maxi %.1f mm" % (dmax * 1000.0))
+		# 3. galets : une pince au droit d'un pylône. Compression (galets au-dessus du câble) : la pince les soulève ; support :
+		# le câble et la pince passent dessus, rien ne bouge (retour d'essai du 03/12/2026)
+		var dmax_c: float = -1.0
+		var dmax_s: float = -1.0
+		for k3 in range(lg._pyl.size()):
+			var py: PyloneRemontee = lg._pyl[k3][0]
+			if (py._paires[true] as Array).is_empty():
+				continue
+			var u: float = 3.0
+			while u > -3.0:
+				py.passage(true, u)
+				for e in py._paires[true]:
+					# (pylônes mixtes SC : des galets des deux côtés du câble, chaque paire selon son côté)
+					var d3: float = ((e[0] as Node3D).position - (e[1] as Vector3)).length()
+					if float(e[5]) > 0.0:
+						dmax_c = maxf(dmax_c, d3)
+					else:
+						dmax_s = maxf(dmax_s, d3)
+				u -= 0.02
+			py.repos(true)
+			var reste: float = 0.0
+			for e4 in py._paires[true]:
+				reste = maxf(reste, ((e4[0] as Node3D).position - (e4[1] as Vector3)).length())
+			_verif("galets P%d : retour au repos" % (k3 + 1), reste < 0.0001)
+		_verif("galets : soulevés en compression seulement", dmax_c > 0.01 and dmax_c < 0.05 and dmax_s >= 0.0 and dmax_s < 0.0005,
+			"compression %.1f mm, support %.1f mm" % [dmax_c * 1000.0, dmax_s * 1000.0])
 		lg.queue_free()
 	print("BENCH_REMONTEE_DYNAMIQUE " + ("OK" if _ok else "ECHEC"))
 	FinBanc.quitter(self, get("_main"), 0 if _ok else 1)

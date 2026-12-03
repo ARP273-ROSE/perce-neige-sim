@@ -153,6 +153,8 @@ Les 63 lignes sont posées à leur place réelle. Pour chacune :
   pilotage partagé compris.
   Pannes, réglages des remontées, heure et météo sont les mêmes pour tous.
   Le ping s'affiche dans le panneau réseau.
+  Le groupe monte dans le même véhicule, avec des places gardées ; les
+  remontées sont privatisées quand il est à la gare.
 
 ### La vie du domaine
 

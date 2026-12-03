@@ -5,6 +5,22 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.87.0 — 3 décembre 2026
+
+- **À plusieurs** : on monte dans le même siège, la même télécabine, la même cabine de 3S ou de téléphérique (64 m
+  autour au 3S, 30 m ailleurs) ; à une place par perche, chacun la sienne. Il reste toujours autant de places que de
+  joueurs, et les véhicules sont privatisés quand le groupe est à la gare. Testé avec un compagnon simulé.
+- **Funival** : pupitre complet et schéma de position, sons et allures tirés d'une vidéo, éclairage du tunnel.
+- **Remontées** : durée d'arrivée en minutes et secondes, vue de profil de chaque ligne, fil neige utilisable, bras des
+  TKD, pince ronde, rattrape-câbles, galets en compression, câble du 3S en haut, lanceurs et aiguillage de
+  Bollin–Fresse, téléskis à pleine vitesse en 8 s. Téléphériques : trappe, on peut monter sur le toit sans tomber.
+- **Nuit** : fenêtres éclairées, guirlandes qui clignotent, toits et pylônes sombres, stade de Bellevarde éclairé
+  (mâts et horaires estimés). Maison de départ de Coupe du monde refaite (dimensions estimées).
+- **Piques** : triées, une toutes les 15 s au plus ; nouvelles sur le toit et la remontée privatisée.
+- **Performances** : maillages des bâtiments allégés en mémoire, détails plus courts sur machine lente.
+- **Vérifié** : 110 bancs 3D sur 111 en série ; le dernier (galets), qui attendait l’ancien mouvement, corrigé puis
+  réussi seul ; 35 fichiers de tests Python réussis un par un. Pas essayé à deux en vraie partie, ni sur carte graphique.
+
 ## 1.86.0 — 3 décembre 2026
 
 - **Jeu à deux, retour de partie réelle** (« il me voit plus bas que lui », « une panne chez lui et pas chez moi »,
