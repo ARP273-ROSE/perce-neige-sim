@@ -444,9 +444,10 @@ func _process_corps(delta: float) -> void:
 				lg.exploitation().suivie = true
 		var sur_e: bool = skieur.sur_echelle()
 		_b_hisser.visible = not skieur.chausse and not skieur.embarque and not skieur.assis and skieur.support == null and not sur_e and not _b_hisser.disabled and not bool(main.get("client_mode")) and skieur.obstacle_devant()
-		_b_echelle.visible = sur_e or (rm != null and not skieur.chausse and not skieur.embarque and rm.echelle_proche(skieur.global_position) != null)
+		var toit: bool = rm != null and rm.toit_possible()
+		_b_echelle.visible = toit or sur_e or (rm != null and not skieur.chausse and not skieur.embarque and rm.echelle_proche(skieur.global_position) != null)
 		if _b_echelle.visible:
-			libeller(_b_echelle, ("DESCENDRE" if skieur._echelle_auto >= 0.0 or skieur.echelle_en_haut() else "GRIMPER") if sur_e else "GRIMPER")
+			libeller(_b_echelle, ("DANS LA CABINE" if rm.sur_toit else "TOIT") if toit else ("DESCENDRE" if skieur._echelle_auto >= 0.0 or skieur.echelle_en_haut() else "GRIMPER") if sur_e else "GRIMPER")
 		# MESURE : décompte pendant le relevé
 		var pm2: Node = main.get("perf_manager")
 		if pm2 != null and _b_mesure != null:

@@ -81,7 +81,7 @@ def test_3d_agir_piloter_commandes():
     cs = (SCRIPTS / "commandes_skieur.gd").read_text(encoding="utf-8")
     assert '_bouton("PILOTER"' in cs and "func basculer_carte()" in cs
     ex = (SCRIPTS / "exploitation_remontee.gd").read_text(encoding="utf-8")
-    assert '"funival": ["phares", "eclairage", "klaxon"]' in ex and '"cmd_vehicule"' in ex
+    assert '"funival": ["phares", "eclairage", "klaxon", "ecl_tunnel"]' in ex and '"cmd_vehicule"' in ex
     sj = (SCRIPTS / "skieur_joueur.gd").read_text(encoding="utf-8")
     assert "const V_COURSE: float = 16.0 / 3.6" in sj and "var course: bool = true" in sj
 

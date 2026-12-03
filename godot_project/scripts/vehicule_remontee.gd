@@ -2478,6 +2478,16 @@ func _cabine_tph() -> void:
 			var zz: float = -2.55 + k3 * 1.02
 			RemonteeKit.barre(cab, Vector3(sx3 * 1.30, 0.0, zz), Vector3(sx3 * 1.30, 0.55, zz), 0.02, "galva", 6)
 	RemonteeKit.boite_en(cab, Vector3(0.8, 0.06, 0.8), Vector3(-0.5, 0.03, -1.6), "galva_pylone")
+	# la même trappe vue de dedans : cadre jaune, panneau, poignée, et l'échelle qui y mène (demande du 03/12/2026)
+	RemonteeKit.boite_en(cab, Vector3(0.74, 0.02, 0.74), Vector3(-0.5, -0.30, -1.6), "galva_pylone")
+	for et in [-0.40, 0.40]:
+		RemonteeKit.boite_en(cab, Vector3(0.06, 0.04, 0.86), Vector3(-0.5 + et, -0.31, -1.6), "jaune_securite")
+		RemonteeKit.boite_en(cab, Vector3(0.86, 0.04, 0.06), Vector3(-0.5, -0.31, -1.6 + et), "jaune_securite")
+	RemonteeKit.boite_en(cab, Vector3(0.20, 0.03, 0.04), Vector3(-0.5, -0.34, -1.4), "noir_mat")
+	for sxe in [-0.18, 0.18]:
+		RemonteeKit.barre(cab, Vector3(-1.34, -H + 0.2, -1.6 + sxe), Vector3(-1.34, -0.34, -1.6 + sxe), 0.018, "acier", 6)
+	for ke in range(7):
+		RemonteeKit.barre(cab, Vector3(-1.34, -H + 0.45 + 0.28 * ke, -1.78), Vector3(-1.34, -H + 0.45 + 0.28 * ke, -1.42), 0.014, "acier", 6)
 	# intérieur : plancher, poste du conducteur à l'avant, barres de maintien
 	var yp: float = -H + 0.12
 	RemonteeKit.boite_en(cab, Vector3(2.85, 0.03, 5.4), Vector3(0, yp, 0), "tapis_fonce")

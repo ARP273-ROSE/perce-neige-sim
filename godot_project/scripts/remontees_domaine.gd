@@ -1545,6 +1545,9 @@ func _embarquement() -> void:
 	if skieur == null or not skieur.actif:
 		return
 	_t += get_process_delta_time()
+	if a_bord.is_empty() and (sur_toit or _toit_h > 0.0):
+		sur_toit = false
+		_toit_h = 0.0
 	if a_bord.is_empty() and _attente_tk == null:
 		_surveiller_approche(skieur.global_position)
 	else:
@@ -1595,6 +1598,30 @@ func _embarquement() -> void:
 			for i in cands:
 				if _essayer_siege(lg, int(i), aval, p):
 					return
+
+
+## Toit des téléphériques : trappe au plafond (x, z de la cabine), hauteur du plancher au dessus du toit.
+const TRAPPE: Vector2 = Vector2(-0.5, -1.6)
+const H_TOIT_TPH: float = 2.64
+var sur_toit: bool = false
+var _toit_h: float = 0.0
+
+
+## Le skieur est à bord d'un téléphérique (pas du Funival) : il peut monter sur le toit.
+func toit_possible() -> bool:
+	return not a_bord.is_empty() and a_bord.size() <= 5 and is_instance_valid(a_bord[0]) \
+		and (a_bord[0] as LigneRemontee).vaetvient() and not (a_bord[0] is Funival)
+
+
+## TOIT : monter sur le toit de la cabine, ou redescendre.
+func basculer_toit() -> void:
+	if not toit_possible():
+		return
+	if skieur.assis:
+		skieur.lever()
+	sur_toit = not sur_toit
+	message.emit("Trappe ouverte : on monte sur le toit" if sur_toit else "Retour dans la cabine")
+	_piquer("TOIT" if sur_toit else "TOIT_RETOUR", a_bord[0])
 
 
 ## Mode réseau (ReseauClient.compagnons) : joueurs à bord de la ligne → [[véhicule, décalage en travers], …].
@@ -2623,11 +2650,20 @@ func _suivre_siege() -> void:
 				_bord_off.y = -0.035            # debout sur le plancher, plus sur la banquette
 		if _bord_off != Vector3.ZERO:
 			var bx: Vector2 = Vector2(1.25, 2.50) if lg.vaetvient() else Vector2(1.20, 0.38)
+			if sur_toit:
+				bx = Vector2(1.05, 2.35)          # (en deçà des garde-corps du toit : on ne peut pas tomber)
 			var pq: Vector3 = p0 + _bord_off
 			pq.x = clampf(pq.x, -bx.x, bx.x)
 			pq.z = clampf(pq.z, -bx.y, bx.y)
 			_bord_off = pq - p0
 			cap = skieur.cam_yaw
+		# toit des téléphériques (demande du 03/12/2026) : on monte et descend par l'échelle, sous la trappe
+		if lg.vaetvient() and not (lg is Funival):
+			_toit_h = move_toward(_toit_h, 1.0 if sur_toit else 0.0, get_process_delta_time() / 2.0)
+			if _toit_h > 0.0 and _toit_h < 1.0:
+				_bord_off = Vector3(TRAPPE.x - p0.x, 0.0, TRAPPE.y - p0.z)
+				cap = skieur.cam_yaw
+			_bord_off.y = _toit_h * H_TOIT_TPH
 	skieur.global_position = v.vers_monde(p0 + (_bord_off if grande else Vector3.ZERO))
 	skieur.velocity = Vector3.ZERO
 	# il balance avec le siège ou la cabine (assis bien droit, sa tête entrait dans la vitre)
@@ -2639,6 +2675,11 @@ func _suivre_siege() -> void:
 	# en cabine, seulement portes ouvertes (il était éjecté avant —
 	# retour d'utilisateur, 23/10/2026)
 	var arr: Array = lg.arrivee(i) if not v.cabine else lg.arrivee_cabine(i)
+	if sur_toit and not arr.is_empty() and bool(arr[0]) != bool(a_bord[3]):
+		# arrivé, encore sur le toit : on redescend par la trappe avant de sortir
+		sur_toit = false
+	if _toit_h > 0.0 and not sur_toit:
+		return
 	if not arr.is_empty() and bool(arr[0]) != bool(a_bord[3]):
 		var aval_arr: bool = arr[0]
 		var y_quai: float = (lg.global_transform * Vector3(0, lg.terrain(0.0 if aval_arr else lg.longueur_h()), 0)).y

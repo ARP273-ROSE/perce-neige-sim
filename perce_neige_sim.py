@@ -11477,6 +11477,8 @@ class GameWidget(QWidget):
             pass
         elif self._cabin_view and self.state.mode == MODE_RUN:
             self._draw_cabin_view(p, view_rect)
+        elif self._remontee_affichee():
+            self._draw_profil_remontee(p, view_rect, True)
         else:
             self._draw_world(p, view_rect)
 
@@ -17037,6 +17039,90 @@ class GameWidget(QWidget):
     def _zone_remontee(self, r: QRectF, action: tuple) -> None:
         self._zones_remontee.append((QRectF(r), action))
 
+    def _draw_profil_remontee(self, p: QPainter, r: QRectF, grand: bool = False) -> None:
+        """Vue de profil de la remontée affichée : neige, câble (ou voie), pylônes, véhicules et joueur en temps réel
+        (demande du 03/12/2026 : « comme la vue 2D de Perce-Neige mais pour toutes les remontées »)."""
+        d = self._remontee.d_affiche() or {}
+        pf = self._remontee.profils.get(str(d.get("id", "")))
+        p.save()
+        p.setPen(_cached_pen(COLOR_TEXT_DIM, 1))
+        p.setBrush(QBrush(QColor(12, 15, 22)))
+        p.drawRoundedRect(r, 5, 5)
+        if not pf:
+            p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), T("Profile loading…", "Profil en attente…"))
+            p.restore()
+            return
+        p.setClipRect(r)
+        sol = [float(x) for x in pf["sol"]]
+        cable = [float(x) for x in pf["cable"]]
+        n = min(len(sol), len(cable)) - 1
+        lg = max(1.0, float(pf.get("L", 1.0) or 1.0))
+        ymin, ymax = min(min(sol), min(cable)), max(max(sol), max(cable))
+        m = 60.0 if grand else 12.0
+        haut = 40.0 if grand else 14.0
+        ex = (r.width() - 2 * m) / lg
+        ey = (r.height() - haut - (24.0 if grand else 8.0)) / max(1.0, ymax - ymin)
+        if grand:
+            ex = ey = min(ex, ey)          # même échelle dans les deux sens : la pente est la vraie
+        bas = r.bottom() - (24.0 if grand else 8.0)
+        x0 = r.x() + (r.width() - lg * ex) / 2
+
+        def pt(dist: float, alt: float) -> QPointF:
+            return QPointF(x0 + dist * ex, bas - (alt - ymin) * ey)
+
+        def lire(tab: list, dist: float) -> float:
+            f = max(0.0, min(1.0, dist / lg)) * n
+            i = min(int(f), n - 1)
+            return tab[i] + (tab[i + 1] - tab[i]) * (f - i)
+
+        poly = QPolygonF([QPointF(x0, r.bottom())] + [pt(lg * k / n, sol[k]) for k in range(n + 1)]
+                         + [QPointF(x0 + lg * ex, r.bottom())])
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(QColor(205, 218, 235, 80)))
+        p.drawPolygon(poly)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(_cached_pen(QColor(235, 242, 252), 2 if grand else 1))
+        p.drawPolyline(QPolygonF([pt(lg * k / n, sol[k]) for k in range(n + 1)]))
+        p.setPen(_cached_pen(QColor(170, 180, 195), 2 if grand else 1))
+        for q in pf.get("pyl") or []:
+            p.drawLine(pt(float(q[0]), float(q[1])), pt(float(q[0]), float(q[2])))
+        p.setPen(_cached_pen(QColor(255, 190, 70), 2 if grand else 1))
+        p.drawPolyline(QPolygonF([pt(lg * k / n, cable[k]) for k in range(n + 1)]))
+        portail = float(pf.get("portail", -1) or -1)
+        if portail > 0:
+            c = pt(portail, lire(cable, portail))
+            p.setPen(_cached_pen(QColor(150, 155, 165), 2))
+            p.drawLine(QPointF(c.x(), c.y() - 8), QPointF(c.x(), c.y() + 8))
+        vv = isinstance(d.get("va_et_vient"), dict)
+        for i, v in enumerate(d.get("veh") or []):
+            c = pt(float(v[0]), lire(cable, float(v[0])))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(QColor(255, 95, 80) if v[1] else QColor(105, 180, 255)))
+            if vv:
+                k = 1.6 if grand else 1.0
+                p.drawRoundedRect(QRectF(c.x() - 8 * k, c.y() - 5 * k, 16 * k, 10 * k), 2, 2)
+                p.setPen(_cached_pen(QColor(10, 10, 10)))
+                p.drawText(QRectF(c.x() - 10, c.y() - 8, 20, 16), int(Qt.AlignmentFlag.AlignCenter), str(i + 1))
+            else:
+                t = 4.0 if grand else 2.2
+                p.drawEllipse(c, t, t)
+        dj = float(d.get("joueur", -1) if d.get("joueur") is not None else -1)
+        if dj >= 0:
+            p.setPen(_cached_pen(QColor(0, 0, 0), 1))
+            p.setBrush(QBrush(QColor(80, 255, 110)))
+            t = 7.0 if grand else 4.0
+            p.drawEllipse(pt(dj, lire(sol, dj)), t, t)
+        p.setFont(_cached_font("Consolas", 12 if grand else 7))
+        p.setPen(_cached_pen(COLOR_TEXT_DIM))
+        p.drawText(QRectF(r.x() + 6, r.y() + 2, 120, 22), int(Qt.AlignmentFlag.AlignLeft), f"{sol[0]:.0f} m")
+        p.drawText(QRectF(r.right() - 126, r.y() + 2, 120, 22), int(Qt.AlignmentFlag.AlignRight), f"{sol[n]:.0f} m")
+        if grand:
+            p.setPen(_cached_pen(COLOR_TEXT))
+            p.setFont(_cached_font("Segoe UI", 14, QFont.Weight.DemiBold))
+            titre = str(d.get("nom", "")) + T(" — side view", " — vue de profil")
+            p.drawText(QRectF(r.x(), r.y() + 2, r.width(), 26), int(Qt.AlignmentFlag.AlignHCenter), titre)
+        p.restore()
+
     def _draw_hud_remontee(self, p: QPainter, rect: QRectF, compact: bool = False) -> None:
         """Pupitre d'une remontée, dans le style de celui du PN : cadrans, état, voyants, crans, commandes,
         panne en cours (quoi / à faire / interdit). Toutes les familles ; le Funival et les téléphériques ont
@@ -17113,6 +17199,10 @@ class GameWidget(QWidget):
                     p.setPen(_cached_pen(COLOR_WARN))
                     p.drawText(QRectF(xc - 30, yc + 5, 60, 12), int(Qt.AlignmentFlag.AlignCenter), T("doors open", "portes ouv."))
             y += 52
+        # vue de profil, toutes les remontées
+        if not compact:
+            self._draw_profil_remontee(p, QRectF(x0 + 16, y, wr - 32, 70))
+            y += 76
         # état, vent, freins
         (lib, coul) = self._ETATS_REMONTEE.get(str(d.get("etat", "")), ((str(d.get("etat", "")),) * 2, COLOR_TEXT))
         if d.get("hors_service"):
@@ -17194,8 +17284,16 @@ class GameWidget(QWidget):
                 boutons.append((T("HEADLIGHTS", "PHARES"), "phares", None, bool(d.get("phares_on")), COLOR_WARN))
             elif cv == "eclairage":
                 boutons.append((T("CABIN LIGHTS", "ÉCLAIRAGE"), "eclairage", None, bool(d.get("eclairage_on")), COLOR_WARN))
+            elif cv == "ecl_tunnel":
+                boutons.append((T("TUNNEL LT.", "ÉCL. TUNNEL"), "ecl_tunnel", None, bool(d.get("tunnel_on")), COLOR_WARN))
             elif cv == "klaxon":
                 boutons.append((T("HORN", "KLAXON"), "klaxon", None, False, QColor(200, 200, 210)))
+        # Funival : consigne fine et inversion du sens, comme au pupitre du Perce-Neige (03/12/2026)
+        if d.get("inversible"):
+            co = float(d.get("consigne", 1.0) or 1.0)
+            boutons.append((f"− 5 %  ({co * 100:.0f} %)", "consigne", round(max(0.1, co - 0.05), 2), False, QColor(90, 160, 230)))
+            boutons.append((f"+ 5 %  ({co * 100:.0f} %)", "consigne", round(min(1.0, co + 0.05), 2), False, QColor(90, 160, 230)))
+            boutons.append((T("REVERSE", "INVERSER"), "inverser", None, False, QColor(200, 200, 210)))
         # ÉVACUER : seulement quand il y a de quoi (panne grave en cours, installation arrêtée) — sinon le bouton ne
         # faisait rien, à côté de CORDE de la 3D qui, elle, marchait (retour d'utilisateur du 25/11/2026 : « des
         # boutons en doublon dans le pupitre, ÉVACUER marche pas »)

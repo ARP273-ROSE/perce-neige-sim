@@ -2518,6 +2518,9 @@ func commande_vehicule(nom: String) -> void:
 func basculer_echelle() -> void:
 	if skieur == null or not mode_skieur or remontees == null:
 		return
+	if remontees.toit_possible():
+		remontees.basculer_toit()
+		return
 	if skieur.sur_echelle():
 		skieur.sens_echelle()
 		return

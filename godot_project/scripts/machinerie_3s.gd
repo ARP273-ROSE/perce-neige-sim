@@ -142,7 +142,9 @@ func trace(aval: bool, x_de: float, x_vers: float, poulies: Array) -> PackedVect
 	var yw: float = y_motrice()
 	var cw: Vector2 = Vector2(0.0, yw)
 	# (renvois inclinés sous le plafond : le tracteur y arrive en montant au-dessus du rail des chariots)
-	var yk: float = maxf(y_plafond(false) - H_RENVOIS - R_INCLINEE, y + 0.5)
+	# (au plus haut, comme en bas : R_INCLINEE de moins, le câble ne passait pas au-dessus du rail des chariots —
+	# retour d'essai du 03/12/2026)
+	var yk: float = maxf(y_plafond(false) - H_RENVOIS, y + 0.5)
 	var ta: Vector2 = _tangente(Vector2(x_de, yk), cw, R_MOTRICE, -signf(x_de))
 	var tb: Vector2 = _tangente(Vector2(x_vers, yk), cw, R_MOTRICE, -signf(x_vers))
 	var za: float = zs - sg * DZ_CROISEMENT

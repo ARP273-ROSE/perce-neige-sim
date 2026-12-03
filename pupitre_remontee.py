@@ -20,7 +20,7 @@ import time
 
 GROUPES = ("tsd", "tsf", "tcd", "tk", "tkd", "tph", "3s", "funival")
 # commandes « de conduite » : elles passent la ligne en manuel (la 3D le fait ; le PC l'affiche tout de suite)
-COMMANDES_CONDUITE = ("demarrer", "arreter", "cran", "secours", "portes", "evacuer")
+COMMANDES_CONDUITE = ("demarrer", "arreter", "cran", "secours", "portes", "evacuer", "consigne", "inverser")
 
 
 def groupe_a_portes(g: str) -> bool:
@@ -46,6 +46,7 @@ class ModeleRemontee:
         self.t_recu = -1e9
         self.catalogue: dict[str, list] = {}      # id de ligne → [{id, nom, gravite}]
         self.catalogue_v: dict[str, object] = {}
+        self.profils: dict[str, dict] = {}        # id de ligne → {L, sol, cable, pyl, portail}
         self._evts_vus: dict[str, int] = {}       # id de ligne → dernier n journalisé
         self._n = int(time.time() * 10) % 1_000_000   # numéros croissants, propres à la séance
         self._attente: list[list] = []            # [id, n, cmd, arg, t]
@@ -83,6 +84,10 @@ class ModeleRemontee:
         if isinstance(d.get("catalogue"), list):
             self.catalogue[lid] = [c for c in d["catalogue"] if isinstance(c, dict) and c.get("id")]
             self.catalogue_v[lid] = d.get("catalogue_v")
+        # profil de la ligne (relief, câble, pylônes) : envoyé avec le catalogue, gardé
+        pf = d.get("profil")
+        if isinstance(pf, dict) and pf.get("sol") and pf.get("cable"):
+            self.profils[lid] = pf
         ack = d.get("ack")
         if isinstance(ack, (int, float)):
             self._attente = [c for c in self._attente if not (c[0] == lid and c[1] <= int(ack))]
