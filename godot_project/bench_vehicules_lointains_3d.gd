@@ -90,7 +90,8 @@ func _tick() -> void:
 			elif niv == 1 or niv == 2:
 				var b: PackedFloat32Array = lg._lod_b1 if niv == 1 else lg._lod_b2
 				var o: int = lg._lod_slot[i] * 12
-				if o >= 0 and o + 11 < b.size():
+				# (instance cachée : ligne au repos)
+				if o >= 0 and o + 11 < b.size() and (lg._lod_mm[niv - 1] as MultiMesh).visible_instance_count > lg._lod_slot[i]:
 					p_des = lg.to_global(Vector3(b[o + 3], b[o + 7], b[o + 11])) if not lg.top_level else Vector3(b[o + 3], b[o + 7], b[o + 11])
 			if p_des == null or lg.zone(float(lg._vehicules[i][1]))[0] != "ligne":
 				continue

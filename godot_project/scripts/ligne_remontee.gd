@@ -7428,6 +7428,14 @@ func lointains_au_repos() -> void:
 	if _etape_gdscript_cache_loin():
 		for i in range(_vehicules.size()):
 			_cacher_loin(i, true)
+		# (et les instances allégées : elles restaient dessinées, figées — Tichot, une partie sur deux, 03/12/2026)
+		if _lod_mm.size() == 2:
+			for m in _lod_mm:
+				(m as MultiMesh).visible_instance_count = 0
+			_lod_au_repos = true
+
+
+var _lod_au_repos: bool = false
 
 
 ## Vrai si la ligne est avancée par _etape_gdscript, qui remontre les véhicules cachés parce que loin.
@@ -8029,6 +8037,10 @@ var _temps_t: PackedFloat64Array = PackedFloat64Array()
 
 
 func _etape_gdscript(delta: float) -> void:
+	if _lod_au_repos:
+		_lod_au_repos = false
+		for kr in range(_lod_mm.size()):
+			(_lod_mm[kr] as MultiMesh).visible_instance_count = _lod_nb[kr]
 	var tkd: bool = not _au_magasin.is_empty()
 	var par_temps: bool = not tkd and _tab_s.size() > 1
 	var t_boucle: float = (_tab_s.size() - 1) * 0.05
