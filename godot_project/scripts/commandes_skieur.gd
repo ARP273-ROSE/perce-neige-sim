@@ -402,10 +402,13 @@ func message(t: String, duree: float = 3.0) -> void:
 
 
 ## Pique sarcastique, sur sa propre ligne.
-func pique(t: String, duree: float = 6.0) -> void:
-	if _pique != null:
-		_pique.text = t
-		_t_pique = duree
+## `info` : annonce de course (chrono…), toujours affichée. Rend vrai si elle est affichée (une pique toutes les 15 s).
+func pique(t: String, duree: float = 6.0, info: bool = false) -> bool:
+	if _pique == null or t == "" or not (PNQuips.libre() or info):
+		return false
+	_pique.text = t
+	_t_pique = duree
+	return true
 
 
 func _process(delta: float) -> void:

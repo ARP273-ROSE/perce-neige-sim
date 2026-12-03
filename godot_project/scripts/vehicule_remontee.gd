@@ -507,7 +507,7 @@ func _pince_debrayable() -> void:
 	# (x > 0,09), hors de la largeur des galets de compression, qui appuient sur le câble
 	RemonteeKit.boite_en(p, Vector3(0.08, 0.075, L), Vector3(0.13, 0.055, 0), corps_m)
 	RemonteeKit.boite_en(p, Vector3(0.135, 0.016, 0.23), Vector3(0.0225, 0.034, 0), corps_m)
-	RemonteeKit.boite_en(p, Vector3(0.02, 0.054, 0.23), Vector3(-0.037, 0.002, 0), corps_m)    # mors fixe
+	_mors(p, -1.0, Vector3.ZERO, corps_m)          # mors fixe
 	for sz in [-1.0, 1.0]:
 		RemonteeKit.demi_cone(p, Vector3(0, 0, sz * L * 0.5), Vector3(0, 0, sz * (L * 0.5 + 0.34)), 0.055, 0.0245, "noir_mat", 12)
 	# pièce articulée en bas du corps : côté câble le mors mobile, côté arrière le bras
@@ -518,7 +518,7 @@ func _pince_debrayable() -> void:
 	_machoire.name = "MachoireMobile"
 	_machoire.position = h
 	p.add_child(_machoire)
-	RemonteeKit.boite_en(_machoire, Vector3(0.02, 0.046, 0.23), Vector3(-0.063, 0.0, 0), corps_m)
+	_mors(_machoire, 1.0, -h, corps_m)
 	RemonteeKit.poutre(_machoire, Vector3(-0.06, 0.0, 0), Vector3(0.0, 0.0, 0), 0.04, 0.03, corps_m, Vector3.BACK)
 	var dir: Vector3 = Vector3(0.68, 0.73, 0).normalized()
 	var haut_bras: Vector3 = dir * 0.40
@@ -551,6 +551,61 @@ func _pince_debrayable() -> void:
 	RemonteeKit.boite_en(p, Vector3(0.10, 0.025, 0.72), Vector3(A108_X_PATIN, A108_Y_PATIN - 0.0125, 0), "noir_mat")
 	for sz in [-1.0, 1.0]:
 		RemonteeKit.poutre(p, Vector3(A108_X_PATIN, A108_Y_PATIN - 0.03, sz * 0.36), Vector3(A108_X_PATIN, 0.06, sz * 0.52), 0.07, 0.015, "noir_mat", Vector3.UP)
+
+
+## Mors de la pince (retour d'essai du 03/12/2026 : « la pince est ronde pour matcher pile avec le diamètre du câble, et
+## elle ne serre pas le bas, rien ne dépasse sous le câble ») : demi-coquille au rayon du câble, du dessus jusqu'à 15° de
+## part et d'autre du bas, coupée à plat au ras de la génératrice basse.
+const MORS_R: float = 0.0235
+const MORS_R_EXT: float = 0.044
+const MORS_L: float = 0.23
+const MORS_OUVERT: float = PI / 12.0
+static var _mors_mailles: Dictionary = {}
+
+
+func _mors(parent: Node3D, cote: float, c: Vector3, matiere: String) -> void:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	RemonteeKit.verrou.lock()
+	if not _mors_mailles.has(cote):
+		_mors_mailles[cote] = _maille_mors(cote)
+	mi.mesh = _mors_mailles[cote]
+	RemonteeKit.verrou.unlock()
+	mi.material_override = RemonteeKit.mat(matiere)
+	mi.position = c
+	parent.add_child(mi)
+
+
+static func _maille_mors(cote: float) -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n: int = 10
+	var y_bas: float = -MORS_R * cos(MORS_OUVERT)
+	var sec: Array = []           # [intérieur, extérieur], du bas vers le dessus
+	for k in range(n + 1):
+		var a: float = lerpf(MORS_OUVERT, PI - 0.05, float(k) / float(n))
+		var u: Vector2 = Vector2(cote * sin(a), -cos(a))
+		var e: Vector2 = u * MORS_R_EXT
+		if e.y < y_bas:
+			e = Vector2(cote * sqrt(MORS_R_EXT * MORS_R_EXT - y_bas * y_bas), y_bas)
+		sec.append([u * MORS_R, e])
+	var z: float = MORS_L * 0.5
+	var quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+		for v in ([a, b, c, a, c, d] if cote < 0.0 else [a, c, b, a, d, c]):
+			st.add_vertex(v)
+	for k2 in range(n):
+		var i0: Vector2 = sec[k2][0]
+		var e0: Vector2 = sec[k2][1]
+		var i1: Vector2 = sec[k2 + 1][0]
+		var e1: Vector2 = sec[k2 + 1][1]
+		quad.call(Vector3(e0.x, e0.y, -z), Vector3(e0.x, e0.y, z), Vector3(e1.x, e1.y, z), Vector3(e1.x, e1.y, -z))
+		quad.call(Vector3(i0.x, i0.y, z), Vector3(i0.x, i0.y, -z), Vector3(i1.x, i1.y, -z), Vector3(i1.x, i1.y, z))
+		quad.call(Vector3(i0.x, i0.y, -z), Vector3(e0.x, e0.y, -z), Vector3(e1.x, e1.y, -z), Vector3(i1.x, i1.y, -z))
+		quad.call(Vector3(e0.x, e0.y, z), Vector3(i0.x, i0.y, z), Vector3(i1.x, i1.y, z), Vector3(e1.x, e1.y, z))
+	var ib: Vector2 = sec[0][0]
+	var eb: Vector2 = sec[0][1]
+	quad.call(Vector3(ib.x, ib.y, -z), Vector3(ib.x, ib.y, z), Vector3(eb.x, eb.y, z), Vector3(eb.x, eb.y, -z))
+	st.generate_normals()
+	return st.commit()
 
 
 ## Sur la partie suspendue : épaule du bras, tige galvanisée vers l'extérieur, peigne noir et roulement.

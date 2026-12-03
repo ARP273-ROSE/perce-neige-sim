@@ -49,8 +49,8 @@ const CRASH: Array = [
 	 "In the control room, the boss goes 'no… no… oh yes'. Yes."],
 	["Le dépanneur, au téléphone : « surtout, ne démontez pas la rame pour voir ». Trop tard, elle s'est démontée toute seule.",
 	 "The repairman, on the phone: 'whatever you do, don't take the train apart'. Too late, it did that by itself."],
-	["Vous vouliez arriver en avance au vin chaud. Vous êtes arrivé dans le mur.",
-	 "You wanted to get to the mulled wine early. You got to the wall instead."],
+	["Vous vouliez arriver en avance au chocolat chaud. Vous êtes arrivé dans le mur.",
+	 "You wanted to get to the hot chocolate early. You got to the wall instead."],
 ]
 
 const CRASH_LENT: Array = [
@@ -137,8 +137,8 @@ const CABIN: Array = [
 	 "Collision with the only other car for 3 km. Statistically impressive."],
 	["La rame 2 était arrêtée, freinée, signalée. Vous étiez… motivé.",
 	 "Car 2 was stopped, braked, signalled. You were… motivated."],
-	["La cabine sent le vin chaud et la crème solaire. Le cocktail des stations.",
-	 "The cabin smells of mulled wine and sunscreen. The resort cocktail."],
+	["La cabine sent le chocolat chaud et la crème solaire. Le cocktail des stations.",
+	 "The cabin smells of hot chocolate and sunscreen. The resort cocktail."],
 	["Passagers serrés comme des sardines. Des sardines en combinaison de ski.",
 	 "Passengers packed like sardines. Sardines in ski suits."],
 ]
@@ -399,8 +399,8 @@ const REVIEWS_GREAT: Array = [
 	 "Très stable, arrivée à l'heure. Le conducteur est de premier ordre, il mérite cinq étoiles.",
 	 "Very steady, on time. First-class driver, worth five stars."],
 	["[CZ] Tomáš, Brno", "Výborně. Plynulá jízda, přesné zastavení. Jako dobře natočené pivo.", true,
-	 "Excellent. Conduite fluide, arrêt précis. Comme une bière bien tirée.",
-	 "Excellent. Smooth ride, precise stop. Like a well-poured beer."],
+	 "Excellent. Conduite fluide, arrêt précis. Comme un chocolat bien mousseux.",
+	 "Excellent. Smooth ride, precise stop. Like a well-frothed hot chocolate."],
 	["[FI] Aino, Tampere", "Hiljainen, sujuva ja täsmällinen. Melkein kuin sauna: rentouttava.", true,
 	 "Silencieux, fluide et précis. Presque comme un sauna : relaxant.",
 	 "Quiet, smooth and precise. Almost like a sauna: relaxing."],

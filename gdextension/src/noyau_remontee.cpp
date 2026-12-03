@@ -187,6 +187,7 @@ Array NoyauRemontee::fusion_relief(const PackedFloat32Array &h, const PackedFloa
 void NoyauRemontee::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("fusion_relief", "h", "h0", "ecart", "nx", "nz", "k", "rects", "x0", "z0", "dx", "dz"), &NoyauRemontee::fusion_relief);
 	ClassDB::bind_method(D_METHOD("set_boucle", "boucle", "cumul", "longueur"), &NoyauRemontee::set_boucle);
+	ClassDB::bind_method(D_METHOD("set_avances", "avances"), &NoyauRemontee::set_avances);
 	ClassDB::bind_method(D_METHOD("set_zones", "debut", "fin", "code", "x_haut", "x_bas"), &NoyauRemontee::set_zones);
 	ClassDB::bind_method(D_METHOD("set_appuis", "appuis"), &NoyauRemontee::set_appuis);
 	ClassDB::bind_method(D_METHOD("set_poids_vehicules", "poids"), &NoyauRemontee::set_poids_vehicules);
@@ -291,6 +292,10 @@ double NoyauRemontee::fleche_affichee(double d, bool montee, double onde_amp, do
 	const double f0 = fleche(t[j - 1], montee, onde_amp, onde_t, a_montee);
 	const double f1 = fleche(t[j], montee, onde_amp, onde_t, a_montee);
 	return f0 + (f1 - f0) * u;
+}
+
+void NoyauRemontee::set_avances(const PackedFloat32Array &a) {
+	z_avance = a;
 }
 
 void NoyauRemontee::set_zones(const PackedFloat32Array &debut, const PackedFloat32Array &fin, const PackedInt32Array &code,
@@ -439,7 +444,8 @@ double NoyauRemontee::vitesse_en(double s) const {
 		return vitesse;
 	}
 	// même profil que LigneRemontee.profil_lanceur : décélération constante, rampes douces de 20 %
-	const double t = std::clamp(std::min(z.x, z.l - z.x) / l_frein, 0.0, 1.0);
+	const double av = z.idx < (int)z_avance.size() ? (double)z_avance[z.idx] : 0.0;
+	const double t = std::clamp(std::min(z.x, std::max(z.l - z.x - av, 0.0)) / l_frein, 0.0, 1.0);
 	const double r = 0.2;
 	double f;
 	if (t < r) {

@@ -706,7 +706,7 @@ func _filet_troncon(parent: Node3D, st: SurfaceTool) -> void:
 
 func _dire(cle: String, args: Array = [], args_en: Array = [], suite: Array = ["", ""]) -> void:
 	var paire: Array = PiquesSkieurs.pique(cle)
-	if paire.is_empty():
+	if paire.is_empty() or (args.is_empty() and String(suite[0]) == "" and not PNQuips.peut()):
 		return
 	if args_en.is_empty():
 		args_en = args

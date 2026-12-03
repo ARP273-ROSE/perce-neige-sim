@@ -44,7 +44,7 @@ const ARRET_TS: Array = [
 	["Quelqu'un est resté debout devant le siège. Le siège n'a pas négocié.", "Someone stayed standing in front of the chair. The chair didn't negotiate."],
 	["Gant tombé du siège. Il est là, en dessous, posé sur la neige. Il vous nargue.", "Glove dropped from the chair. There it lies on the snow below. Mocking you."],
 	["Bloqué sur un siège, les skis qui pendent. Le grand frisson du pauvre.", "Stuck on a chair, skis dangling. The budget thrill."],
-	["Le siège se balance. Votre voisin aussi, mais lui c'est le vin chaud.", "The chair is swinging. So is your neighbour, but that's the mulled wine."],
+	["Le siège se balance. Votre voisin aussi, mais lui c'est la musique.", "The chair is swinging. So is your neighbour, but that's the music."],
 	["Garde-corps baissé, j'espère ? Parce que là, c'est le moment où on vérifie.", "Safety bar down, I hope? Because now's when you find out."],
 	["Les pieds gèlent, le siège grince, et la gare est toujours aussi loin.", "Feet freezing, chair creaking, and the station is just as far away."],
 	["Un télésiège à l'arrêt, c'est un banc public très mal placé.", "A stopped chairlift is a very badly placed park bench."],
@@ -77,7 +77,7 @@ const ARRET_TK: Array = [
 	["Chute en ligne devant vous. Le ballet commence : on se pousse, on lâche, on remonte à pied.", "Someone fell ahead of you. The ballet begins: step aside, let go, hike back up."],
 	["Le snowboarder devant vous a tenté la perche en marche arrière. Arrêt.", "The snowboarder ahead tried the bar backwards. Stopped."],
 	["Le téléski s'arrête. Vous, non : la perche vous lâche en pleine pente. Bonne chance.", "The drag lift stops. You don't: the bar lets go mid-slope. Good luck."],
-	["Arrêt du téléski. Vous voilà debout, en pente, avec un bout de ferraille entre les jambes.", "Drag lift stopped. Here you are, on a slope, with a lump of metal between your legs."],
+	["Arrêt du téléski. Vous voilà debout, en pente, avec un bout de ferraille à la main.", "Drag lift stopped. Here you are, on a slope, holding a bit of metal."],
 	["Le moment de vérité du téléski : tenir sur ses carres en attendant que ça reparte.", "The drag lift moment of truth: hold your edges until it moves again."],
 	["Pas de siège, pas de vue, juste une perche et vos cuisses qui brûlent.", "No seat, no view, just a bar and burning thighs."],
 	["Si vous reculez, vous emportez tout le monde. Pas de pression.", "If you slide back you'll take everyone out. No pressure."],
@@ -185,7 +185,7 @@ const LOUPE_TC: Array = [
 const LOUPE_TK: Array = [
 	["La perche est passée. Vous êtes resté planté. Comme un piquet de slalom.", "The bar went by. You stayed put. Like a slalom pole."],
 	["Rater une perche, c'est un art. Vous êtes un maître.", "Missing a drag-lift bar is an art. You're a master."],
-	["La perche suivante, c'est dans une dizaine de secondes. Préparez les fesses.", "Next bar in about ten seconds. Get your bum ready."],
+	["La perche suivante, c'est dans une dizaine de secondes. Préparez-vous.", "Next bar in about ten seconds. Get ready."],
 ]
 const LOUPE_TPH: Array = [
 	["Le téléphérique est parti. Le prochain, c'est dans un quart d'heure. Bon courage.", "The cable car left. Next one's in a quarter of an hour. Good luck."],
@@ -458,7 +458,7 @@ const REPRISE_COMMUN: Array = [
 ]
 const SECOURS_COMMUN: Array = [
 	["Moteur thermique de secours : 30 % de la vitesse, 100 % de l'odeur de gasoil.", "Back-up diesel: 30 % of the speed, 100 % of the diesel smell."],
-	["On finit au diesel. C'est lent, ça fume, mais ça ramène tout le monde.", "Finishing on diesel. Slow, smoky, but it gets everyone home."],
+	["On finit au diesel. C'est lent, c'est bruyant, mais ça ramène tout le monde.", "Finishing on diesel. Slow, noisy, but it gets everyone home."],
 	["Secours en marche. À cette allure, vous auriez le temps de lire le règlement.", "Back-up drive running. At this pace you could read the regulations."],
 	["Le thermique ronronne. Enfin, il tousse. Mais il tourne.", "The diesel is purring. Well, coughing. But it's turning."],
 	["Marche de secours : le paysage défile au ralenti, pour une fois qu'on a le temps.", "Rescue drive: the scenery in slow motion, now that we have the time."],

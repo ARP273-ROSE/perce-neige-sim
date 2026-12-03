@@ -288,6 +288,23 @@ static func _tirer(l: Array):
 	return l[i]
 
 
+## Quinze secondes au moins entre deux piques, d'où qu'elles viennent (demande du 03/12/2026 : trois presque à la suite).
+const ECART_MS: int = 15000
+static var _ms_derniere: int = -1000000
+
+
+## Vrai si une pique peut être dite maintenant ; elle compte alors comme dite.
+static func libre() -> bool:
+	if not peut():
+		return false
+	_ms_derniere = Time.get_ticks_msec()
+	return true
+
+
+static func peut() -> bool:
+	return Time.get_ticks_msec() - _ms_derniere >= ECART_MS
+
+
 ## Tire une pique au hasard dans une liste (langue = "fr"/"en").
 static func pick_quip(list: Array, lang: String) -> String:
 	var q = _tirer(list)

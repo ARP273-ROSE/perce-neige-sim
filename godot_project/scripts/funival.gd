@@ -17,8 +17,12 @@ const V_FUNI: float = 12.0              # m/s (fiche)
 ## « trace.sage » du Funival). Freinage pris égal (non mesuré : tunnel sans GPS).
 ## Remplacé le 02/12/2026 (demande de l'utilisateur : « garde la même accélération et décélération que Perce-Neige », son
 ## GPS décrochait dans le véhicule) : 0,30 m/s² en marche, 0,25 m/s² au ralentissement avant la gare.
-const A_FUNI: float = PNConstants.A_TARGET
-const A_FREIN_FUNI: float = PNConstants.A_NATURAL_UP
+## Mesuré le 03/12/2026 sur la bande son d'une vidéo prise à la machinerie de Bellevarde (hauteur du bruit proportionnelle
+## à la vitesse, 12 m/s en ligne ; 2 ralentis et 2 reprises de croisement ajustés à 0,03-0,10 m/s près) : 8,0 m/s au
+## croisement, 0,44 m/s² dans les deux sens, à-coup 0,074 m/s³ (6 s pour atteindre l'accélération).
+const A_FUNI: float = 0.44
+const A_FREIN_FUNI: float = 0.44
+const J_MARCHE: float = 0.074
 ## Marche en ligne à V_FUNI (12 m/s de la fiche), ralentie à V_EVIT pour attaquer le croisement, reprise à V_FUNI une fois
 ## le véhicule sorti des aiguillages, puis ralentie pour arriver à V_QUAI au début du quai (consigne d'utilisateur du
 ## 10/11/2026, qui prime sur le calage sur la durée de la vidéo de la montée).
@@ -293,12 +297,13 @@ static var _mat_cuit: ShaderMaterial = null
 const NUANCEUR_CUIT: String = """
 shader_type spatial;
 render_mode cull_disabled, ambient_light_disabled, fog_disabled, specular_disabled;
+uniform float allume = 1.0;
 varying vec3 lin;
 vec3 vers_lineaire(vec3 c) {
 	return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, step(c, vec3(0.04045)));
 }
 void fragment() {
-	lin = vers_lineaire(COLOR.rgb);
+	lin = vers_lineaire(COLOR.rgb) * allume;
 	EMISSION = lin;
 	// paroi sous les phares : béton gris (photos), à peine teinté de la couleur cuite, réflectance 0,5
 	vec3 n = lin / max(max(lin.r, lin.g), max(lin.b, 0.002));
@@ -316,20 +321,22 @@ void light() {
 const NUANCEUR_CUIT_COMPAT: String = """
 shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled;
+uniform float allume = 1.0;
 void fragment() {
 	vec3 c = COLOR.rgb;
-	ALBEDO = mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, step(c, vec3(0.04045)));
+	ALBEDO = allume * mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, step(c, vec3(0.04045)));
 }
 """
 ## Même chose, plus les phares du véhicule (retour d'essai PWA du 19/11/2026 : « les phares du Funival éclairent très
 ## peu ») : publiés comme lampes du décor (LampesDecor) par main, ajoutés ici sur la paroi (béton gris, réflectance 0,5).
 const NUANCEUR_CUIT_COMPAT_CORPS: String = """
+uniform float allume = 1.0;
 void fragment() {
 	vec3 c = COLOR.rgb;
 	vec3 lin = mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, step(c, vec3(0.04045)));
 	vec3 pw = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 nw = normalize((INV_VIEW_MATRIX * vec4(FRONT_FACING ? NORMAL : -NORMAL, 0.0)).xyz);
-	ALBEDO = lin + vec3(0.5) * lampes_decor(pw, nw);
+	ALBEDO = lin * allume + vec3(0.5) * lampes_decor(pw, nw);
 }
 """
 
@@ -2910,6 +2917,27 @@ func ouverture_portes() -> float:
 	return clampf(minf(T_QUAI - _t_quai - T_OUVERTURE, _t_quai - T_FERMETURE) / T_PORTES, 0.0, 1.0)
 
 
+## ÉCL. TUNNEL du pupitre : tunnel et salle du haut, éclairés ou dans le noir (phares et lampes seuls).
+static var tunnel_allume: bool = true
+
+
+static func eclairer_tunnel(on: bool) -> void:
+	tunnel_allume = on
+	if _mat_cuit != null:
+		_mat_cuit.set_shader_parameter("allume", 1.0 if on else 0.04)
+
+
+## INVERSER du pupitre : véhicules arrêtés en ligne, ils repartent vers l'autre gare. Refus, "" si fait.
+func inverser_sens() -> String:
+	var en: bool = ExploitationRemontee.lang_pc == "en"
+	if absf(_v) > 0.01:
+		return "Stop first" if en else "Inverser : à l'arrêt seulement"
+	if _phase == "quai":
+		return "Already at the platform" if en else "Inverser : en ligne seulement (à quai, le sens est imposé)"
+	_sens = -_sens
+	return ""
+
+
 ## Phares allumés (au moins un véhicule) : état du bouton PHARES du pupitre.
 func phares_allumes() -> bool:
 	for e in _vehicules:
@@ -3057,7 +3085,10 @@ func _process_corps(delta: float) -> void:
 				a_ff = (_v_permise(sr + _sens * va * delta, but) - vc) / delta
 			var a_frein: float = A_ACCOSTAGE if reste <= longueur_quai_nez() + 1.0 else A_FREIN_FUNI / K_COURBE
 			var a_vise: float = clampf(a_ff + (vc - va) / T_SUIVI, -a_frein, A_FUNI)
-			_a = move_toward(_a, a_vise, J_SERVICE * delta)
+			# (mise en vitesse : l'accélération monte à J_MARCHE et retombe de même en approchant la consigne)
+			if a_vise > 0.0:
+				a_vise = minf(a_vise, sqrt(2.0 * J_MARCHE * maxf(vc - va, 0.0)) + maxf(a_ff, 0.0))
+			_a = move_toward(_a, a_vise, (J_MARCHE if a_vise > _a and _a >= 0.0 else J_SERVICE) * delta)
 			va = maxf(va + _a * delta, 0.0)
 			if vc <= 0.0 and va < 0.01:
 				va = 0.0
@@ -3091,6 +3122,49 @@ func _process_corps(delta: float) -> void:
 ## consigne de marche ; évitement attaqué à V_EVIT (freinage anticipé : les deux véhicules y entrent ensemble ; tant
 ## qu'une partie du véhicule est sur les aiguillages) ; V_QUAI au début du quai (nez du véhicule) ; V_APPROCHE pour
 ## les L_APPROCHE derniers mètres avant l'arrêt final.
+## Vitesse (m/s) à `dist` m d'un point à passer à v1, sur une rampe à à-coup borné depuis V_FUNI : J_MARCHE, A_FREIN_FUNI.
+static var _rampes: Dictionary = {}
+
+
+static func _rampe(v1: float) -> PackedFloat32Array:
+	if _rampes.has(v1):
+		return _rampes[v1]
+	# en remontant le temps depuis v1 : [distance, vitesse, distance, vitesse…] tous les 0,05 s
+	var dv: float = V_FUNI - v1
+	var tj: float = minf(A_FREIN_FUNI / J_MARCHE, sqrt(dv / J_MARCHE))
+	var tc: float = maxf(dv / (J_MARCHE * tj) - tj, 0.0)
+	var o: PackedFloat32Array = PackedFloat32Array([0.0, v1])
+	var t: float = 0.0
+	var v: float = v1
+	var x: float = 0.0
+	while t < 2.0 * tj + tc:
+		var acc: float = J_MARCHE * minf(minf(t, tj), maxf(2.0 * tj + tc - t, 0.0))
+		v += acc * 0.05
+		x += v * 0.05
+		t += 0.05
+		o.append(x)
+		o.append(v)
+	_rampes[v1] = o
+	return o
+
+
+static func _v_freinage(v1: float, dist: float) -> float:
+	if dist <= 0.0:
+		return v1
+	var o: PackedFloat32Array = _rampe(v1)
+	var lo: int = 0
+	var hi: int = o.size() / 2 - 1
+	if dist >= o[2 * hi]:
+		return V_FUNI * 2.0
+	while hi - lo > 1:
+		var m: int = (lo + hi) / 2
+		if o[2 * m] <= dist:
+			lo = m
+		else:
+			hi = m
+	return lerpf(o[2 * lo + 1], o[2 * hi + 1], (dist - o[2 * lo]) / maxf(o[2 * hi] - o[2 * lo], 1e-4))
+
+
 func _v_permise(sr: float, but: float) -> float:
 	var v_max: float = vitesse * CRANS[cran] * cap_exploitation()
 	var s_c: float = s_de_d(centre_evitement())
@@ -3098,11 +3172,11 @@ func _v_permise(sr: float, but: float) -> float:
 	var h_r: float = (s_de_d(centre_evitement() + h_ev) - s_de_d(centre_evitement() - h_ev)) * 0.5
 	var hors: float = maxf(absf(sr - s_c) - h_r, 0.0)
 	if (sr < s_c) == (_sens > 0.0) or hors <= 0.0:
-		v_max = minf(v_max, sqrt(V_EVIT * V_EVIT + 2.0 * A_FREIN_FUNI * hors))
+		v_max = minf(v_max, _v_freinage(V_EVIT, hors))
 	var s_but: float = s_de_d(but)
 	var reste: float = maxf((s_but - sr) * _sens, 0.0)
 	var l_quai: float = absf(s_but - s_de_d(but - _sens * longueur_quai_nez()))
-	v_max = minf(v_max, sqrt(V_QUAI * V_QUAI + 2.0 * A_FREIN_FUNI * maxf(reste - l_quai, 0.0)))
+	v_max = minf(v_max, _v_freinage(V_QUAI, maxf(reste - l_quai, 0.0)))
 	v_max = minf(v_max, sqrt(V_APPROCHE * V_APPROCHE + 2.0 * A_ACCOSTAGE * K_COURBE * maxf(reste - _r_arret() - L_APPROCHE, 0.0)))
 	return v_max
 

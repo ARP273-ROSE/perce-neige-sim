@@ -14,8 +14,8 @@ const BONUS: Dictionary = {
 		 "A green is like weak coffee: you finish it, without a thrill."],
 		["Vous avez poussé sur les bâtons. La piste vous remercie de votre contribution.",
 		 "You pushed with your poles. The run thanks you for your contribution."],
-		["Une verte : la vitesse maximale est atteinte par la descente de l'apéritif.",
-		 "Green: top speed is reached only by the drinks."],
+		["Une verte : la vitesse maximale est atteinte par le goûter.",
+		 "Green: only the snack goes down fast."],
 		["Votre ombre vous double. Elle a moins de frottement.",
 		 "Your shadow overtakes you. It has less friction."],
 		["La verte pardonne tout. Elle n'a rien d'autre à faire.",
@@ -194,8 +194,8 @@ const BONUS: Dictionary = {
 	"comp": [
 		["Les coureurs passent. Le vent, c'était eux.",
 		 "The racers went by. That wind was them."],
-		["Combinaison moulante, regard fixe : il ne vient pas pour le vin chaud.",
-		 "Skin-tight suit, fixed stare: not here for the mulled wine."],
+		["Combinaison moulante, regard fixe : il ne vient pas pour le chocolat chaud.",
+		 "Skin-tight suit, fixed stare: not here for the hot chocolate."],
 		["Ils freinent là où vous accélérez. Enfin, ils ne freinent pas.",
 		 "They brake where you speed up. Actually, they don't brake."],
 		["Un compétiteur vous double. Votre ombre a essayé de le suivre.",
@@ -882,8 +882,8 @@ const BONUS: Dictionary = {
 	"RESEAU_DEPART": [
 		["{nom} s'en va. Les pistes respirent.",
 		 "{nom} leaves. The slopes can breathe."],
-		["{nom} a quitté la partie. Le dernier paie le vin chaud.",
-		 "{nom} left. Last one buys the mulled wine."],
+		["{nom} a quitté la partie. Le dernier paie le chocolat chaud.",
+		 "{nom} left. Last one buys the hot chocolate."],
 	],
 	"RESEAU_COUPURE": [
 		["Connexion perdue. Vous êtes seul avec la neige, elle a du répondant.",

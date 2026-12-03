@@ -191,13 +191,23 @@ func _poser_poignees() -> void:
 		_poignees.set_instance_transform(i, Transform3D(bas, _pt(s if s < _L else 2.0 * _L - s, w, -0.20)))
 
 
+## Assez près pour attraper une poignée : au départ (dès 4 m avant la poulie), ou le long du brin montant, des deux côtés.
+func _a_portee(s: float, w: float) -> bool:
+	if s < -4.0 or s > _L - 12.0:
+		return false
+	return absf(w + 0.45) < (2.6 if s < 12.0 else 1.1)
+
+
+var _t_aide: float = 0.0
+
+
 func _tirer(sk: SkieurJoueur, delta: float, marche: bool) -> void:
 	var q: Vector2 = Vector2(sk.global_position.x, sk.global_position.z)
 	var s: float = (q - a).dot(_u)
 	var w: float = (q - a).dot(_w)
 	var cmd: Vector2 = sk.entree + sk._clavier()
 	if _tenu:
-		var lache: bool = not marche or not sk.chausse or sk.embarque or absf(cmd.x) > 0.6 or cmd.y < -0.5 or s > _L - 3.0 or absf(w + 0.45) > 1.2
+		var lache: bool = not marche or not sk.chausse or sk.embarque or absf(cmd.x) > 0.6 or cmd.y < -0.5 or s > _L - 3.0 or absf(w + 0.45) > 4.0
 		if lache:
 			_tenu = false
 			# (il garde son élan)
@@ -206,7 +216,13 @@ func _tirer(sk: SkieurJoueur, delta: float, marche: bool) -> void:
 			if s > _L - 4.0:
 				domaine.message.emit("Arrivé — %s" % nom)
 			return
-	elif marche and sk.chausse and not sk.embarque and _t_repos <= 0.0 and s > 0.5 and s < 8.0 and absf(w + 0.45) < 0.8 and sk._v_ski.length() < 2.0:
+	elif not sk.embarque and _t_repos <= 0.0 and _a_portee(s, w) and (not marche or not sk.chausse):
+		# (à côté, mais rien ne se passait, sans dire pourquoi : retour d'essai du 03/12/2026)
+		_t_aide -= delta
+		if _t_aide <= 0.0:
+			_t_aide = 12.0
+			domaine.message.emit(("%s : chausser les skis pour prendre une poignée (E)" % nom) if marche else ("%s fermé : ouvert de %d h à %d h" % [nom, int(OccupationRemontees.OUVERTURE), int(OccupationRemontees.FERMETURE)]))
+	elif marche and sk.chausse and not sk.embarque and _t_repos <= 0.0 and _a_portee(s, w) and sk._v_ski.length() < 2.5:
 		_tenu = true
 		_v = 0.0
 		domaine.message.emit("Poignée attrapée — %s (tourner ou freiner pour lâcher)" % nom)

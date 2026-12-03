@@ -499,7 +499,7 @@ func _train_galets(montee: bool) -> Array:
 			piv.rotation.x = base_rot
 			tete.add_child(piv)
 			# même écartement, même sens : même maillage, partagé (MeshMerge.poser_partage)
-			if not MeshMerge.poser_partage(piv, "paire|%.1f|%.3f|%d" % [s, zb - za, int(modele_2026)]):
+			if not MeshMerge.poser_partage(piv, "paire|%.1f|%.3f|%d|%.0f" % [s, zb - za, int(modele_2026), ext]):
 				RemonteeKit.galet(piv, Vector3(0, -s * 0.11, za - zp), R_GALET, 0.10, "moyeu", "garniture", modele_2026)
 				if zb != za:
 					RemonteeKit.galet(piv, Vector3(0, -s * 0.11, zb - zp), R_GALET, 0.10, "moyeu", "garniture", modele_2026)
@@ -510,6 +510,12 @@ func _train_galets(montee: bool) -> Array:
 					var fy: float = RollerMesh.FLASQUE_Y * R_GALET / RollerMesh.R_BANDE
 					for sx in [-fy, fy]:
 						RemonteeKit.poutre(piv, Vector3(sx, -s * 0.11, za - zp + 0.14), Vector3(sx, -s * 0.11, zb - zp - 0.14), 0.016, 0.13, "galva_patine")
+				# ramasse-câbles : plaque échancrée à l'extérieur, entre les galets, portée par la paire, son sommet SOUS le
+				# bord du galet (posée sur la tête, qui ne suit pas le câble, elle dépassait et la pince l'aurait arrachée —
+				# retour d'essai du 03/12/2026)
+				if zb != za:
+					RemonteeKit.boite_en(piv, Vector3(0.012, 0.26, 0.10), Vector3(ext * 0.15, -s * 0.11 + s * 0.06, 0.0), "galva_patine")
+					RemonteeKit.boite_en(piv, Vector3(0.10, 0.012, 0.10), Vector3(ext * 0.20, -s * 0.11 - s * 0.07, 0.0), "galva_patine")
 				RemonteeKit.cylindre(piv, 0.035, 0.035, 0.26, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3.ZERO), "acier_noir", 8)
 			mobiles.append(piv)
 			(_paires[montee] as Array).append([piv, base_pos, base_rot, za, zb, s])
@@ -517,12 +523,7 @@ func _train_galets(montee: bool) -> Array:
 			k2 += 2
 		_palonniers(tete, pivots, y_axe, s)
 		if modele_2026 and s > 0.0:
-			_details_compression(tete, zs, y_axe, s, ext)
-		# ramasse-câbles : plaques échancrées à l'extérieur, entre les galets
-		for k in range(0, zs.size() - 1, 2):
-			var zm: float = (float(zs[k]) + float(zs[k + 1])) * 0.5
-			RemonteeKit.boite_en(tete, Vector3(0.012, 0.30, 0.10), Vector3(ext * 0.15, y_axe + s * 0.02, zm), "galva_patine")
-			RemonteeKit.boite_en(tete, Vector3(0.10, 0.012, 0.10), Vector3(ext * 0.20, y_axe - s * 0.13, zm), "galva_patine")
+			_details_compression(tete, zs, y_axe, s, ext, (_paires[montee] as Array).slice(-pivots.size()))
 	return [x, tete, dessous, dessus, dy, ext, L]
 
 
@@ -594,18 +595,23 @@ func _train_structure(c: Array) -> void:
 
 ## Train de compression du modèle 2026 (photos d'un utilisateur, P1 devant la gare) : selle en V entre deux paires (la
 ## pince y passe), corne relevée à chaque bout du train, plaque rattrape-câble pendue sous le câble aux bouts.
-func _details_compression(tete: Node3D, zs: Array, y_axe: float, s: float, ext: float) -> void:
+func _details_compression(tete: Node3D, zs: Array, y_axe: float, s: float, ext: float, paires: Array) -> void:
 	var z_haut: float = float(zs[0]) + R_GALET + 0.08
 	var z_bas: float = float(zs[zs.size() - 1]) - R_GALET - 0.08
 	var y_c: float = y_axe - s * (R_GALET + R_CABLE)          # axe du câble, repère de la tête
 	# selles en V entre les paires
+	# (écart de chaque paire à sa place théorique : elle est posée sur le câble, pas ces pièces)
+	var ecart := func(k: int) -> float: return (paires[clampi(k, 0, paires.size() - 1)][1] as Vector3).y - (y_axe + s * 0.11)
+	var y_c0: float = y_c
 	for k in range(1, zs.size() - 1, 2):
 		var zm: float = (float(zs[k]) + float(zs[k + 1])) * 0.5
+		y_c = y_c0 + (float(ecart.call((k - 1) / 2)) + float(ecart.call((k + 1) / 2))) * 0.5
 		for sz in [-1.0, 1.0]:
 			RemonteeKit.poutre(tete, Vector3(0, y_c + s * 0.05, zm), Vector3(0, y_c + s * 0.24, zm + sz * 0.15), 0.10, 0.012, "galva_sombre", Vector3.RIGHT)
 	for e in [[z_haut, 1.0], [z_bas, -1.0]]:
 		var zb: float = e[0]
 		var dz: float = e[1]
+		y_c = y_c0 + float(ecart.call(0 if dz > 0.0 else paires.size() - 1))
 		# corne relevée : la pince entre et sort du train sans accrocher
 		RemonteeKit.poutre(tete, Vector3(0, y_c + s * 0.06, zb), Vector3(0, y_c + s * 0.42, zb + dz * 0.32), 0.12, 0.014, "galva_sombre", Vector3.RIGHT)
 		# rattrape-câble : plaque pendue sous le câble, côté extérieur
@@ -658,6 +664,10 @@ func passage(montee: bool, u: float) -> void:
 	_hors_repos[montee] = true
 	for e in _paires[montee]:
 		var sgn: float = e[5]
+		# (support : le câble et la pince passent DESSUS, rien ne pousse les galets — retour d'essai du 03/12/2026 ;
+		# seuls ceux de compression, au-dessus du câble, sont soulevés par la pince)
+		if sgn < 0.0:
+			continue
 		var da: float = surepaisseur(float(e[3]) - u)
 		var db: float = surepaisseur(float(e[4]) - u)
 		# (paire déjà posée ainsi — le plus souvent au repos, la pince est loin :

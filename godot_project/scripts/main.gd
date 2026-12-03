@@ -1112,7 +1112,7 @@ func _pique_depart_sauvage() -> void:
 	if physics == null or client_mode:
 		return
 	var d: bool = physics.depart_portes_ouvertes
-	if d and not _dep_sauvage_prec:
+	if d and not _dep_sauvage_prec and PNQuips.libre():
 		_flash(PNQuips.pique("DEPART_SAUVAGE", challenge.lang if challenge != null else "fr"))
 	_dep_sauvage_prec = d
 
@@ -1128,7 +1128,7 @@ func _piques_survitesse() -> void:
 	if physics == null or client_mode:
 		return
 	var lang: String = challenge.lang if challenge != null else "fr"
-	if physics.overspeed_level > _survitesse_prec:
+	if physics.overspeed_level > _survitesse_prec and PNQuips.libre():
 		_flash(PNQuips.pique("SURVITESSE_LIGNE", lang))
 	_survitesse_prec = physics.overspeed_level
 	if not physics.trip_started:
@@ -1141,7 +1141,8 @@ func _piques_survitesse() -> void:
 	var v: float = absf(physics.v)
 	if reste > 0.0 and reste < 150.0 and v > 3.0 and v * v > 2.0 * 0.9 * reste:
 		_arrivee_pique = true
-		_flash(PNQuips.pique("SURVITESSE_ARRIVEE", lang))
+		if PNQuips.libre():
+			_flash(PNQuips.pique("SURVITESSE_ARRIVEE", lang))
 
 
 func _process(delta: float) -> void:
@@ -2099,7 +2100,7 @@ func toggle_doors() -> void:
 	var msg: String = physics.toggle_doors()
 	# Défi : ouverture en pleine voie, en roulant — une pique (09/10/2026)
 	if msg == "" and ouvrait and physics.doors_open and v0 >= 2.0 \
-			and physics.challenge_mode and not physics.at_station():
+			and physics.challenge_mode and not physics.at_station() and PNQuips.libre():
 		_flash(PNQuips.pique("OUVERTURE_EN_LIGNE", challenge.lang if challenge != null else "fr"))
 	if msg != "":
 		print("[Portes] " + msg)
@@ -2681,7 +2682,7 @@ func _poser_domaine() -> void:
 		if not mode_skieur or commandes_skieur == null:
 			return
 		var lang: String = challenge.lang if challenge != null else "fr"
-		commandes_skieur.pique(e if lang == "en" else f, 7.0))
+		commandes_skieur.pique(e if lang == "en" else f, 7.0, true))
 	# emprise de la gare du haut (relief évidé sous le bâtiment) : les
 	# itinéraires à ski l'évitent — la BOUCLE partie de la terrasse y
 	# tombait (retour d'utilisateur, 13/10/2026) ; posée avant la construction, qui en prépare le graphe
@@ -2941,7 +2942,8 @@ func _poser_remontees() -> void:
 		if paire.is_empty():
 			return
 		var lang: String = challenge.lang if challenge != null else "fr"
-		commandes_skieur.pique(String(paire[1]) if lang == "en" else String(paire[0]))
+		if not commandes_skieur.pique(String(paire[1]) if lang == "en" else String(paire[0])):
+			return
 		# le pupitre du PC l'affiche aussi, dans sa langue (les deux sont envoyées)
 		if state_receiver != null and state_receiver.has_method("envoyer"):
 			_n_pique += 1

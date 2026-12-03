@@ -24,8 +24,8 @@ const RESEAU_DEPART: Array = [
 	 "{nom} is gone. You can go back to claiming you straight-lined everything."],
 	["Plus de {nom}. Le domaine vous appartient. Les dameuses aussi, en principe.",
 	 "No more {nom}. The resort is all yours. The groomers too, in theory."],
-	["{nom} s'est déconnecté. Probablement parti au vin chaud. Sans vous.",
-	 "{nom} disconnected. Probably off for mulled wine. Without you."],
+	["{nom} s'est déconnecté. Probablement parti au chocolat chaud. Sans vous.",
+	 "{nom} disconnected. Probably off for hot chocolate. Without you."],
 ]
 const RESEAU_COUPURE: Array = [
 	["Liaison perdue. Internet a pris une remontée sans vous.",
@@ -58,8 +58,8 @@ const RESEAU_LOIN: Array = [
 	 "{nom} is {dist} away. You're skiing together, in a very loose sense."],
 	["{dist} entre vous et {nom}. Le mode réseau, c'est aussi savoir se perdre.",
 	 "{dist} between you and {nom}. Multiplayer also means getting lost."],
-	["{nom} est à l'autre bout du domaine. Rendez-vous au vin chaud, à la fermeture.",
-	 "{nom} is at the far end of the resort. Meet at the mulled wine, at closing time."],
+	["{nom} est à l'autre bout du domaine. Rendez-vous au chocolat chaud, à la fermeture.",
+	 "{nom} is at the far end of the resort. Meet at the hot chocolate, at closing time."],
 ]
 const RESEAU_FROLE: Array = [
 	["{nom} est passé à quelques centimètres. Le casque, c'était une bonne idée.",
@@ -219,8 +219,8 @@ const RESEAU_CORDE_COMPARE_TOURS_MOI: Array = [
 const RESEAU_CORDE_COMPARE_BALANCE: Array = [
 	["Descente comparable à celle de {nom}. Deux pendules, zéro talent.",
 	 "Pretty much the same descent as {nom}. Two pendulums, zero talent."],
-	["Match nul avec {nom} à la corde. Les juges sont partis boire un vin chaud.",
-	 "A draw with {nom} on the rope. The judges went for mulled wine."],
+	["Match nul avec {nom} à la corde. Les juges sont partis boire un chocolat chaud.",
+	 "A draw with {nom} on the rope. The judges went for hot chocolate."],
 ]
 
 

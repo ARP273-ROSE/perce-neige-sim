@@ -301,7 +301,12 @@ func _choisir_gares(sk: Vector3) -> void:
 			son = "tph_gare_marche"
 		elif _prises(lg2) == "funi":
 			# (gare amont : la salle des machines, prise réelle ; gare aval : poulie de renvoi, sans moteur)
-			son = "gare_fixe" if bool(cand[k][3]) else "funi_machines"
+			# (vidéo du 03/12/2026 : sur le quai du haut, l'ambiance du quai ; près de la machinerie, les poulies)
+			son = "gare_fixe" if bool(cand[k][3]) else "funi_quai_haut"
+			if not bool(cand[k][3]):
+				var zl: float = -(lg2.global_transform.affine_inverse() * sk).z - lg2.longueur_h()
+				if zl > -6.0:
+					son = "funi_machines_pleine"
 		elif _prises(lg2) == "tsd":
 			son = "tsd_gare" if bool(cand[k][3]) else "tsd_gare_haut"
 		elif _prises(lg2) == "boisses":
@@ -347,7 +352,11 @@ func _maj_gares(delta: float) -> void:
 			p3.volume_db = -60.0
 			p3.play(randf() * 4.0)
 		p3.volume_db = move_toward(p3.volume_db, cible, delta * 40.0)
-		p3.pitch_scale = lerpf(0.55, 1.0, r)
+		# (Funival, en haut : la hauteur du son EST la vitesse — mesuré sur la vidéo : 8 m/s au croisement = 2/3 de la hauteur)
+		if p3.stream == _sons["funi_quai_haut"] or p3.stream == _sons["funi_machines_pleine"]:
+			p3.pitch_scale = clampf(r, 0.12, 1.1)
+		else:
+			p3.pitch_scale = lerpf(0.55, 1.0, r)
 
 
 # --- portiques et portillons --------------------------------------------------------
@@ -817,8 +826,15 @@ const SONS_FUNI: Array = [["funi_quai_bas", "remontees/funi_quai_bas", true], ["
 	["funi_entree_tunnel", "remontees/funi_entree_tunnel", false], ["funi_ralenti_evit", "remontees/funi_ralenti_evit", false],
 	["funi_croisement", "remontees/funi_croisement", false], ["funi_reprise", "remontees/funi_reprise", false],
 	["funi_ralenti", "remontees/funi_ralenti", false], ["funi_compresseur", "remontees/funi_compresseur", false],
-	["funi_ouverture", "remontees/funi_ouverture", false], ["funi_machines", "remontees/funi_machines", true]]
+	["funi_ouverture", "remontees/funi_ouverture", false], ["funi_machines", "remontees/funi_machines", true],
+	["funi_quai_haut", "remontees/funi_quai_haut", true], ["funi_machines_pleine", "remontees/funi_machines_pleine", true],
+	["funi_buzzer_haut", "remontees/funi_buzzer_haut", false], ["funi_d_portes", "remontees/funi_d_portes", false],
+	["funi_d_depart", "remontees/funi_d_depart", false], ["funi_d_croisement", "remontees/funi_d_croisement", false],
+	["funi_d_tunnel", "remontees/funi_d_tunnel", true], ["funi_d_sortie", "remontees/funi_d_sortie", false],
+	["funi_d_dehors", "remontees/funi_d_dehors", true], ["funi_d_quai", "remontees/funi_d_quai", false],
+	["funi_d_ouverture", "remontees/funi_d_ouverture", false]]
 const FUNI_RALENTI: float = 103.0        # s : funi_ralenti, du début du freinage (5:39) à l'arrêt (7:22)
+const FUNI_BUZZER_HAUT: float = 3.0      # s : buzzer de départ en haut
 const FUNI_BUZZER_DEPART: float = 6.0    # s : funi_buzzer_depart, fini à l'instant du départ
 const FUNI_ENTREE_TUNNEL: float = 6.0    # s : dans funi_entree_tunnel, l'entrée sous la roche
 const FUNI_EVIT_AVANT: float = 31.0      # s avant la rencontre : début du ralentissement (3:29, rencontre vers 4:00)
@@ -848,7 +864,7 @@ func _a_bord_funi(delta: float, lg: LigneRemontee) -> void:
 			_funi_ouv_jouee = false
 			_coup(lg, "funi_compresseur")
 		elif _funi_phase == "quai" and not tp.portes_manu:
-			_coup(lg, "funi_depart")
+			_coup(lg, "funi_depart" if monte else "funi_d_depart")
 		_funi_phase = tp._phase
 		_funi_etapes.clear()
 		_funi_ral_on = false
@@ -859,7 +875,7 @@ func _a_bord_funi(delta: float, lg: LigneRemontee) -> void:
 		_ambiance(delta, lg, "funi_quai_bas" if en_bas else "funi_gare_haut", -6.0)
 		if not _funi_ouv_jouee and _t - _funi_t_arrivee >= Funival.T_OUVERTURE:
 			_funi_ouv_jouee = true
-			_coup(lg, "funi_ouverture")
+			_coup(lg, "funi_ouverture" if not en_bas else "funi_d_ouverture")
 		if tp.portes_manu:
 			if tp.fermetures_manu != int(_funi_etapes.get("ferm", -1)):
 				_funi_etapes["ferm"] = tp.fermetures_manu
@@ -871,10 +887,19 @@ func _a_bord_funi(delta: float, lg: LigneRemontee) -> void:
 		# fermeture de T_FERMETURE + T_PORTES à T_FERMETURE avant le départ), puis le buzzer de départ (6 s) jusqu'au départ
 		var t_ferme: float = Funival.T_FERMETURE + Telepherique.T_PORTES
 		_etape_funi(lg, "buzzer", tp._t_quai < t_ferme + 2.0)
-		_etape_funi(lg, "portes", tp._t_quai < t_ferme)
-		_etape_funi(lg, "buzzer_depart", tp._t_quai < FUNI_BUZZER_DEPART)
+		_etape_funi(lg, "portes" if en_bas else "d_portes", tp._t_quai < t_ferme)
+		if en_bas:
+			_etape_funi(lg, "buzzer_depart", tp._t_quai < FUNI_BUZZER_DEPART)
+		else:
+			_etape_funi(lg, "buzzer_haut", tp._t_quai < FUNI_BUZZER_HAUT)
 		return
-	_ambiance(delta, lg, "funi_tunnel" if dedans else "funi_dehors", -6.0)
+	if monte:
+		_ambiance(delta, lg, "funi_tunnel" if dedans else "funi_dehors", -6.0)
+	else:
+		_ambiance(delta, lg, "funi_d_tunnel" if dedans else "funi_d_dehors", -6.0)
+		# sortie du tunnel : 3 s avant le portail dans la prise
+		if dedans and v > 1.0 and fv != null and (d_v - fv.portail_d) / v < 3.0:
+			_etape_funi(lg, "d_sortie", true)
 	# entrée du tunnel (en montant) : l'instant d'entrée de la prise sur le portail
 	if fv != null and monte and not dedans and v > 1.0:
 		var t_portail: float = (fv.portail_d - d_v) / v
@@ -889,7 +914,11 @@ func _a_bord_funi(delta: float, lg: LigneRemontee) -> void:
 		var t_reste: float = maxf(reste - lq - d_fr, 0.0) / v + 2.0 * d_fr / v + lq / Funival.V_QUAI + 2.0
 		if t_reste <= FUNI_RALENTI:
 			_funi_ral_on = true
-			_coup_a(lg, "funi_ralenti", FUNI_RALENTI - t_reste)
+			if not monte:
+				_etape_funi(lg, "d_quai", t_reste <= 21.0)
+				_funi_ral_on = _funi_etapes.has("d_quai")
+			else:
+				_coup_a(lg, "funi_ralenti", FUNI_RALENTI - t_reste)
 	# évitement : les deux véhicules se rapprochent à 2 v
 	var ecart: float = absf(float(tp._vehicules[0][1]) - float(tp._vehicules[1][1]))
 	var avant: float = ecart / maxf(2.0 * v, 1.0)
@@ -898,7 +927,7 @@ func _a_bord_funi(delta: float, lg: LigneRemontee) -> void:
 		if avant < FUNI_CROIS_AVANT and not _funi_etapes.has("crois"):
 			_funi_etapes["crois"] = true
 			_funi_t_crois = _t
-			_coup(lg, "funi_croisement")
+			_coup(lg, "funi_croisement" if monte else "funi_d_croisement")
 	if _funi_etapes.has("crois") and _t - _funi_t_crois > FUNI_CROIS_DUREE and not _funi_ral_on:
 		_etape_funi(lg, "reprise", true)
 	_funi_ecart = ecart
@@ -909,7 +938,8 @@ func _etape_funi(lg: LigneRemontee, etape: String, ok: bool) -> void:
 	if ok and not _funi_etapes.has(etape):
 		_funi_etapes[etape] = true
 		_coup(lg, {"buzzer": "funi_buzzer", "portes": "funi_portes", "buzzer_depart": "funi_buzzer_depart",
-			"tunnel": "funi_entree_tunnel", "evit": "funi_ralenti_evit", "reprise": "funi_reprise"}[etape])
+			"tunnel": "funi_entree_tunnel", "d_portes": "funi_d_portes", "buzzer_haut": "funi_buzzer_haut",
+			"d_sortie": "funi_d_sortie", "d_quai": "funi_d_quai", "evit": "funi_ralenti_evit", "reprise": "funi_reprise"}[etape])
 
 
 ## Boucle d'ambiance à bord, changée en fondu ; abaissée pendant les coups,

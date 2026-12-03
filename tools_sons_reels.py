@@ -227,6 +227,23 @@ PROFILS = {
     "tph_gm": [
         ("tph_gm_ligne", 151.0, 162.0, True),
     ],
+    # (vidéo prise à Bellevarde puis dans la rame à la descente, minutages d'un utilisateur, 03/12/2026 ; rien là où
+    # l'on parle ni où l'on entend l'hélicoptère)
+    "funival_haut": [
+        ("funi_quai_haut", 650.0, 659.0, True),
+        ("funi_machines_pleine", 973.0, 996.0, True),
+        ("funi_buzzer_haut", 923.0, 926.0, False),
+    ],
+    "funival_descente": [
+        ("funi_d_portes", 1172.0, 1180.0, False),
+        ("funi_d_depart", 1181.0, 1214.0, False),
+        ("funi_d_croisement", 1228.0, 1250.0, False),
+        ("funi_d_tunnel", 1254.0, 1272.0, True),
+        ("funi_d_sortie", 1275.0, 1284.0, False),
+        ("funi_d_dehors", 1288.0, 1310.0, True),
+        ("funi_d_quai", 1324.0, 1344.0, False),
+        ("funi_d_ouverture", 1353.0, 1362.0, False),
+    ],
     "funi_machines": [
         ("funi_machines", 70.0, 100.0, True),
         ("funi_machines_dem", 28.0, 45.0, False),

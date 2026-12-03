@@ -27,6 +27,14 @@ var _journal: Label
 var _trajet: Label
 var _fiche: Label
 var _b_separe: Button
+var _profil: ProfilLigne
+var _l_veh: HBoxContainer
+var _b_veh: Dictionary = {}
+var _l_funi: HBoxContainer
+var _consigne: Label
+var _b_evac: Button
+var _liste_pannes: OptionButton
+var _pannes_de: String = ""
 var _fiche_de: LigneRemontee = null
 var _d_prec: float = NAN
 var _descend: bool = false
@@ -81,6 +89,9 @@ func _ready() -> void:
 	col.add_child(_jauge)
 	_freins = _texte(col, 16, Color(0.85, 0.88, 0.95), true)
 	_trajet = _texte(col, 18, Color(1.0, 0.92, 0.55), true)
+	# vue de profil : relief, câble, pylônes, véhicules, nous (toutes les remontées)
+	_profil = ProfilLigne.new()
+	col.add_child(_profil)
 	# référence de vitesse
 	var l_c: HBoxContainer = HBoxContainer.new()
 	l_c.add_theme_constant_override("separation", 8)
@@ -136,6 +147,42 @@ func _ready() -> void:
 	_b_portes.pressed.connect(func() -> void:
 		if ligne != null and is_instance_valid(ligne) and ligne.has_method("ouverture_portes"):
 			_cmd("portes", "fermer" if float(ligne.call("ouverture_portes")) > 0.5 else "ouvrir"))
+	# comme au pupitre du Perce-Neige (demande du 03/12/2026) : phares, éclairages, klaxon, sens, consigne fine, évacuation,
+	# choix de la panne
+	_l_veh = HBoxContainer.new()
+	_l_veh.add_theme_constant_override("separation", 8)
+	col.add_child(_l_veh)
+	for c in [["phares", "PHARES"], ["eclairage", "ÉCL. CABINE"], ["ecl_tunnel", "ÉCL. TUNNEL"], ["klaxon", "KLAXON"]]:
+		var bv: Button = _bouton(_l_veh, String(c[1]), Color(0.45, 0.40, 0.15))
+		bv.custom_minimum_size = Vector2(90, 52)
+		bv.add_theme_font_size_override("font_size", 14)
+		var nom_c: String = String(c[0])
+		bv.pressed.connect(func() -> void:
+			_cmd(nom_c))
+		_b_veh[nom_c] = bv
+	_l_funi = HBoxContainer.new()
+	_l_funi.add_theme_constant_override("separation", 8)
+	col.add_child(_l_funi)
+	for pas in [["−", -0.05], ["+", 0.05]]:
+		var bc: Button = _bouton(_l_funi, String(pas[0]), Color(0.20, 0.45, 0.75))
+		bc.custom_minimum_size = Vector2(56, 52)
+		var dv: float = float(pas[1])
+		bc.pressed.connect(func() -> void:
+			_cmd("consigne", ligne.exploitation().consigne + dv))
+	_consigne = _texte(_l_funi, 18, Color(1, 1, 1))
+	_bouton(_l_funi, "INVERSER", Color(0.40, 0.30, 0.50)).pressed.connect(func() -> void:
+		_dire_refus(ligne.exploitation().commande("inverser")))
+	_b_evac = _bouton(col, "ÉVACUER", Color(0.70, 0.20, 0.10))
+	_b_evac.pressed.connect(func() -> void:
+		_cmd("evacuer"))
+	_liste_pannes = OptionButton.new()
+	_liste_pannes.focus_mode = Control.FOCUS_NONE
+	_liste_pannes.custom_minimum_size = Vector2(0, 44)
+	_liste_pannes.item_selected.connect(func(i: int) -> void:
+		if i > 0:
+			_cmd("panne", String(_liste_pannes.get_item_metadata(i)))
+			_liste_pannes.select(0))
+	col.add_child(_liste_pannes)
 	_panne = _texte(col, 15, Color(1.0, 0.80, 0.55), true)
 	_journal = _texte(col, 14, Color(0.75, 0.82, 0.92), true)
 
@@ -143,6 +190,12 @@ func _ready() -> void:
 func _cmd(nom: String, arg: Variant = null) -> void:
 	if ligne != null and is_instance_valid(ligne):
 		ligne.exploitation().commande(nom, arg)
+
+
+func _dire_refus(r: String) -> void:
+	var dom: Node = ligne.get_parent() if ligne != null and is_instance_valid(ligne) else null
+	if r != "" and dom is RemonteesDomaine:
+		(dom as RemonteesDomaine).message.emit(r)
 
 
 static func _fini(x: float) -> float:
@@ -230,6 +283,21 @@ func _process_corps(_delta: float) -> void:
 	_b_remise.visible = ex.hors_service()
 	_b_reparer.visible = not ex.pannes.is_empty() or (ex.mode == "manuel" and ligne.etat != "marche")
 	_b_reparer.text = "TOUT RÉPARER ET REPARTIR" if not ex.pannes.is_empty() else "REPARTIR EN AUTO"
+	_profil.ligne = ligne
+	var cv: Array = ex.commandes_vehicule()
+	_l_veh.visible = not cv.is_empty()
+	for k_v in _b_veh:
+		(_b_veh[k_v] as Button).visible = k_v in cv
+	_l_funi.visible = ex.groupe == "funival"
+	_consigne.text = " %d %% " % roundi(ex.consigne * 100.0)
+	_b_evac.visible = ex.evacuable()
+	if _pannes_de != ex.groupe:
+		_pannes_de = ex.groupe
+		_liste_pannes.clear()
+		_liste_pannes.add_item("Choisir une panne…")
+		for idp in PannesRemontees.du_groupe(ex.groupe):
+			_liste_pannes.add_item(ex._tr(PannesRemontees.P[idp]["nom"]))
+			_liste_pannes.set_item_metadata(_liste_pannes.item_count - 1, String(idp))
 	_b_portes.visible = ligne.has_method("ouverture_portes")
 	if _b_portes.visible:
 		_b_portes.text = "FERMER PORTES" if float(ligne.call("ouverture_portes")) > 0.5 else "OUVRIR PORTES"
@@ -303,9 +371,8 @@ func _texte_trajet() -> String:
 	return txt
 
 
-## Heure d'arrivée estimée (heure de jeu), à bord seulement : reste à la vitesse du moment, ou pour le Funival selon sa
-## courbe de vitesse (ralentis compris). Vide à l'arrêt. Le temps accéléré n'accélère pas la remontée : il avance d'autant
-## l'heure d'arrivée.
+## Durée estimée jusqu'à l'arrivée, à bord seulement : reste à la vitesse du moment, ou pour le Funival selon sa courbe
+## de vitesse (ralentis compris). Vide à l'arrêt. (Durée, plus une heure : retour d'essai du 03/12/2026.)
 func _arrivee(reste: float, d: float, montee: bool) -> String:
 	var v: float = ligne.vitesse_reelle
 	if v < 0.5 or reste < 1.0:
@@ -322,9 +389,8 @@ func _arrivee(reste: float, d: float, montee: bool) -> String:
 		var n: int = maxi(1, int(reste / 10.0))
 		for k in range(n):
 			t += (reste / float(n)) / maxf(fu._v_permise(lerpf(sr, s_but, (float(k) + 0.5) / float(n)), but), 0.5)
-	var u: float = HeureJeu.unix_utc() + t * HeureJeu.acceleration
-	var h: Dictionary = Time.get_datetime_dict_from_unix_time(int(u) + HeureJeu.decalage_paris(u))
-	return " · arrivée vers %02d:%02d" % [int(h["hour"]), int(h["minute"])]
+	var ts: int = roundi(t)
+	return " · arrivée dans %d min %02d s" % [ts / 60, ts % 60] if ts >= 60 else " · arrivée dans %d s" % ts
 
 
 func _m(x: float) -> String:

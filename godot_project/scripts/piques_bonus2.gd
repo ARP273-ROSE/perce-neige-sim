@@ -15,8 +15,8 @@ const BONUS: Dictionary = {
 		 "You're sitting on melted snow. It stopped to think too."],
 		["Le gant est tombé il y a dix secondes. Il arrivera avant vous.",
 		 "The glove fell ten seconds ago. It'll get there before you."],
-		["Douze mètres de haut et une envie pressante. Le télésiège, lui, n'est pas pressé.",
-		 "Twelve metres up and you need the loo. The lift is in no hurry."],
+		["Douze mètres de haut et un rendez-vous dans cinq minutes. Le télésiège, lui, n'est pas pressé.",
+		 "Twelve metres up and due somewhere in five minutes. The lift is in no hurry."],
 		["Le siège de devant s'est arrêté aussi. Vous n'avez donc rien gagné, rien perdu.",
 		 "The chair in front stopped too. Nothing won, nothing lost."],
 	],
@@ -293,8 +293,8 @@ const BONUS: Dictionary = {
 	"PANNE_ENROULEUR_COMMUN": [
 		["L'enrouleur n'enroule plus. Il déroule, par principe.",
 		 "The winder won't wind. It unwinds, on principle."],
-		["La perche pend comme une nouille.",
-		 "The bar hangs like a noodle."],
+		["L'enrouleur a oublié comment on enroule.",
+		 "The reel forgot how to reel."],
 	],
 	"PANNE_FREIN_PORTEUR_COMMUN": [
 		["Le frein de chariot tient le porteur. Fort. Très fort. Trop fort.",
@@ -411,8 +411,8 @@ const BONUS: Dictionary = {
 		 "{nom} joins the mountain. The mountain wasn't consulted."],
 	],
 	"RESEAU_DEPART": [
-		["{nom} s'en va. Sûrement une urgence au vin chaud.",
-		 "{nom} leaves. Probably a mulled wine emergency."],
+		["{nom} s'en va. Sûrement une urgence au chocolat chaud.",
+		 "{nom} leaves. Probably a hot chocolate emergency."],
 		["{nom} a quitté la piste. Par l'application, cette fois.",
 		 "{nom} left the piste. Through the menu, this time."],
 	],

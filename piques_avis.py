@@ -233,8 +233,8 @@ REVIEWS = {
          "Very steady, on time. First-class driver, worth five stars."),
         ("🇨🇿 Tomáš, Brno",
          "Výborně. Plynulá jízda, přesné zastavení. Jako dobře natočené pivo.",
-         "Excellent. Conduite fluide, arrêt précis. Comme une bière bien tirée.",
-         "Excellent. Smooth ride, precise stop. Like a well-poured beer."),
+         "Excellent. Conduite fluide, arrêt précis. Comme un chocolat bien mousseux.",
+         "Excellent. Smooth ride, precise stop. Like a well-frothed hot chocolate."),
         ("🇫🇮 Aino, Tampere",
          "Hiljainen, sujuva ja täsmällinen. Melkein kuin sauna: rentouttava.",
          "Silencieux, fluide et précis. Presque comme un sauna : relaxant.",
@@ -601,7 +601,7 @@ SURVITESSE_ARRIVEE = [
 
 
 # --- Banque du 24/11/2026 (« des phrases sarcastiques pour toutes les phases […] De Funès, Raymond Devos, le planté
-# du bâton, le vin chaud, et le dépanneur qui a dit à distance qu'il ne fallait pas tout démonter ») : pastiches ---
+# du bâton, le chocolat chaud, et le dépanneur qui a dit à distance qu'il ne fallait pas tout démonter ») : pastiches ---
 CRASH += [
     ("Le butoir n'a pas bougé. Le butoir ne bouge jamais. C'est même à ça qu'on le reconnaît.",
      "The buffer stop didn't move. It never moves. That's how you recognise it."),
@@ -609,8 +609,8 @@ CRASH += [
      "In the control room, the boss goes 'no… no… oh yes'. Yes."),
     ("Le dépanneur, au téléphone : « surtout, ne démontez pas la rame pour voir ». Trop tard, elle s'est démontée toute seule.",
      "The repairman, on the phone: 'whatever you do, don't take the train apart'. Too late, it did that by itself."),
-    ("Vous vouliez arriver en avance au vin chaud. Vous êtes arrivé dans le mur.",
-     "You wanted to get to the mulled wine early. You got to the wall instead."),
+    ("Vous vouliez arriver en avance au chocolat chaud. Vous êtes arrivé dans le mur.",
+     "You wanted to get to the hot chocolate early. You got to the wall instead."),
 ]
 CRASH_LENT += [
     ("Un petit choc. Le butoir a à peine froncé le sourcil.",
@@ -625,8 +625,8 @@ DERAIL += [
      "Derailed. A train that leaves the rails is a train that wanted to see something else."),
 ]
 CABIN += [
-    ("La cabine sent le vin chaud et la crème solaire. Le cocktail des stations.",
-     "The cabin smells of mulled wine and sunscreen. The resort cocktail."),
+    ("La cabine sent le chocolat chaud et la crème solaire. Le cocktail des stations.",
+     "The cabin smells of hot chocolate and sunscreen. The resort cocktail."),
     ("Passagers serrés comme des sardines. Des sardines en combinaison de ski.",
      "Passengers packed like sardines. Sardines in ski suits."),
 ]

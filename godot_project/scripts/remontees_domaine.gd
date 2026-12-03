@@ -1649,7 +1649,11 @@ func _rejoindre_compagnon(p: Vector3) -> bool:
 					continue
 				var zn: String = "gare_aval" if aval else "gare_amont"
 				if v.cabine:
-					if lg.zone_vehicule(i) != zn:
+					# (on entre à pied dans la cabine de son choix : seulement si l'on est déjà contre celle de l'autre — monté
+					# en fin de quai au 3S, on se retrouvait dans la cabine du début ; retour d'essai du 03/12/2026)
+					var lc: Vector3 = v.global_transform.affine_inverse() * p
+					var dm: Vector2 = lg.demi_interieur()
+					if lg.zone_vehicule(i) != zn or absf(lc.x) > dm.x + 0.6 or absf(lc.z) > dm.y + 0.6:
 						continue
 					_asseoir_cabine(lg, i, k, zn, zn == "gare_amont")
 				else:

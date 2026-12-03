@@ -137,6 +137,8 @@ public:
 	Array fusion_relief(const PackedFloat32Array &h, const PackedFloat32Array &h0, const PackedByteArray &ecart,
 			int nx, int nz, int k, const PackedFloat32Array &rects, double x0, double z0, double dx, double dz) const;
 	void set_boucle(const PackedVector3Array &p_boucle, const PackedFloat32Array &p_cumul, double p_longueur);
+	PackedFloat32Array z_avance;      // avance du lanceur de sortie, par zone (m)
+	void set_avances(const PackedFloat32Array &a);
 	void set_zones(const PackedFloat32Array &debut, const PackedFloat32Array &fin, const PackedInt32Array &code,
 			const PackedFloat32Array &x_haut, const PackedFloat32Array &x_bas);
 	void set_appuis(const PackedFloat32Array &p_appuis);

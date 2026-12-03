@@ -63,8 +63,8 @@ const NUIT_CABLE_TOUCHE: Array = [
 
 ## Percuté une dameuse.
 const NUIT_DAMEUSE_TOUCHE: Array = [
-	["Vous avez embrassé une dameuse. Elle ne rappellera pas.",
-	 "You kissed a groomer. It won't call back."],
+	["Vous avez salué une dameuse. De trop près.",
+	 "You greeted a groomer. Too closely."],
 	["Contact avec la lame. La lame va bien, merci.",
 	 "Contact with the blade. The blade is fine, thanks."],
 	["Douze tonnes contre soixante-quinze kilos : le calcul était vite fait.",

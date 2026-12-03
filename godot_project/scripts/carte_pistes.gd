@@ -258,6 +258,8 @@ func _tapis() -> Array:
 	for t in rm.get_children():
 		if t is TapisRoulant:
 			out.append([(t as TapisRoulant).nom, (t as TapisRoulant).a, (t as TapisRoulant).b])
+		elif t is FilNeige:
+			out.append([(t as FilNeige).nom, (t as FilNeige).a, (t as FilNeige).b])
 	return out
 
 

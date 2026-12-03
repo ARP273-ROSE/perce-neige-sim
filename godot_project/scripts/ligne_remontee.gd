@@ -2668,7 +2668,9 @@ const DECAL_CONTOUR: float = 3.6      # contour extérieur du double embarquemen
 ## extérieur rejoint l'autre sur son rail, puis un seul lanceur (retour
 ## d'utilisateur, 25/10/2026 : « mettre le lanceur plus loin et un rail qui ramène
 ## les sièges de Fresse au début du lanceur »).
-const ALLONGE_BAS: float = 12.0
+## 7,5 m (12 avant) : la jonction des deux contours (x_arret + 9 m) touche le début du lanceur, on accélère dès que la
+## ligne est unique (retour d'essai du 03/12/2026 : « tes lanceurs sont trop longs »).
+const ALLONGE_BAS: float = 7.5
 var periode_imposee: float = 0.0      # s entre deux sièges, imposée par le jumelage
 var _tab_s: PackedFloat32Array = PackedFloat32Array()   # s tous les 0,05 s (régime 1)
 var _synchro: bool = false
@@ -2752,6 +2754,7 @@ func _temps_boucle(v: float) -> float:
 		var dans: bool = false
 		var x: float = 0.0
 		var l: float = 0.0
+		var av: float = 0.0
 		var suivante: float = INF
 		for z in _zones:
 			var z0: float = z[0]
@@ -2760,6 +2763,7 @@ func _temps_boucle(v: float) -> float:
 				dans = true
 				x = s2 - z0
 				l = z1 - z0
+				av = avance_lanceur(String(z[2]))
 				break
 			if z0 > s2:
 				suivante = minf(suivante, z0)
@@ -2773,7 +2777,7 @@ func _temps_boucle(v: float) -> float:
 				s2 += pas_ligne
 				t += 0.05
 			continue
-		var tt: float = clampf(minf(x, l - x) / L_FREIN, 0.0, 1.0)
+		var tt: float = clampf(minf(x, maxf(l - x - av, 0.0)) / L_FREIN, 0.0, 1.0)
 		var lisse: float = profil_lanceur(tt)
 		s2 += sqrt(vv - ve * lisse) * 0.05
 		t += 0.05
@@ -3073,7 +3077,8 @@ func rail_traversee() -> void:
 ## rejoint l'autre contour après la zone d'embarquement, avant le lanceur.
 func _w_contour(x: float, l: float) -> float:
 	var xa: float = x_arret(l)
-	return smoothstep(L_FREIN * 0.5, L_FREIN, x) * (1.0 - smoothstep(xa + 2.0, xa + 9.0, x))
+	# (les deux lignes se séparent après le lanceur, juste avant le demi-tour : retour d'essai du 03/12/2026)
+	return smoothstep(l_gare - 9.5, l_gare - 1.5, x) * (1.0 - smoothstep(xa + 2.0, xa + 9.0, x))
 
 
 ## Traversée de l'intermédiaire par les sièges de Fresse (repère de cette ligne). Deux gares normales tête-bêche
@@ -3739,6 +3744,21 @@ func zone(s: float) -> Array:
 	return ["ligne", 0.0, 0.0]
 
 
+## Avance du lanceur de sortie (m) : l'accélération commence d'autant plus tôt et finit d'autant avant le nez.
+## Intermédiaire de Bollin, vers le bas : dès que la ligne est unique, après l'aiguillage (retour d'essai du 03/12/2026).
+## (Sans cette fonction dans le module C++, 0 des deux côtés : les deux calculs restent les mêmes.)
+static var _avance_possible: int = -1
+
+
+func avance_lanceur(nom_zone: String) -> float:
+	# (les deux tronçons : sur le rail commun, les sièges des deux files ont la même vitesse)
+	if jumelee == null or not ((role == "bas" and nom_zone == "gare_amont") or (role == "haut" and nom_zone == "gare_aval")):
+		return 0.0
+	if _avance_possible < 0:
+		_avance_possible = int(not ClassDB.class_exists("NoyauRemontee") or ClassDB.class_has_method("NoyauRemontee", "set_avances"))
+	return ALLONGE_BAS * float(_avance_possible)
+
+
 ## Vitesse à l'abscisse s : pleine vitesse en ligne ; en gare, freinage à
 ## décélération constante jusqu'à la vitesse d'embarquement, puis
 ## accélération avant la sortie.
@@ -3754,7 +3774,7 @@ func vitesse_en(s: float) -> float:
 	var l: float = z[2]
 	# (profil sur l'énergie cinétique v² : la décélération est la plus forte
 	# au milieu du lanceur, pas près de l'entrée où la vitesse est grande)
-	var t: float = clampf(minf(x, l - x) / L_FREIN, 0.0, 1.0)
+	var t: float = clampf(minf(x, maxf(l - x - avance_lanceur(String(z[0])), 0.0)) / L_FREIN, 0.0, 1.0)
 	var lisse: float = profil_lanceur(t)
 	return sqrt(vitesse * vitesse - (vitesse * vitesse - v_embarquement * v_embarquement) * lisse)
 
@@ -6264,8 +6284,10 @@ func _poser_pylones_teleski() -> void:
 				# guides — dehors, elle tapait le fût ; retour d'essai du 03/12/2026, TKD du 3000)
 				if py.tkd:
 					dehors = -dehors
-				xc = xb + dehors * 0.9
-				py.voie = 1.8
+				# (TKD : bras de la longueur habituelle, la moitié de la voie ; à 0,9 m on frôlait le pylône — 03/12/2026)
+				var bras: float = maxf(voie * 0.5, 0.9) if py.tkd else 0.9
+				xc = xb + dehors * bras
+				py.voie = 2.0 * bras
 				# le brin porté est du côté opposé au fût (local x = −dehors·0,9)
 				py.sens_montee_droite = (dehors < 0.0) if cote == 1 else (dehors > 0.0)
 				if cote == 1:
@@ -7020,6 +7042,11 @@ func _preparer_noyau() -> void:
 		xh.append(x_debarquement() - 3.0 if fixe() else L_FREIN - 2.0)
 		xb.append(x_arret(l) + 2.0 if fixe() else l - L_FREIN)
 	n.set_zones(deb, fin, code, xh, xb)
+	if n.has_method("set_avances"):
+		var avs: PackedFloat32Array = PackedFloat32Array()
+		for z3 in _zones:
+			avs.append(avance_lanceur(String(z3[2])))
+		n.set_avances(avs)
 	var xa: PackedFloat32Array = PackedFloat32Array()
 	for z2 in _zones:
 		xa.append(l_gare + PI * voie * 0.5)
@@ -8552,6 +8579,18 @@ func regime() -> float:
 	return vitesse_reelle / maxf(vitesse, 0.01) if vitesse_reelle >= 0.0 else 1.0
 
 
+## Téléski : pas de démarrage progressif, des crans de moteur (retour d'essai du 03/12/2026 : « les redémarrages de téléski
+## sont assez brutaux et par à-coups, vitesse maxi en 8 s, pas la même mécanique que les autres remontées ») : quatre
+## poussées de 0,8 s, une toutes les 2 s. Durées entre les poussées : estimées.
+const T_DEMARRAGE_TK: float = 8.0
+var _t_dem_tk: float = 0.0
+
+
+func _a_demarrage_teleski(delta: float) -> float:
+	_t_dem_tk = 0.0 if vitesse_reelle <= 0.01 else _t_dem_tk + delta
+	return vitesse / T_DEMARRAGE_TK * (2.1 if fposmod(_t_dem_tk, 2.0) < 0.8 else 0.27)
+
+
 func _regler_vitesse(delta: float) -> void:
 	_avancer_sonnerie(delta)
 	if vitesse_reelle < 0.0:
@@ -8561,7 +8600,7 @@ func _regler_vitesse(delta: float) -> void:
 	var cible: float = vitesse * CRANS[cran] * cap_exploitation() if etat == "marche" else 0.0
 	if _jumelee_couplee():
 		cible = minf(cible, vitesse * jumelee._cible_regime())
-	var a: float = vitesse / T_DEMARRAGE if cible > vitesse_reelle else (a_urgence() if etat == "urgence" else A_ARRET)
+	var a: float = (_a_demarrage_teleski(delta) if teleski() else vitesse / T_DEMARRAGE) if cible > vitesse_reelle else (a_urgence() if etat == "urgence" else A_ARRET)
 	vitesse_reelle = move_toward(vitesse_reelle, cible, a * delta)
 	if etat == "arret_normal" and vitesse_reelle <= 0.0:
 		etat = "arret"

@@ -68,7 +68,7 @@ func _tick() -> void:
 					_fin()
 				return
 			var ex: ExploitationRemontee = _fu.exploitation()
-			_verif("Funival : phares, éclairage, klaxon proposés", ex.commandes_vehicule() == ["phares", "eclairage", "klaxon"])
+			_verif("Funival : phares, éclairage, klaxon proposés", ex.commandes_vehicule() == ["phares", "eclairage", "klaxon", "ecl_tunnel"])
 			var avant: bool = _fu.phares_allumes()
 			_verif("PHARES accepté", ex.commande("phares") == "")
 			_verif("PHARES forcés à l'inverse", ex.phares_force == (0 if avant else 1))
@@ -85,7 +85,7 @@ func _tick() -> void:
 			var tel: Dictionary = ex3.etat_pupitre(false, false)
 			_verif("pas à bord : aucune commande de véhicule au pupitre", (tel.get("cmd_vehicule", []) as Array).is_empty())
 			_verif("pas à bord : télémesure avec l'état des phares", tel.has("phares_on") and tel.has("eclairage_on"))
-			_verif("à bord : commandes au pupitre", (ex3.etat_pupitre(true, false).get("cmd_vehicule", []) as Array).size() == 3)
+			_verif("à bord : commandes au pupitre", (ex3.etat_pupitre(true, false).get("cmd_vehicule", []) as Array).size() == 4)
 			if _tsf != null:
 				_verif("télésiège : phares refusés", _tsf.exploitation().commande("phares") != "")
 				_verif("télésiège : aucune commande de véhicule", _tsf.exploitation().commandes_vehicule().is_empty())

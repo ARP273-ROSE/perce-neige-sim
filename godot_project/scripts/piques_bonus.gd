@@ -1,6 +1,6 @@
 ## Banque supplémentaire de piques (retour d'utilisateur du 24/11/2026 : « rajoute des phrases sarcastiques pour toutes
 ## les phases, réseau ou pas, les pannes et tout le reste […] on aime bien les films de De Funès et Raymond Devos, et
-## puis le planté du bâton, le vin chaud, et le dépanneur qui a dit à distance qu'il ne fallait pas tout démonter »).
+## puis le planté du bâton, le chocolat chaud, et le dépanneur qui a dit à distance qu'il ne fallait pas tout démonter »).
 ## Pastiches dans l'esprit, pas de citations. [français, anglais] ; les clés sont les noms des listes existantes
 ## (PiquesRemontees : « ARRET_COMMUN », « PANNE_COMMUN »… ; PNQuips : « RESEAU_… », « NUIT_… ») — ajoutées à leur
 ## tirage, même règle sans répétition rapprochée. « {nom}, {dist}, {vit} » : comme dans PiquesReseau.
@@ -166,7 +166,7 @@ const BONUS: Dictionary = {
 	"PANNE_F_GALET_VOIE_COMMUN": [
 		["Un galet ne tourne plus. Il dit qu'il a assez donné.",
 		 "One roller won't turn. Says it has done its bit."],
-		["Galet bloqué : le câble le caresse, sans succès.",
+		["Galet bloqué : le câble insiste, sans succès.",
 		 "Seized roller: the rope keeps stroking it, no luck."],
 	],
 	"PANNE_F_NEIGE_VOIE_COMMUN": [
@@ -189,8 +189,8 @@ const BONUS: Dictionary = {
 		 "While stopped, revise your pole plant. Mentally. Don't drop the poles."],
 		["Arrêt en ligne. En bas, quelqu'un explique à un perchman qu'il n'a « rien fait ». Le perchman a tout vu.",
 		 "Stopped mid-line. Down below, someone tells the attendant he 'didn't do anything'. The attendant saw everything."],
-		["On ne bouge plus. Le vin chaud de l'arrivée, lui, refroidit. La vie est injuste.",
-		 "Not moving. The mulled wine at the top is cooling down. Life is unfair."],
+		["On ne bouge plus. Le chocolat chaud de l'arrivée, lui, refroidit. La vie est injuste.",
+		 "Not moving. The hot chocolate at the top is cooling down. Life is unfair."],
 		["Arrêt. Le câble se repose. Il a beaucoup tourné, il a le tournis.",
 		 "Stopped. The cable is resting. It's been going round in circles, it's dizzy."],
 		["Le conducteur a appuyé sur stop « pour voir ». Il a vu.",
@@ -213,8 +213,8 @@ const BONUS: Dictionary = {
 		 "Stopped. The cabin sways. So does the conversation."],
 	],
 	"ARRET_TK": [
-		["Le téléski s'arrête. Vous, non : vous êtes à plat sur la neige, perche entre les jambes, l'air digne.",
-		 "The T-bar stops. You don't: you're flat in the snow, bar between your legs, looking dignified."],
+		["Le téléski s'arrête. Vous, non : vous êtes à plat sur la neige, l'air digne.",
+		 "The T-bar stops. You don't: you're flat in the snow, looking dignified."],
 		["Arrêt du téléski. Remontez à pied, ou attendez. Le téléski ne vous attendra pas, lui.",
 		 "T-bar stopped. Walk up, or wait. The T-bar won't wait for you."],
 	],
@@ -265,8 +265,8 @@ const BONUS: Dictionary = {
 		 "Riding a lift down: technically a descent, morally a defeat."],
 	],
 	"ARRIVEE_COMMUN": [
-		["Arrivé en haut. Le vin chaud est à droite, la piste à gauche. Choix cornélien.",
-		 "Made it to the top. Mulled wine on the right, the slope on the left. A tough call."],
+		["Arrivé en haut. Le chocolat chaud est à droite, la piste à gauche. Choix cornélien.",
+		 "Made it to the top. Hot chocolate on the right, the slope on the left. A tough call."],
 		["Arrivée. Levez-vous maintenant. Pas dans dix mètres. Maintenant.",
 		 "Arrival. Stand up now. Not in ten metres. Now."],
 		["En haut ! Ceux qui ont le vertige peuvent rouvrir les yeux.",
@@ -306,8 +306,8 @@ const BONUS: Dictionary = {
 		 "Breakdown. The repairman, on the phone, asks 'what did you touch?'. Embarrassed silence in the hut."],
 		["Panne. Une pièce est tombée par terre. Personne ne sait d'où. Le dépanneur dit de ne surtout pas la remettre au hasard.",
 		 "Breakdown. A part fell on the floor. Nobody knows where from. The repairman says not to put it back at random."],
-		["Panne. Ça tombe bien, il y a un vin chaud en gare. Ça tombe mal, vous êtes en ligne.",
-		 "Breakdown. Good news: mulled wine at the station. Bad news: you're mid-line."],
+		["Panne. Ça tombe bien, il y a un chocolat chaud en gare. Ça tombe mal, vous êtes en ligne.",
+		 "Breakdown. Good news: hot chocolate at the station. Bad news: you're mid-line."],
 	],
 	"PANNE_VENT_FORT_COMMUN": [
 		["Vent fort. La remontée ralentit, le vent, lui, n'a pas reçu la consigne.",
@@ -362,8 +362,8 @@ const BONUS: Dictionary = {
 		 "Evacuation: the only time getting off a lift earns applause."],
 	],
 	"HORS_SERVICE_COMMUN": [
-		["Hors service. Comme le vin chaud à 16 h 59. Tout ferme, tout le monde râle.",
-		 "Out of service. Like the mulled wine at 4:59 pm. Everything closes, everyone grumbles."],
+		["Hors service. Comme le chocolat chaud à 16 h 59. Tout ferme, tout le monde râle.",
+		 "Out of service. Like the hot chocolate at 4:59 pm. Everything closes, everyone grumbles."],
 	],
 	"CORDE_COMMUN": [
 		["Descente à la corde. Le harnais est réglé. Votre dignité, beaucoup moins.",
@@ -381,8 +381,8 @@ const BONUS: Dictionary = {
 	"RESEAU_ARRIVEE": [
 		["{nom} entre dans le salon avec l'aisance d'un maître d'hôtel. Il va tout critiquer, poliment.",
 		 "{nom} enters the lobby like a head waiter. He'll criticise everything, politely."],
-		["{nom} est là. Vin chaud pour deux ?",
-		 "{nom} is here. Mulled wine for two?"],
+		["{nom} est là. Chocolat chaud pour deux ?",
+		 "{nom} is here. Hot chocolate for two?"],
 	],
 	"RESEAU_DEPART": [
 		["{nom} est parti. Sans dire au revoir. Les meilleurs partent comme ça. Les autres aussi.",
@@ -411,8 +411,8 @@ const BONUS: Dictionary = {
 		 "Emergency stop. For {nom} too. Now two people don't know why."],
 	],
 	"RESEAU_PILOTE": [
-		["{nom} prend les commandes. Accrochez-vous, et prévoyez un vin chaud pour après.",
-		 "{nom} takes the controls. Hold on, and plan a mulled wine for afterwards."],
+		["{nom} prend les commandes. Accrochez-vous, et prévoyez un chocolat chaud pour après.",
+		 "{nom} takes the controls. Hold on, and plan a hot chocolate for afterwards."],
 	],
 	"RESEAU_FROLE": [
 		["{nom} vous frôle. Un planté de bâton de plus, et c'était dans votre ski.",
@@ -424,8 +424,8 @@ const BONUS: Dictionary = {
 	],
 	# --- nuit ---------------------------------------------------------------------------------------------------
 	"NUIT_PISTE_FERMEE": [
-		["Piste fermée la nuit. Le vin chaud aussi. Vous êtes le seul ouvert, et c'est bien le problème.",
-		 "Slope closed at night. So is the mulled wine. You're the only thing open, which is the problem."],
+		["Piste fermée la nuit. Le chocolat chaud aussi. Vous êtes le seul ouvert, et c'est bien le problème.",
+		 "Slope closed at night. So is the hot chocolate. You're the only thing open, which is the problem."],
 	],
 	"NUIT_DAMEUSE": [
 		["Une dameuse. Elle pèse 12 tonnes et ne vous a pas vu. Faites-vous remarquer autrement qu'en dessous.",
