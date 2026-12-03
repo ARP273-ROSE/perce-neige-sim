@@ -7734,7 +7734,7 @@ class PupitreSurimpression(QWidget):
     ni l'activation ni le clavier. Repliable (Tab, bouton PUPITRE, clic sur le bandeau) : il ne reste alors
     qu'un bandeau avec la vitesse, l'état et les alarmes.
 
-    À droite, décalé de la colonne de boutons du HUD du skieur ; la barre est en haut à gauche."""
+    À gauche, sous la barre de boutons, en conduite comme en skieur."""
 
     LARGEUR = 390.0          # toile du pupitre (comme dans le poste)
     HAUTEUR = 740.0
@@ -7760,15 +7760,16 @@ class PupitreSurimpression(QWidget):
         self._pm: QPixmap | None = None
         self._sig = None
         self.peintures = []          # (durée en ms, refaite ?) : mesures
-        self._place: dict[str, tuple[float, float]] = {}     # place choisie à la main, par mode
+        self._place: tuple[float, float] | None = None     # place choisie à la main
         self._zone = None
         self._appui = None           # (point global de l'appui, coin de la fenêtre, glissé ?)
 
     def placer(self, zone) -> None:
-        # À l'échelle de l'interface de la 3D (toile 1600 × 900). En skieur, à gauche sous la rangée de boutons, à la
+        # À l'échelle de l'interface de la 3D (toile 1600 × 900). À gauche sous la rangée de boutons, à la
         # place du poste du skieur (l'un ou l'autre : un seul poste de conduite à la fois) : à droite, il recouvrait
-        # la carte des pistes (retour d'utilisateur du 19/11/2026, plein écran 4K). En conduite, à droite comme
-        # avant. Déplaçable par son en-tête : la place choisie est gardée (fraction de la vue), bornée à l'écran.
+        # la carte des pistes (retour d'utilisateur du 19/11/2026, plein écran 4K). En skieur, en conduite : la même
+        # place (retour d'utilisateur du 03/12/2026 : il sautait de droite à gauche au changement). Déplaçable par
+        # son en-tête : la place choisie est gardée (fraction de la vue), bornée à l'écran.
         k = echelle_toile_3d(zone.width(), zone.height())
         # (réduit avec l'interface de la 3D, mais moins : ses textes sont petits)
         f = max(0.6, min(1.0, _FACTEUR_UI[0] * 1.4))
@@ -7776,18 +7777,13 @@ class PupitreSurimpression(QWidget):
                           (zone.height() - 90 * k) / self.HAUTEUR) * f)
         w = int(self.LARGEUR * s)
         h = int((self.BANDEAU if self.replie else self.HAUTEUR) * s)
-        skieur = bool(getattr(self._jeu, "_skieur", False))
-        cle = "skieur" if skieur else "conduite"
-        if cle in self._place:
-            fx, fy = self._place[cle]
+        if self._place is not None:
+            fx, fy = self._place
             x = int(zone.x() + fx * zone.width())
             y = int(zone.y() + fy * zone.height())
-        elif skieur:
+        else:
             x = int(zone.x() + 16 * k)
             y = int(zone.y() + 84 * k)
-        else:
-            x = int(zone.x() + zone.width() - w - zone.width() * 0.115)      # (colonne de boutons du skieur : ~11 %)
-            y = int(zone.y() + zone.height() * 0.06)
         x = max(zone.x(), min(x, zone.x() + zone.width() - w))
         y = max(zone.y(), min(y, zone.y() + zone.height() - h))
         self._zone = zone
@@ -7870,8 +7866,7 @@ class PupitreSurimpression(QWidget):
         if z is not None and z.width() > 0 and z.height() > 0:
             x = max(z.x(), min(x, z.x() + z.width() - self.width()))
             y = max(z.y(), min(y, z.y() + z.height() - self.height()))
-            cle = "skieur" if getattr(self._jeu, "_skieur", False) else "conduite"
-            self._place[cle] = ((x - z.x()) / z.width(), (y - z.y()) / z.height())
+            self._place = ((x - z.x()) / z.width(), (y - z.y()) / z.height())
         self._geo = (x, y, self.width(), self.height())
         self.move(x, y)
         ev.accept()
