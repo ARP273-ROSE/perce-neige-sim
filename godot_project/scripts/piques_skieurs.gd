@@ -6,6 +6,7 @@ extends RefCounted
 ## croise »). [français, anglais] ; tirage sans répéter les dernières.
 
 const _PHYSIQUE = preload("res://scripts/piques_physique.gd")
+const _SUITE4 = preload("res://scripts/piques_bonus4.gd")
 
 const PIQUES: Dictionary = {
 	"piste_0": [
@@ -329,7 +330,7 @@ static var _derniers: Dictionary = {}
 
 ## Une pique [fr, en] pour ce type de skieur ; jamais deux fois de suite la même.
 static func pique(type: String) -> Array:
-	var l: Array = PIQUES.get(type, _PHYSIQUE.BONUS.get(type, []))
+	var l: Array = PIQUES.get(type, _PHYSIQUE.BONUS.get(type, [])) + _SUITE4.BONUS.get(type, [])
 	if l.is_empty():
 		return []
 	var d: int = int(_derniers.get(type, -1))

@@ -2217,10 +2217,12 @@ func _compressions_nez_tsf(L: float) -> void:
 ## réparti ») : P2 relevé (11,9 m, porteur) ; P1 à 6,4 m, la courbe de 24,4° partagée en deux (SageMath) : 12,2° à la
 ## batterie du nez de gare, 12,2° à P1.
 ## Cugnai, deux derniers pylônes (fiche : « 8S » tous deux, 5 à 9 m et 4 à 8 m) : le dernier avait été changé en
-## compression et l'avant-dernier montait 4 m au-dessus de la gare, 32° (03/12/2026).
+## compression et l'avant-dernier montait 4 m au-dessus de la gare, 32° (03/12/2026). Fresse P2 : 1 m plus bas, l'angle
+## du brin montée partagé avec P3 (même audit).
 const TETES_IMPOSEES: Dictionary = {"tcd10_daille": {0: 5.81, 1: 22.65, 2: 68.10},
 	"tcd10_vallon_iseran": {0: 6.4, 1: 34.0},
-	"tsf4_cugnai": {7: 217.2, 8: 215.3}}
+	"tsf4_cugnai": {7: 217.7, 8: 215.3},
+	"tsd6_fresse": {1: 44.14}}
 
 
 func _imposer_tetes() -> void:
