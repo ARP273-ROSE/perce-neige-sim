@@ -5,6 +5,29 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.86.0 — 3 décembre 2026
+
+- **Jeu à deux, retour de partie réelle** (« il me voit plus bas que lui », « une panne chez lui et pas chez moi »,
+  « treuillé sous terre », « tous les deux sur la même perche ») : chaque joueur est posé sur la neige de celui qui
+  regarde (le relief diffère selon la qualité : 14 m mesurés à Leissières) ; pannes, mode, secours, éclairage, phares,
+  klaxon, heure et météo communs ; un joueur par perche à une place ; la corde s'arrête au sol solide ; après une chute
+  dans le vide, retour à côté d'un autre joueur, sur sa propre neige ; Bollin–Fresse recalés ensemble ; messages jamais
+  trop gros. Affichage adapté à la connexion, ping affiché, journal de connexion. Testé sans écran, pas encore en
+  partie réelle.
+- **Quais** : file, montée et descente une personne à la fois aux télésièges, téléskis, télécabines, 3S, téléphériques
+  et au Funival, skis à la main. Skieurs redessinés.
+- **Câbles et pylônes** : galets par brin, angle partagé entre pylônes voisins (Cugnai, Fresse, Tovière, Datcha…).
+  Restent 75 passages au-dessus de 2° par galet, hors téléskis : les hauteurs des fiches ne permettent pas mieux.
+  TKD du 3000 : fûts à l'intérieur de la ligne, 2e virage relevé, pylône de descente retiré. Pylônes lointains calés
+  sur le câble ; sièges d'une ligne au repos plus figés au loin.
+- **Bollin – Fresse** : gares tête-bêche, toit continu, modes mixé et séparé, pneus du contour.
+- **Bâtiments** : charpente, planches, pierre, balcons, cheminées ; routes redessinées ; animaux qui marchent.
+- **Funival** : câble visible sur les poulies, freinage et distance revus. Bouton SE HISSER ; escalier de la gare.
+- **Piques** : 825 de plus (physique, comptoir, pistes, animaux, pannes), soit le double.
+- **PC, plein écran** (« le pupitre part complètement à gauche ») : même place en conduite et en skieur.
+- **Vérifié** : 110 bancs 3D sur 111 en série, le dernier (skieur) réussi relancé seul, sur le code 3D publié ;
+  34 fichiers de tests Python réussis un par un.
+
 ## 1.85.4 — 2 décembre 2026
 
 - **Coupe du monde, coureurs** (« 5 c'est pas beaucoup, mets les 30 premiers » ; « ils apparaissent comme des

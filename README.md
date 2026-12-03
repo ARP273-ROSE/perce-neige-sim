@@ -151,6 +151,8 @@ Les 63 lignes sont posées à leur place réelle. Pour chacune :
 - **À plusieurs** : PC et tablette skient dans le même salon (bouton
   MULTIJOUEUR, code à partager). Les remontées sont calées entre joueurs,
   pilotage partagé compris.
+  Pannes, réglages des remontées, heure et météo sont les mêmes pour tous.
+  Le ping s'affiche dans le panneau réseau.
 
 ### La vie du domaine
 
