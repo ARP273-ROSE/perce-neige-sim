@@ -1387,6 +1387,12 @@ func _suite_process(delta: float) -> void:
 	# (ni dans la salle amont du Funival : le soleil y entrait de jour, pas de nuit — retour d'utilisateur du 19/11/2026)
 	if _ext_light != null and dehors and not _camera_sous_funival():
 		_ext_light.visible = _lumiere_dehors > 0.004 and not camera_souterrain_funival()
+	# éclairage indirect (SDFGI, qualité haute du PC) : il ne couvre que les abords du joueur ; dehors, la lumière changeait
+	# au-delà (retour du 03/12/2026 : « sombre à 50 m autour de moi, plus clair au-delà »). Sous terre seulement.
+	if _env != null and perf_manager != null and not _compat:
+		var gi: bool = perf_manager.cran_courant <= 0 and not dehors
+		if _env.sdfgi_enabled != gi and (_env.sdfgi_enabled or perf_manager.cran_courant <= 0):
+			_env.sdfgi_enabled = gi
 	if _ext_light != null and dehors != _soleil_skieur:
 		_soleil_skieur = dehors
 		if not dehors:

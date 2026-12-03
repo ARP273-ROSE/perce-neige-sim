@@ -110,7 +110,8 @@ static func heure_damage(h: float) -> bool:
 ## Teinte des matériaux non éclairés des remontées (linéaire) : celle du décor de jour ; la nuit (n → 1), neutralisée
 ## (le bleu de la nuit éteignait les rouges et les jaunes) et relevée à un plancher de luminosité, pour garder des
 ## couleurs lisibles sans éclairer comme en plein jour (retour d'essai PWA du 21/11/2026).
-const PLANCHER_REMONTEES: float = 0.11
+## (0,11 avant : les pylônes lointains brillaient, les vrais, à moins de 50 m, étaient sombres — retour du 03/12/2026)
+const PLANCHER_REMONTEES: float = 0.012
 static func teinte_remontees(decor: Color, n: float) -> Color:
 	var l: float = decor.r * 0.3 + decor.g * 0.59 + decor.b * 0.11
 	var neutre: Color = Color(l * 0.96, l * 0.98, l * 1.06)

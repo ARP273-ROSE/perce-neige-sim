@@ -1165,7 +1165,7 @@ func _avancer_coureurs(delta: float, c: Vector2, pc: Vector3, n_c: Array) -> voi
 			var txt: String = "%d · %s (%s)" % [int(x["dossard"]), String(x["nom"]), String(x["nat"])]
 			if etat == "file":
 				var r: int = file.find(x)
-				q = q0 - tg0 * (4.8 + 1.5 * float(r / 3)) + nr0 * (float(r % 3) - 1.0) * 1.3
+				q = q0 - tg0 * (8.2 + 1.5 * float(r / 3)) + nr0 * (float(r % 3) - 1.0) * 1.3
 			elif etat == "cabane":
 				q = q0 - tg0 * 0.9
 				x["t"] = float(x["t"]) - delta

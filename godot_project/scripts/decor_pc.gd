@@ -26,25 +26,24 @@ static func disponible() -> bool:
 func _mat(nom: String) -> Material:
 	if not _mats.has(nom):
 		match nom:
-			"f_bois", "f_bois2", "f_bois3", "f_vert", "f_pierre", "f_crepi", "f_neige", "f_poutre", "f_lauze", "f_gris":
+			"f_bois", "f_bois2", "f_bois3", "f_vert", "f_pierre", "f_crepi", "f_neige", "f_poutre", "f_lauze", "f_gris", "f_vitre", "bord_neige":
 				# façades procédurales (facade.gdshader) : [genre, teinte claire, teinte sombre]
 				var fp: Array = {"f_bois": [0, Color(0.56, 0.33, 0.16), Color(0.36, 0.19, 0.09)], "f_bois2": [0, Color(0.36, 0.20, 0.11), Color(0.20, 0.11, 0.06)],
 					"f_bois3": [0, Color(0.47, 0.38, 0.29), Color(0.30, 0.24, 0.19)], "f_vert": [1, Color(0.50, 0.29, 0.14), Color(0.30, 0.16, 0.08)],
 					"f_pierre": [2, Color(0.56, 0.53, 0.48), Color(0.36, 0.34, 0.32)], "f_crepi": [3, Color(0.88, 0.85, 0.78), Color(0.8, 0.78, 0.7)],
 					"f_neige": [4, Color.WHITE, Color.WHITE], "f_poutre": [5, Color(0.30, 0.17, 0.09), Color(0.20, 0.11, 0.06)],
-					"f_lauze": [6, Color(0.40, 0.39, 0.38), Color(0.24, 0.24, 0.25)], "f_gris": [3, Color(0.60, 0.58, 0.54), Color(0.5, 0.5, 0.5)]}[nom]
+					"f_lauze": [6, Color(0.40, 0.39, 0.38), Color(0.24, 0.24, 0.25)], "f_gris": [3, Color(0.60, 0.58, 0.54), Color(0.5, 0.5, 0.5)],
+					"f_vitre": [7, Color.WHITE, Color.WHITE], "bord_neige": [4, Color.WHITE, Color.WHITE]}[nom]
 				var sm := ShaderMaterial.new()
 				sm.shader = load("res://scripts/facade.gdshader")
 				sm.set_shader_parameter("genre", fp[0])
 				sm.set_shader_parameter("teinte", fp[1])
 				sm.set_shader_parameter("teinte2", fp[2])
 				_mats[nom] = sm
-			"f_vitre":
-				var mv := StandardMaterial3D.new()
-				mv.albedo_color = Color(0.10, 0.13, 0.17)
-				mv.roughness = 0.08
-				mv.metallic = 0.6
-				_mats[nom] = mv
+			"f_guirlande":
+				var mg := ShaderMaterial.new()
+				mg.shader = load("res://scripts/guirlande.gdshader")
+				_mats[nom] = mg
 			"route":
 				var m := StandardMaterial3D.new()
 				m.albedo_color = Color(0.20, 0.20, 0.21)
@@ -391,6 +390,9 @@ func _batiment(d: Dictionary, pts0: PackedVector2Array, style: int, hm: float, h
 		var nm: Vector2 = Vector2(-t.y, t.x)             # vers l'extérieur
 		if style == 3 or lg < 2.2:
 			continue
+		# guirlande sous l'avant-toit (un bâtiment sur trois), dessinée par le nuanceur, la nuit seulement
+		if base and posmod(tir, 3) == 0 and lg > 3.0:
+			_guirlande(d, a, b, nm, y1 - 0.45)
 		# poutres : d'angle, sous le toit, et au-dessus de la pierre
 		_poutre(d, a, nm, t, y_soub - 0.1, y1, 0.30)
 		_lisse(d, a, b, nm, y_soub - 0.12, 0.26, 0.03)
@@ -440,6 +442,17 @@ func _boite(d: Dictionary, mat: String, o: Vector3, x: Vector3, y: Vector3, z: V
 
 static func _v3(q: Vector2, y: float) -> Vector3:
 	return Vector3(q.x, y, q.y)
+
+
+## Bande où le nuanceur dessine une guirlande (UV.y de 0 en haut à 1 en bas), des deux côtés.
+func _guirlande(d: Dictionary, a: Vector2, b: Vector2, nm: Vector2, y: float) -> void:
+	var st: SurfaceTool = _st(d, "f_guirlande")
+	var o: Vector2 = nm * 0.30
+	var p: Array = [[_v3(a + o, y), Vector2(0, 0)], [_v3(b + o, y), Vector2(1, 0)], [_v3(b + o, y - 0.5), Vector2(1, 1)], [_v3(a + o, y - 0.5), Vector2(0, 1)]]
+	for k in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]:
+		st.set_normal(_v3(nm, 0.0))
+		st.set_uv(p[k][1])
+		st.add_vertex(p[k][0])
 
 
 ## Poteau d'angle.

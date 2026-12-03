@@ -159,6 +159,7 @@ func _process(delta: float) -> void:
 	if _t_jour <= 0.0:
 		_t_jour = 10.0
 		_maj_jour()
+		_regler_stade()
 
 
 ## Baguettes de départ : ouvertes (basculées vers l'aval) quand un coureur ou le joueur vient de s'élancer.
@@ -500,7 +501,7 @@ func _depart_arrivee(p: Dictionary) -> void:
 			var piv := Node3D.new()
 			piv.name = "Baguette"
 			var gp: Vector2 = q - nrm * demi
-			piv.transform = Transform3D(bt, Vector3(gp.x, y0 + 0.55, gp.y))
+			piv.transform = Transform3D(bt, Vector3(gp.x, y0 + 0.45, gp.y))
 			racine.add_child(piv)
 			var tige := MeshInstance3D.new()
 			var tb := CylinderMesh.new()
@@ -534,56 +535,201 @@ func _depart_arrivee(p: Dictionary) -> void:
 			_ligne_arrivee(racine, q, nrm, demi)
 		else:
 			_cabane_depart(racine, q, tg, nrm, bt)
+	if String(p["disc"]) == "SL":
+		_projecteurs(p)
 
 
-## Cabane de départ à cheval sur le portillon : plancher plat, fond et flancs en bois, toit à un pan, ouverte vers
-## l'aval ; le coureur s'élance entre les deux montants du portillon, à son bord aval.
+## Maison de départ à cheval sur le portillon (refaite le 03/12/2026 : « c'est microscopique, fais un truc réaliste »).
+## Règlement FIS : plancher au niveau de la neige, baguette à 50 cm au plus, poteaux d'élan de chaque côté du portillon,
+## trois personnes au plus dans le départ, une aire d'attente derrière. Dimensions (8 × 7 m, 3 m sous la poutre) et
+## décor : non sourcés, estimés. Charpente apparente, bâches, toit à deux pans, grand fronton, aire de pré-départ, barrières.
+const DEP_DEMI: float = 4.0
+const DEP_PROF: float = 7.0
+
+
 func _cabane_depart(racine: Node3D, q: Vector2, tg: Vector2, nrm: Vector2, bt: Basis) -> void:
 	var y0: float = _h(q) + 0.05
-	var c: Vector2 = q - tg * 1.6
-	var yc: float = maxf(y0, _h(c))
-	var bois: Material = RemonteeKit.mat("bois_meleze")
-	var parts: Array = [
-		# [taille, centre local (x travers, y, z amont+), matériau]
-		[Vector3(3.2, 0.2, 3.2), Vector3(0.0, -0.1, 1.6), bois],                      # plancher
-		# fond ouvert d'une porte de 1,2 m (« le fond de la cabane de départ est fermé » : on y entre par l'amont)
-		[Vector3(1.0, 2.6, 0.12), Vector3(-1.1, 1.3, 3.2), bois],                      # fond, de part et d'autre
-		[Vector3(1.0, 2.6, 0.12), Vector3(1.1, 1.3, 3.2), bois],
-		[Vector3(1.2, 0.5, 0.12), Vector3(0.0, 2.35, 3.2), bois],                      # linteau
-		[Vector3(0.12, 2.6, 3.2), Vector3(-1.6, 1.3, 1.6), bois],                      # flancs
-		[Vector3(0.12, 2.6, 3.2), Vector3(1.6, 1.3, 1.6), bois],
-		[Vector3(3.6, 0.12, 3.8), Vector3(0.0, 2.75, 1.5), RemonteeKit.mat("rouge_val")],   # toit
-		[Vector3(3.2, 0.5, 0.06), Vector3(0.0, 2.35, 0.02), RemonteeKit.mat("rouge_val")],  # fronton (banderole)
-	]
-	var base: Transform3D = Transform3D(bt, Vector3(q.x, y0, q.y))
-	# (repère : x = travers, z = vers l'amont ; bt tourne −Z vers l'aval)
-	for e in parts:
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = e[0]
-		mi.mesh = bm
-		mi.material_override = e[2]
-		var loc: Vector3 = e[1]
-		if (e[0] as Vector3).y < 0.3 and loc.y > 2.0:
-			# toit : pente vers l'aval
-			mi.transform = base * Transform3D(Basis(Vector3.RIGHT, -0.12), loc)
-		else:
-			mi.transform = base * Transform3D(Basis(), loc)
-		racine.add_child(mi)
-	# remblai sous le plancher (la pente passe sous la cabane)
-	var socle := MeshInstance3D.new()
-	var sb := BoxMesh.new()
-	sb.size = Vector3(3.2, maxf(yc - y0, 0.0) + 2.0, 3.2)
-	socle.mesh = sb
-	socle.material_override = RemonteeKit.mat("neige_damee")
-	socle.transform = base * Transform3D(Basis(), Vector3(0.0, -0.2 - sb.size.y * 0.5, 1.6))
-	racine.add_child(socle)
-	for sens in [0.0, PI]:
+	# (repère : x = travers, y depuis le portillon, z = vers l'amont)
+	var sol := func(x: float, z: float) -> float: return _h(q - tg * z + nrm * x) + 0.02 - y0
+	var y_fond: float = maxf(0.0, maxf(float(sol.call(0.0, DEP_PROF)), maxf(float(sol.call(-DEP_DEMI, DEP_PROF)), float(sol.call(DEP_DEMI, DEP_PROF)))))
+	var h: float = y_fond + 3.0               # dessous des poutres, de niveau
+	var faite: float = h + 1.7
+	var g := Node3D.new()
+	g.name = "MaisonDepart"
+	g.transform = Transform3D(bt, Vector3(q.x, y0, q.y))
+	racine.add_child(g)
+	# plancher dans la neige et tapis antidérapant, devant ; la neige de la pente derrière
+	RemonteeKit.boite_en(g, Vector3(2.0 * DEP_DEMI, 0.5, 2.6), Vector3(0, -0.27, 1.3), "bois_meleze")
+	RemonteeKit.boite_en(g, Vector3(2.4, 0.03, 2.4), Vector3(0, 0.0, 1.2), "caoutchouc")
+	# poteaux, sablières, entraits, jambes de force
+	for z in [0.15, DEP_PROF * 0.5, DEP_PROF]:
+		for sx in [-1.0, 1.0]:
+			var yb: float = minf(float(sol.call(sx * DEP_DEMI, z)), 0.0) - 1.0
+			RemonteeKit.boite_en(g, Vector3(0.24, h - yb, 0.24), Vector3(sx * DEP_DEMI, (h + yb) * 0.5, z), "bois_meleze")
+			RemonteeKit.poutre(g, Vector3(sx * DEP_DEMI, h - 1.1, z), Vector3(sx * (DEP_DEMI - 1.1), h, z), 0.14, 0.14, "bois_meleze")
+			RemonteeKit.poutre(g, Vector3(sx * DEP_DEMI, h, z), Vector3(0, faite - 0.1, z), 0.16, 0.22, "bois_meleze")
+		RemonteeKit.boite_en(g, Vector3(2.0 * DEP_DEMI, 0.26, 0.20), Vector3(0, h, z), "bois_meleze")
+		RemonteeKit.boite_en(g, Vector3(0.18, faite - h, 0.18), Vector3(0, (h + faite) * 0.5, z), "bois_meleze")
+	# flancs : planches jusqu'à mi-hauteur, bâche blanche au-dessus ; fond : deux pans et une large entrée de 3 m
+	for sx in [-1.0, 1.0]:
+		for k in range(4):
+			var za: float = DEP_PROF * float(k) / 4.0
+			var zb: float = DEP_PROF * float(k + 1) / 4.0
+			var ys: float = minf(float(sol.call(sx * DEP_DEMI, za)), float(sol.call(sx * DEP_DEMI, zb))) - 0.8
+			var y_pl: float = maxf(float(sol.call(sx * DEP_DEMI, za)), float(sol.call(sx * DEP_DEMI, zb))) + 1.1
+			RemonteeKit.boite_en(g, Vector3(0.08, y_pl - ys, zb - za), Vector3(sx * (DEP_DEMI + 0.05), (y_pl + ys) * 0.5, (za + zb) * 0.5), "bois_meleze")
+			RemonteeKit.boite_en(g, Vector3(0.03, h - y_pl, zb - za), Vector3(sx * (DEP_DEMI + 0.05), (h + y_pl) * 0.5, (za + zb) * 0.5), "blanc_plaque")
+		RemonteeKit.boite_en(g, Vector3(DEP_DEMI - 1.5, h + 1.0, 0.06), Vector3(sx * (DEP_DEMI + 1.5) * 0.5, (h - 1.0) * 0.5, DEP_PROF), "blanc_plaque")
+	# toit à deux pans, neige dessus
+	for sx in [-1.0, 1.0]:
+		var a: Vector3 = Vector3(sx * (DEP_DEMI + 0.6), h - 0.25, DEP_PROF * 0.5)
+		var b: Vector3 = Vector3(0, faite + 0.12, DEP_PROF * 0.5)
+		var lp: float = a.distance_to(b)
+		var bp: Basis = Basis(Vector3.BACK, atan2(b.y - a.y, b.x - a.x)) if sx < 0.0 else Basis(Vector3.BACK, atan2(a.y - b.y, a.x - b.x))
+		RemonteeKit.boite(g, Vector3(lp, 0.08, DEP_PROF + 1.6), Transform3D(bp, (a + b) * 0.5), "rouge_val")
+		RemonteeKit.boite(g, Vector3(lp - 0.35, 0.24, DEP_PROF + 1.3), Transform3D(bp, (a + b) * 0.5 + bp.y * 0.16), "neige_damee")
+	# grand fronton au-dessus de l'ouverture, pignon fermé, deux mâts d'oriflammes
+	# (bandeau rouge de 1,3 m au-dessus du passage ; au-dessus, bâche blanche jusqu'à l'entrait)
+	RemonteeKit.boite_en(g, Vector3(2.0 * DEP_DEMI + 0.6, 1.3, 0.14), Vector3(0, 3.55, -0.05), "rouge_val")
+	RemonteeKit.boite_en(g, Vector3(2.0 * DEP_DEMI + 0.6, 0.10, 0.20), Vector3(0, 2.90, -0.05), "blanc_plaque")
+	if h > 4.3:
+		RemonteeKit.boite_en(g, Vector3(2.0 * DEP_DEMI, h - 4.2, 0.04), Vector3(0, (h + 4.2) * 0.5, 0.0), "blanc_plaque")
+	for sx in [-1.0, 1.0]:
+		# joues de l'ouverture (5 m de passage)
+		RemonteeKit.boite_en(g, Vector3(DEP_DEMI - 2.5, 2.9, 0.12), Vector3(sx * (DEP_DEMI + 2.5) * 0.5, 1.45, -0.02), "rouge_val")
+		RemonteeKit.cylindre(g, 0.05, 0.06, 7.0, Transform3D(Basis.IDENTITY, Vector3(sx * (DEP_DEMI + 1.6), 3.0, 0.4)), "galva", 8)
+		RemonteeKit.boite_en(g, Vector3(0.9, 3.4, 0.02), Vector3(sx * (DEP_DEMI + 1.6) + 0.5, 4.6, 0.4), "rouge_val" if sx < 0.0 else "blanc_plaque")
+		# poteaux d'élan, garnis, à 0,9 m de l'axe
+		RemonteeKit.cylindre(g, 0.06, 0.06, 1.25, Transform3D(Basis.IDENTITY, Vector3(sx * 0.95, 0.55, 0.25)), "mousse_rouge", 12)
+		# barrières de l'aire de pré-départ, derrière
+		for k2 in range(5):
+			var zc: float = DEP_PROF + 1.0 + 2.2 * float(k2)
+			var yc: float = float(sol.call(sx * 3.4, zc))
+			RemonteeKit.boite_en(g, Vector3(0.05, 1.1, 0.05), Vector3(sx * 3.4, yc + 0.5, zc), "galva")
+			if k2 > 0:
+				RemonteeKit.barre(g, Vector3(sx * 3.4, float(sol.call(sx * 3.4, zc - 2.2)) + 1.0, zc - 2.2), Vector3(sx * 3.4, yc + 1.0, zc), 0.03, "mousse_rouge", 6)
+				RemonteeKit.barre(g, Vector3(sx * 3.4, float(sol.call(sx * 3.4, zc - 2.2)) + 0.5, zc - 2.2), Vector3(sx * 3.4, yc + 0.5, zc), 0.02, "galva", 6)
+	# dedans : table du starter et son boîtier, grande horloge de compte à rebours, banc, râtelier à skis, lampes
+	RemonteeKit.boite_en(g, Vector3(1.3, 0.06, 0.6), Vector3(-2.4, 0.95, 0.9), "bois_meleze")
+	for px in [-2.95, -1.85]:
+		RemonteeKit.boite_en(g, Vector3(0.06, 0.95, 0.5), Vector3(px, 0.47, 0.9), "acier")
+	RemonteeKit.boite_en(g, Vector3(0.35, 0.22, 0.28), Vector3(-2.4, 1.09, 0.9), "peinture_anthracite")
+	RemonteeKit.boite_en(g, Vector3(0.95, 0.45, 0.12), Vector3(0.0, 2.55, 0.25), "peinture_anthracite")
+	RemonteeKit.texte_fige(g, "00:10", 96, 0.0040, Color(1.0, 0.25, 0.15)).position = Vector3(0.0, 2.55, 0.33)
+	RemonteeKit.boite_en(g, Vector3(0.45, 0.08, 2.4), Vector3(3.3, float(sol.call(3.3, 4.5)) + 0.5, 4.5), "bois_meleze")
+	for sz in [3.5, 5.5]:
+		RemonteeKit.boite_en(g, Vector3(0.40, 0.5, 0.08), Vector3(3.3, float(sol.call(3.3, sz)) + 0.22, sz), "bois_meleze")
+	for yr in [0.5, 1.3]:
+		RemonteeKit.barre(g, Vector3(-3.7, float(sol.call(-3.7, 4.0)) + yr, 3.4), Vector3(-3.7, float(sol.call(-3.7, 6.2)) + yr, 6.2), 0.03, "galva", 6)
+	for zl in [1.2, 4.6]:
+		RemonteeKit.boite_en(g, Vector3(1.5, 0.06, 0.14), Vector3(0, h - 0.2, zl), "blanc_plaque")
+	# remblai sous le devant
+	RemonteeKit.boite_en(g, Vector3(2.0 * DEP_DEMI + 1.0, 2.4, 2.6), Vector3(0, -1.75, 1.3), "neige_damee")
+	MeshMerge.merge(g, [], "MaisonDepart")
+	for e in [["VAL D'ISÈRE", 3.75, 0.0062], ["START", 3.20, 0.0046]]:
 		var txt := MeshInstance3D.new()
-		txt.mesh = RemonteeKit.maillage_texte("START", 96, 0.0035, 4.0, HORIZONTAL_ALIGNMENT_CENTER, true)
+		txt.mesh = RemonteeKit.maillage_texte(String(e[0]), 96, float(e[2]), 4.0, HORIZONTAL_ALIGNMENT_CENTER, true)
 		txt.material_override = RemonteeKit.mat("blanc_plaque")
-		txt.transform = base * Transform3D(Basis(Vector3.UP, PI - sens), Vector3(0.0, 2.33, -0.02 if sens == 0.0 else 0.06))
-		racine.add_child(txt)
+		txt.transform = Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, float(e[1]), -0.14))
+		g.add_child(txt)
+
+
+## Éclairage de nuit du stade de slalom de Bellevarde (demande du 03/12/2026). Réel : rapport d'homologation FIS/FFS de 2022
+## (« mâts d'éclairage » à protéger le long du tracé), entraînements de nuit, bas de piste éclairé. Places des mâts, hauteur et
+## puissance : non sourcées, estimées (un mât tous les 45 m, en quinconce). Allumé de la tombée de la nuit à 22 h. La neige
+## est éclairée par une bande lumineuse posée sur la piste : aucune vraie lumière.
+var _mat_projo: StandardMaterial3D = null
+var _mat_nappe: ShaderMaterial = null
+var _noeud_stade: Node3D = null
+const STADE_FIN: float = 22.0
+
+
+func _projecteurs(p: Dictionary) -> void:
+	var a: PackedVector2Array = p["pts"]
+	if a.size() < 4:
+		return
+	# (hors du tracé du jour : les mâts restent, course ou pas)
+	if _noeud_stade != null:
+		_noeud_stade.queue_free()
+	_noeud_stade = Node3D.new()
+	_noeud_stade.name = "StadeNocturne"
+	add_child(_noeud_stade)
+	_mat_projo = StandardMaterial3D.new()
+	_mat_projo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_projo.albedo_color = Color(1.0, 0.97, 0.90)
+	var mats := Node3D.new()
+	_noeud_stade.add_child(mats)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var parcouru: float = 0.0
+	var prochain: float = 10.0
+	var cote: float = 1.0
+	var larg: float = 17.0
+	for i in range(a.size() - 1):
+		var tg: Vector2 = (a[i + 1] - a[i]).normalized()
+		var nrm: Vector2 = Vector2(-tg.y, tg.x)
+		var lg: float = a[i].distance_to(a[i + 1])
+		# nappe de lumière, par carreaux d'environ 4 m de large
+		for k in range(8):
+			var u0: float = lerpf(-larg, larg, float(k) / 8.0)
+			var u1: float = lerpf(-larg, larg, float(k + 1) / 8.0)
+			var c: Array = []
+			for e in [[a[i], u0], [a[i + 1], u0], [a[i + 1], u1], [a[i], u1]]:
+				var g: Vector2 = (e[0] as Vector2) + nrm * float(e[1])
+				c.append([Vector3(g.x, _h(g) + 0.35, g.y), Vector2(float(e[1]) / larg, 0.0)])
+			for m in [0, 1, 2, 0, 2, 3]:
+				st.set_uv(c[m][1])
+				st.add_vertex(c[m][0])
+		while prochain < parcouru + lg:
+			var q: Vector2 = a[i] + tg * (prochain - parcouru) + nrm * cote * (larg + 3.0)
+			var y: float = _h(q)
+			RemonteeKit.cylindre(mats, 0.16, 0.10, 13.0, Transform3D(Basis.IDENTITY, Vector3(q.x, y + 6.0, q.y)), "galva", 8)
+			RemonteeKit.cylindre(mats, 0.45, 0.45, 2.0, Transform3D(Basis.IDENTITY, Vector3(q.x, y + 0.9, q.y)), "mousse_rouge", 12)
+			RemonteeKit.boite_en(mats, Vector3(1.6, 0.10, 1.6), Vector3(q.x, y + 12.5, q.y), "galva")
+			for kk in range(3):
+				var mi := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(0.45, 0.32, 0.16)
+				mi.mesh = bm
+				mi.material_override = _mat_projo
+				var dir: Vector3 = Vector3(-nrm.x * cote, -0.6, -nrm.y * cote).normalized()
+				mi.transform = Transform3D(Basis.looking_at(dir, Vector3.UP), Vector3(q.x, y + 12.8, q.y) + Vector3(tg.x, 0, tg.y) * (float(kk) - 1.0) * 0.55)
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.add_to_group("projo_stade")
+				_noeud_stade.add_child(mi)
+			cote = -cote
+			prochain += 45.0
+		parcouru += lg
+	MeshMerge.merge(mats, [], "MatsStade")
+	_mat_nappe = ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+uniform float niveau = 0.0;
+void fragment() {
+	ALBEDO = vec3(0.50, 0.52, 0.55) * niveau * smoothstep(1.0, 0.55, abs(UV.x));
+}
+"""
+	_mat_nappe.shader = sh
+	var nappe := MeshInstance3D.new()
+	nappe.name = "Nappe"
+	nappe.mesh = st.commit()
+	nappe.material_override = _mat_nappe
+	nappe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_noeud_stade.add_child(nappe)
+	_regler_stade()
+
+
+func _regler_stade() -> void:
+	if _noeud_stade == null or _mat_nappe == null:
+		return
+	var h: float = OccupationRemontees.heure()
+	var n: float = EclairagesNuit.niveau_courant if h >= 15.0 and h < STADE_FIN else 0.0
+	var nappe: Node3D = _noeud_stade.get_node_or_null("Nappe")
+	if nappe != null:
+		nappe.visible = n > 0.02
+	_mat_nappe.set_shader_parameter("niveau", 0.32 * n)
+	_mat_projo.albedo_color = Color(0.30, 0.31, 0.33).lerp(Color(1.0, 0.97, 0.90), n)
 
 
 ## Ligne d'arrivée peinte en travers (rouge, 40 cm), suivant la neige, d'un poteau de l'arche à l'autre.
