@@ -5,6 +5,14 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.87.2 — 4 décembre 2026
+
+- **Sons du Funival** (retour d'essai PC/PWA) : sur la rampe extérieure, la boucle contenait encore une accélération,
+  entendue à chaque tour ; reprise plus loin, à vitesse constante. À la descente, le début du freinage est retiré et
+  le croisement reprend le bruit de la montée, presque stable.
+- **Vérifié** : boucles contrôlées par spectrogramme jusqu'à 1200 Hz ; bancs des sons et du Funival réussis. Bancs
+  complets non relancés ; sons mesurés, pas écoutés.
+
 ## 1.87.1 — 3 décembre 2026
 
 - **Sons du Funival** (retour d'essai PC/PWA) : plus d'accélération ni de freinage entendus à vitesse constante ; les
