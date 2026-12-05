@@ -517,6 +517,14 @@ func _preparer(fin_us: int) -> void:
 			if _k >= nz + ReliefLointainDonnees.N:
 				var seules: bool = ReliefFin.normales_voulues(_cran_depart)
 				var h0: PackedFloat32Array = _h.duplicate() if ReliefFin.voulu(_cran_depart) or seules else PackedFloat32Array()
+				# (sur un fil, attendre que main ait posé les aménagements des gares du funiculaire : _creuser_gares saute le
+				# déblai à moins de 30 m d'eux ; fil en avance, la liste était vide et le déblai mordait la gare du glacier —
+				# arrivée du TSD Vanoise 2,3 m plus bas, pylônes et galets changés, aussi Panoramic, Grattalu, départ du TPH
+				# de la Grande Motte : la géométrie dépendait de la vitesse de la machine ; relevé de la session Cimes, 05/12/2026)
+				if OS.get_thread_caller_id() != OS.get_main_thread_id():
+					var attente: int = Time.get_ticks_msec() + 20000
+					while not amenagements_poses and Time.get_ticks_msec() < attente:
+						OS.delay_msec(2)
 				_creuser_gares()
 				if seules:
 					var rn: ReliefFin = ReliefFin.new()
