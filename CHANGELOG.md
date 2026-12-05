@@ -5,6 +5,14 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.87.4 — 5 décembre 2026
+
+- **Téléphérique de la Grande Motte** (retour d'essai PWA) : en gare amont, les deux roues de renvoi du bas sont à la
+  même hauteur (25 cm d'écart, chacune calée sur le terrain sous elle) ; le brin de retour du câble tracteur, entre
+  elles, est droit.
+- **Vérifié** : extrémités du brin confondues ; bancs du téléphérique, du câble immobile et des véhicules au retour
+  réussis. Bancs complets non relancés.
+
 ## 1.87.3 — 5 décembre 2026
 
 - **Tunnel de la piste du 3000** (retour d'essai PC/PWA, repères sur l'image aérienne) : les bouches sont aux points
