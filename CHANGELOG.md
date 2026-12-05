@@ -5,6 +5,14 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.87.3 — 5 décembre 2026
+
+- **Tunnel de la piste du 3000** (retour d'essai PC/PWA, repères sur l'image aérienne) : les bouches sont aux points
+  relevés (l'est avait 5 m d'écart) ; le tube va d'une bouche à l'autre, sur 61 m, et dépasse de la neige à l'ouest,
+  devant l'arrivée du TKD ; sol presque plat, calé sur la neige affichée (la bouche est finissait 4,6 m au-dessus).
+- **Vérifié** : bancs du tunnel, du sol sans trou, des garde-fous, des téléskis, de la charge et du skieur réussis ;
+  vues en images. Bancs complets non relancés.
+
 ## 1.87.2 — 4 décembre 2026
 
 - **Sons du Funival** (retour d'essai PC/PWA) : sur la rampe extérieure, la boucle contenait encore une accélération,
