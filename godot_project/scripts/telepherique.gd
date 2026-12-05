@@ -1733,7 +1733,9 @@ func renvoi_gm(x0: float) -> Dictionary:
 	var y_st: float = terrain(L)
 	var p_arr: Vector3 = Vector3(x0, y_st + H_CABLE_GARE - Y_TRACTEUR_TPH, -(L + lq))
 	var zb: float = p_arr.z - 2.0 * TphGrandeMotte.R_ROUE_RENVOI - 0.6
-	return TphGrandeMotte.renvoi_amont(p_arr, _sol(x0, zb), -1.0, y_st)
+	# (sol le plus haut sous les DEUX roues du bas : chacune calée sur le sien, elles étaient à 25 cm d'écart et le
+	# brin de retour en travers, entre elles, cassait au milieu — retour d'essai PWA du 03/12/2026, « pas dans l'axe »)
+	return TphGrandeMotte.renvoi_amont(p_arr, maxf(_sol(x0, zb), _sol(-x0, zb)), -1.0, y_st)
 
 
 ## Profondeur du terrain le plus bas sous le quai (m sous la dalle).
