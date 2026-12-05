@@ -48,6 +48,7 @@ uniform sampler2D masque_tkd : filter_nearest, repeat_disable;
 uniform vec4 tkd_axe[8];            // traces damées des TKD (CouloirsTkd) : origine x, z, direction x, z
 uniform vec4 tkd_dim[8];            // longueur, demi-largeur de la bande, rangées de l'atlas (v0, v1)
 uniform int n_tkd = 0;
+uniform float perce_pieces = 0.0;   // grille fine à 5 m : percée aussi sous les pièces des gares (pieces[], masque_gares)
 uniform float perce_tkd = 0.0;      // grille fine à 5 m (ReliefFin, une « pièce ») : percée aussi sous les traces des TKD
 uniform sampler2D masque_gares : filter_nearest, repeat_disable;
 uniform vec4 bloc_masque = vec4(0.0, 0.0, 1.0, 1.0);
@@ -164,7 +165,7 @@ void fragment() {
 			discard;
 		}
 	}
-	if (piece < 0.5) {
+	if (piece < 0.5 || perce_pieces > 0.5) {
 		for (int i = 0; i < n_pieces; i++) {
 			vec4 r = pieces[i];
 			if (pw.x > r.x && pw.x < r.z && pw.z > r.y && pw.z < r.w) {
@@ -2339,6 +2340,22 @@ func _poser_trous() -> void:
 		v.append(Vector4.ZERO)
 	_mat_terrain.set_shader_parameter("pieces", v.slice(0, MAX_PIECES))
 	_mat_terrain.set_shader_parameter("n_pieces", n)
+	# grille fine (PC, cran 0) : percée sous les pièces des gares comme le relief à 25 m, mais pas sous sa propre fosse.
+	# Sans cela, au hall de la gare aval du funiculaire (déblai sauté à moins de 30 m des gares depuis que les
+	# aménagements sont posés avant _creuser_gares), la grille reprenait le relief à 25 m, 0,6 à 4 m au-dessus du
+	# plancher : neige jusqu'au torse dans le hall (relevé de la session Cimes, 05/12/2026)
+	if fin != null and fin._mat != null:
+		var vf: Array = []
+		var f_fin: Rect2 = _fosses.get("relief_fin", Rect2())
+		for r in _rects_pieces + _fosses.values():
+			if r != f_fin:
+				vf.append(Vector4(r.position.x, r.position.y, r.end.x, r.end.y))
+		var nf: int = mini(vf.size(), MAX_PIECES)
+		while vf.size() < MAX_PIECES:
+			vf.append(Vector4.ZERO)
+		fin._mat.set_shader_parameter("pieces", vf.slice(0, MAX_PIECES))
+		fin._mat.set_shader_parameter("n_pieces", nf)
+		fin._mat.set_shader_parameter("perce_pieces", 1.0)
 	_poser_masque()
 	_poser_masque_tkd()
 	if fin != null and fin.anneaux != null:
