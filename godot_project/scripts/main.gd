@@ -1035,9 +1035,10 @@ func _build_meteo() -> void:
 	_bandeau.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_bandeau.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bandeau.add_theme_font_size_override("font_size", 13)
-	_bandeau.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
-	_bandeau.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	_bandeau.add_theme_constant_override("outline_size", 4)
+	# (blanc franc, contour noir épais : lisible aussi de jour sur la neige — retour d'essai du 05/12/2026)
+	_bandeau.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+	_bandeau.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	_bandeau.add_theme_constant_override("outline_size", 6)
 	cl.add_child(_bandeau)
 	_bandeau.text = Meteo.bandeau()
 
@@ -1064,6 +1065,8 @@ func _boutons_et_panneaux() -> Array:
 		var n: Node = pile.pop_back()
 		for e in n.get_children(true):       # (enfants internes compris, comme find_children)
 			if e is Node3D and e != self:      # (la scène elle-même est un objet 3D : ses calques d'interface sont dessous)
+				continue
+			if e is Window:                    # (infobulles, menus déroulants : ils passent, le bandeau ne bouge pas pour eux)
 				continue
 			if e is BaseButton or e is PanelContainer or e is Panel:
 				trouves.append(e)
@@ -2281,6 +2284,33 @@ func aller_a_remontee(lg: LigneRemontee) -> void:
 
 
 var _depose_remontee: LigneRemontee = null
+
+
+## Carte : un clic sur une gare du funiculaire y dépose le skieur, à pied (devant la gare aval, sur la terrasse de la
+## gare amont). Avant, le clic prenait la remontée la plus proche (essai à l'écran du 05/12/2026).
+func aller_a_gare_funiculaire(amont: bool) -> void:
+	if skieur == null or not mode_skieur or station_halls == null:
+		return
+	var gare: Node = station_halls.gare_amont if amont else station_halls.gare_aval
+	if gare == null:
+		return
+	if skieur_auto != null:
+		skieur_auto.arreter()
+		skieur_auto = null
+		commandes_skieur.set_auto(false)
+	if remontees != null:
+		remontees.quitter()
+	var dep: Array = gare.point_depart()
+	var p: Vector3 = dep[0]
+	if collisions != null:
+		collisions.assurer_autour(p)
+	skieur.activer(p, dep[1])
+	if skieur.chausse:
+		skieur.basculer_ski()
+	skieur.support = null
+	skieur.refuge = p
+	skieur.dernier_sol = p
+	commandes_skieur.message("Funiculaire : gare %s" % ("amont" if amont else "aval"), 4.0)
 
 
 ## Après aller_a_remontee : la ligne prête, le skieur passe sur la surface

@@ -15,6 +15,13 @@ class_name SkieursPistes
 extends Node3D
 
 const PORTEE: float = 300.0
+## Hors du champ de vision élargi de cette marge, un skieur n'est pas posé, sauf à moins de PRES_TOUJOURS mètres.
+const MARGE_CHAMP: float = 0.26             # rad (15°)
+const PRES_TOUJOURS: float = 40.0
+## Tout poser, comme avant : sans écran (les bancs lisent positions et poses de tous les skieurs), ou sur demande.
+## `--skieurs-champ` : le tri par le champ de vision même sans écran (mesures).
+static var tout_dessiner: bool = "--skieurs-tous" in OS.get_cmdline_user_args() \
+	or (DisplayServer.get_name() == "headless" and not ("--skieurs-champ" in OS.get_cmdline_user_args()))
 const APPARITION_MIN: float = 120.0
 const PAS_ECH: float = 25.0                # échantillons des axes de pistes (m)
 const CASE_ECH: float = 200.0
@@ -949,6 +956,12 @@ func _process_corps(delta: float) -> void:
 			vivants[int(ag["id"])] = ag
 	# avance et dessin
 	var n_c: Array = [0, 0, 0, 0, 0, 0, 0]      # places prises : 4 corps, skieurs (jambes : × 2), skieurs tombés
+	# champ de vision : demi-angle de la diagonale de l'image, plus une marge (corps, ombre portée vers le champ)
+	_axe_vue = -cam.global_transform.basis.z
+	_oeil = pc
+	var taille_vue: Vector2 = get_viewport().get_visible_rect().size
+	var format: float = taille_vue.x / maxf(taille_vue.y, 1.0)
+	_cos_champ = cos(minf(atan(tan(deg_to_rad(cam.fov) * 0.5) * sqrt(1.0 + format * format)) + MARGE_CHAMP, PI))
 	_t_pique -= delta
 	positions.clear()
 	var n_front: int = 0
@@ -1003,6 +1016,11 @@ func _process_corps(delta: float) -> void:
 		var lat: float = float(ag2["dec"]) + float(ag2["amp"]) * sin(arg)
 		var p2: Vector2 = q + nrm * lat
 		# cap le long de la trace (axe + balancement)
+		# hors du champ et pas tout près : il avance, mais on ne le pose pas (jambes, skis, sept écritures par skieur —
+		# les deux tiers du temps de cette boucle, mesuré à Tignes le 05/12/2026)
+		if not tout_dessiner and Vector2(p2.x - pc.x, p2.y - pc.z).length_squared() > PRES_TOUJOURS * PRES_TOUJOURS \
+				and _hors_champ(Vector3(p2.x, _hauteur(p2), p2.y)):
+			continue
 		var d_lat: float = float(ag2["amp"]) * w * cos(arg)
 		var dir: Vector2 = (tg + nrm * d_lat).normalized()
 		var cap: float = atan2(-dir.x, -dir.y)
@@ -1336,9 +1354,23 @@ func _poser_dossard(k: int, tc: Transform3D, no: int, etiquette: String = "") ->
 
 ## Écrit le skieur `ag2` (pieds en p2, cap, inclinaison) dans les tampons : corps, skis, cuisses, tibias (et skis posés
 ## des tombés) ; {} s'il n'y a plus de place.
+var _axe_vue: Vector3 = Vector3.FORWARD
+var _oeil: Vector3 = Vector3.ZERO
+var _cos_champ: float = -1.0
+
+## Vrai si un skieur posé là (pieds) n'a pas à être dessiné : hors du champ de vision élargi, et pas tout près.
+func _hors_champ(pieds: Vector3) -> bool:
+	if tout_dessiner:
+		return false
+	var vers: Vector3 = pieds + Vector3(0.0, 1.0, 0.0) - _oeil
+	return vers.length_squared() > PRES_TOUJOURS * PRES_TOUJOURS and vers.normalized().dot(_axe_vue) < _cos_champ
+
+
 func _dessiner(ag2: Dictionary, p2: Vector2, cap: float, roll: float, n_c: Array) -> Dictionary:
 	var typ: String = ag2["type"]
 	var pos: Vector3 = Vector3(p2.x, _hauteur(p2) + 0.02, p2.y)
+	if _hors_champ(pos):
+		return {}
 	# normale de la neige (relevée tous les 3 m) ; repère du skieur : d'aplomb à 70 %, comme le joueur
 	if not ag2.has("n") or (ag2["qn"] as Vector2).distance_to(p2) > 3.0:
 		ag2["n"] = relief.normale_sol(p2.x, p2.y, 2.0)
@@ -1395,6 +1427,8 @@ func _dessiner(ag2: Dictionary, p2: Vector2, cap: float, roll: float, n_c: Array
 
 ## Skieur à pied, skis à la main : ag {id, casque, fille, ech}, pieds en `pos` (monde), `allure` 0..1, `phase` (m).
 func _dessiner_pied(ag: Dictionary, pos: Vector3, cap: float, phase: float, allure: float, n_c: Array) -> void:
+	if _hors_champ(pos):
+		return
 	var cle: int = (0 if bool(ag["casque"]) else 1) + (2 if bool(ag["fille"]) else 0)
 	if n_c[cle] >= (_mmi[cle] as MultiMeshInstance3D).multimesh.instance_count or 2 * n_c[4] + 2 > (_mmi[MM_SKIS] as MultiMeshInstance3D).multimesh.instance_count:
 		return
