@@ -325,6 +325,7 @@ static var _boites_partagees: Dictionary = {}
 
 
 static func maillage_boite(taille: Vector3, m: Material) -> ArrayMesh:
+	taille = taille.snappedf(0.0001)      # (la pièce a les dimensions de sa clé : voir cylindre)
 	var cle: String = "MB%.4f|%.4f|%.4f|%d" % [taille.x, taille.y, taille.z, m.get_instance_id()]
 	verrou.lock()
 	var b: ArrayMesh = _boites_partagees.get(cle)
@@ -340,6 +341,7 @@ static func maillage_boite(taille: Vector3, m: Material) -> ArrayMesh:
 
 ## Boîte de dimensions `taille`, centrée en `xf`.
 static func boite(parent: Node3D, taille: Vector3, xf: Transform3D, m: String) -> MeshInstance3D:
+	taille = taille.snappedf(0.0001)      # (la pièce a les dimensions de sa clé : voir cylindre)
 	var cle: String = "B%.4f|%.4f|%.4f|%s" % [taille.x, taille.y, taille.z, m]
 	verrou.lock()
 	var b: ArrayMesh = _primitives.get(cle)
@@ -358,6 +360,12 @@ static func boite_en(parent: Node3D, taille: Vector3, centre: Vector3, m: String
 ## Cylindre d'axe Y local (r_bas, r_haut, hauteur h), centré en `xf`.
 static func cylindre(parent: Node3D, r_bas: float, r_haut: float, h: float, xf: Transform3D, m: String,
 		seg: int = 16) -> MeshInstance3D:
+	# la pièce a les dimensions de sa clé (au dixième de millimètre) : sinon elle gardait celles du premier demandeur,
+	# et la même barre sortait sous deux formes selon l'ordre de construction des lignes (rail du lanceur de
+	# Grattalu, écart d'empreinte une fois sur dix ; relevé de la session Cimes, 05/12/2026)
+	r_bas = snappedf(r_bas, 0.0001)
+	r_haut = snappedf(r_haut, 0.0001)
+	h = snappedf(h, 0.0001)
 	var cle: String = "C%.4f|%.4f|%.4f|%d|%s" % [r_bas, r_haut, h, seg, m]
 	verrou.lock()
 	var c: ArrayMesh = _primitives.get(cle)
@@ -634,6 +642,8 @@ static var _coussins: Dictionary = {}
 
 
 static func coussin(parent: Node3D, taille: Vector3, xf: Transform3D, m: String, r: float = 0.04) -> MeshInstance3D:
+	taille = taille.snappedf(0.001)       # (la pièce a les dimensions de sa clé : voir cylindre)
+	r = snappedf(r, 0.001)
 	var cle: String = "%.3f|%.3f|%.3f|%.3f" % [taille.x, taille.y, taille.z, r]
 	verrou.lock()
 	if not _coussins.has(cle):
