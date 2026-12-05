@@ -5,6 +5,20 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.87.5 — 5 décembre 2026
+
+- **Terrain des gares du glacier** : au chargement, le déblai des gares attend les aménagements du funiculaire ; la
+  forme du TSD de la Vanoise, du Panoramic, de Grattalu et du départ du téléphérique de la Grande Motte ne dépend plus
+  de la vitesse de la machine.
+- **Skieur resté dans une télécabine** : déposé par la carte (ou la ligne déchargée au loin), il n'est plus bloqué
+  (physique coupée, aucune remontée ne le prenait).
+- **Fluidité** : le bandeau heure/météo ne parcourt plus toute la scène chaque seconde (à-coup d'une image par
+  seconde ; 15 ms → 0,14 ms ici, 55 ms sur PC).
+- **Pièces des remontées** : une même barre a toujours la même forme, quel que soit l'ordre de chargement des lignes
+  (écart de moins de 0,1 mm).
+- **Vérifié** : bancs relief, sol sans trou, skieur, quai, secours, conduite, téléphérique, galets, garde-fous,
+  téléski, câble immobile, retour en cabine réussis ; sonde de la cabine suivie.
+
 ## 1.87.4 — 5 décembre 2026
 
 - **Téléphérique de la Grande Motte** (retour d'essai PWA) : en gare amont, les deux roues de renvoi du bas sont à la
