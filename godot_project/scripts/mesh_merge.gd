@@ -522,16 +522,17 @@ static func valider_indexe(st: SurfaceTool, mesh: ArrayMesh = null) -> ArrayMesh
 		index_us += Time.get_ticks_usec() - t0
 	if not garder_chargement:
 		return st.commit(mesh)
-	# (surface vide — une couche sans face, sur certaines voitures de la rame : commit_to_arrays() signalait
-	# « index_array.is_empty() » à chaque chargement ; rien à garder, commit() n'ajoute rien)
-	var b: AABB = st.get_aabb()
-	if b.size == Vector3.ZERO and b.position == Vector3.ZERO:
-		return st.commit(mesh)
 	# chargement (PC) : copie gardée jusqu'aux collisions du skieur (voir garder_chargement) — sans elle, l'entrée en
 	# skieur relisait sur la carte la voie, le tunnel et les gares (165 relectures au banc de fluidité, 14/11/2026).
 	# commit() pose les tableaux de commit_to_arrays() : même maillage.
-	var a: Array = st.commit_to_arrays()
+	# Surface vide (une couche sans face, sur certaines voitures de la rame) : commit() n'ajoute rien, sans bruit ;
+	# on le voit au nombre de surfaces. commit_to_arrays() et get_aabb() signalaient chacun une erreur à chaque
+	# chargement (4 lignes « vertex_array.is_empty() » dans tous les journaux d'essai du 05/12/2026).
+	var n0: int = mesh.get_surface_count() if mesh != null else 0
 	var m: ArrayMesh = st.commit(mesh)
+	if m.get_surface_count() == n0:
+		return m
+	var a: Array = st.commit_to_arrays()
 	if not a.is_empty() and a[Mesh.ARRAY_VERTEX] != null and not (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
 		retenir_chargement(m, m.get_surface_count() - 1, a)
 	return m
