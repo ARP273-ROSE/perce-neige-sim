@@ -169,6 +169,13 @@ func _gui_input(ev: InputEvent) -> void:
 			if not _glisse:
 				# « aller à » : un toucher ou un clic sur une remontée dépose le
 				# skieur au pied de sa gare aval (retour d'utilisateur, 22/10/2026)
+				var k_gare: int = _gare_funi_sous(ev.position)
+				if k_gare >= 0 and main != null and main.has_method("aller_a_gare_funiculaire"):
+					main.aller_a_gare_funiculaire(k_gare == 1)
+					recentrer()
+					_glisse = false
+					accept_event()
+					return
 				var lg: LigneRemontee = remontee_sous(ev.position)
 				if lg != null and main != null and main.has_method("aller_a_remontee"):
 					main.aller_a_remontee(lg)
@@ -285,6 +292,26 @@ func _remontees() -> Array:
 ## sinon le petit téléski au pied d'une grande ligne était inaccessible.
 var _dernier_toucher: Vector2 = Vector2(-999, -999)
 var _rang_toucher: int = 0
+
+
+## Repère de gare du funiculaire sous le doigt : 0 aval, 1 amont, -1 aucun.
+func _gare_funi_sous(pos: Vector2) -> int:
+	var c: Vector2 = _centre()
+	var o: Vector2 = TAILLE * 0.5
+	for k in range(mini(gares.size(), 2)):
+		var d: float = _carte(Vector2((gares[k] as Vector3).x, (gares[k] as Vector3).z), c, o).distance_to(pos)
+		if d >= 14.0:
+			continue
+		# une gare aval de remontée plus près du doigt l'emporte (téléphérique de la Grande Motte et Panoramic au
+		# pied de la gare amont, Lanches près de Val Claret : le banc « aller à une remontée » y déposait au funiculaire)
+		var plus_pres: bool = false
+		for r in _remontees():
+			if _carte(r[1], c, o).distance_to(pos) < d:
+				plus_pres = true
+				break
+		if not plus_pres:
+			return k
+	return -1
 
 
 func remontee_sous(pos: Vector2) -> LigneRemontee:

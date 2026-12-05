@@ -35,6 +35,7 @@ var _b_vue_ligne: Button = null         # vues de la remontée (touche T), à bo
 var _b_ski: Button = null
 var _b_echelle: Button = null
 var _b_hisser: Button = null
+var _n_hisser: int = 0
 var _b_mesure: Button = null
 var _b_auto: Button = null
 var _b_evac: Button = null
@@ -443,7 +444,11 @@ func _process_corps(delta: float) -> void:
 			if lg != null:
 				lg.exploitation().suivie = true
 		var sur_e: bool = skieur.sur_echelle()
-		_b_hisser.visible = not skieur.chausse and not skieur.embarque and not skieur.assis and skieur.support == null and not sur_e and not _b_hisser.disabled and not bool(main.get("client_mode")) and skieur.obstacle_devant()
+		# (il faut l'obstacle à deux relevés de suite, 0,5 s : un siège qui passe ou un mur balayé du regard faisait
+		# surgir le bouton une fraction de seconde et décalait toute la colonne — essai à l'écran du 05/12/2026)
+		var hisser_possible: bool = not skieur.chausse and not skieur.embarque and not skieur.assis and skieur.support == null and not sur_e and not _b_hisser.disabled and not bool(main.get("client_mode")) and skieur.obstacle_devant()
+		_n_hisser = _n_hisser + 1 if hisser_possible else 0
+		_b_hisser.visible = _n_hisser >= 2
 		var toit: bool = rm != null and rm.toit_possible()
 		_b_echelle.visible = toit or sur_e or (rm != null and not skieur.chausse and not skieur.embarque and rm.echelle_proche(skieur.global_position) != null)
 		if _b_echelle.visible:
