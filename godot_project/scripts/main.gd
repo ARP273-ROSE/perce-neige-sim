@@ -1054,6 +1054,23 @@ func _maj_bandeau(delta: float) -> void:
 
 ## Le bandeau descend sous les boutons et panneaux qu'il chevaucherait (retour d'essai PWA du 29/11/2026 : « tes infos
 ## d'heure et de météo sont masquées par les boutons » — rangées de boutons tactiles en haut à gauche et à droite).
+## Boutons et panneaux de l'interface à l'écran. On ne descend pas dans les objets 3D : il n'y a pas d'interface à
+## l'écran dessous, et les parcourir tous (trois recherches dans l'arbre entier, chaque seconde) coûtait 50 à 70 ms
+## d'un bloc à Tignes — l'à-coup d'une image par seconde relevé par la session Cimes le 05/12/2026 (pire centième à 77 ms).
+func _boutons_et_panneaux() -> Array:
+	var trouves: Array = []
+	var pile: Array = [get_tree().root]
+	while not pile.is_empty():
+		var n: Node = pile.pop_back()
+		for e in n.get_children(true):       # (enfants internes compris, comme find_children)
+			if e is Node3D and e != self:      # (la scène elle-même est un objet 3D : ses calques d'interface sont dessous)
+				continue
+			if e is BaseButton or e is PanelContainer or e is Panel:
+				trouves.append(e)
+			pile.append(e)
+	return trouves
+
+
 func _placer_bandeau() -> void:
 	var y: float = 2.0
 	var vh: float = get_viewport().get_visible_rect().size.y
@@ -1064,9 +1081,7 @@ func _placer_bandeau() -> void:
 		_bandeau.add_theme_font_size_override("font_size", taille)
 	var ht: float = _bandeau.get_combined_minimum_size().y if client_mode else 18.0
 	var obstacles: Array = []
-	for c in get_tree().root.find_children("*", "BaseButton", true, false) \
-			+ get_tree().root.find_children("*", "PanelContainer", true, false) \
-			+ get_tree().root.find_children("*", "Panel", true, false):
+	for c in _boutons_et_panneaux():
 		var ct: Control = c
 		# (pas les grands panneaux : menus, cartes ouvertes — le bandeau passerait sous l'écran)
 		if ct.is_visible_in_tree() and ct != _bandeau and ct.get_global_rect().size.y < 0.3 * vh:
