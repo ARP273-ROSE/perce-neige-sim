@@ -5,6 +5,22 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.87.6 — 6 décembre 2026
+
+- **Hall de la gare aval du funiculaire** (PC, réglage le plus haut) : la neige ne traverse plus le plancher (grille
+  fine du relief percée sous les pièces des gares ; défaut apparu en 1.87.5).
+- **Téléphériques à quai** (essai PC) : la file d'attente se range le long du quai, vers le fond de la gare ; à la
+  Grande Motte, elle partait vers le dehors et les passagers marchaient dans le vide. Ceux qui descendent s'arrêtent au
+  fond du quai.
+- **Carte** : un clic sur une gare du funiculaire y dépose le skieur (une gare de remontée plus proche du clic
+  l'emporte). Bouton SE HISSER sans clignotement.
+- **Fluidité** : skieurs des pistes hors du champ de vision non calculés ; plus d'erreur au chargement des rames.
+  Heure et météo lisibles de jour sur la neige.
+- **PWA** : le son est réveillé au premier toucher, aussi après une relance en mode allégé (à confirmer sur iPad).
+- **Vérifié** : bancs relief, relief fin, sol sans trou, skieur, carte, aller à une remontée, se hisser, salle des
+  machines, quai, téléphérique, attente des va-et-vient, quais ; captures du hall et de la gare aval en relief fin ;
+  relevé des passagers hors des quais (Grande Motte aval : 5 754 sur 8 484 avant, 0 après).
+
 ## 1.87.5 — 5 décembre 2026
 
 - **Terrain des gares du glacier** : au chargement, le déblai des gares attend les aménagements du funiculaire ; la
