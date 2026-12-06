@@ -610,6 +610,9 @@ func _marcher(d: Dictionary, delta: float, n_c: Array) -> bool:
 			return true
 		var loc_f: Vector3 = lf.global_transform.affine_inverse() * Vector3(q.x, 0.0, q.y)
 		d["y"] = (lf.global_transform * Vector3(0, VehiculeFunival.y_plancher_monde(lf, clampf(-loc_f.z, 0.0, lf.longueur_h())), 0)).y
+	# (téléphérique : au fond du quai, on passe la porte du bâtiment ou l'escalier — hors de vue)
+	if d.has("tph") and float(d["e"]) > float(d["e1"]) + float(d["e_quai"]):
+		return true
 	# d'abord droit dehors, puis vers le bout de la gare
 	var dir: Vector2 = d["dir1"] if float(d["e"]) < float(d["e1"]) else d["dir2"]
 	d["v"] = (d["v"] as Vector2).lerp(dir * V_PIED, minf(1.0, 3.0 * delta))
@@ -722,6 +725,7 @@ func _quai_tph(lg: Telepherique, aval: bool, n_c: Array) -> void:
 		# (côté des portes : vers l'extérieur de la voie)
 		var o: Vector3 = bg * Vector3(signf(lg._x_brin(i == 0)), 0, 0)
 		var n: int = lg.passagers_vus(i)
+		var lq: float = _long_quai_tph(lg, aval)
 		var a_quai: bool = String(lg._phase) == "quai"
 		var sort: bool = a_quai and Telepherique.T_QUAI - lg._t_quai < Telepherique.T_QUAI * 0.45
 		if sort and _a_bord_prec.has(cle):
@@ -729,7 +733,10 @@ func _quai_tph(lg: Telepherique, aval: bool, n_c: Array) -> void:
 			for k in range(int(_a_bord_prec[cle]) / 2 - n / 2):
 				var p: Vector3 = v.global_position + o * 1.7 + fond * (float(_n_ids % 3 - 1) * 0.5)
 				p.y = y
-				_sortir_a_pied(p, o, fond, 1.4, 12.0, not aval)
+				var n0: int = _descendus.size()
+				_sortir_a_pied(p, o, fond, 0.3, lq, not aval)
+				if _descendus.size() > n0:
+					_descendus[n0]["tph"] = true
 		_a_bord_prec[cle] = n
 		# attente : les derniers entrent en fin d'arrêt ; on ne dessine que les GROUPE_TPH plus proches de la porte
 		var total: int = lg.passagers_cabine(i)
@@ -738,15 +745,27 @@ func _quai_tph(lg: Telepherique, aval: bool, n_c: Array) -> void:
 			reste = total - n
 		elif a_quai:
 			reste = total
-		var vus: int = mini(reste, 14)
+		var vus: int = mini(mini(reste, 14), int((lq - 0.5) / 0.55) + 1)
 		var u_f: float = 0.0
 		if a_quai and not sort and total > 0:
 			u_f = fposmod(float(total) * clampf((Telepherique.T_QUAI - lg._t_quai - Telepherique.T_QUAI * 0.48) / (Telepherique.T_QUAI * 0.42), 0.0, 1.0) + 0.5, 1.0)
 		for k2 in range(vus):
 			var rg: float = maxf(float(k2) - u_f, 0.0)
-			var p2: Vector3 = v.global_position + o * (1.75 + 0.55 * rg) + fond * (0.35 * sin(float(k2) * 2.4))
+			# file le long du quai, sur la bande hors des baies, vers le fond de la gare : vers le dehors, elle sortait
+			# du quai (1,4 à 1,6 m de bande) et les gens marchaient dans le vide (essai PC du 06/12/2026, Grande Motte)
+			var p2: Vector3 = v.global_position + o * (2.2 + 0.15 * sin(float(k2) * 2.4)) + fond * (0.55 * rg)
 			p2.y = y
-			_dessiner_pied(_profil_skieur(hash([cle, lg._tour_cab, total - reste + k2])), p2, atan2(o.x, o.z), u_f * 0.55, 1.0 if u_f > 0.0 else 0.0, n_c)
+			var cap: float = atan2(fond.x, fond.z) if rg > 0.3 else atan2(o.x, o.z)
+			_dessiner_pied(_profil_skieur(hash([cle, lg._tour_cab, total - reste + k2])), p2, cap, u_f * 0.55, 1.0 if u_f > 0.0 else 0.0, n_c)
+
+
+## Longueur de quai derrière la cabine à quai, de son centre au fond de la gare (plans de TphGrandeMotte.plan_quai et
+## Telepherique._plan_quai_fornet) : la file d'attente et ceux qui sortent n'en dépassent pas.
+func _long_quai_tph(lg: Telepherique, aval: bool) -> float:
+	if String(lg.name) == "tph_grande_motte":
+		# aval : façade du bâtiment à 6 m du centre de la cabine ; amont : bout du quai à 6,8 m
+		return 5.6 if aval else 6.4
+	return Telepherique.D_QUAI + 1.6
 
 
 ## Funival à quai : deux rangs à chaque porte, des deux côtés, qui entrent peu à peu ; ceux du voyage fini sortent par les
