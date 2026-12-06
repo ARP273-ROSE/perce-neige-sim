@@ -1049,6 +1049,8 @@ func _maj_bandeau(delta: float) -> void:
 	_t_bandeau -= delta
 	if _t_bandeau <= 0.0:
 		_t_bandeau = 1.0
+		var cam_b: Camera3D = get_viewport().get_camera_3d()
+		Meteo.altitude_vue = cam_b.global_position.y if cam_b != null else NAN
 		_bandeau.text = Meteo.bandeau()
 		_placer_bandeau()
 
@@ -2830,8 +2832,102 @@ func _piques_physique(dt: float, dans_tunnel: bool) -> void:
 		_pique_phys("phys_tunnel", 0.5)
 	elif float(Meteo.cond.get("visibilite", 60000.0)) < 800.0:
 		_pique_phys("phys_brouillard", 0.25)
-	elif float(Meteo.cond.get("temp", 0.0)) < -12.0:
+	elif Meteo.temperature_a(skieur.global_position.y) < -12.0 and _abri_joueur() in ["", "siege", "perche", "toit"]:
 		_pique_phys("phys_froid", 0.15)
+	else:
+		_pique_meteo()
+
+
+## Où est le joueur face au temps qu'il fait : "" dehors, « cabine » (cabine fermée, funiculaire), « bulle » (siège à
+## bulle baissée), « siege », « perche », « toit » (sur le toit d'une cabine de téléphérique).
+func _abri_joueur() -> String:
+	if not mode_skieur or skieur == null:
+		return "cabine"
+	if _dans_tunnel:
+		return "tunnel"
+	if remontees == null:
+		return ""
+	if remontees.sur_toit:
+		return "toit"
+	for e in remontees.lignes:
+		if e[0] is Funival and (e[0] as Funival).pret and (e[0] as Funival).skieur_dedans(skieur.global_position):
+			return "cabine"
+	if remontees.a_bord.is_empty() or not is_instance_valid(remontees.a_bord[0]):
+		return ""
+	var lg: LigneRemontee = remontees.a_bord[0]
+	if lg.teleski():
+		return "perche"
+	var i: int = int(remontees.a_bord[1])
+	if i < 0 or i >= lg._vehicules.size():
+		return "siege"
+	var v: VehiculeRemontee = lg._vehicules[i][0]
+	if v.cabine or lg.vaetvient():
+		return "cabine"
+	return "bulle" if v._bulle != null and v._etat_anim[2] > 0.5 else "siege"
+
+
+## Piques du temps qu'il fait (demande du 07/12/2026 : « des piques fonction de la température, des conditions météo, du
+## vent, de la vitesse, à l'extérieur ou sous la bulle, dans une cabine, sur le toit d'un téléphérique »). L'air qui
+## passe sur le joueur : sa vitesse dans le monde moins le vent, nul à l'abri. Mêmes écarts que les piques de physique.
+var _pos_meteo: Vector3 = Vector3.INF
+var _ms_meteo: int = 0
+
+
+func _pique_meteo() -> void:
+	var ms: int = Time.get_ticks_msec()
+	var p: Vector3 = skieur.global_position
+	var dt: float = float(ms - _ms_meteo) / 1000.0
+	var v_monde: Vector3 = (p - _pos_meteo) / dt if _pos_meteo.is_finite() and dt > 1.0 and dt < 60.0 else Vector3.ZERO
+	_pos_meteo = p
+	_ms_meteo = ms
+	if v_monde.length() > 60.0:            # (déplacement instantané : carte, repêchage)
+		return
+	var abri: String = _abri_joueur()
+	var temp: float = Meteo.temperature_a(p.y)
+	var vent: float = float(Meteo.cond.get("vent", 0.0))
+	var air_dehors: float = (v_monde - Meteo.vent_monde(float(ms) / 1000.0)).length()
+	var air: float = 0.0 if abri in ["cabine", "bulle", "tunnel"] else air_dehors
+	var res: float = Meteo.ressenti(temp, air)
+	var neige: bool = float(Meteo.cond.get("neige", 0.0)) > 0.3
+	var cle: String = ""
+	if abri == "toit":
+		cle = "meteo_toit"
+	elif abri == "cabine":
+		cle = "meteo_cabine" if temp < 0.0 or vent > 8.0 or neige else ""
+	elif abri == "bulle":
+		cle = "meteo_bulle"
+	elif abri == "siege" or abri == "perche":
+		cle = "meteo_siege_vent" if vent > 10.0 else ("meteo_siege_froid" if res < -12.0 else ("meteo_siege_neige" if neige else ""))
+	elif abri == "tunnel":
+		cle = ""
+	elif skieur.chausse and v_monde.length() > 14.0 and res < -14.0:
+		cle = "meteo_vitesse_froid"
+	elif vent > 12.0:
+		cle = "meteo_vent"
+	elif neige:
+		cle = "meteo_neige"
+	elif temp > 3.0:
+		cle = "meteo_doux"
+	elif float(Meteo.cond.get("nuages", 0.0)) < 0.2 and temp > -10.0:
+		cle = "meteo_beau"
+	if cle == "":
+		return
+	var ms_phys: int = Time.get_ticks_msec()
+	if ms_phys - _ms_phys_dernier < 40000 or ms_phys - int(_ms_phys.get(cle, -1000000)) < 240000 or randf() > 0.2:
+		return
+	var paire: Array = PiquesSkieurs.pique(cle)
+	if paire.is_empty() or commandes_skieur == null:
+		return
+	_ms_phys_dernier = ms_phys
+	_ms_phys[cle] = ms_phys
+	var lang: String = challenge.lang if challenge != null else "fr"
+	commandes_skieur.pique(texte_meteo(String(paire[1]) if lang == "en" else String(paire[0]), temp, res, air_dehors, p.y))
+
+
+## Remplit les valeurs d'une pique du temps : {t} température, {r} ressentie, {v} air sur le joueur (km/h), {a} altitude.
+static func texte_meteo(modele: String, temp: float, res: float, air: float, altitude: float) -> String:
+	return modele.replace("{t}", "%+d" % roundi(temp)).replace("{r}", "%+d" % roundi(res)) \
+		.replace("{v}", "%d" % roundi(air * 3.6)).replace("{a}", "%d" % roundi(altitude))
 
 
 ## Pique à l'entrée d'une piste d'une autre couleur, à ski et lancé, au plus une toutes les 3 min (02/12/2026).

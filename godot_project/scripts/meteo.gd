@@ -133,6 +133,45 @@ func _recu(result: int, code: int, _entetes: PackedStringArray, corps: PackedByt
 		_calculer()
 
 
+## Altitude à laquelle les conditions sont données (celle du relevé de la station), et altitude de la vue du moment
+## (posée par Main) : le bandeau affiche la température à cette altitude.
+static var altitude_vue: float = NAN
+
+
+const ALTITUDE_RELEVE: float = 2100.0           # (elevation=2100 de l'URL : conditions données à Val Claret)
+
+
+static func altitude_reference() -> float:
+	return ALTITUDE_RELEVE
+
+
+## Gradient de température (°C par mètre) : air sec par beau temps, air saturé sous les nuages ou la neige.
+static func gradient() -> float:
+	_init_une_fois()
+	return -0.0055 if float(cond.get("nuages", 0.0)) > 0.75 or float(cond.get("neige", 0.0)) > 0.05 else -0.0065
+
+
+## Température (°C) à cette altitude : celle du relevé, corrigée du gradient (retour d'utilisateur du 07/12/2026 :
+## « la température a l'air fixe alors qu'elle varie avec l'altitude »). Écart d'altitude borné à ±3 000 m.
+static func temperature_a(altitude: float) -> float:
+	_init_une_fois()
+	var t0: float = float(cond.get("temp", 0.0))
+	var ref: float = altitude_reference()
+	if is_nan(ref) or is_nan(altitude):
+		return t0
+	return t0 + gradient() * clampf(altitude - ref, -3000.0, 3000.0)
+
+
+## Température ressentie (°C) dans un air à `temp` °C qui passe à `v_air` m/s (indice de refroidissement éolien,
+## valable sous 10 °C et au-dessus de 4,8 km/h ; hors de là : la température elle-même).
+static func ressenti(temp: float, v_air: float) -> float:
+	var kmh: float = v_air * 3.6
+	if temp > 10.0 or kmh < 4.8:
+		return temp
+	var p: float = pow(kmh, 0.16)
+	return minf(temp, 13.12 + 0.6215 * temp - 11.37 * p + 0.3965 * temp * p)
+
+
 ## Vent au sol (m/s, vers où il souffle) à l'instant t : vent moyen et rafales du moment, en sommes de sinus (sans
 ## hasard : mêmes images d'une partie à l'autre) ; la direction flotte de ±15°.
 static func vent_monde(t: float) -> Vector3:
@@ -202,7 +241,7 @@ static func bandeau() -> String:
 		s += " (%02d/%02d)" % [dj["day"], dj["month"]]
 	var ciel: String = "neige" if float(cond.get("neige", 0.0)) > 0.05 else (
 		"couvert" if float(cond.get("nuages", 0.0)) > 0.75 else ("nuageux" if float(cond.get("nuages", 0.0)) > 0.3 else "beau"))
-	s += "   |   %s %+.0f C, vent %.0f km/h (raf. %.0f)" % [ciel, float(cond.get("temp", 0.0)), float(cond.get("vent", 0.0)) * 3.6,
+	s += "   |   %s %+.0f C, vent %.0f km/h (raf. %.0f)" % [ciel, temperature_a(altitude_vue), float(cond.get("vent", 0.0)) * 3.6,
 		float(cond.get("rafales", 0.0)) * 3.6]
 	s += "   [%s]" % ("reelle" if mode == "reelle" else ("grand beau" if mode == "beau" else "jour de neige"))
 	return s
