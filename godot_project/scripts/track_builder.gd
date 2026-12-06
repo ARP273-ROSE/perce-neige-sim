@@ -234,7 +234,10 @@ func _station_list() -> Array:
 	var out: Array = []
 	var abt: Array = []
 	for o in ABT_STATIONS:
-		var sh: bool = ABT_SHEAVE_STATIONS.has(o)
+		# (galets de déviation : ceux du Perce-Neige. Ailleurs, le galet porteur s'incline lui-même au coude du câble —
+		# retour d'utilisateur du 07/12/2026 sur le Funival : les galets de l'entrée et de la sortie de l'évitement, vers
+		# les n° 98 et 105, sont inclinés)
+		var sh: bool = ABT_SHEAVE_STATIONS.has(o) and trace.perce_neige
 		abt.append({"s": trace.evit_debut + o, "sheave": sh})
 		abt.append({"s": trace.evit_fin - o, "sheave": sh})
 	abt.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.s < b.s)
@@ -344,10 +347,17 @@ func _roller_axis_y() -> float:
 # audit). Plafond 32° : au-delà les deux galets d'une paire se touchent,
 # le reste passe par le flanc de la gorge. Le signe suit l'ancienne
 # convention (virage à droite → rotation négative autour de l'avant).
-func _roller_tilt(s: float, side: float, span: float) -> float:
+func _roller_tilt(s: float, side: float, span: float, s_prev: float = -1.0, s_next: float = -1.0) -> float:
 	var ds: float = 5.0
 	var kh: float = deg_to_rad(trace.cap(s + ds) - trace.cap(s - ds)) / (2.0 * ds)
-	if side != 0.0:
+	if side != 0.0 and not trace.perce_neige and s_prev >= 0.0 and s_next > s and s > s_prev:
+		# coude réel du câble sur ce galet : il va droit d'un galet au suivant, l'effort latéral est T × l'angle entre
+		# les deux portées (la courbure de la voie, elle, peut être nulle là où le câble tourne)
+		var x0: float = tunnel.passing_loop_offset(s, side)
+		var coude: float = (tunnel.passing_loop_offset(s_next, side) - x0) / (s_next - s) \
+			- (x0 - tunnel.passing_loop_offset(s_prev, side)) / (s - s_prev)
+		kh += coude / maxf(span, 0.1)
+	elif side != 0.0:
 		var x_m: float = tunnel.passing_loop_offset(s - ds, side)
 		var x_0: float = tunnel.passing_loop_offset(s, side)
 		var x_p: float = tunnel.passing_loop_offset(s + ds, side)
@@ -382,7 +392,7 @@ func _compute_cable_geometry() -> void:
 			var x_nom: float = _track_center_x(s, side) + side * pulley_pair_offset
 			# galet de déviation présent → il prend l'effort latéral, le
 			# galet porteur reste droit
-			var tilt: float = 0.0 if st.sheave else _roller_tilt(s, side, 0.5 * (s_next - s_prev))
+			var tilt: float = 0.0 if st.sheave else _roller_tilt(s, side, 0.5 * (s_next - s_prev), s_prev, s_next)
 			var fwd: Vector3 = (-xf.basis.z).normalized()
 			var rb: Basis = xf.basis.rotated(fwd, tilt)
 			# Le galet est incliné AUTOUR DU CÂBLE : il le reçoit sur sa ligne
