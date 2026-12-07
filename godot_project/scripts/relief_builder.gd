@@ -158,13 +158,30 @@ vec3 lampes_decor(vec3 p, vec3 n) {
 	}
 	return s;
 }
+bool dans_volume(vec4 a, vec4 b, vec4 c, vec4 p4) {
+	return abs(dot(a, p4)) < 1.0 && abs(dot(b, p4)) < 1.0 && abs(dot(c, p4)) < 1.0;
+}
 void fragment() {
-	for (int i = 0; i < n_volumes; i++) {
-		vec4 p4 = vec4(pw, 1.0);
-		if (abs(dot(volumes[3 * i], p4)) < 1.0 && abs(dot(volumes[3 * i + 1], p4)) < 1.0 && abs(dot(volumes[3 * i + 2], p4)) < 1.0) {
-			discard;
-		}
-	}
+	// volumes percés, déroulés à indices constants (Safari, iPad : la boucle sur volumes[3 * i] laissait le terrain
+	// dans la salle amont du Funival, retour d'essai PWA du 07/12/2026 ; boucles indexées sur tableau uniforme,
+	// mal traduites vers Metal, bugs WebKit 232271 et 234926)
+	vec4 p4 = vec4(pw, 1.0);
+	if (n_volumes > 0 && dans_volume(volumes[0], volumes[1], volumes[2], p4)) discard;
+	if (n_volumes > 1 && dans_volume(volumes[3], volumes[4], volumes[5], p4)) discard;
+	if (n_volumes > 2 && dans_volume(volumes[6], volumes[7], volumes[8], p4)) discard;
+	if (n_volumes > 3 && dans_volume(volumes[9], volumes[10], volumes[11], p4)) discard;
+	if (n_volumes > 4 && dans_volume(volumes[12], volumes[13], volumes[14], p4)) discard;
+	if (n_volumes > 5 && dans_volume(volumes[15], volumes[16], volumes[17], p4)) discard;
+	if (n_volumes > 6 && dans_volume(volumes[18], volumes[19], volumes[20], p4)) discard;
+	if (n_volumes > 7 && dans_volume(volumes[21], volumes[22], volumes[23], p4)) discard;
+	if (n_volumes > 8 && dans_volume(volumes[24], volumes[25], volumes[26], p4)) discard;
+	if (n_volumes > 9 && dans_volume(volumes[27], volumes[28], volumes[29], p4)) discard;
+	if (n_volumes > 10 && dans_volume(volumes[30], volumes[31], volumes[32], p4)) discard;
+	if (n_volumes > 11 && dans_volume(volumes[33], volumes[34], volumes[35], p4)) discard;
+	if (n_volumes > 12 && dans_volume(volumes[36], volumes[37], volumes[38], p4)) discard;
+	if (n_volumes > 13 && dans_volume(volumes[39], volumes[40], volumes[41], p4)) discard;
+	if (n_volumes > 14 && dans_volume(volumes[42], volumes[43], volumes[44], p4)) discard;
+	if (n_volumes > 15 && dans_volume(volumes[45], volumes[46], volumes[47], p4)) discard;
 	if (piece < 0.5 || perce_pieces > 0.5) {
 		for (int i = 0; i < n_pieces; i++) {
 			vec4 r = pieces[i];
@@ -2238,7 +2255,11 @@ func reboucher_volume(cle: String) -> void:
 
 func _poser_volumes_sur(m: ShaderMaterial) -> void:
 	var lignes: Array = []
-	for l in _volumes.values():
+	# (salles d'abord : ce sont elles qu'on voit de l'intérieur)
+	var cles: Array = _volumes.keys()
+	cles.sort_custom(func(a: String, b: String) -> bool: return a.ends_with("_salle") and not b.ends_with("_salle"))
+	for cle in cles:
+		var l: Array = _volumes[cle]
 		for xf in l:
 			if lignes.size() >= 3 * MAX_VOLUMES:
 				break
