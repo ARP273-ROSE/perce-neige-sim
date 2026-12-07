@@ -5,6 +5,17 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.87.8 — 7 décembre 2026
+
+- **Gare haute du Funival sur Safari** (retour d'essai PWA, iPad) : à l'arrivée en Funival, le terrain traversait la
+  salle. La découpe du terrain dans les volumes de la gare (salle, portail, viaduc) ne passe plus par une boucle sur
+  un tableau, mal traduite vers Metal ; seize tests écrits un à un, la salle en tête.
+- **Jeu à plusieurs, « monter ensemble »** (retour d'essai à deux iPad) : plus de rembarquement forcé à l'arrivée
+  d'une cabine ou d'un siège ; on ne rejoint qu'un compagnon qui vient de monter, et les joueurs montés ensemble sont
+  dessinés dans le même véhicule même quand les deux appareils sont un peu décalés.
+- **Vérifié** : bancs Funival, fenêtre du relief, sol sans trou, monter ensemble et réseau réussis ; gare haute
+  propre en rendu OpenGL (montée complète, de jour et de nuit). Pas vu sur Safari.
+
 ## 1.87.7 — 7 décembre 2026
 
 - **Température selon l'altitude** (retour d'essai) : le bandeau donne la température à l'altitude de la vue, depuis le
