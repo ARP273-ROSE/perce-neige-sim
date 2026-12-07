@@ -5,6 +5,19 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.87.7 — 7 décembre 2026
+
+- **Température selon l'altitude** (retour d'essai) : le bandeau donne la température à l'altitude de la vue, depuis le
+  relevé de Tignes à 2 100 m (6,5 °C de moins par kilomètre par beau temps, 5,5 sous la neige) ; ressenti au vent.
+- **Piques du temps** : 80 piques selon le temps et l'abri du moment (dehors, siège, bulle, cabine, toit), en français
+  et en anglais.
+- **Funival, galets de l'évitement** (retour d'essai) : inclinés là où le câble tourne réellement (n° 95 à 98 et 105
+  à 108) ; voie du Perce-Neige inchangée.
+- **Souris** : le premier déplacement d'un glisser est ignoré, et la vue ne tourne pas pendant 0,4 s au retour de la
+  fenêtre (un saut du curseur la faisait plonger à la verticale).
+- **Vérifié** : bancs météo, Funival, galets, voie du Funival, piques, skieur, ergonomie, direction du skieur réussis ;
+  empreinte de la voie du Perce-Neige identique avant et après. Rien de vu à l'écran.
+
 ## 1.87.6 — 6 décembre 2026
 
 - **Hall de la gare aval du funiculaire** (PC, réglage le plus haut) : la neige ne traverse plus le plancher (grille
