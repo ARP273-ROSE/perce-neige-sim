@@ -427,6 +427,11 @@ func _recevoir(txt: String) -> void:
 				_nouveau_pair(id, "?", [0.8, 0.8, 0.8])
 			var sn: Array = pairs[id]["snaps"]
 			_noter_retard(id, maintenant() - float(d.get("tc", 0.0)))
+			# (depuis quand il est à bord de cette ligne : monter ensemble ne vaut qu'au départ)
+			var ligne_d: String = String(d["l"]) if d.get("l") is String else ""
+			if ligne_d != String(pairs[id].get("ligne", "")):
+				pairs[id]["ligne"] = ligne_d
+				pairs[id]["t_ligne"] = maintenant()
 			sn.append(d)
 			sn.sort_custom(func(a, b) -> bool: return float(a["tc"]) < float(b["tc"]))
 			while sn.size() > 24:
@@ -652,6 +657,8 @@ func etat_local() -> Dictionary:
 			e["i"] = i
 			e["s"] = fposmod(float(lg._vehicules[i][1]), maxf(lg.longueur_boucle, 1.0))
 			e["o"] = [_borne(o.x, 39.9), _borne(o.y, 39.9), _borne(o.z, 39.9)]
+			if int(rd.get("ensemble_id")) >= 0:
+				e["av"] = int(rd.get("ensemble_id"))
 	elif sk.embarque and sk.support != null:
 		e["po"] = 3
 		# dans une rame du funiculaire : sa place dans la rame (même rame chez les autres, calée)
@@ -1217,7 +1224,16 @@ func _place_a_bord(id: int, ref: Dictionary, t: float) -> Vector3:
 	var s: float = float(ref["s"]) + lg.vitesse_reelle * clampf(t - float(ref["tc"]), 0.0, 1.0)
 	var pv: Array = vehicule_proche(lg, s)
 	var cur: int = int(pr.get("veh", -1)) if String(pr["choix"]) == cle else -1
-	if cur >= 0 and cur < lg._vehicules.size() and absf(wrapf(float(lg._vehicules[cur][1]) - s,
+	# Montés ensemble (l'un a rejoint le véhicule de l'autre) et nous à bord de cette ligne : il est dans NOTRE véhicule,
+	# quel que soit l'écart de phase des deux appareils (retour du 07/12/2026, deux tablettes : « on saute d'une cabine
+	# à l'autre » — le plus proche de son abscisse changeait quand l'une des deux prenait du retard)
+	var ab: Array = rd.get("a_bord")
+	var av: int = int(ref["av"]) if (ref.get("av") is float or ref.get("av") is int) else -1
+	if ab.size() >= 2 and ab[0] == lg and int(ab[1]) >= 0 and int(ab[1]) < lg._vehicules.size() \
+			and ((av == mon_id and mon_id >= 0) or int(rd.get("ensemble_id")) == id):
+		pr["choix"] = cle
+		pr["veh"] = int(ab[1])
+	elif cur >= 0 and cur < lg._vehicules.size() and absf(wrapf(float(lg._vehicules[cur][1]) - s,
 			-lg.longueur_boucle * 0.5, lg.longueur_boucle * 0.5)) < lg.espacement * 0.35:
 		pass
 	elif int(pv[0]) < 0 or float(pv[1]) > lg.espacement:
@@ -1299,12 +1315,13 @@ func compagnons_a_bord(lg: LigneRemontee) -> Array:
 		if String(der.get("l", "")) != String(lg.name) or maintenant() - float(der["tc"]) > 2.0:
 			continue
 		# (va-et-vient calés d'état complet : le même véhicule, par son numéro)
+		var age: float = maxf(maintenant() - float((pairs[id] as Dictionary).get("t_ligne", -1.0e9)), 0.0)
 		if lg.vaetvient():
-			out.append([int(der.get("i", -1)), float(der["o"][0]), float(der["o"][2])])
+			out.append([int(der.get("i", -1)), float(der["o"][0]), float(der["o"][2]), int(id), age])
 			continue
 		var pv: Array = vehicule_proche(lg, float(der["s"]) + lg.vitesse_reelle * clampf(maintenant() - float(der["tc"]), 0.0, 1.0))
 		if int(pv[0]) >= 0 and float(pv[1]) <= lg.espacement * 0.35:
-			out.append([int(pv[0]), float(der["o"][0]), float(der["o"][2])])
+			out.append([int(pv[0]), float(der["o"][0]), float(der["o"][2]), int(id), age])
 	return out
 
 

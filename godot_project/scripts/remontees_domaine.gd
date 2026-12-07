@@ -1545,6 +1545,10 @@ func _embarquement() -> void:
 	if skieur == null or not skieur.actif:
 		return
 	_t += get_process_delta_time()
+	if a_bord.is_empty():
+		ensemble_id = -1
+	else:
+		_quittee = [a_bord[0], _t]
 	if a_bord.is_empty() and (sur_toit or _toit_h > 0.0):
 		sur_toit = false
 		_toit_h = 0.0
@@ -1636,6 +1640,16 @@ static var autres_joueurs: Callable = Callable()
 ## (tout le quai pour les cabines : R_CABINE), on prend place avec lui. Véhicule complet ou parti : chacun prend le
 ## suivant. Funival : on y entre librement à pied. Perche à une place : chacun la sienne.
 const R_CABINE: float = 64.0
+## Retour d'utilisateur du 07/12/2026 (deux tablettes) : « à l'arrivée, une fois sorti, on a été rembarqué de force et
+## ensuite impossible de descendre de la cabine. Pareil pour un télésiège en arrivant en haut ». Le compagnon encore
+## vu à bord en gare d'arrivée (un peu en retard chez nous, ou dans le véhicule voisin) nous reprenait avec lui.
+## Monter ensemble ne vaut qu'AU DÉPART : pas sur la ligne qu'on vient de quitter, pas avec quelqu'un à bord depuis
+## longtemps (il arrive, il ne part pas).
+const REPIT_QUITTEE_S: float = 90.0
+const AGE_DEPART_S: float = 45.0
+var _quittee: Array = []                 # [ligne, instant] : la dernière où l'on était à bord
+## Identifiant du joueur dont on a rejoint le véhicule (-1 : personne) — publié, pour être dessinés dans le même.
+var ensemble_id: int = -1
 const V_REJOINDRE: float = 6.0           # m/s : plus vite, on ne fait que passer
 
 
@@ -1646,13 +1660,19 @@ func _rejoindre_compagnon(p: Vector3) -> bool:
 		var lg: LigneRemontee = lg0
 		if not lg.pret or not lg.is_processing() or lg is Funival or not _pres_des_gares(lg, p):
 			continue
+		if not _quittee.is_empty() and _t - float(_quittee[1]) < REPIT_QUITTEE_S and is_instance_valid(_quittee[0]) \
+				and (_quittee[0] == lg or (_quittee[0] as LigneRemontee).jumelee == lg):
+			continue
 		for e in compagnons.call(lg):
 			var i: int = int(e[0])
+			if e.size() > 4 and not lg.vaetvient() and float(e[4]) > AGE_DEPART_S:
+				continue
 			if i < 0 or i >= lg.nombre_vehicules() or not lg.vehicule_a_jour(i):
 				continue
 			var v: VehiculeRemontee = lg.vehicule(i)
 			if v.cabine:
 				if _rejoindre_cabine(lg, i, v, p):
+					ensemble_id = int(e[3]) if e.size() > 3 else -1
 					return true
 				continue
 			var pv: Vector3 = v.global_position
@@ -1671,11 +1691,13 @@ func _rejoindre_compagnon(p: Vector3) -> bool:
 						continue
 					_attente_tk = null
 					_prendre_archet(lg, i)
+					ensemble_id = int(e[3]) if e.size() > 3 else -1
 					return true
 				var k: int = _place_libre(_places_prises(lg, i), v.places)
 				if k < 0:
 					continue
 				_asseoir_siege(lg, i, k, aval)
+				ensemble_id = int(e[3]) if e.size() > 3 else -1
 				message.emit("Ensemble — %s" % lg.nom_ligne)
 				return true
 	return false
@@ -2098,6 +2120,7 @@ func quitter() -> void:
 		skieur.embarque = false
 		skieur.lever()
 		skieur._skis.visible = true
+	_quittee = [lg, _t]
 	a_bord = []
 	_repos = 3.0
 

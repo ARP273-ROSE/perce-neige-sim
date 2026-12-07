@@ -101,8 +101,35 @@ func _tick() -> void:
 			_verif("à 4 m : même siège, autre place", b.size() >= 3 and b[0] == _lg and int(b[1]) == _siege and int(b[2]) != int(rd._places_prises(_lg, _siege)[0]),
 				"siège %d, à bord %s, place de l'autre %s" % [_siege, str(b.slice(1, 3)), str(rd._places_prises(_lg, _siege))])
 			RemonteesDomaine.compagnons = Callable()
-			# téléphérique : un joueur dedans, un autre à 8 m de la cabine → on attend ; tous dedans → on part
 			rd.quitter()
+			_ph = 31
+			_t = 300
+	elif _ph == 31 or _ph == 33:
+		# (retour du 07/12/2026) descendu de la ligne, le compagnon encore à bord ne nous reprend pas ; ni, sans cela,
+		# un compagnon à bord depuis longtemps (il arrive : il ne part pas)
+		_poser(6.0)
+		_siege = _siege_parti()
+		if _siege >= 0 and rd.a_bord.is_empty():
+			var age: float = 0.0 if _ph == 31 else 100.0
+			RemonteesDomaine.compagnons = func(lg: LigneRemontee) -> Array: return [[_siege, 0.0, 0.0, 7, age]] if lg == _lg else []
+			if _ph == 33:
+				rd._quittee = []
+			_poser(4.0)
+			rd._repos = 0.0
+			_ph += 1
+			_t = 300
+	elif _ph == 32 or _ph == 34:
+		_poser(4.0)
+		if not rd.a_bord.is_empty() or _t > 400:
+			_verif("vient de descendre : pas repris par le compagnon" if _ph == 32 else "compagnon à bord depuis 100 s : pas rejoint",
+				rd.a_bord.is_empty() or rd.ensemble_id < 0, "à bord %d, ensemble %d" % [rd.a_bord.size(), rd.ensemble_id])
+			RemonteesDomaine.compagnons = Callable()
+			rd.quitter()
+			_ph += 1
+			_t = 300
+	elif _ph == 35:
+		if true:
+			# téléphérique : un joueur dedans, un autre à 8 m de la cabine → on attend ; tous dedans → on part
 			for e in rd.lignes:
 				if e[0] is Telepherique and not e[0] is Funival:
 					_tp = e[0]
