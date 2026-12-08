@@ -91,6 +91,12 @@ var skieur_auto: SkieurAuto = null
 var _skieur_en_attente: bool = false   # collisions en préparation : on entre dès qu'elles sont prêtes
 var _t_skieur_attente: int = 0         # début de l'attente (ms)
 var _t_skieur_prep_msg: float = 0.0    # dernier message d'avancement
+var _chargement: ChargementJeu = null   # écran de chargement plein écran (lancement, première entrée à ski)
+
+
+## Écran de chargement : pas sans écran (bancs) ni avec --sans-chargement (captures de contrôle).
+func _avec_chargement() -> bool:
+	return DisplayServer.get_name() != "headless" and not "--sans-chargement" in OS.get_cmdline_user_args()
 
 
 ## Message d'attente du skieur : HUD 3D (persistant) et PC (relais).
@@ -236,6 +242,9 @@ func _ready() -> void:
 	_build_stations()
 	_build_station_halls()
 	_build_relief()
+	# écran de chargement plein écran jusqu'à ce que le relief soit posé (08/12/2026)
+	if _avec_chargement():
+		_chargement = ChargementJeu.ouvrir(self, "depart")
 	_build_machine_room()
 	if station_halls != null and machine_room != null:
 		station_halls.build_amont(machine_room)
@@ -3129,6 +3138,8 @@ func _entrer_skieur() -> void:
 			_skieur_en_attente = true
 			_t_skieur_attente = Time.get_ticks_msec()
 			_skieur_prep("Préparation du décor du skieur…")
+			if _avec_chargement() and (_chargement == null or not is_instance_valid(_chargement)):
+				_chargement = ChargementJeu.ouvrir(self, "skieur")
 		return
 	if _skieur_en_attente:
 		var ms: int = Time.get_ticks_msec() - _t_skieur_attente

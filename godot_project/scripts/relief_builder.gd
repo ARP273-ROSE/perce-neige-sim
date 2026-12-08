@@ -370,6 +370,9 @@ var pret: bool = false
 # orthophotos 2048 px pour une bonne carte graphique ; maille de 50 m
 # (4 fois moins de triangles) et orthophotos 1024 px sinon.
 const BUDGET_US: int = 3000
+## Budget par image de la préparation initiale (µs). Derrière l'écran de chargement, on peut le monter : sans fil
+## parallèle (navigateur) et à quelques images par seconde, 3 ms par image faisaient durer la préparation des minutes.
+var budget_us: int = BUDGET_US
 var _pas: int = 1                     # 1 = 25 m, 2 = 50 m
 var _ortho_l: int = 2048
 var _etape: int = 0                   # 0 décodage, 1 tuiles, 2 maillages, 3 fini
@@ -504,9 +507,9 @@ func _process_corps(_delta: float) -> void:
 		WorkerThreadPool.wait_for_task_completion(_tache)
 		_tache = -1
 	elif _etape < 2:
-		_preparer(Time.get_ticks_usec() + BUDGET_US)
+		_preparer(Time.get_ticks_usec() + budget_us)
 		return
-	_creer_maillages(Time.get_ticks_usec() + BUDGET_US)
+	_creer_maillages(Time.get_ticks_usec() + budget_us)
 
 
 ## Fil parallèle : toute la préparation d'un coup.
@@ -914,7 +917,7 @@ func _piece_etalee(am: Dictionary) -> void:
 func _pause_piece() -> void:
 	if _pieces_abandon:
 		return
-	if Time.get_ticks_usec() - _t_piece > PIECE_US:
+	if Time.get_ticks_usec() - _t_piece > maxi(PIECE_US, budget_us):
 		_pieces_us += Time.get_ticks_usec() - _t_piece
 		_pieces_pire_us = maxi(_pieces_pire_us, Time.get_ticks_usec() - _t_piece)
 		if not get_tree().process_frame.is_connected(_emettre_image_piece):
