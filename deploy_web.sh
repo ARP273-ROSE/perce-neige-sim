@@ -66,7 +66,13 @@ fi
 if [ ! -f "$WASM" ]; then
     echo "  (module C++ web absent : PWA sans module)"
     mv "$GDEXT" "$GDEXT.hors_export"
-    remettre_gdext() { mv "$GDEXT.hors_export" "$GDEXT" 2>/dev/null || true; restore_build_tag; }
+    # (Godot efface .godot/extension_list.cfg quand le .gdextension manque : sans ce rappel, le module
+    # C++ restait débranché après chaque déploiement, bancs compris)
+    remettre_gdext() {
+        mv "$GDEXT.hors_export" "$GDEXT" 2>/dev/null || true
+        printf 'res://bin/perce_neige.gdextension\n' > "$SIM_DIR/godot_project/.godot/extension_list.cfg"
+        restore_build_tag
+    }
     trap remettre_gdext EXIT
 else
     echo "  module C++ web : $(basename "$WASM")"
