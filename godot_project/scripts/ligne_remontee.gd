@@ -6753,7 +6753,11 @@ func _caler_cavaliers() -> void:
 		var f: float = _fleche(d, e[2])
 		n.position.y = float(e[3]) - f
 		var f2: float = _fleche(d + 2.0, e[2]) - _fleche(d - 2.0, e[2])
-		n.rotation.x = atan2(y_cable(d + 2.0, e[2]) - y_cable(d - 2.0, e[2]) - f2, 4.0)
+		# (dénivelée du porteur nu sur 4 m : donnée de la ligne construite, comme la hauteur e[3] — gardée à la
+		# première image au lieu de deux y_cable par cavalier et par image, audit du 08/12/2026)
+		if (e as Array).size() < 5:
+			(e as Array).append(y_cable(d + 2.0, e[2]) - y_cable(d - 2.0, e[2]))
+		n.rotation.x = atan2(float(e[4]) - f2, 4.0)
 
 
 ## (une pause par brin : 9 ms d'un bloc pour les deux, relevé du 07/11/2026)
@@ -6828,6 +6832,7 @@ func _porteurs(parent: Node3D) -> void:
 		d += 0.5 if fin else 4.0
 	_d_porteurs = ds.duplicate()
 	_d_porteurs.append(L)
+	_y_porteurs = [PackedFloat64Array(), PackedFloat64Array()]
 	for montee in [true, false]:
 		var x0: float = _x_brin(montee)
 		var ys: PackedFloat32Array = PackedFloat32Array()
@@ -8434,6 +8439,11 @@ var _charges_portee: Array = [{}, {}]
 
 ## 3S : abscisses des sommets des porteurs dessinés (_porteurs : tous les 4 m en ligne, 0,5 m aux gares et aux sabots).
 var _d_porteurs: PackedFloat32Array = PackedFloat32Array()
+## Hauteur du porteur nu (y_cable) à chacun de ces sommets, [montée, descente], calculée à la première demande et
+## gardée tant que les porteurs ne sont pas redessinés : c'est une donnée de la ligne construite, que le chariot de
+## chaque cabine redemandait une soixantaine de fois par image (audit du 08/12/2026 : 17 µs l'une, 7 ms par image
+## pour un 3S de 22 cabines).
+var _y_porteurs: Array = [PackedFloat64Array(), PackedFloat64Array()]
 
 
 ## 3S : axe du porteur TEL QU'IL EST DESSINÉ en d (repère de la ligne) : le nuanceur creuse chaque sommet du tube de sa
@@ -8449,6 +8459,10 @@ func y_porteur_dessine(d: float, montee: bool) -> float:
 	if t.size() < 2:
 		return y_cable(d, montee) - _fleche(d, montee)
 	var n: int = t.size()
+	var ys: PackedFloat64Array = _y_porteurs[0 if montee else 1]
+	if ys.size() != n:
+		ys.resize(n)
+		ys.fill(NAN)
 	var j: int = clampi(t.bsearch(d), 1, n - 1)
 	var charges: Array = _charges[0 if montee else 1] if _charges.size() == 2 else []
 	# sommets voisins (deux de chaque côté : un sommet glissé peut passer de l'autre côté de d), à leur place dessinée
@@ -8456,7 +8470,10 @@ func y_porteur_dessine(d: float, montee: bool) -> float:
 	for k in range(maxi(j - 2, 0), mini(j + 2, n - 1) + 1):
 		var dk: float = t[k]
 		var c: float = dk
-		var yk: float = y_cable(dk, montee)
+		for k2 in range(maxi(k - 1, 0), mini(k + 1, n - 1) + 1):
+			if is_nan(ys[k2]):
+				ys[k2] = y_cable(t[k2], montee)
+		var yk: float = ys[k]
 		if k > 0 and k < n - 1 and not charges.is_empty():
 			var h: float = 0.5 * minf(dk - t[k - 1], t[k + 1] - dk)
 			var ip: int = _portee_de(dk)
@@ -8470,9 +8487,10 @@ func y_porteur_dessine(d: float, montee: bool) -> float:
 						meilleur = absf(a - dk)
 						c = a
 				if c != dk:
-					var pente: float = (y_cable(t[k + 1], montee) - y_cable(t[k - 1], montee)) / (t[k + 1] - t[k - 1])
+					var pente: float = (ys[k + 1] - ys[k - 1]) / (t[k + 1] - t[k - 1])
 					yk += pente * (c - dk)
 		pts.append(Vector2(c, yk - _fleche(c, montee)))
+	_y_porteurs[0 if montee else 1] = ys
 	pts.sort_custom(func(u: Vector2, v: Vector2) -> bool: return u.x < v.x)
 	for i in range(pts.size() - 1):
 		var u0: Vector2 = pts[i]
