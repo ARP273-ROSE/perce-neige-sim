@@ -5,6 +5,19 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.89.0 — 8 décembre 2026
+
+- **Écran de chargement plein écran** (PC et appli web) : soir d'hiver, téléphérique dont la cabine monte avec
+  l'avancement, étape en cours et pourcentage. Il s'affiche au lancement jusqu'au relief posé, puis à la première
+  entrée à ski jusqu'aux pistes, remontées et bâtiments du PC ; la préparation va plus vite derrière lui (relief prêt
+  en 7,8 s sur PC simulé). Il s'efface de toute façon au bout de 3 minutes.
+- **Appli web, iOS 27** : décalage du haut ajusté à 38 pt, mesuré sur une capture d'iPad 13 pouces (au lieu de 40).
+- **Installeur Windows** : bilingue français/anglais selon la langue de Windows ; à la désinstallation, il propose
+  d'effacer aussi les données, pack haute définition compris (non par défaut, rien d'effacé en désinstallation
+  silencieuse).
+- **Vérifié** : écran de chargement sous Xvfb (captures et temps des deux écrans) ; installeur identique au gabarit
+  commun ; test de confidentialité.
+
 ## 1.88.0 — 8 décembre 2026
 
 - **Galets des pylônes supports (télésièges, télécabines)** : au passage d'une pince, ils restaient figés environ 2 s,
