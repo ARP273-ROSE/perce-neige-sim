@@ -5,6 +5,16 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.87.9 — 8 décembre 2026
+
+- **3S plus léger** : la hauteur du câble porteur et la pente sous les cavaliers sont gardées en mémoire au lieu d'être
+  recalculées une soixantaine de fois par cabine et par image (placement d'une cabine de 1,48 à 0,20 ms) ; maillages
+  identiques.
+- **Mise en ligne de l'appli web** : le script rebranche le module C++ du projet après l'export (il restait débranché
+  pour les essais suivants ; versions publiées non concernées).
+- **Vérifié** : bancs 3S, 3S descente, galets du 3S (GDScript et C++), Funival, monter ensemble, réseau, sol sans trou,
+  fenêtre du relief réussis ; empreinte des maillages identique avant et après.
+
 ## 1.87.8 — 7 décembre 2026
 
 - **Gare haute du Funival sur Safari** (retour d'essai PWA, iPad) : à l'arrivée en Funival, le terrain traversait la
