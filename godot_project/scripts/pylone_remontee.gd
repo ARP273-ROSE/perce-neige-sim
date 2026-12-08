@@ -666,10 +666,11 @@ func passage(montee: bool, u: float) -> void:
 		var sgn: float = e[5]
 		# (support : le câble et la pince passent DESSUS, rien ne pousse les galets — retour d'essai du 03/12/2026 ;
 		# seuls ceux de compression, au-dessus du câble, sont soulevés par la pince)
-		if sgn < 0.0:
-			continue
-		var da: float = surepaisseur(float(e[3]) - u)
-		var db: float = surepaisseur(float(e[4]) - u)
+		# (support : la paire suit quand même son calage sur le câble — sautée, elle restait figée tant qu'une pince
+		# était à moins de 6 m, et le câble allégé décollait des galets ~2 s avant qu'ils ne le rejoignent d'un coup ;
+		# retour d'utilisateur du 08/12/2026, TCD, TSF, TSD)
+		var da: float = 0.0 if sgn < 0.0 else surepaisseur(float(e[3]) - u)
+		var db: float = 0.0 if sgn < 0.0 else surepaisseur(float(e[4]) - u)
 		# (paire déjà posée ainsi — le plus souvent au repos, la pince est loin :
 		# rien à refaire ; un nouveau calage efface cet état)
 		var etat: Vector2 = Vector2(da, db)

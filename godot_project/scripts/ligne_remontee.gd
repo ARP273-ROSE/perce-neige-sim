@@ -240,6 +240,7 @@ func demolir(poubelle: Array) -> void:
 	_cales_vues.clear()
 	_poulies.clear()
 	_pneus.clear()
+	_vider_pneus_conv()
 	_portillons_gares.clear()
 	_ouv_portillons.clear()
 	_terrassements.clear()
@@ -293,6 +294,7 @@ func construire() -> void:
 	_portillons_gares.clear()
 	_ouv_portillons.clear()
 	_pneus.clear()
+	_vider_pneus_conv()
 	_au_magasin = PackedFloat32Array()
 	_a_lancer = false
 	_synchro = false
@@ -2960,10 +2962,13 @@ func _rail_contour() -> void:
 		_poser_pneus_conv()
 
 
-## Pneus des convoyeurs (contour extérieur, traversée) : transformées au repos ; dessinés en UNE MultiMesh
+## Pneus des convoyeurs (contour extérieur, traversée) : transformées au repos ; dessinés en une MultiMesh PAR GARE
 ## (_pneus_conv_mm, un appel par pièce) et tournés d'un bloc près de la gare (300 nœuds sinon, ~600 appels).
+## (Une seule pour les deux gares de Bollin, sa portée se mesurait au centre de leur boîte, ~300 m plus haut : sur
+## iPad, aux portées courtes, la ligne de déviation du bas n'avait plus que ses fourches — retour d'utilisateur du
+## 08/12/2026. Et la liste n'était jamais vidée : une ligne démontée puis reconstruite y gardait ses anciens pneus.)
 var _pneus_conv: Array = []
-var _pneus_conv_mm: MultiMesh = null
+var _pneus_conv_mm: Array = []         # [MultiMesh, indices dans _pneus_conv]
 var _pneus_conv_a: float = 0.0
 
 
@@ -2971,7 +2976,15 @@ func _pneus_conv_noeuds() -> Array:
 	return []
 
 
-## MultiMesh des pneus des convoyeurs (après le contour et la traversée).
+## Ligne démontée : ses pneus repartent avec elle ; la traversée de l'intermédiaire sera refaite au recalage.
+func _vider_pneus_conv() -> void:
+	_pneus_conv.clear()
+	_pneus_conv_mm = []
+	if jumelee != null and is_instance_valid(jumelee):
+		jumelee._synchro = false
+
+
+## MultiMesh des pneus des convoyeurs (après le contour et la traversée), une par gare.
 func _poser_pneus_conv() -> void:
 	if _pneus_conv.is_empty():
 		return
@@ -2986,20 +2999,30 @@ func _poser_pneus_conv() -> void:
 		# (la pièce commune porte sa matière elle-même : sans elle, des disques gris — 02/12/2026)
 		am.surface_set_material(am.get_surface_count() - 1, mi.material_override if mi.material_override != null else mi.mesh.surface_get_material(0))
 	tmp.free()
-	var old: Node = get_node_or_null("PneusConvoyeurs")
-	if old != null:
-		old.free()
-	_pneus_conv_mm = MultiMesh.new()
-	_pneus_conv_mm.transform_format = MultiMesh.TRANSFORM_3D
-	_pneus_conv_mm.mesh = am
-	_pneus_conv_mm.instance_count = _pneus_conv.size()
-	for i in range(_pneus_conv.size()):
-		_pneus_conv_mm.set_instance_transform(i, _pneus_conv[i])
-	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi.name = "PneusConvoyeurs"
-	mmi.multimesh = _pneus_conv_mm
-	mmi.layers = 1 | Cabin.LAYER_VOIE
-	_enfant(mmi)
+	for old in _cont().get_children():
+		if String(old.name).begins_with("PneusConvoyeurs"):
+			old.free()
+	_pneus_conv_mm = []
+	var mi_l: float = -longueur_h() * 0.5
+	for aval in [true, false]:
+		var idx: PackedInt32Array = PackedInt32Array()
+		for i in range(_pneus_conv.size()):
+			if ((_pneus_conv[i] as Transform3D).origin.z > mi_l) == aval:
+				idx.append(i)
+		if idx.is_empty():
+			continue
+		var mm: MultiMesh = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = am
+		mm.instance_count = idx.size()
+		for j in range(idx.size()):
+			mm.set_instance_transform(j, _pneus_conv[idx[j]])
+		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi.name = "PneusConvoyeursAval" if aval else "PneusConvoyeursAmont"
+		mmi.multimesh = mm
+		mmi.layers = 1 | Cabin.LAYER_VOIE
+		_enfant(mmi)
+		_pneus_conv_mm.append([mm, idx])
 
 
 ## Convoyeur à pneus le long d'un chemin de véhicules (points tous les ~0,31 m, côté `dehors` de chaque point) : un
@@ -5027,7 +5050,9 @@ func position_portillons(aval: bool) -> Vector3:
 	var zc: float = l_gare if aval else -L - l_gare
 	var places: int = VehiculeRemontee.DESCRIPTIONS.get(famille, ["", 6, ""])[1]
 	var W: float = 0.50 * places + 0.20
-	var recul: float = voie * 0.5 + W * 0.5 + 2.0
+	# (double embarquement du bas de Bollin : le contour extérieur fait son demi-tour DECAL_CONTOUR m plus loin ; à la
+	# même distance que les autres, ses sièges traversaient les portillons — retour d'utilisateur du 08/12/2026)
+	var recul: float = voie * 0.5 + W * 0.5 + 2.0 + elargissement(aval)
 	return Vector3(_x_brin(aval), terrain(0.0 if aval else L), zc + (recul if aval else -recul))
 
 
@@ -6094,12 +6119,15 @@ func _tourner_pneus(delta: float) -> void:
 		return
 	var reg: float = regime()
 	# (convoyeurs du jumelage : ~1,2 m/s en gare, tous d'un bloc)
-	if _pneus_conv_mm != null and reg > 0.01:
+	if not _pneus_conv_mm.is_empty() and reg > 0.01:
 		_pneus_conv_a = fmod(_pneus_conv_a + 1.2 * reg * delta / R_PNEU, TAU)
 		var rot: Basis = Basis(Vector3.UP, _pneus_conv_a)
-		for i in range(_pneus_conv.size()):
-			var xf0: Transform3D = _pneus_conv[i]
-			_pneus_conv_mm.set_instance_transform(i, Transform3D(xf0.basis * rot, xf0.origin))
+		for e in _pneus_conv_mm:
+			var mm: MultiMesh = e[0]
+			var idx: PackedInt32Array = e[1]
+			for j in range(idx.size()):
+				var xf0: Transform3D = _pneus_conv[idx[j]]
+				mm.set_instance_transform(j, Transform3D(xf0.basis * rot, xf0.origin))
 	if _pn_lots.is_empty() and _noyau != null and _noyau_valide() and _noyau.has_method("tourner_pneus"):
 		_pneus_noyau(delta, reg, pres_aval, pres_amont)
 		return
