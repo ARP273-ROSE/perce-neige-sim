@@ -72,6 +72,7 @@ func construire(r: ReliefBuilder) -> void:
 	var nba: int = tete.decode_u32(16)
 	var carres: Dictionary = {}           # Vector2i → {matière → SurfaceTool}
 	var t0: int = Time.get_ticks_msec()
+	var t_debut: int = t0
 	var n_ecartes: int = 0
 	_relever_gares()
 	for i in range(nb):
@@ -86,7 +87,12 @@ func construire(r: ReliefBuilder) -> void:
 			n_ecartes += 1
 			continue
 		var ys: Vector2 = _sols(pts)
-		_batiment(_sts(carres, c), pts, style, hm, ht, ys.x, ys.y)
+		# (les murs et les toits se calculent hors du fil principal, carré par carré, les plus proches d'abord —
+		# _process ; ici, seulement ce qui lit le relief et les lignes)
+		var kc: Vector2i = Vector2i(floori(c.x / CARRE), floori(c.y / CARRE))
+		if not _bati_a_faire.has(kc):
+			_bati_a_faire[kc] = []
+		(_bati_a_faire[kc] as Array).append([pts, style, hm, ht, ys.x, ys.y])
 		var cd: Vector2i = Vector2i(floori(c.x / CASE_DET), floori(c.y / CASE_DET))
 		if not _cases_det.has(cd):
 			_cases_det[cd] = []
@@ -94,16 +100,20 @@ func construire(r: ReliefBuilder) -> void:
 		if Time.get_ticks_msec() - t0 > 4:
 			await get_tree().process_frame
 			t0 = Time.get_ticks_msec()
-	_poser(carres, "Bati", PORTEE_BATI)
-	var n_bati: int = carres.size()
-	carres = {}
-	var routes: Dictionary = {}
+	_n_bati = nb - n_ecartes
+	_n_ecartes = n_ecartes
+	_n_carres = _bati_a_faire.size()
+	_t_lecture = Time.get_ticks_msec() - t_debut
+	_lus = true
+	var a_tracer: Array = []
 	for i2 in range(nr):
 		var h2: PackedByteArray = f.get_buffer(4)
 		var n2: int = h2.decode_u16(0)
 		var larg: float = float(h2[2]) * 0.2
 		var pts2: PackedVector2Array = _suite(f, n2)
-		_route(routes, pts2, larg, int(h2[3]))
+		var prep: Array = _route_preparer(pts2, larg, int(h2[3]))
+		if not prep.is_empty():
+			a_tracer.append(prep)
 		# (routes hors du domaine skiable seulement ; sur les pistes et en altitude, elles sont sous la neige — 02/12/2026)
 		if Time.get_ticks_msec() - t0 > 4:
 			await get_tree().process_frame
@@ -113,10 +123,157 @@ func construire(r: ReliefBuilder) -> void:
 		var pts3: PackedVector2Array = _suite(f, n3)
 		_barrage(_sts(carres, _centre(pts3)), pts3)
 	_poser(carres, "Barrage", PORTEE_BATI)
-	_poser(routes, "Routes", PORTEE_ROUTES)
+	_n_barrages = nba
+	_t_routes = Time.get_ticks_msec() - t_debut
+	_routes_boite = [null]
+	_routes_tache = WorkerThreadPool.add_task(_calculer_routes.bind(a_tracer, _routes_boite))
+
+
+var _routes_tache: int = -1
+var _routes_boite: Array = [null]
+var _routes_a_poser: Array = []                # [[carré, tableaux], …]
+
+
+## (fil de travail) Toutes les routes, dans l'ordre du fichier, puis les tableaux de chaque carré.
+func _calculer_routes(liste: Array, boite: Array) -> void:
+	var routes: Dictionary = {}
+	for prep in liste:
+		_route_tracer(routes, prep)
+	var out: Array = []
+	for k in routes:
+		out.append([k, _cuire(k, routes[k])])
+	boite[0] = out
+
+
+func _avancer_routes() -> void:
+	if _routes_tache >= 0:
+		if not WorkerThreadPool.is_task_completed(_routes_tache):
+			return
+		WorkerThreadPool.wait_for_task_completion(_routes_tache)
+		_routes_tache = -1
+		_routes_a_poser = _routes_boite[0]
+		_routes_boite = [null]
+	if not _routes_a_poser.is_empty():
+		var e: Array = _routes_a_poser.pop_back()
+		_poser_cuit("Routes", e[0], e[1], PORTEE_ROUTES)
+		if _routes_a_poser.is_empty():
+			_routes_faites = true
+			_finir()
+	elif not _routes_faites:
+		_routes_faites = true
+		_finir()
+
+
+## Bâtiments de base, hors du fil principal (08/12/2026) : ils étaient calculés sur le fil principal, 4 ms par image,
+## et posés tous ensemble à la fin — dans une vallée de 18 000 bâtiments, une minute à 4 ms de moins par image, sans
+## un seul bâtiment à l'écran. Ici : un carré de CARRE m par tâche, TACHES_BATI à la fois, le plus proche de la caméra
+## d'abord, posé dès qu'il est prêt (un par image).
+const TACHES_BATI: int = 3
+var _bati_a_faire: Dictionary = {}             # Vector2i → [[contour, style, hm, ht, y_min, y_max], …]
+var _bati_taches: Array = []                   # [identifiant de tâche, carré, [résultat]]
+var _lus: bool = false
+var _routes_faites: bool = false
+var _n_bati: int = 0
+var _n_ecartes: int = 0
+var _n_carres: int = 0
+var _n_barrages: int = 0
+var _t_lecture: int = 0
+var _t_routes: int = 0
+var _t_debut_bati: int = 0
+
+
+func _avancer_bati() -> void:
+	var posee: bool = false
+	for i in range(_bati_taches.size() - 1, -1, -1):
+		var t: Array = _bati_taches[i]
+		if posee or not WorkerThreadPool.is_task_completed(int(t[0])):
+			continue
+		WorkerThreadPool.wait_for_task_completion(int(t[0]))
+		_bati_taches.remove_at(i)
+		_poser_cuit("Bati", t[1], (t[2] as Array)[0], PORTEE_BATI)
+		posee = true
+	if _bati_a_faire.is_empty():
+		if _bati_taches.is_empty():
+			_finir()
+		return
+	if _t_debut_bati == 0:
+		_t_debut_bati = Time.get_ticks_msec()
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	var q: Vector2 = Vector2(cam.global_position.x, cam.global_position.z) if cam != null else Vector2.ZERO
+	while _bati_taches.size() < TACHES_BATI and not _bati_a_faire.is_empty():
+		var best: float = INF
+		var choix: Vector2i = Vector2i.ZERO
+		for k in _bati_a_faire:
+			var dk: float = ((Vector2(k) + Vector2(0.5, 0.5)) * CARRE).distance_squared_to(q)
+			if dk < best:
+				best = dk
+				choix = k
+		var boite: Array = [null]
+		_bati_taches.append([WorkerThreadPool.add_task(_calculer_carre.bind(choix, _bati_a_faire[choix], boite)), choix, boite])
+		_bati_a_faire.erase(choix)
+
+
+## (fil de travail) Un carré de bâtiments : tableaux de chaque matière, sommets relatifs au centre du carré.
+func _calculer_carre(k: Vector2i, liste: Array, boite: Array) -> void:
+	var d: Dictionary = {}
+	for e in liste:
+		_batiment(d, e[0], e[1], e[2], e[3], e[4], e[5])
+	boite[0] = _cuire(k, d)
+
+
+## Tableaux d'un carré [centre, [[matière, tableaux], …]] : sommets relatifs au centre du carré (la portée de vue se
+## mesure depuis l'origine de l'instance).
+func _cuire(k: Vector2i, surfaces: Dictionary) -> Array:
+	var c: Vector3 = Vector3((float(k.x) + 0.5) * CARRE, 0.0, (float(k.y) + 0.5) * CARRE)
+	var y_moy: float = 0.0
+	var out: Array = []
+	for m in surfaces:
+		var st: SurfaceTool = surfaces[m]
+		st.index()
+		var arr: Array = st.commit_to_arrays()
+		if arr[Mesh.ARRAY_VERTEX] == null:
+			continue
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		if vs.is_empty():
+			continue
+		if y_moy == 0.0:
+			y_moy = vs[0].y
+			c.y = y_moy
+		for iv in range(vs.size()):
+			vs[iv] -= c
+		arr[Mesh.ARRAY_VERTEX] = vs
+		out.append([String(m), arr])
+	return [c, out]
+
+
+func _poser_cuit(nom: String, k: Vector2i, cuit: Array, portee: float) -> void:
+	var am := ArrayMesh.new()
+	for e in cuit[1]:
+		var arr: Array = e[1]
+		_n_tri += (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		am.surface_set_material(am.get_surface_count() - 1, _mat(String(e[0])))
+	if am.get_surface_count() == 0:
+		return
+	var mi := MeshInstance3D.new()
+	mi.name = "%s_%d_%d" % [nom, k.x, k.y]
+	mi.mesh = am
+	mi.layers = 1 | Cabin.LAYER_VOIE          # (le soleil n'éclaire que cette couche)
+	mi.position = cuit[0]
+	mi.visibility_range_end = portee
+	mi.visibility_range_end_margin = 100.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if nom == "Bati" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+func _finir() -> void:
+	if pret or not _routes_faites or not _bati_a_faire.is_empty() or not _bati_taches.is_empty():
+		return
 	pret = true
 	print("[Decor] triangles de base : %d" % _n_tri)
-	print("[Decor] %d bâtiments (%d écartés : gares et lignes), %d barrages, %d carrés" % [nb - n_ecartes, n_ecartes, nba, n_bati])
+	print("[Decor] %d bâtiments (%d écartés : gares et lignes), %d barrages, %d carrés" % [_n_bati, _n_ecartes, _n_barrages, _n_carres])
+	print("[Decor] lecture %d ms, routes préparées à %d ms, bâtiments posés en %d ms" % [_t_lecture, _t_routes,
+		Time.get_ticks_msec() - _t_debut_bati])
 
 
 ## Emprises de nos gares et couloirs des lignes [repère inverse, longueur, demi-largeur, longueur de gare] : la BD TOPO
@@ -132,6 +289,16 @@ var points_gares: PackedVector2Array = PackedVector2Array()
 const COULOIR: float = 7.0
 
 
+## Cases (R_ROUTE_GARE m) à portée d'un point de gare, et les points de chacune : la plupart des bâtiments et des
+## routes d'une vallée sont loin de toute gare, et n'ont pas à être comparés à chacune (08/12/2026).
+const _AUCUNE: Array = []
+var _cases_gares: Dictionary = {}              # Vector2i → [Vector2, …]
+
+
+func _gares_pres(p: Vector2) -> Array:
+	return _cases_gares.get(Vector2i(floori(p.x / R_ROUTE_GARE), floori(p.y / R_ROUTE_GARE)), _AUCUNE)
+
+
 func _relever_gares() -> void:
 	_emprises.clear()
 	for lg0 in lignes:
@@ -143,17 +310,45 @@ func _relever_gares() -> void:
 				points_gares.append(Vector2(pg.x, pg.z))
 	for lg in lignes:
 		if is_instance_valid(lg):
-			_emprises.append([(lg as Node3D).global_transform.affine_inverse(), float(lg.longueur_h()), float(lg.l_gare)])
+			# (+ centre et rayon, en plan, de la zone que _sur_gare refuse : l'image réciproque, par la même
+			# transformation qu'elle, du rectangle « à MARGE_GARE m de l'axe, d'une gare à l'autre »)
+			var inv0: Transform3D = (lg as Node3D).global_transform.affine_inverse()
+			var Ll: float = float(lg.longueur_h())
+			var m_a: Vector2 = Vector2(inv0.basis.x.x, inv0.basis.z.x)
+			var m_b: Vector2 = Vector2(inv0.basis.x.z, inv0.basis.z.z)
+			var det: float = m_a.x * m_b.y - m_a.y * m_b.x
+			var centre: Vector2 = Vector2.ZERO
+			var rayon0: float = INF
+			if absf(det) > 1e-6:
+				var sx: float = -(inv0.basis.y.x * inv0.origin.y + inv0.origin.x)
+				var sz: float = -Ll * 0.5 - (inv0.basis.y.z * inv0.origin.y + inv0.origin.z)
+				centre = Vector2(sx * m_b.y - m_a.y * sz, m_a.x * sz - sx * m_b.x) / det
+				rayon0 = (Vector2(m_b.y, -m_b.x).length() * MARGE_GARE
+					+ Vector2(-m_a.y, m_a.x).length() * (Ll * 0.5 + float(lg.l_gare) + 12.0)) / absf(det) + 1.0
+			_emprises.append([inv0, Ll, float(lg.l_gare), centre, rayon0])
+	_cases_gares.clear()
+	for pg2 in points_gares:
+		var cg: Vector2i = Vector2i(floori(pg2.x / R_ROUTE_GARE), floori(pg2.y / R_ROUTE_GARE))
+		for di in range(-1, 2):
+			for dj in range(-1, 2):
+				var kg: Vector2i = cg + Vector2i(di, dj)
+				if not _cases_gares.has(kg):
+					_cases_gares[kg] = []
+				(_cases_gares[kg] as Array).append(pg2)
 
 
 func _sur_gare(pts: PackedVector2Array, c: Vector2) -> bool:
-	for pg in points_gares:
-		for p0 in pts:
+	var rayon: float = 0.0
+	for p0 in pts:
+		rayon = maxf(rayon, p0.distance_to(c))
+		for pg in _gares_pres(p0):
 			if p0.distance_to(pg) < R_GARE:
 				return true
 	var tous: PackedVector2Array = pts.duplicate()
 	tous.append(c)
 	for e in _emprises:
+		if c.distance_to(e[3]) > float(e[4]) + rayon:
+			continue
 		var inv: Transform3D = e[0]
 		var L: float = e[1]
 		var lgare: float = float(e[2]) + 12.0
@@ -278,6 +473,10 @@ var _t_det: float = 0.0
 
 
 func _process(delta: float) -> void:
+	if _lus and not pret:
+		_avancer_bati()
+		if _routes_tache >= 0 or not _routes_a_poser.is_empty():
+			_avancer_routes()
 	if _cases_det.is_empty():
 		return
 	if _tache >= 0:
@@ -344,6 +543,13 @@ func _poser_detail() -> void:
 
 
 func _exit_tree() -> void:
+	_bati_a_faire.clear()
+	for t in _bati_taches:
+		WorkerThreadPool.wait_for_task_completion(int(t[0]))
+	_bati_taches.clear()
+	if _routes_tache >= 0:
+		WorkerThreadPool.wait_for_task_completion(_routes_tache)
+		_routes_tache = -1
 	if _tache >= 0:
 		WorkerThreadPool.wait_for_task_completion(_tache)
 		_tache = -1
@@ -663,9 +869,10 @@ var hors_piste: Callable = Callable()          # (Vector2) → loin des pistes ?
 var y_mer: float = 0.0                         # altitude du zéro du relief
 
 
-func _route(routes: Dictionary, pts: PackedVector2Array, larg: float, importance: int) -> void:
+## Route : ce qui lit le relief et les pistes (fil principal). Rend [points, profil en long, gardés, largeur], ou [].
+func _route_preparer(pts: PackedVector2Array, larg: float, importance: int) -> Array:
 	if importance >= 6:
-		return
+		return []
 	var fin: PackedVector2Array = PackedVector2Array()
 	for k in range(pts.size() - 1):
 		var a: Vector2 = pts[k]
@@ -683,10 +890,12 @@ func _route(routes: Dictionary, pts: PackedVector2Array, larg: float, importance
 		ys.append(y)
 		# (piste cherchée tous les 12 m seulement : c'est le plus long)
 		if kp % 4 == 0 and y + y_mer < Z_ROUTES:
-			libre = not hors_piste.is_valid() or bool(hors_piste.call(p))
-			for pg in points_gares:
-				if libre and p.distance_to(pg) < R_ROUTE_GARE:
+			libre = true
+			for pg in _gares_pres(p):
+				if p.distance_to(pg) < R_ROUTE_GARE:
 					libre = false
+					break
+			libre = libre and (not hors_piste.is_valid() or bool(hors_piste.call(p)))
 		ok.append(y + y_mer < Z_ROUTES and libre)
 	# profil en long lissé : une route ne suit pas chaque bosse
 	var yl: PackedFloat32Array = PackedFloat32Array()
@@ -697,6 +906,17 @@ func _route(routes: Dictionary, pts: PackedVector2Array, larg: float, importance
 			s0 += ys[j]
 			nb += 1
 		yl.append(maxf(s0 / float(nb), ys[k2] - 0.05) + 0.12)
+	if not true in ok:
+		return []
+	return [fin, yl, ok, larg]
+
+
+## Route : sa chaussée et ses bourrelets de neige (fil de travail).
+func _route_tracer(routes: Dictionary, prep: Array) -> void:
+	var fin: PackedVector2Array = prep[0]
+	var yl: PackedFloat32Array = prep[1]
+	var ok: Array = prep[2]
+	var larg: float = prep[3]
 	var demi: float = maxf(larg, 4.0) * 0.5
 	# [écart intérieur, extérieur, matière, hauteur intérieure, extérieure]
 	var bandes: Array = [[0.0, demi, "route", 0.06, 0.0], [demi, demi + 0.5, "bord_neige", 0.0, 0.05],
@@ -746,34 +966,4 @@ func _barrage(d: Dictionary, pts0: PackedVector2Array) -> void:
 
 func _poser(carres: Dictionary, nom: String, portee: float) -> void:
 	for k in carres:
-		var mi := MeshInstance3D.new()
-		mi.name = "%s_%d_%d" % [nom, (k as Vector2i).x, (k as Vector2i).y]
-		# (sommets relatifs au centre du carré : la portée de vue se mesure depuis l'origine de l'instance)
-		var c: Vector3 = Vector3((float((k as Vector2i).x) + 0.5) * CARRE, 0.0, (float((k as Vector2i).y) + 0.5) * CARRE)
-		var am := ArrayMesh.new()
-		var y_moy: float = 0.0
-		for m in carres[k]:
-			var st: SurfaceTool = carres[k][m]
-			st.index()
-			var arr: Array = st.commit_to_arrays()
-			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-			if vs.is_empty():
-				continue
-			if y_moy == 0.0:
-				y_moy = vs[0].y
-				c.y = y_moy
-			for iv in range(vs.size()):
-				vs[iv] -= c
-			arr[Mesh.ARRAY_VERTEX] = vs
-			_n_tri += (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
-			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-			am.surface_set_material(am.get_surface_count() - 1, _mat(String(m)))
-		if am.get_surface_count() == 0:
-			continue
-		mi.mesh = am
-		mi.layers = 1 | Cabin.LAYER_VOIE          # (le soleil n'éclaire que cette couche)
-		mi.position = c
-		mi.visibility_range_end = portee
-		mi.visibility_range_end_margin = 100.0
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if nom == "Bati" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
+		_poser_cuit(nom, k, _cuire(k, carres[k]), portee)

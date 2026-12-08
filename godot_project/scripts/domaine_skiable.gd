@@ -142,6 +142,7 @@ func construire(r: ReliefBuilder) -> void:
 		for v in a:
 			cadre = cadre.expand(v)
 		_cadres.append(cadre.grow(PistesDonnees.LARGEUR))
+	_indexer_axes()
 	for ip in range(PistesDonnees.PISTES.size()):
 		var c: int = PistesDonnees.PISTES[ip][1]
 		if c < 0:
@@ -754,10 +755,35 @@ func _poser_face(ip: int, par_piste: Dictionary, quad: Mesh, m: StandardMaterial
 ## Hors de toute piste (bord de piste + 1 m) : plus strict que piste_sous,
 ## dont la marge de 6 m sert à l'affichage (09/10/2026 : en hors-piste
 ## entre les pistes, le skieur passait pour « sur une piste »).
+## Pistes par case de CASE_AXES m (08/12/2026) : hors_piste et sur_piste parcouraient toutes les pistes du domaine
+## à chaque appel — des centaines de cadres pour un point qui n'en touche aucun. Chaque case liste, dans l'ordre, les
+## pistes dont le cadre élargi de MARGE_AXES m la recouvre : mêmes réponses, pour les rayons jusqu'à MARGE_AXES.
+const CASE_AXES: float = 250.0
+const MARGE_AXES: float = 100.0
+const _SANS_AXE: Array = []
+var _cases_axes: Dictionary = {}       # Vector2i → [rang de piste, …]
+
+
+func _indexer_axes() -> void:
+	_cases_axes.clear()
+	for k in range(_cadres.size()):
+		var c: Rect2 = (_cadres[k] as Rect2).grow(MARGE_AXES)
+		for i in range(floori(c.position.x / CASE_AXES), floori(c.end.x / CASE_AXES) + 1):
+			for j in range(floori(c.position.y / CASE_AXES), floori(c.end.y / CASE_AXES) + 1):
+				var cle: Vector2i = Vector2i(i, j)
+				if not _cases_axes.has(cle):
+					_cases_axes[cle] = []
+				(_cases_axes[cle] as Array).append(k)
+
+
+func _axes_pres(q: Vector2) -> Array:
+	return _cases_axes.get(Vector2i(floori(q.x / CASE_AXES), floori(q.y / CASE_AXES)), _SANS_AXE)
+
+
 func hors_piste(p: Vector3) -> bool:
 	var q: Vector2 = Vector2(p.x, p.z)
 	var lim: float = PistesDonnees.LARGEUR * 0.5 + 1.0
-	for k in range(_axes.size()):
+	for k in _axes_pres(q):
 		if not (_cadres[k] as Rect2).has_point(q):
 			continue
 		var pts: PackedVector2Array = _axes[k]
@@ -774,7 +800,7 @@ func hors_piste(p: Vector3) -> bool:
 func sur_piste(q: Vector2, r_max: float = 80.0) -> Vector2:
 	var best_d: float = INF
 	var best: Vector2 = q
-	for k in range(_axes.size()):
+	for k in (_axes_pres(q) if r_max <= MARGE_AXES else range(_axes.size())):
 		if not (_cadres[k] as Rect2).grow(r_max).has_point(q):
 			continue
 		var pts: PackedVector2Array = _axes[k]
@@ -1022,7 +1048,7 @@ func piste_sous(p: Vector3, delta: float) -> Array:
 	var q: Vector2 = Vector2(p.x, p.z)
 	var best: float = PistesDonnees.LARGEUR * 0.5 + 6.0
 	_piste = ["", -1]
-	for k in range(_axes.size()):
+	for k in _axes_pres(q):
 		if not (_cadres[k] as Rect2).has_point(q):
 			continue
 		var pts: PackedVector2Array = _axes[k]
