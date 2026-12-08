@@ -151,38 +151,57 @@ Type: filesandordirs; Name: "{app}\app\__pycache__"
 Type: files; Name: "{app}\app\*.log*"
 
 [Code]
-// Les donnees de l'utilisateur vivent hors du dossier d'installation
-// ({localappdata}\<AppName>) : reglages, bases, fichiers telecharges (decors
-// haute definition de plusieurs Go...). La desinstallation demande s'il faut
-// les effacer aussi ; par defaut NON (bouton par defaut, et toujours NON en
-// desinstallation silencieuse) : on ne perd jamais des donnees par megarde.
+// Les donnees de l'utilisateur vivent hors du dossier d'installation :
+// {localappdata}\<AppName> ou {userappdata}\<AppName> selon l'application
+// (reglages, bases, fichiers telecharges, decors haute definition de plusieurs
+// Go...). La desinstallation demande s'il faut les effacer aussi ; par defaut
+// NON (bouton par defaut, et toujours NON en desinstallation silencieuse) :
+// on ne perd jamais des donnees par megarde.
 // Le nom de l'application n'apparait pas dans ces messages, et c'est
 // volontaire : une apostrophe dans le nom (« Machine d'Anticythere »)
 // terminerait la chaine Pascal et le script ne compilerait plus.
 var
   EffacerDonnees: Boolean;
 
+// Dossiers de donnees presents, un par ligne (chaine vide s'il n'y en a pas).
+function DossiersDeDonnees(): String;
+var
+  Local, Itinerant: String;
+begin
+  Result := '';
+  Local := ExpandConstant('{localappdata}\{#AppName}');
+  Itinerant := ExpandConstant('{userappdata}\{#AppName}');
+  if DirExists(Local) then
+    Result := Local;
+  if DirExists(Itinerant) then
+  begin
+    if Result <> '' then
+      Result := Result + #13#10;
+    Result := Result + Itinerant;
+  end;
+end;
+
 function InitializeUninstall(): Boolean;
 var
-  DataDir, Question: String;
+  Dossiers, Question: String;
 begin
   Result := True;
   EffacerDonnees := False;
-  DataDir := ExpandConstant('{localappdata}\{#AppName}');
-  if DirExists(DataDir) and not UninstallSilent then
+  Dossiers := DossiersDeDonnees();
+  if (Dossiers <> '') and not UninstallSilent then
   begin
     if ActiveLanguage = 'french' then
       Question := 'Effacer aussi vos donnees ?' + #13#10 + #13#10 +
                   'Reglages, fichiers ajoutes et contenus telecharges ' +
                   '(par exemple les decors haute definition, qui pesent ' +
-                  'plusieurs Go) sont ranges dans :' + #13#10 + DataDir + #13#10 + #13#10 +
+                  'plusieurs Go) sont ranges dans :' + #13#10 + Dossiers + #13#10 + #13#10 +
                   'Non : ils sont conserves et vous les retrouverez en reinstallant.' + #13#10 +
                   'Oui : ils sont effaces definitivement.'
     else
       Question := 'Also erase your data?' + #13#10 + #13#10 +
                   'Settings, added files and downloaded content (for example ' +
                   'high-definition scenery, several GB) are stored in:' + #13#10 +
-                  DataDir + #13#10 + #13#10 +
+                  Dossiers + #13#10 + #13#10 +
                   'No: they are kept and you will find them again after reinstalling.' + #13#10 +
                   'Yes: they are erased for good.';
     EffacerDonnees := MsgBox(Question, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
@@ -191,25 +210,30 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  DataDir: String;
+  Dossiers: String;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    DataDir := ExpandConstant('{localappdata}\{#AppName}');
+    Dossiers := DossiersDeDonnees();
     if EffacerDonnees then
-      DelTree(DataDir, True, True, True)
-    else if DirExists(DataDir) and not UninstallSilent then
+    begin
+      DelTree(ExpandConstant('{localappdata}\{#AppName}'), True, True, True);
+      DelTree(ExpandConstant('{userappdata}\{#AppName}'), True, True, True);
+    end
+    else if (Dossiers <> '') and not UninstallSilent then
+    begin
       if ActiveLanguage = 'french' then
         MsgBox('La desinstallation est terminee.' + #13#10 + #13#10 +
-               'Vos donnees ont ete conservees dans :' + #13#10 + DataDir + #13#10 + #13#10 +
+               'Vos donnees ont ete conservees dans :' + #13#10 + Dossiers + #13#10 + #13#10 +
                'Si vous reinstallez cette application, vous les retrouverez ' +
                'telles quelles. Pour tout effacer, supprimez ce dossier a la main.',
                mbInformation, MB_OK)
       else
         MsgBox('Uninstallation complete.' + #13#10 + #13#10 +
-               'Your data has been kept in:' + #13#10 + DataDir + #13#10 + #13#10 +
+               'Your data has been kept in:' + #13#10 + Dossiers + #13#10 + #13#10 +
                'If you reinstall this application you will find it unchanged. ' +
                'To erase everything, delete this folder by hand.',
                mbInformation, MB_OK);
+    end;
   end;
 end;
