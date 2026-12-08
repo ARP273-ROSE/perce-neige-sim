@@ -5,6 +5,23 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.88.0 — 8 décembre 2026
+
+- **Galets des pylônes supports (télésièges, télécabines)** : au passage d'une pince, ils restaient figés environ 2 s,
+  le câble allégé décollait puis retombait d'un coup ; ils suivent maintenant le câble en continu, comme sur les
+  pylônes de compression (écart galets/câble nul sur 26 257 mesures).
+- **Bas de Bollin–Fresse** : portillons reculés de 3,6 m, les sièges de Fresse ne les traversent plus dans leur
+  demi-tour ; pneus des convoyeurs dessinés gare par gare et vidés quand la ligne est démontée (ils pouvaient
+  disparaître sur iPad après une reconstruction de la ligne).
+- **Décor** : bâtiments et routes préparés hors du fil principal, axes de pistes rangés par cases (moins d'à-coups).
+- **Appli web, iPad** :
+  - son débloqué après une relance en mode allégé (Safari laissait le son « interrompu ») ; l'état du son est
+    envoyé dans un rapport pour vérification ;
+  - iOS 27, appli installée : le jeu commence 40 pt plus bas, sous la bande floue que le système dessine en haut
+    de l'écran.
+- **Vérifié** : bancs jumelage, Bollin–Fresse, exploitation séparée, réseau, empreinte (fusion C++) ; correctifs web
+  essayés sur un contexte audio et une fenêtre simulés.
+
 ## 1.87.9 — 8 décembre 2026
 
 - **3S plus léger** : la hauteur du câble porteur et la pente sous les cavaliers sont gardées en mémoire au lieu d'être
