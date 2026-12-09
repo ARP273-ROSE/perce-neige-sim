@@ -1008,6 +1008,20 @@ func _construire_proches() -> void:
 		best.construire()
 
 
+## Écran de chargement de l'entrée à ski : lignes encore à construire (celle en cours comprise) à moins de `rayon` m
+## de p. Leur première image à l'écran gelait l'iPad 0,4 à 1,3 s chacune (relevés de la PWA 1.89.0 du 08/12/2026 :
+## Lanches, Tichot, Tufs l'une après l'autre au pied du Perce-Neige) : on les laisse se poser derrière l'écran.
+func lignes_a_construire_pres(p: Vector3, rayon: float) -> Array:
+	var r: Array = []
+	for e in lignes:
+		var lg: LigneRemontee = e[0]
+		if lg.pret or (lg.get_meta("lancee", false) and lg != _en_cours):
+			continue
+		if _distance_ligne(lg, p) < minf(rayon, _construire_jusqua(lg)):
+			r.append(lg)
+	return r
+
+
 ## Démonte la ligne construite la plus lointaine, à 200 m au moins au-delà de
 ## d_min ; faux s'il n'y en a pas (la ligne proche passe alors quand même).
 func _faire_place(p: Vector3, d_min: float) -> bool:

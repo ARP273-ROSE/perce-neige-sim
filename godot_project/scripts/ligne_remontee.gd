@@ -2968,7 +2968,7 @@ func _rail_contour() -> void:
 ## iPad, aux portées courtes, la ligne de déviation du bas n'avait plus que ses fourches — retour d'utilisateur du
 ## 08/12/2026. Et la liste n'était jamais vidée : une ligne démontée puis reconstruite y gardait ses anciens pneus.)
 var _pneus_conv: Array = []
-var _pneus_conv_mm: Array = []         # [MultiMesh, indices dans _pneus_conv]
+var _pneus_conv_mm: Array = []         # [MultiMesh, indices dans _pneus_conv, gare aval]
 var _pneus_conv_a: float = 0.0
 
 
@@ -3022,7 +3022,7 @@ func _poser_pneus_conv() -> void:
 		mmi.multimesh = mm
 		mmi.layers = 1 | Cabin.LAYER_VOIE
 		_enfant(mmi)
-		_pneus_conv_mm.append([mm, idx])
+		_pneus_conv_mm.append([mm, idx, aval])
 
 
 ## Convoyeur à pneus le long d'un chemin de véhicules (points tous les ~0,31 m, côté `dehors` de chaque point) : un
@@ -6122,7 +6122,11 @@ func _tourner_pneus(delta: float) -> void:
 	if not _pneus_conv_mm.is_empty() and reg > 0.01:
 		_pneus_conv_a = fmod(_pneus_conv_a + 1.2 * reg * delta / R_PNEU, TAU)
 		var rot: Basis = Basis(Vector3.UP, _pneus_conv_a)
+		# (seulement la gare proche : depuis qu'il y a une MultiMesh par gare, l'autre n'a pas à tourner —
+		# 0,4 à 0,6 ms par image de plus en 1.89.0 au pied de Bollin, relevé du 09/12/2026)
 		for e in _pneus_conv_mm:
+			if not (pres_aval if bool(e[2]) else pres_amont):
+				continue
 			var mm: MultiMesh = e[0]
 			var idx: PackedInt32Array = e[1]
 			for j in range(idx.size()):
