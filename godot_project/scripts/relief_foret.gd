@@ -61,7 +61,7 @@ void fragment() {
 	vec3 c = mix(base, vec3(0.72, 0.76, 0.82), clamp(neige, 0.0, 1.0) * 0.55 * hiver);
 	c *= lum;
 	float d = distance(pw, CAMERA_POSITION_WORLD);
-	ALBEDO = pow(max(mix(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)), pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(0.0)), vec3(gamma));
+	ALBEDO = pow(max(mix(c, pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(0.0)), vec3(gamma));
 }
 """
 

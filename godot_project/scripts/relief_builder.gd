@@ -222,7 +222,7 @@ void fragment() {
 		c *= 0.45;                     // dessous du relief (caméra sous la surface)
 	}
 	float d = distance(pw, CAMERA_POSITION_WORLD);
-	ALBEDO = pow(mix(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)), pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));
+	ALBEDO = pow(mix(c, pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));
 }
 """
 ## Flancs du bloc détaillé : prolongent sa bordure (couleur de l'orthophoto
@@ -246,7 +246,7 @@ void fragment() {
 		discard;
 	}
 	float d = distance(pw, cam);
-	ALBEDO = pow(mix(mix(texture(ortho, UV).rgb * 0.85, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)), pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour,
+	ALBEDO = pow(mix(texture(ortho, UV).rgb * 0.85, pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour,
 		vec3(gamma));
 }
 """
@@ -254,6 +254,8 @@ const SHADER_LOINTAIN: String = """shader_type spatial;
 render_mode unshaded, fog_disabled, cull_disabled;
 uniform sampler2D ortho : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec4 bloc;                 // emprise du bloc détaillé (trou de l'anneau)
+uniform vec4 anneau = vec4(-1e9, -1e9, 1e9, 1e9);   // emprise de l'anneau lointain : fondu au bord
+uniform float fondu_bord = 4000.0;  // m : largeur du fondu au bord du décor
 uniform float gamma = 1.0;
 uniform vec3 brume = vec3(0.50, 0.62, 0.78);
 varying vec3 pw;
@@ -309,6 +311,14 @@ void fragment() {
 	if (pw.x > bloc.x && pw.x < bloc.z && pw.z > bloc.y && pw.z < bloc.w) {
 		discard;
 	}
+	// bord du décor : l'anneau s'efface sur fondu_bord m (tramage, sans tri des transparences) ; contraste entier
+	// partout ailleurs (consigne d'utilisateur, 09/12/2026 : « laisse le contraste à fond, tu floutes à la limite
+	// de la zone du décor » — repris de Cimes 0.2.5)
+	float bord = min(min(pw.x - anneau.x, anneau.z - pw.x), min(pw.z - anneau.y, anneau.w - pw.z));
+	float garde = clamp(bord / fondu_bord, 0.0, 1.0);
+	if (garde < 1.0 && fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) > garde * garde) {
+		discard;
+	}
 	vec3 c = texture(ortho, UV).rgb;
 	if (hiver > 0.0) {
 		c = en_hiver(c, UV, CAMERA_POSITION_WORLD);
@@ -317,7 +327,7 @@ void fragment() {
 		c *= 0.45;
 	}
 	float d = distance(pw, CAMERA_POSITION_WORLD);
-	ALBEDO = pow(mix(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)), pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));
+	ALBEDO = pow(mix(c, pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));
 }
 """
 ## Trait du tunnel : ruban tourné vers la caméra le long de l'axe (sommets
@@ -859,6 +869,9 @@ func _materiaux_pas() -> void:
 			_img_loin = null
 			_mat_loin.set_shader_parameter("bloc", Vector4(ReliefDonnees.X_OUEST, ReliefDonnees.Z_NORD,
 				ReliefDonnees.X_EST, ReliefDonnees.Z_SUD))
+			var cote_l: float = (ReliefLointainDonnees.N - 1) * ReliefLointainDonnees.PAS
+			_mat_loin.set_shader_parameter("anneau", Vector4(ReliefLointainDonnees.X_OUEST, ReliefLointainDonnees.Z_NORD,
+				ReliefLointainDonnees.X_OUEST + cote_l, ReliefLointainDonnees.Z_NORD + cote_l))
 		5:
 			_hiver_mat(_mat_terrain, true)
 		6:
@@ -2832,7 +2845,7 @@ func _hiver_mat(m: ShaderMaterial, pistes_ok: bool) -> void:
 ## Ombres portées sur la neige (PC, cran 0) : le relief garde son aspect, sans éclairage ; une
 ## part de sa couleur passe en albédo, et le soleil dédié ne rend que cette part, sauf à l'ombre.
 const OMBRE_FORCE: float = 0.45
-const _ALBEDO_TERRAIN: String = "ALBEDO = pow(mix(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)), pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));"
+const _ALBEDO_TERRAIN: String = "ALBEDO = pow(mix(c, pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));"
 var _shaders_ombres: Dictionary = {}     # shader d'origine → version qui reçoit l'ombre
 var _ombres_permises: bool = false
 var _ombres_force: float = 0.0
@@ -2848,7 +2861,7 @@ func _shader_ombres(sh: Shader) -> Shader:
 	code = code.replace("render_mode unshaded, fog_disabled, cull_disabled;",
 		"render_mode fog_disabled, cull_disabled, ambient_light_disabled, specular_disabled;
 uniform float ombre_k = 0.0;")
-	code = code.replace(_ALBEDO_TERRAIN, "vec3 c_fin = pow(mix(mix(c, brume, clamp(1.0 - exp(-d / 28000.0), 0.0, 0.7)), pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));
+	code = code.replace(_ALBEDO_TERRAIN, "vec3 c_fin = pow(mix(c, pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(gamma));
 	ALBEDO = c_fin * ombre_k;
 	EMISSION = c_fin * (1.0 - ombre_k);
 	ROUGHNESS = 1.0;")

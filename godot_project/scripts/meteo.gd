@@ -19,6 +19,10 @@ const URL: String = "https://api.open-meteo.com/v1/forecast?latitude=45.4519&lon
 const PERIODE_S: float = 900.0
 ## Densité du brouillard × visibilité : 1 % de contraste à la visibilité (e^-4,6)
 const DENSITE_VIS: float = 4.6
+## Visibilité par temps clair (m, ESTIMÉ) : l'air sec d'hiver en montagne porte à plus de 100 km ; le service météo
+## plafonne sa valeur vers 24 km. À 60 km, la moitié du contraste était perdue à 9 km ; à 120 km il en reste les trois
+## quarts (essai à l'écran du 09/12/2026, repris de Cimes 0.2.5).
+const VIS_CLAIR: float = 120000.0
 const MODES: Array = ["reelle", "beau", "neige"]
 const LIBELLES: Dictionary = {"reelle": "METEO REELLE", "beau": "GRAND BEAU", "neige": "JOUR DE NEIGE"}
 
@@ -81,7 +85,7 @@ static func _calculer() -> void:
 	elif mode == "reelle" and not _reel.is_empty():
 		cond = _reel.duplicate()
 	else:
-		cond = {"temp": -3.0, "vent": 2.5, "rafales": 4.5, "dir": 310.0, "nuages": 0.0, "neige": 0.0, "visibilite": 60000.0,
+		cond = {"temp": -3.0, "vent": 2.5, "rafales": 4.5, "dir": 310.0, "nuages": 0.0, "neige": 0.0, "visibilite": VIS_CLAIR,
 			"code": 0, "source": "grand beau" if mode == "beau" else "réelle : en attente (grand beau)"}
 
 
@@ -123,7 +127,7 @@ func _recu(result: int, code: int, _entetes: PackedStringArray, corps: PackedByt
 	_reel = {"temp": float(c.get("temperature_2m", 0.0)), "vent": float(c.get("wind_speed_10m", 0.0)),
 		"rafales": maxf(float(c.get("wind_gusts_10m", 0.0)), float(c.get("wind_speed_10m", 0.0))),
 		"dir": float(c.get("wind_direction_10m", 0.0)), "nuages": clampf(float(c.get("cloud_cover", 0.0)) / 100.0, 0.0, 1.0),
-		"neige": float(c.get("snowfall", 0.0)), "visibilite": maxf(float(c.get("visibility", 50000.0)), 50.0),
+		"neige": float(c.get("snowfall", 0.0)), "visibilite": _vis_relevee(float(c.get("visibility", 50000.0))),
 		"code": int(c.get("weather_code", 0)), "source": "réelle %s" % heure}
 	# (des flocons sans cumul : codes WMO 71-77 et 85-86, neige faible)
 	var wmo: int = int(_reel["code"])
@@ -216,10 +220,22 @@ static func couverture() -> float:
 	return n * n * (3.0 - 2.0 * n)
 
 
-## Visibilité du moment (m), bornée à 80 m – 60 km.
+## Visibilité relevée (m) : celle des modèles plafonne vers 24 km ; au-delà de 20 km, c'est l'air clair (VIS_CLAIR).
+static func _vis_relevee(v: float) -> float:
+	return VIS_CLAIR if v >= 20000.0 else maxf(v, 50.0)
+
+
+## Densité du voile d'air (brouillard exponentiel) : nulle par temps clair — contraste entier jusqu'à l'horizon
+## (consigne d'utilisateur, 09/12/2026 : « laisse le contraste à fond ») ; sinon 1 % de contraste à la visibilité.
+static func densite_voile() -> float:
+	var v: float = visibilite()
+	return 0.0 if v >= VIS_CLAIR else DENSITE_VIS / v
+
+
+## Visibilité du moment (m), bornée à 80 m – VIS_CLAIR.
 static func visibilite() -> float:
 	_init_une_fois()
-	return clampf(float(cond.get("visibilite", 60000.0)), 80.0, 60000.0)
+	return clampf(float(cond.get("visibilite", VIS_CLAIR)), 80.0, VIS_CLAIR)
 
 
 ## Intensité des flocons (0..1) : 2 cm/h et plus = forte.
