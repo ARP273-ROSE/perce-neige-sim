@@ -39,6 +39,7 @@ var _last_skieur_evac: int = -1
 var _last_skieur_auto: int = -1
 var _last_vue_ligne: int = -1
 var _last_poste_fermer: int = -1
+var _last_pn_main: int = -1
 var _abime_annonce: bool = false
 var _jeton: String = ""             # --jeton=… : jeton de séance du PC
 var port: int = DEFAULT_PORT
@@ -430,6 +431,13 @@ func _apply(d: Dictionary) -> void:
 		if _last_poste_fermer >= 0 and main != null and main.get("commandes_skieur") != null:
 			main.commandes_skieur.fermer_poste()
 		_last_poste_fermer = npf
+	# geste au pupitre pendant que le funiculaire suit un autre joueur du salon (compteur) : demande de la main
+	if d.has("pn_main"):
+		var npm: int = _i(d, "pn_main", 0)
+		if npm != _last_pn_main:
+			if _last_pn_main >= 0 and main != null and main.get("reseau") != null:
+				main.reseau.demander_pn()
+			_last_pn_main = npm
 	var nl: int = _i(d, "skieur_vue_ligne", 0)
 	if nl != _last_vue_ligne:
 		if _last_vue_ligne >= 0 and main != null and main.mode_skieur and main.has_method("basculer_vue_ligne"):

@@ -1260,7 +1260,9 @@ func _process_corps(delta: float) -> void:
 		return
 
 	# Inputs continus (désactivés en mode client : Python pilote)
-	if _suivre_pn_reseau(delta):
+	var pn_suivi: bool = _suivre_pn_reseau(delta)
+	_relayer_pn_suivi(delta, pn_suivi)
+	if pn_suivi:
 		pass
 	elif not client_mode:
 		_handle_continuous_input(delta)
@@ -3030,6 +3032,29 @@ func _suivre_pn_reseau(delta: float) -> bool:
 	physics.s_render = physics.s
 	_client_s = physics.s
 	return true
+
+
+## Embarqué dans le PC (client_mode) : le funiculaire mené par un autre joueur du salon est relayé au pupitre (~10 fois
+## par seconde), qui le suit au lieu de rouler de son côté ; null quand ce n'est plus le cas. Sans ça le pupitre
+## montrait sa propre rame et ses commandes restaient sans effet sur la 3D (lancement depuis Cimes, 11/12/2026).
+var _t_pn_suivi: float = 0.0
+var _pn_suivi_envoye: bool = false
+
+
+func _relayer_pn_suivi(delta: float, suivi: bool) -> void:
+	if not client_mode or state_receiver == null:
+		return
+	if suivi:
+		_t_pn_suivi -= delta
+		if _t_pn_suivi <= 0.0:
+			_t_pn_suivi = 0.1
+			_pn_suivi_envoye = true
+			state_receiver.envoyer({"pn_suivi": {"s": physics.s, "v": physics.v, "dir": physics.direction,
+				"portes": physics.doors_open, "urg": physics.emergency}})
+	elif _pn_suivi_envoye:
+		_pn_suivi_envoye = false
+		_t_pn_suivi = 0.0
+		state_receiver.envoyer({"pn_suivi": null})
 
 
 ## Commandes du funiculaire partagées en réseau (ReseauClient.PN_CMD) : 1 phares, 2 éclairage de la cabine, 4 éclairage

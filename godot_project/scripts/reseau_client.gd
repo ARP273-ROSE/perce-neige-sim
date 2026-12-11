@@ -1075,6 +1075,12 @@ func _gestes_locaux() -> void:
 		_demander(PN)
 
 
+## Geste au pupitre du PC (client_mode) : on demande la main sur le funiculaire.
+func demander_pn() -> void:
+	if connecte:
+		_demander(PN)
+
+
 func _demander(n: String) -> void:
 	if hote_id == mon_id:
 		_arbitrer(n, mon_id)

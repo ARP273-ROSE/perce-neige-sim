@@ -8228,6 +8228,12 @@ class GameWidget(QWidget):
         self._skieur_boucle_n = 0               # appuis sur B (BOUCLE du skieur)
         self._skieur_vue_ligne_n = 0            # appuis sur T (vues de la remontée)
         self._skieur_poste_fermer_n = 0         # pupitre en surimpression déplié : poste du skieur fermé
+        # Mode réseau de la 3D (salon) : funiculaire mené par un autre joueur — état relayé par la 3D
+        # ({s, v, dir, portes, urg}), le pupitre le suit au lieu de rouler de son côté ; un geste au
+        # pupitre en demande la main (compteur relayé, « pn_main »). Lancement depuis Cimes, 11/12/2026.
+        self._pn_suivi: dict | None = None
+        self._pn_suivi_t = 0.0
+        self._pn_main_n = 0
         self._poste_skieur_ouvert = False       # poste du skieur ouvert dans la vue 3D (message poste_skieur)
         # Vue 3D plein cadre (F12, 14/11/2026 : « le poste de conduite reste
         # celui du funiculaire même si on skie loin ») : None = automatique
@@ -8303,6 +8309,42 @@ class GameWidget(QWidget):
     _PUPITRE_TENUS = {"klaxon": Qt.Key.Key_K,
                       "vite_plus": Qt.Key.Key_Up,
                       "vite_moins": Qt.Key.Key_Down}
+
+    def _pn_suivi_actif(self) -> bool:
+        """Funiculaire mené par un autre joueur du salon (état relayé par la 3D depuis moins de 3 s)."""
+        return self._pn_suivi is not None and time.monotonic() - self._pn_suivi_t < 3.0
+
+    def _suivre_pn_reseau(self) -> bool:
+        """Rame posée sur celle du pilote du salon (physique locale suspendue) ; False hors suivi."""
+        if not self._pn_suivi_actif():
+            return False
+        d = self._pn_suivi
+        st = self.state
+        tr = st.train
+        try:
+            tr.s = max(START_S, min(STOP_S, float(d.get("s", tr.s))))
+            tr.v = float(d.get("v", 0.0))
+            sens = int(d.get("dir", tr.direction))
+            if sens in (1, -1):
+                tr.direction = sens
+            tr.doors_open = bool(d.get("portes", tr.doors_open))
+            tr.emergency = bool(d.get("urg", False))
+        except (TypeError, ValueError):
+            return True
+        st.el_x1 = st.el_v1 = st.el_x2 = st.el_v2 = 0.0
+        st.ghost_s = miroir(tr.s)
+        # ancrage du câble à quai repris à la position suivie (sinon, la main rendue, la rame
+        # retournait à son ancien quai) ; rame qui roule = voyage en cours
+        st.sag_main = st.sag_ghost = 0.0
+        st.sag_ref_m_main = st.sag_ref_m_ghost = -1.0
+        if abs(tr.v) > 0.05:
+            st.trip_started = True
+        return True
+
+    def _pn_geste(self) -> None:
+        """Geste au pupitre pendant le suivi : la 3D demande la main au salon."""
+        if self._pn_suivi_actif():
+            self._pn_main_n += 1
 
     def _message_3d(self, m: dict) -> None:
         """Message de la vue 3D embarquée (GodotBridge.poll_messages)."""
@@ -8404,6 +8446,21 @@ class GameWidget(QWidget):
             # PILOTER à bord d'un va-et-vient (Funival, téléphérique) : son pupitre, déplié
             if self._pupitre_replie:
                 self.basculer_pupitre()
+        elif "pn_suivi" in m:
+            d = m.get("pn_suivi")
+            avant = self._pn_suivi_actif()
+            self._pn_suivi = d if isinstance(d, dict) else None
+            self._pn_suivi_t = time.monotonic()
+            if self._pn_suivi_actif() != avant:
+                if avant:
+                    add_event(self.state, "info",
+                              "Network: you drive the funicular again",
+                              "Réseau : vous menez de nouveau le funiculaire", "info")
+                else:
+                    add_event(self.state, "info",
+                              "Network: another player drives the funicular — use the desk to take over",
+                              "Réseau : un autre joueur mène le funiculaire — un geste au pupitre pour en reprendre la main",
+                              "info")
         elif "skieur_prep" in m:
             # préparation du décor 3D du skieur : texte d'avancement, puis
             # "" avec la durée quand c'est prêt (retour d'utilisateur, 08/10/2026 : « on ne
@@ -9289,7 +9346,8 @@ class GameWidget(QWidget):
         else:
             self.sounds.set_station_ambient(None)
         # Auto-exploitation state machine (no-op when disabled)
-        self.auto_ops.tick(dt)
+        if not self._pn_suivi_actif():
+            self.auto_ops.tick(dt)
         # Passing-loop crossing whoosh : the real cabin recording spans
         # 20 s (4:40 → 5:00 of the HD ascent = 202 m at 10.1 m/s, i.e.
         # the full switch-to-switch transit). Fire the clip the moment
@@ -9389,9 +9447,10 @@ class GameWidget(QWidget):
                 self._faux_acc = 0.0
                 self._recevoir_remontee(d, getattr(self._faux_remontee, "octets", 0))
         if st.mode == MODE_RUN:
-            self._apply_keys(dt)
-            self.physics.step(dt)
-            maybe_random_event(st, dt)
+            if not self._suivre_pn_reseau():
+                self._apply_keys(dt)
+                self.physics.step(dt)
+                maybe_random_event(st, dt)
             # Stream l'état physique vers Godot 3D si le viewer est actif (F4)
             if (self._godot_bridge is not None
                     and self._godot_bridge.is_running()):
@@ -9438,6 +9497,7 @@ class GameWidget(QWidget):
                 state_dict["skieur_auto"] = self._skieur_boucle_n
                 state_dict["skieur_vue_ligne"] = self._skieur_vue_ligne_n
                 state_dict["skieur_poste_fermer"] = self._skieur_poste_fermer_n
+                state_dict["pn_main"] = self._pn_main_n
                 state_dict["skieur_carte"] = self._skieur_carte_n
                 state_dict["skieur_cmd"] = list(self._skieur_cmd)
                 state_dict["echelle_ui"] = self._facteur_ui()
@@ -9449,7 +9509,8 @@ class GameWidget(QWidget):
                     state_dict["saisie"] = self._saisie_file
                     self._saisie_file = []
                 self._godot_bridge.send_state(state_dict)
-            self._autopilot_tick(dt)
+            if not self._pn_suivi_actif():
+                self._autopilot_tick(dt)
             self._maj_plein_cadre()
             # PA + radio tunnel perdus : le lecteur d'annonces le sait
             self.sounds.comms_loss = bool(st.train.comms_loss)
@@ -10349,6 +10410,9 @@ class GameWidget(QWidget):
         if self._saisie_3d and self._saisie_relayer(ev):
             ev.accept()
             return
+        # (touches de conduite, pas les touches de fonction ni Tab : réglages et vues ne prennent pas la main)
+        if not ev.isAutoRepeat() and k != Qt.Key.Key_Tab and not (Qt.Key.Key_F1 <= k <= Qt.Key.Key_F12):
+            self._pn_geste()
         if k in (Qt.Key.Key_F7, Qt.Key.Key_F8):
             self.changer_volume(-0.1 if k == Qt.Key.Key_F7 else 0.1)
             ev.accept()
@@ -11213,6 +11277,8 @@ class GameWidget(QWidget):
             return
         pos = ev.position() / self._ui_k()     # coordonnées de la toile
         st = self.state
+        if not self._show_help:
+            self._pn_geste()
         # Écran d'accueil / aide affiché : seul son bouton COMMENCER répond
         # (les zones de l'écran titre, dessous, ne doivent pas prendre un
         # clic destiné à l'aide).
