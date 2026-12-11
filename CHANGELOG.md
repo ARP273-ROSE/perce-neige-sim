@@ -5,6 +5,16 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.89.1 — 11 décembre 2026
+
+- **Appli web, lenteurs sur iPad** (retour d'utilisateur, relevés de la 1.89.0) : chaque remontée qui apparaissait
+  gelait l'image 0,4 à 1,3 s. À la première entrée à ski, l'écran de chargement attend maintenant les remontées à
+  moins de 500 m (skieur immobile, 60 s au plus), ces gels se font derrière lui.
+- **Remontées** : les pneus des convoyeurs ne tournent qu'à la gare proche du joueur (3,71 ms au lieu de 4,15 au pied
+  du Perce-Neige, version web).
+- **Vérifié** : sonde sous Xvfb sur le chemin web (mesure par système, étapes de l'écran de chargement) ; test de
+  confidentialité.
+
 ## 1.89.0 — 8 décembre 2026
 
 - **Écran de chargement plein écran** (PC et appli web) : soir d'hiver, téléphérique dont la cabine monte avec
