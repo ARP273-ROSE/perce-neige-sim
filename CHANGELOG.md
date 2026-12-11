@@ -5,6 +5,17 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.90.0 — 11 décembre 2026
+
+- **Ciel clair sans voile** (repris de Cimes, consigne « laisse le contraste à fond ») : par beau temps, visibilité
+  120 km et plus de brume au loin, les montagnes lointaines gardent tout leur contraste ; au bord du décor, le relief
+  s'efface en fondu sur 4 km. Neige et brouillard : voile inchangé.
+- **Pupitre du PC en salon réseau** : quand un autre joueur mène le funiculaire, le pupitre suit sa rame au lieu de
+  rouler de son côté (exploitation automatique en pause) ; un geste au pupitre en demande la main. Avant, le pupitre
+  montrait une autre rame et ses commandes restaient sans effet sur la 3D (pupitre ouvert depuis Cimes).
+- **Vérifié** : captures du sommet de la Grande Motte avant/après ; nouveau test du suivi réseau ; 35 fichiers de
+  tests ; test de confidentialité.
+
 ## 1.89.1 — 11 décembre 2026
 
 - **Appli web, lenteurs sur iPad** (retour d'utilisateur, relevés de la 1.89.0) : chaque remontée qui apparaissait
