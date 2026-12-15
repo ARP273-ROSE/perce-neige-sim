@@ -316,6 +316,14 @@ const PIQUES: Dictionary = {
 		["Le gypaète barbu, réintroduit dans les Alpes, revenu de loin. Comme vous après la dernière bosse.",
 		 "The bearded vulture, reintroduced to the Alps, back from the brink. Like you after that last mogul."],
 	],
+	"bouquetin": [
+		["Un bouquetin sur le rocher, à dix mètres. Il ne bouge pas d'un poil. C'est vous qui êtes sur son chemin.",
+		 "An ibex on the rock, ten metres away. It doesn't move an inch. You're the one in its way."],
+		["Le bouquetin vous regarde passer, cornes en arrière, l'air de quelqu'un qui a vu pire.",
+		 "The ibex watches you go by, horns swept back, like someone who has seen worse."],
+		["Des bouquetins au bord de la piste. Ils n'ont peur de rien, surtout pas d'un skieur.",
+		 "Ibex at the edge of the run. They fear nothing, least of all a skier."],
+	],
 	"dahu": [
 		["UN DAHU ! Pattes gauches plus courtes, à flanc, toujours dans le même sens. Personne ne vous croira. Faites une capture.",
 		 "A DAHU! Left legs shorter, traversing, always in the same direction. Nobody will believe you. Take a screenshot."],

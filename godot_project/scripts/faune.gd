@@ -23,7 +23,7 @@ var tout_forcer: bool = false
 
 const PORTEE_SOL: float = 320.0
 const PORTEE_CIEL: float = 700.0
-const R_PIQUE: Dictionary = {"marmotte": 35.0, "chamois": 70.0, "chocard": 25.0, "vautour": 350.0, "dahu": 90.0}
+const R_PIQUE: Dictionary = {"marmotte": 35.0, "chamois": 70.0, "bouquetin": 45.0, "chocard": 25.0, "vautour": 350.0, "dahu": 90.0}
 const ATTENTE_PIQUE: float = 40.0
 
 var _rng := RandomNumberGenerator.new()
@@ -35,6 +35,10 @@ var _t_pique: float = 0.0
 var _vus: Dictionary = {}                # id de groupe → true (pique déjà dite)
 var _n_ids: int = 0
 var _t: float = 0.0
+## Sifflement d'alarme de la marmotte (enregistrement réel, Savoie ; crédits dans le README), joué à la colonie quand
+## elle se dresse à votre approche.
+var _siffle: AudioStreamPlayer3D = null
+const SONS_SIFFLE: Array = ["res://sounds/marmotte_sifflement_1.wav", "res://sounds/marmotte_sifflement_2.wav"]
 
 
 func preparer(r: ReliefBuilder) -> void:
@@ -48,24 +52,29 @@ func preparer(r: ReliefBuilder) -> void:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED      # (ailes gauches en miroir)
 	var mailles: Dictionary = {
 		"marmotte": _marmotte(false), "marmotte_debout": _marmotte(true), "chamois": _quadrupede(false),
-		"dahu": _quadrupede(true), "chocard": _oiseau_corps(0.34, Color(0.05, 0.05, 0.06), Color(0.95, 0.80, 0.10)),
+		"dahu": _quadrupede(true), "bouquetin": _quadrupede(false, true), "chocard": _oiseau_corps(0.34, Color(0.05, 0.05, 0.06), Color(0.95, 0.80, 0.10)),
 		"chocard_aile": _aile(0.36, 0.13, Color(0.06, 0.06, 0.07)),
 		"vautour": _oiseau_corps(1.05, Color(0.85, 0.55, 0.30), Color(0.20, 0.18, 0.16)),
 		"vautour_aile": _aile(1.35, 0.42, Color(0.20, 0.19, 0.18))}
-	var nmax: Dictionary = {"marmotte": 12, "marmotte_debout": 12, "chamois": 16, "dahu": 1, "chocard": 24,
+	var nmax: Dictionary = {"marmotte": 30, "marmotte_debout": 30, "chamois": 24, "dahu": 3, "bouquetin": 18, "chocard": 24,
 		"chocard_aile": 48, "vautour": 1, "vautour_aile": 2}
 	for k in mailles:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
+		# (couleur d'instance blanche, obligatoire en OpenGL — PWA, PC en rendu de secours — : sans elle, la donnée
+		# d'instance seule y rend la couleur nulle et tous les animaux sortaient noirs, capture du 15/12/2026)
+		mm.use_colors = true
 		mm.mesh = mailles[k]
 		mm.instance_count = int(nmax[k])
+		for i in range(mm.instance_count):
+			mm.set_instance_color(i, Color.WHITE)
 		mm.visible_instance_count = 0
 		var mi := MultiMeshInstance3D.new()
 		mi.name = "Faune_" + k
 		mi.multimesh = mm
 		match String(k):
-			"chamois", "dahu":
+			"chamois", "dahu", "bouquetin":
 				mi.material_override = _matiere_pattes(0.60, 0.56, -0.38, 0.82, 0.50)
 			"marmotte":
 				mi.material_override = _matiere_pattes(0.12, 0.09, -9.0, 0.2, 0.60)
@@ -117,7 +126,7 @@ func _process(delta: float) -> void:
 		match String(gr["type"]):
 			"marmotte":
 				_marmottes(gr, pc, delta)
-			"chamois", "dahu":
+			"chamois", "dahu", "bouquetin":
 				_chamois(gr, pc, delta)
 			"chocard":
 				_chocards(gr, delta)
@@ -215,11 +224,15 @@ func _gerer_groupes(pc: Vector3) -> void:
 	var jour: bool = nuit < 0.5
 	var leger: bool = PerfManager.allege or OS.has_feature("web")
 	var voulus: Dictionary = {
-		"marmotte": (2 if not leger else 1) if (jour and (marmottes_dehors() or tout_forcer)) else 0,
-		"chamois": (2 if not leger else 1) if jour else 0,
+		# (retour d'essai du 14/12/2026 : « les marmottes sont invisibles même en bonne saison, le dahu aussi » :
+		# plus de colonies, plus près, et un dahu bien plus fréquent)
+		"marmotte": (5 if not leger else 3) if (jour and (marmottes_dehors() or tout_forcer)) else 0,
+		"chamois": (3 if not leger else 2) if jour else 0,
+		# bouquetins (demande du 15/12/2026 : « qui eux n'ont peur de rien ») : toute l'année, ne fuient pas
+		"bouquetin": (2 if not leger else 1) if jour else 0,
 		"chocard": 1 if jour else 0,
 		"vautour": 1 if jour and (tout_forcer or tirage(11, 1800.0) < 0.25) else 0,
-		"dahu": 1 if jour and (tout_forcer or tirage(23, 1200.0) < 0.03) else 0,
+		"dahu": 1 if jour and (tout_forcer or tirage(23, 900.0) < 0.35) else 0,
 	}
 	# trop loin, ou plus voulus : retirés
 	for k in range(_groupes.size() - 1, -1, -1):
@@ -264,20 +277,20 @@ func _nouveau_groupe(t: String, pc: Vector3) -> Dictionary:
 	var gr: Dictionary = {"type": t, "id": _n_ids, "membres": []}
 	match t:
 		"marmotte":
-			var c: Vector3 = _point(pc, 90.0, 260.0, 3.0, 28.0, true)
+			var c: Vector3 = _point(pc, 25.0, 140.0, 3.0, 32.0, not marmottes_dehors())
 			if c == Vector3.INF:
 				return {}
 			gr["c"] = c
-			for k in range(_rng.randi_range(3, 5)):
+			for k in range(_rng.randi_range(4, 7)):
 				var o: Vector2 = Vector2(_rng.randf_range(-6, 6), _rng.randf_range(-6, 6))
 				gr["membres"].append({"q": Vector2(c.x, c.z) + o, "cap": _rng.randf() * TAU, "etat": "marche",
 					"t": _rng.randf_range(1.0, 6.0), "cache": 0.0})
-		"chamois", "dahu":
-			var c2: Vector3 = _point(pc, 110.0, 290.0, 28.0 if t == "chamois" else 22.0, 48.0, true)
+		"chamois", "dahu", "bouquetin":
+			var c2: Vector3 = _point(pc, 30.0 if t == "bouquetin" else 60.0, 220.0, 18.0 if t == "dahu" else 26.0, 52.0, true)
 			if c2 == Vector3.INF:
 				return {}
 			gr["c"] = c2
-			var nb: int = 1 if t == "dahu" else _rng.randi_range(3, 7)
+			var nb: int = 1 if t == "dahu" else (_rng.randi_range(2, 6) if t == "bouquetin" else _rng.randi_range(3, 7))
 			for k2 in range(nb):
 				var o2: Vector2 = Vector2(_rng.randf_range(-10, 10), _rng.randf_range(-10, 10))
 				gr["membres"].append({"q": Vector2(c2.x, c2.z) + o2, "cap": _rng.randf() * TAU, "etat": "broute",
@@ -335,11 +348,19 @@ func _repere(p: Vector3, cap: float, n: Vector3) -> Basis:
 
 func _marmottes(gr: Dictionary, pc: Vector3, delta: float) -> void:
 	var c: Vector3 = gr["c"]
-	var proche: bool = Vector2(pc.x, pc.z).distance_to(Vector2(c.x, c.z)) < 22.0
+	# on approche : la colonie se dresse (sentinelles, sifflement = pique) ; tout près, chacune file à son terrier ;
+	# on s'éloigne : elles ressortent (avant : toute la colonie rentrait à 22 m, on ne les voyait jamais de près)
+	var d_col: float = Vector2(pc.x, pc.z).distance_to(Vector2(c.x, c.z))
+	var proche: bool = d_col < 30.0
+	if proche and not bool(gr.get("a_siffle", false)):
+		gr["a_siffle"] = true
+		_siffler(c + Vector3(0, 0.5, 0))
+	elif d_col > 70.0:
+		gr["a_siffle"] = false
 	for m in gr["membres"]:
 		var q: Vector2 = m["q"]
-		# on approche : sifflement (pique) et tout le monde au terrier ; on s'éloigne : elles ressortent
-		m["cache"] = clampf(float(m["cache"]) + (delta if proche else -delta * 0.15), 0.0, 1.0)
+		var tout_pres: bool = Vector2(pc.x, pc.z).distance_to(q) < 9.0
+		m["cache"] = clampf(float(m["cache"]) + (delta * 2.0 if tout_pres else -delta * 0.25), 0.0, 1.0)
 		if float(m["cache"]) >= 1.0:
 			continue
 		m["t"] = float(m["t"]) - delta
@@ -364,10 +385,29 @@ func _marmottes(gr: Dictionary, pc: Vector3, delta: float) -> void:
 			_poser_marche("marmotte", Transform3D(b, p), m, 0.5, 0.35, delta, 0.0)
 
 
+func _siffler(p: Vector3) -> void:
+	if _siffle == null:
+		_siffle = AudioStreamPlayer3D.new()
+		_siffle.name = "SiffleMarmotte"
+		_siffle.top_level = true
+		_siffle.unit_size = 18.0
+		_siffle.max_distance = 260.0
+		_siffle.volume_db = -2.0
+		add_child(_siffle)
+	var st: AudioStream = load(SONS_SIFFLE[_rng.randi() % SONS_SIFFLE.size()])
+	if st == null:
+		return
+	_siffle.stream = st
+	_siffle.global_position = p
+	_siffle.pitch_scale = _rng.randf_range(0.94, 1.06)
+	_siffle.play()
+
+
 func _chamois(gr: Dictionary, pc: Vector3, delta: float) -> void:
 	var dahu: bool = gr["type"] == "dahu"
+	var bouq: bool = gr["type"] == "bouquetin"
 	var c: Vector3 = gr["c"]
-	var fuite: bool = not dahu and Vector2(pc.x, pc.z).distance_to(Vector2(c.x, c.z)) < 55.0
+	var fuite: bool = not dahu and not bouq and Vector2(pc.x, pc.z).distance_to(Vector2(c.x, c.z)) < 55.0
 	var cq: Vector2 = Vector2.ZERO
 	for m in gr["membres"]:
 		var q: Vector2 = m["q"]
@@ -379,6 +419,12 @@ func _chamois(gr: Dictionary, pc: Vector3, delta: float) -> void:
 			var flanc: Vector2 = Vector2(amont.y, -amont.x) * float(gr["sens"])
 			m["cap"] = atan2(-flanc.x, -flanc.y)
 			v = 0.7
+		elif bouq and Vector2(pc.x, pc.z).distance_to(q) < 25.0:
+			# le bouquetin ne fuit pas : il s'arrête et vous regarde (et reprend sa route quand vous êtes passé)
+			var vers: Vector2 = Vector2(pc.x, pc.z) - q
+			m["cap"] = lerp_angle(float(m["cap"]), atan2(-vers.x, -vers.y), minf(1.0, delta * 1.5))
+			m["etat"] = "broute"
+			v = 0.0
 		elif fuite:
 			# vers l'amont, en s'écartant du joueur
 			var loin: Vector2 = (q - Vector2(pc.x, pc.z)).normalized()
@@ -400,7 +446,7 @@ func _chamois(gr: Dictionary, pc: Vector3, delta: float) -> void:
 		cq += q
 		var p: Vector3 = _sol(q)
 		var b: Basis = _repere(p, float(m["cap"]), n) if not dahu else Basis(Vector3.UP, float(m["cap"]))
-		_poser_marche("dahu" if dahu else "chamois", Transform3D(b, p), m, v, 2.6 if v > 3.0 else 0.9, delta, 1.0 if String(m["etat"]) == "broute" and v <= 0.0 else 0.0)
+		_poser_marche(String(gr["type"]), Transform3D(b, p), m, v, 2.6 if v > 3.0 else 0.9, delta, 1.0 if String(m["etat"]) == "broute" and v <= 0.0 else 0.0)
 	if not gr["membres"].is_empty():
 		cq /= float(gr["membres"].size())
 		gr["vu_en"] = _sol(cq)
@@ -452,9 +498,18 @@ func _vautour(gr: Dictionary, delta: float) -> void:
 const LUM: Vector3 = Vector3(0.35, 0.85, 0.40)
 
 
+## Grain du pelage ou du plumage : ±9 % de clarté, stable par sommet (hachage de la position) ; casse l'aplat.
+static func _grain(c: Color, p: Vector3) -> Color:
+	var h: float = fposmod(sin(p.x * 127.1 + p.y * 311.7 + p.z * 74.7) * 43758.5453, 1.0)
+	var k: float = 0.91 + 0.18 * h
+	return Color(c.r * k, c.g * k, c.b * k, c.a)
+
+
 static func _teinte(c: Color, n: Vector3) -> Color:
-	var l: float = 0.55 + 0.45 * maxf(n.dot(LUM.normalized()), 0.0) - 0.15 * maxf(-n.y, 0.0)
-	return Color(c.r * l, c.g * l, c.b * l, c.a)
+	var l: float = 0.50 + 0.55 * maxf(n.dot(LUM.normalized()), 0.0) - 0.18 * maxf(-n.y, 0.0)
+	# (reflet froid du ciel sur les faces tournées vers le haut : volumes plus lisibles de loin)
+	var ciel: float = 0.06 * maxf(n.y, 0.0)
+	return Color(c.r * l + ciel * 0.8, c.g * l + ciel * 0.9, c.b * l + ciel, c.a)
 
 
 static func _ajout(st: SurfaceTool, m: Mesh, xf: Transform3D, c: Color) -> void:
@@ -524,7 +579,7 @@ static func _sections(st: SurfaceTool, anneaux0: Array, n_tour: int = 14) -> voi
 			var nrm: Vector3 = (x * cos(t) / maxf(float(a[1]), 1e-3) + y * sin(t) / maxf(float(a[2]), 1e-3)).normalized()
 			# dos → ventre : la couleur passe de l'une à l'autre selon la hauteur sur la section
 			var u: float = clampf(0.5 - 0.5 * sin(t), 0.0, 1.0)
-			var col: Color = (a[3] as Color).lerp(a[4], smoothstep(0.45, 0.95, u))
+			var col: Color = _grain((a[3] as Color).lerp(a[4], smoothstep(0.45, 0.95, u)), p)
 			pts.append([p, col, nrm])
 		cercles.append(pts)
 	for k2 in range(cercles.size() - 1):
@@ -591,8 +646,13 @@ static func _patte(st: SurfaceTool, haut: Vector3, h: float, pli: float, epais: 
 	var pied: Vector3 = haut + Vector3(0, -h, 0.0)
 	_membre(st, haut + Vector3(0, epais * 0.6, 0), genou, epais, epais * 0.55, col)
 	_membre(st, genou, boulet, epais * 0.5, epais * 0.38, col)
-	_membre(st, boulet, pied + Vector3(0, 0.03, 0), epais * 0.4, epais * 0.45, sabot)
-	_boule(st, Vector3(epais * 0.5, 0.035, epais * 0.6), pied + Vector3(0, 0.02, -0.01), sabot)
+	_membre(st, boulet, pied + Vector3(0, 0.03, 0), epais * 0.4, epais * 0.42, col.darkened(0.25))
+	# articulations soudées (genou, boulet) : plus de jour entre les segments
+	_boule(st, Vector3(epais * 0.56, epais * 0.62, epais * 0.62), genou, col)
+	_boule(st, Vector3(epais * 0.42, epais * 0.45, epais * 0.45), boulet, col.darkened(0.15))
+	# sabot fendu : deux onglons effilés vers l'avant
+	for so in [-1.0, 1.0]:
+		_boule(st, Vector3(epais * 0.22, 0.022, epais * 0.42), pied + Vector3(so * epais * 0.20, 0.018, -epais * 0.18), sabot)
 
 
 ## Marmotte (Marmota marmota) : corps en poire, dos gris-brun grisonnant, ventre et flancs ocre, tête courte au
@@ -647,49 +707,72 @@ static func _marmotte(debout: bool) -> ArrayMesh:
 ## masque blanc à bandeaux noirs de l'œil au museau, cornes noires droites puis en crochet vers l'arrière, oreilles
 ## pointues. Dahu (Dahutus montanus) : chèvre des crêtes à long poil gris-fauve, barbiche, cornes en lyre ; pattes
 ## d'AMONT (gauches) plus courtes de 25 cm — il ne tient qu'à flanc, toujours dans le même sens.
-static func _quadrupede(dahu: bool) -> ArrayMesh:
+static func _quadrupede(dahu: bool, bouq: bool = false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var dos := Color(0.17, 0.12, 0.09) if not dahu else Color(0.50, 0.44, 0.36)
 	var ventre := Color(0.30, 0.22, 0.15) if not dahu else Color(0.72, 0.66, 0.56)
 	var pattes := Color(0.08, 0.06, 0.05) if not dahu else Color(0.36, 0.30, 0.24)
+	if bouq:
+		# bouquetin (Capra ibex), mâle : gris-brun, ventre clair, pattes sombres ; cornes en cimeterre à bourrelets
+		dos = Color(0.42, 0.36, 0.28)
+		ventre = Color(0.66, 0.60, 0.50)
+		pattes = Color(0.20, 0.17, 0.13)
 	var noir := Color(0.04, 0.035, 0.03)
 	var blanc := Color(0.90, 0.87, 0.80)
 	var sabot := Color(0.10, 0.09, 0.08)
-	var h: float = 0.68                       # hauteur au garrot ≈ 0,75 m
+	var h: float = 0.68 if not bouq else 0.72   # hauteur au garrot ≈ 0,75 m (bouquetin ≈ 0,9 m)
 	var court: float = 0.25 if dahu else 0.0
+	var plein: bool = dahu or bouq              # ni miroir blanc, ni raie, ni masque de chamois
 	# corps : poitrail profond, taille fine, croupe ronde ; le dahu penche (pattes gauches courtes) : corps de niveau
-	_sections(st, [[Vector3(0, h + 0.02, 0.50), 0.03, 0.03, dos, blanc if not dahu else ventre],
-		[Vector3(0, h + 0.04, 0.44), 0.14, 0.15, dos, blanc if not dahu else ventre],
+	_sections(st, [[Vector3(0, h + 0.02, 0.50), 0.03, 0.03, dos, blanc if not plein else ventre],
+		[Vector3(0, h + 0.04, 0.44), 0.14, 0.15, dos, blanc if not plein else ventre],
 		[Vector3(0, h + 0.05, 0.30), 0.18, 0.19, dos, ventre], [Vector3(0, h + 0.04, 0.10), 0.17, 0.19, dos, ventre],
 		[Vector3(0, h + 0.05, -0.10), 0.18, 0.22, dos, ventre], [Vector3(0, h + 0.08, -0.28), 0.16, 0.22, dos, ventre],
 		[Vector3(0, h + 0.14, -0.40), 0.10, 0.14, dos, ventre], [Vector3(0, h + 0.18, -0.44), 0.03, 0.04, dos, dos]], 16)
 	# raie dorsale
-	if not dahu:
+	if not plein:
 		_tube(st, [Vector3(0, h + 0.20, 0.36), Vector3(0, h + 0.21, 0.0), Vector3(0, h + 0.24, -0.30)], 0.028, 0.022, noir)
+	# épaules et cuisses : masses fondues dans le corps, en haut des pattes
+	for s0 in [-1.0, 1.0]:
+		_boule(st, Vector3(0.085, 0.17, 0.12), Vector3(s0 * 0.11, h - 0.04, -0.25), dos)
+		_boule(st, Vector3(0.10, 0.19, 0.15), Vector3(s0 * 0.11, h - 0.02, 0.33), dos)
 	# pattes (avant : coude vers l'arrière ; arrière : jarret)
 	for s in [-1.0, 1.0]:
 		var c: float = court if s < 0.0 else 0.0
-		_patte(st, Vector3(s * 0.10, h - 0.05 - c * 0.0, -0.26), h - 0.05 - c, 1.0, 0.055, pattes, sabot)
-		_patte(st, Vector3(s * 0.10, h - 0.02, 0.36), h - 0.02 - c, -1.0, 0.065, pattes, sabot)
+		var ep: float = 1.35 if bouq else 1.0     # (bouquetin : pattes plus fortes)
+		_patte(st, Vector3(s * 0.10, h - 0.05 - c * 0.0, -0.26), h - 0.05 - c, 1.0, 0.055 * ep, pattes, sabot)
+		_patte(st, Vector3(s * 0.10, h - 0.02, 0.36), h - 0.02 - c, -1.0, 0.065 * ep, pattes, sabot)
 	# cou et tête
 	var cou0: Vector3 = Vector3(0, h + 0.14, -0.40)
 	var tete: Vector3 = Vector3(0, h + 0.40, -0.66)
 	_sections(st, [[cou0, 0.09, 0.12, dos, ventre], [cou0.lerp(tete, 0.5) + Vector3(0, 0.02, 0), 0.075, 0.09, dos, ventre],
 		[tete + Vector3(0, -0.03, 0.06), 0.065, 0.075, dos, ventre]])
-	var face: Color = blanc if not dahu else Color(0.62, 0.56, 0.47)
+	var face: Color = blanc if not plein else (Color(0.62, 0.56, 0.47) if dahu else dos.lightened(0.08))
 	_sections(st, [[tete + Vector3(0, 0.02, 0.08), 0.03, 0.03, dos, dos], [tete + Vector3(0, 0.01, 0.04), 0.07, 0.075, face, face],
 		[tete + Vector3(0, -0.02, -0.06), 0.055, 0.06, face, face], [tete + Vector3(0, -0.05, -0.16), 0.04, 0.045, face, face],
 		[tete + Vector3(0, -0.06, -0.21), 0.03, 0.03, noir, noir], [tete + Vector3(0, -0.06, -0.22), 0.01, 0.01, noir, noir]])
 	for s2 in [-1.0, 1.0]:
 		# bandeau noir de l'œil au museau (chamois) ; œil
-		if not dahu:
+		if not plein:
 			_tube(st, [tete + Vector3(s2 * 0.058, 0.03, 0.02), tete + Vector3(s2 * 0.050, -0.01, -0.07),
 				tete + Vector3(s2 * 0.038, -0.04, -0.17)], 0.016, 0.012, noir)
 		_boule(st, Vector3(0.014, 0.014, 0.014), tete + Vector3(s2 * 0.062, 0.025, -0.01), noir)
 		# oreilles pointues
 		_tube(st, [tete + Vector3(s2 * 0.05, 0.06, 0.05), tete + Vector3(s2 * 0.10, 0.13, 0.08)], 0.022, 0.006, dos)
-		if not dahu:
+		if bouq:
+			# cornes du mâle : longues, en cimeterre vers l'arrière au-dessus du dos, bourrelets transverses (nœuds)
+			var bb: Vector3 = tete + Vector3(s2 * 0.035, 0.07, 0.03)
+			var arc: Array = []
+			# (partent du front vers le haut et l'arrière, à ~35°, puis s'enroulent au-dessus du garrot)
+			for k in range(9):
+				var a: float = 0.6 + 1.9 * float(k) / 8.0
+				arc.append(bb + Vector3(s2 * (0.04 * float(k) / 8.0), (sin(a) - sin(0.6)) * 0.36, (cos(0.6) - cos(a)) * 0.36))
+			var corne := Color(0.36, 0.31, 0.24)
+			_tube(st, arc, 0.045, 0.012, corne)
+			for k2 in range(1, 7):
+				_boule(st, Vector3(0.05, 0.016, 0.03) * (1.0 - float(k2) / 9.0), arc[k2], corne.lightened(0.10))
+		elif not plein:
 			# cornes : droites puis crochet vers l'arrière
 			var b0: Vector3 = tete + Vector3(s2 * 0.025, 0.07, 0.0)
 			_tube(st, [b0, b0 + Vector3(s2 * 0.005, 0.09, -0.01), b0 + Vector3(s2 * 0.008, 0.15, 0.01),
@@ -699,6 +782,9 @@ static func _quadrupede(dahu: bool) -> ArrayMesh:
 			var b1: Vector3 = tete + Vector3(s2 * 0.03, 0.07, 0.02)
 			_tube(st, [b1, b1 + Vector3(s2 * 0.05, 0.10, 0.05), b1 + Vector3(s2 * 0.12, 0.15, 0.13),
 				b1 + Vector3(s2 * 0.15, 0.12, 0.22), b1 + Vector3(s2 * 0.12, 0.06, 0.26)], 0.028, 0.008, Color(0.30, 0.26, 0.20))
+	if bouq:
+		# courte barbiche du mâle
+		_tube(st, [tete + Vector3(0, -0.07, -0.12), tete + Vector3(0, -0.12, -0.11)], 0.02, 0.006, dos.darkened(0.3))
 	if dahu:
 		# barbiche, long poil (franges sous le ventre et le cou)
 		_tube(st, [tete + Vector3(0, -0.06, -0.13), tete + Vector3(0, -0.11, -0.12), tete + Vector3(0, -0.14, -0.10)], 0.018, 0.004, Color(0.30, 0.25, 0.20))

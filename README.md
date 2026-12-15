@@ -336,5 +336,8 @@ portage PyQt6 et Godot 2026).
   produit avec des données Copernicus).
 - **Pistes et remontées** : © les contributeurs d'OpenStreetMap (ODbL).
 - **Résultats des courses** : base de résultats publique de la FIS.
+- **Sifflements de marmotte** (`godot_project/sounds/marmotte_sifflement_*.wav`) : extraits de
+  « [Alpine marmot call](https://commons.wikimedia.org/w/index.php?search=Alpine+marmot+call) », TanguyLoïs, Wikimedia Commons,
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (découpés, filtrés, normalisés ; mêmes conditions).
 - **Police des textes 3D** : Liberation Sans (© Red Hat, Google, SIL Open
   Font License 1.1), dans `godot_project/fonts/` avec sa licence.
