@@ -156,11 +156,24 @@ static var tranches: Dictionary = {}       # étape → [pire durée (ms), famil
 var _t_mesure: int = 0
 
 
-static var derniere_etape: String = ""
+## Dernière étape passée (PerfManager : à quoi imputer une image longue). Écrite par le fil de construction et lue du fil
+## principal : sous verrou — une chaîne écrite et lue de deux fils à la fois peut être libérée deux fois (« double free »
+## constaté dans Cimes, même moteur, 13/12/2026).
+static var _derniere_etape: String = ""
+static var _etape_verrou: Mutex = Mutex.new()
+
+
+static func derniere_etape() -> String:
+	_etape_verrou.lock()
+	var e: String = _derniere_etape
+	_etape_verrou.unlock()
+	return e
 
 
 func _pause(etape: String = "") -> void:
-	derniere_etape = etape
+	_etape_verrou.lock()
+	_derniere_etape = etape
+	_etape_verrou.unlock()
 	if _chantier != null:
 		_pause_fil()
 		return
@@ -710,21 +723,30 @@ static var _tires_maillages: Array = []
 ## Maillages des skieurs tirés et des passagers faits d'avance, à la préparation du domaine (écran d'attente du
 ## skieur) : leur première fabrication faisait encore une image de 17 à 38 ms près de la première ligne.
 static func prechauffer_maillages() -> void:
-	if _tires_maillages.is_empty():
-		var mat: ShaderMaterial = SkieurMesh.materiau()
-		var sq: Dictionary = SkieurMesh.squelette_glisse()
-		_tires_maillages = [SkieurMesh.passager_squelette(sq, "skis", "casque", mat),
-			SkieurMesh.passager_squelette(sq, "skis", "bonnet", mat), SkieurMesh.skis_aux_pieds(mat)]
+	_maillages_tires()
 	VehiculeRemontee._maillages_passagers()
 
 
-func _preparer_tires() -> void:
+static func _maillages_tires() -> Array:
+	_caches_verrou.lock()
+	var deja: Array = _tires_maillages
+	_caches_verrou.unlock()
+	if not deja.is_empty():
+		return deja
+	var mat: ShaderMaterial = SkieurMesh.materiau()
+	var sq: Dictionary = SkieurMesh.squelette_glisse()
+	var l: Array = [SkieurMesh.passager_squelette(sq, "skis", "casque", mat),
+		SkieurMesh.passager_squelette(sq, "skis", "bonnet", mat), SkieurMesh.skis_aux_pieds(mat)]
+	_caches_verrou.lock()
 	if _tires_maillages.is_empty():
-		var mat: ShaderMaterial = SkieurMesh.materiau()
-		var sq: Dictionary = SkieurMesh.squelette_glisse()
-		_tires_maillages = [SkieurMesh.passager_squelette(sq, "skis", "casque", mat),
-			SkieurMesh.passager_squelette(sq, "skis", "bonnet", mat), SkieurMesh.skis_aux_pieds(mat)]
-	var mesh: Array = _tires_maillages
+		_tires_maillages = l
+	l = _tires_maillages
+	_caches_verrou.unlock()
+	return l
+
+
+func _preparer_tires() -> void:
+	var mesh: Array = _maillages_tires()
 	for k in range(3):
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -2814,14 +2836,23 @@ func _temps_boucle(v: float) -> float:
 ## Vitesse calée gardée d'une construction à l'autre (le calcul coûte
 ## 0,2 s à Fresse ; une ligne démontée se reconstruit à l'approche).
 static var _periodes: Dictionary = {}
+## Caches partagés par toutes les lignes (_periodes, _trou_vide, _mats_capot, _miroirs,
+## _tires_maillages) : remplis pendant la construction,
+## qui tourne sur un fil par ligne (construction_en_fond) pendant que le fil principal en bâtit d'autres. Deux écritures
+## à la fois dans un dictionnaire le corrompent : lu et écrit sous ce verrou, pour la seule recherche ou insertion (rien
+## d'autre n'est appelé dessous : aucun autre verrou pris, aucune attente).
+static var _caches_verrou: Mutex = Mutex.new()
 
 
 func _caler_periode() -> void:
 	if periode_imposee <= 0.0:
 		return
 	var cle: String = "%s|%f|%f" % [name, vitesse, periode_imposee]
-	if _periodes.has(cle):
-		vitesse = _periodes[cle]
+	_caches_verrou.lock()
+	var deja: Variant = _periodes.get(cle)
+	_caches_verrou.unlock()
+	if deja != null:
+		vitesse = deja
 		espacement = periode_imposee * vitesse
 		return
 	var T: float = _temps_boucle(vitesse)
@@ -2840,7 +2871,9 @@ func _caler_periode() -> void:
 		await _pause("période")          # (un tour de boucle par tranche)
 	vitesse = (lo + hi) * 0.5
 	espacement = periode_imposee * vitesse
+	_caches_verrou.lock()
 	_periodes[cle] = vitesse
+	_caches_verrou.unlock()
 
 
 func _construire_table() -> void:
@@ -4315,13 +4348,21 @@ func _neige_du_relief() -> ShaderMaterial:
 	var mt: Variant = relief_trous.get("_mat_terrain")
 	if mt == null or not (mt is ShaderMaterial):
 		return null
-	if _trou_vide == null:
+	_caches_verrou.lock()
+	var trou: ImageTexture = _trou_vide
+	_caches_verrou.unlock()
+	if trou == null:
 		var img: Image = Image.create(1, 1, false, Image.FORMAT_L8)
 		img.fill(Color.BLACK)
-		_trou_vide = ImageTexture.create_from_image(img)
+		var neuf: ImageTexture = ImageTexture.create_from_image(img)
+		_caches_verrou.lock()
+		if _trou_vide == null:
+			_trou_vide = neuf
+		trou = _trou_vide
+		_caches_verrou.unlock()
 	var m: ShaderMaterial = (mt as ShaderMaterial).duplicate()
 	m.set_shader_parameter("piece", 1.0)
-	m.set_shader_parameter("trous", _trou_vide)
+	m.set_shader_parameter("trous", trou)
 	m.set_shader_parameter("emprise", Vector4(-1.0e6, -1.0e6, 1.0e6, 1.0e6))
 	relief_trous.call("_hiver_mat", m, true)
 	return m
@@ -4352,12 +4393,20 @@ static var _mats_capot: Dictionary = {}
 
 
 func _mat_capot(nom: String) -> Material:
-	if _mats_capot.has(nom):
-		return _mats_capot[nom]
+	_caches_verrou.lock()
+	var deja: Material = _mats_capot.get(nom)
+	_caches_verrou.unlock()
+	if deja != null:
+		return deja
 	var m: StandardMaterial3D = (RemonteeKit.mat(nom) as StandardMaterial3D).duplicate()
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_mats_capot[nom] = m
-	return m
+	# (deux fils l'ont fabriqué à la fois : le premier rangé sert à tous)
+	_caches_verrou.lock()
+	if not _mats_capot.has(nom):
+		_mats_capot[nom] = m
+	var res: Material = _mats_capot[nom]
+	_caches_verrou.unlock()
+	return res
 
 
 ## Les deux gares de l'intermédiaire de Bollin–Fresse (haut de Bollin, bas de Fresse) : un seul bâtiment.
@@ -7626,8 +7675,11 @@ static var _miroirs: Dictionary = {}
 
 func _maillage_miroir(m: Mesh) -> Mesh:
 	var cle: int = m.get_instance_id()
-	if _miroirs.has(cle) and is_instance_valid(_miroirs[cle][0]) and _miroirs[cle][0] == m:
-		return _miroirs[cle][1]
+	_caches_verrou.lock()
+	var deja: Array = _miroirs.get(cle, [])
+	_caches_verrou.unlock()
+	if not deja.is_empty() and is_instance_valid(deja[0]) and deja[0] == m:
+		return deja[1]
 	var out: ArrayMesh = ArrayMesh.new()
 	for si in range(m.get_surface_count()):
 		var a: Array = MeshMerge.tableaux(m, si).duplicate()
@@ -7668,7 +7720,9 @@ func _maillage_miroir(m: Mesh) -> Mesh:
 				a[nom] = pa
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		out.surface_set_material(si, m.surface_get_material(si))
+	_caches_verrou.lock()
 	_miroirs[cle] = [m, out]
+	_caches_verrou.unlock()
 	return out
 
 

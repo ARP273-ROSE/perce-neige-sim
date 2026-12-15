@@ -352,19 +352,28 @@ void NoyauRemontee::oublier_corps() {
 	std::fill(corps_veh.begin(), corps_veh.end(), (char)-1);
 }
 
+// Nœud vivant derrière un identifiant d'objet ; nullptr s'il n'y en a pas (0) ou s'il a été libéré.
+Node3D *NoyauRemontee::vivant(uint64_t id) {
+	if (id == 0) {
+		return nullptr;
+	}
+	return Object::cast_to<Node3D>(ObjectDB::get_instance(ObjectID(id)));
+}
+
 void NoyauRemontee::set_vehicules(const Array &p_vehicules, const Array &p_pinces, const Array &p_susps, const Array &p_corps,
 		const PackedFloat64Array &s, const PackedFloat32Array &p_phi, const PackedFloat32Array &p_psi) {
 	const int64_t n = p_vehicules.size();
-	auto noeud = [](const Array &a, int64_t i) -> Node3D * {
+	auto noeud = [](const Array &a, int64_t i) -> uint64_t {
 		if (i >= a.size()) {
-			return nullptr;
+			return 0;
 		}
-		return Object::cast_to<Node3D>(a[i]);
+		Node3D *nd = Object::cast_to<Node3D>(a[i]);
+		return nd != nullptr ? (uint64_t)nd->get_instance_id() : 0;
 	};
-	vehicules.resize(n);
-	pinces.resize(n);
-	susps.resize(n);
-	corps.resize(n);
+	veh_id.resize(n);
+	pince_id.resize(n);
+	susp_id.resize(n);
+	corps_id.resize(n);
 	s_veh.resize(n);
 	phi.assign(n, 0.0);
 	psi.assign(n, 0.0);
@@ -381,10 +390,10 @@ void NoyauRemontee::set_vehicules(const Array &p_vehicules, const Array &p_pince
 	loin_veh.assign(n, 0);
 	corps_veh.assign(n, -1);
 	for (int64_t i = 0; i < n; i++) {
-		vehicules[i] = noeud(p_vehicules, i);
-		pinces[i] = noeud(p_pinces, i);
-		susps[i] = noeud(p_susps, i);
-		corps[i] = noeud(p_corps, i);
+		veh_id[i] = noeud(p_vehicules, i);
+		pince_id[i] = noeud(p_pinces, i);
+		susp_id[i] = noeud(p_susps, i);
+		corps_id[i] = noeud(p_corps, i);
 		s_veh[i] = i < s.size() ? s[i] : 0.0;
 		if (i < p_phi.size()) {
 			phi[i] = p_phi[i];
@@ -398,7 +407,7 @@ void NoyauRemontee::set_vehicules(const Array &p_vehicules, const Array &p_pince
 // --- géométrie ---------------------------------------------------------------
 
 void NoyauRemontee::set_charges(const PackedFloat32Array &p_tires) {
-	psi0_tire.assign(vehicules.size(), 0.0);
+	psi0_tire.assign(veh_id.size(), 0.0);
 	for (size_t i = 0; i < psi0_tire.size() && (int64_t)i < p_tires.size(); i++) {
 		psi0_tire[i] = p_tires[i];
 	}
@@ -746,7 +755,7 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 	const double sx = sens_droite ? 1.0 : -1.0;
 	const Vector3 pv(pivot.x * sx, pivot.y, pivot.z);
 	for (size_t i = 0; i < n; i++) {
-		Node3D *v = vehicules[i];
+		Node3D *v = vivant(veh_id[i]);
 		if (v == nullptr) {
 			continue;
 		}
@@ -779,7 +788,7 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 		// invisible — « des sièges fantômes immobiles en gare basse qu'on voit pas et qui empêchent d'avancer
 		// jusqu'à la marque stop » (retour d'essai PC du 29/11/2026). Retiré de la physique dès qu'il n'est plus
 		// posé, remis quand il l'est (pose juste après, avant tout saut de ce véhicule).
-		if (corps[i] != nullptr && ligne != nullptr && i < corps_veh.size()) {
+		if (ligne != nullptr && i < corps_veh.size() && vivant(corps_id[i]) != nullptr) {
 			const char voulu = (corps_actifs && proche) ? 1 : 0;
 			if (corps_veh[i] != voulu) {
 				corps_veh[i] = voulu;
@@ -839,13 +848,15 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 		double t0s = maintenant_us();
 		v->set_transform(pose_veh[i]);
 		t_set += maintenant_us() - t0s;
-		if (pinces[i] != nullptr) {
-			Vector3 r = pinces[i]->get_rotation();
+		Node3D *pince = vivant(pince_id[i]);
+		if (pince != nullptr) {
+			Vector3 r = pince->get_rotation();
 			r.x = (real_t)m_atan2((double)d3.y, (double)Vector2(d3.x, d3.z).length());
-			pinces[i]->set_rotation(r);
+			pince->set_rotation(r);
 		}
 		// balancement (pendule amorti), comme VehiculeRemontee.balancer
-		if (dt_i > 0.0 && susps[i] != nullptr) {
+		Node3D *susp = dt_i > 0.0 ? vivant(susp_id[i]) : nullptr;
+		if (susp != nullptr) {
 			// siège à pince fixe : pas de guide en gare, il balance librement autour de la poulie
 			const bool en_gare = z.idx >= 0;
 			const bool guide = en_gare && !fixe;
@@ -899,7 +910,7 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 						psi[i] = std::clamp(psi[i], -lim, lim);
 						dpsi[i] = 0.0;
 					}
-					susps[i]->set_rotation(Vector3((real_t)phi[i], 0, (real_t)psi[i]));
+					susp->set_rotation(Vector3((real_t)phi[i], 0, (real_t)psi[i]));
 					// recopiés dans le véhicule : lus par le GDScript (collisions des
 					// tronçons jumelés, bancs de l'arrêt d'urgence)
 					v->set(nom_phi, phi[i]);
@@ -908,11 +919,12 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 			}
 		}
 		// corps de collision (lignes proches), suit le balancement
-		if (corps_actifs && proche && corps[i] != nullptr) {
+		Node3D *cr = (corps_actifs && proche) ? vivant(corps_id[i]) : nullptr;
+		if (cr != nullptr) {
 			const Transform3D bal = Transform3D(Basis::from_euler(Vector3((real_t)phi[i], 0, (real_t)(psi[i] * sx))), pv) *
 					Transform3D(Basis(), -pv);
 			t0s = maintenant_us();
-			corps[i]->set_transform(Transform3D(b, p) * bal);
+			cr->set_transform(Transform3D(b, p) * bal);
 			t_set += maintenant_us() - t0s;
 		}
 		// pièces animées en gare : appel seulement quand la valeur change
@@ -1061,8 +1073,9 @@ void NoyauRemontee::set_lointains(const Array &multimeshes, const Array &relativ
 	mm_seuil = seuil;
 	mm_jusqua = jusqua;
 	for (size_t i = 0; i < loin_veh.size(); i++) {
-		if (loin_veh[i] && vehicules[i] != nullptr) {
-			vehicules[i]->set_visible(true);
+		Node3D *v = loin_veh[i] ? vivant(veh_id[i]) : nullptr;
+		if (v != nullptr) {
+			v->set_visible(true);
 		}
 		loin_veh[i] = 0;
 	}

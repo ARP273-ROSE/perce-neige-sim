@@ -88,7 +88,7 @@ func _tick() -> void:
 		1:
 			if not _lg.pret:
 				if _t > 180.0:
-					_verif("Funival : ligne construite", false, "étape %s" % _lg.derniere_etape)
+					_verif("Funival : ligne construite", false, "étape %s" % LigneRemontee.derniere_etape())
 					_fin()
 				return
 			var L: float = _lg.longueur_h()

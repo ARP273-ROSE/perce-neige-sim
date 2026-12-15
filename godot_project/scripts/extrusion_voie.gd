@@ -8,16 +8,23 @@ class_name ExtrusionVoie
 static var cpp_desactive: bool = false        # bancs : comparer les deux chemins
 static var _cpp: RefCounted = null
 static var _cpp_cherche: bool = false
+## Premier accès au module : la voie du Funival se bâtit sur un fil (LigneRemontee.construction_en_fond) pendant que
+## d'autres voies peuvent l'être sur le fil principal ; une référence statique posée par deux fils à la fois est libérée
+## deux fois (même défaut que MeshMerge._outils, 14/12/2026). Cherchée et lue sous verrou (rien d'autre dessous).
+static var _verrou: Mutex = Mutex.new()
 
 
 static func _outils_cpp() -> RefCounted:
 	if cpp_desactive:
 		return null
+	_verrou.lock()
 	if not _cpp_cherche:
-		_cpp_cherche = true
 		if ClassDB.class_exists("OutilsVoie"):
 			_cpp = ClassDB.instantiate("OutilsVoie")
-	return _cpp
+		_cpp_cherche = true
+	var o: RefCounted = _cpp
+	_verrou.unlock()
+	return o
 
 
 ## Pour chaque pas entre deux sections (origine, droite, haut, centre latéral cx, abscisse s), pour chaque bande

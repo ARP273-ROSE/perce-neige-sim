@@ -43,13 +43,32 @@ static var lectures_carte: int = 0
 static var lectures_par_type: Dictionary = {}
 
 
+## Nom de la fusion en cours (diagnostic seulement). Plusieurs lignes fusionnent à la fois sur les fils de
+## construction : une chaîne statique écrite de deux fils en même temps est libérée deux fois (même défaut que
+## LigneRemontee._derniere_etape, 13/12/2026) — écrite et lue sous verrou.
 static var _ctx: String = ""
+
+
+static func _noter_ctx(nom: String) -> void:
+	verrou.lock()
+	_ctx = nom
+	verrou.unlock()
+
+
+static func _lire_ctx() -> String:
+	verrou.lock()
+	var c: String = _ctx
+	verrou.unlock()
+	return c
 
 
 static func _compter(mesh: Mesh) -> void:
 	lectures_carte += 1
-	var c: String = mesh.get_class() + ("@" + _ctx if _ctx != "" else "")
+	var ctx: String = _lire_ctx()
+	var c: String = mesh.get_class() + ("@" + ctx if ctx != "" else "")
+	verrou.lock()
 	lectures_par_type[c] = int(lectures_par_type.get(c, 0)) + 1
+	verrou.unlock()
 
 
 ## Tableaux d'une boîte (sans subdivision) ou d'un cylindre (un anneau)
@@ -584,7 +603,7 @@ static func _retenir_identique(ta: Array, m: ArrayMesh) -> void:
 ## `garder` : la copie processeur du résultat est gardée (tant que le maillage existe, ou jusqu'à oublier()),
 ## pour une seconde fusion sans relire la carte graphique (pylônes : LigneRemontee.fusionner_pylones_loin).
 static func merge(root: Node3D, keep: Array = [], name_prefix: String = "Fusion", une_instance: bool = false, garder: bool = false) -> int:
-	_ctx = name_prefix
+	_noter_ctx(name_prefix)
 	var groups: Dictionary = {}     # clé → {mat, st, n, shadow}
 	var done: Dictionary = {}       # MeshInstance3D → nb de surfaces fusionnées
 	var t_us: int = Time.get_ticks_usec()
@@ -649,7 +668,7 @@ static func merge_par_tranches(root: Node3D, keep: Array, name_prefix: String, g
 	var l: Array = _a_fusionner(root, keep)
 	var i: int = 0
 	while i < l.size():
-		_ctx = name_prefix
+		_noter_ctx(name_prefix)
 		i = _collecter(l, i, maxi(budget - (Time.get_ticks_usec() - t), 1), groups, done)
 		if Time.get_ticks_usec() - t > budget:
 			fusion_us += Time.get_ticks_usec() - t_us
@@ -660,7 +679,7 @@ static func merge_par_tranches(root: Node3D, keep: Array, name_prefix: String, g
 	var k: int = 0
 	for key in groups:
 		var g: Dictionary = groups[key]
-		_ctx = name_prefix
+		_noter_ctx(name_prefix)
 		var ta: Array = _tableaux_acc(g["acc"])
 		if (ta[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
 			continue
@@ -801,7 +820,7 @@ static func _verifier_parcours(l_cpp: Array, l_gd: Array) -> void:
 	verif_appels += 1
 	if not ok:
 		verif_ecarts += 1
-		push_warning("MeshMerge : parcours C++ ≠ GDScript (%s, %d / %d pièces, écart à %d)" % [_ctx, l_cpp.size(), l_gd.size(), i - 1])
+		push_warning("MeshMerge : parcours C++ ≠ GDScript (%s, %d / %d pièces, écart à %d)" % [_lire_ctx(), l_cpp.size(), l_gd.size(), i - 1])
 
 
 static func _collecter_verifie(l: Array, i0: int, groups: Dictionary, done: Dictionary) -> int:
@@ -812,7 +831,7 @@ static func _collecter_verifie(l: Array, i0: int, groups: Dictionary, done: Dict
 	verif_appels += 1
 	if g_gd.keys() != g_cpp.keys() or g_gd != g_cpp:
 		verif_ecarts += 1
-		push_warning("MeshMerge : groupes C++ ≠ GDScript (%s) : %s / %s" % [_ctx, str(g_cpp.keys()), str(g_gd.keys())])
+		push_warning("MeshMerge : groupes C++ ≠ GDScript (%s) : %s / %s" % [_lire_ctx(), str(g_cpp.keys()), str(g_gd.keys())])
 	for k in g_cpp:
 		groups[k] = g_cpp[k]
 	return l.size()
@@ -964,9 +983,14 @@ static func _outils_cpp() -> RefCounted:
 	if cpp_desactive:
 		return null
 	if not _outils_cherche:
-		_outils_cherche = true
-		if ClassDB.class_exists("OutilsMaillage"):
-			_outils = ClassDB.instantiate("OutilsMaillage")
+		# (premier appel possible sur plusieurs fils de construction à la fois : l'objet est posé sous verrou, et
+		# le témoin seulement après lui — un fil qui voit le témoin lit un objet déjà en place)
+		verrou.lock()
+		if not _outils_cherche:
+			if ClassDB.class_exists("OutilsMaillage"):
+				_outils = ClassDB.instantiate("OutilsMaillage")
+			_outils_cherche = true
+		verrou.unlock()
 	return _outils
 
 

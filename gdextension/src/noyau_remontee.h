@@ -71,7 +71,10 @@ class NoyauRemontee : public RefCounted {
 	bool portee_locale(double x1, double x2) const { return zone_mode && x1 >= zone_lo - 1e-3 && x2 <= zone_hi + 1e-3; }
 
 	// --- nœuds -----------------------------------------------------------------
-	std::vector<Node3D *> vehicules, pinces, susps, corps;
+	// identifiants d'objet (0 : aucun), revérifiés à chaque usage comme ceux des pneus (pn_id) : un pointeur nu gardé
+	// d'une image à l'autre serait lu après la libération d'un nœud retiré hors des remises à zéro du GDScript
+	std::vector<uint64_t> veh_id, pince_id, susp_id, corps_id;
+	static Node3D *vivant(uint64_t id);
 
 	// --- état par véhicule -----------------------------------------------------
 	std::vector<double> s_veh;

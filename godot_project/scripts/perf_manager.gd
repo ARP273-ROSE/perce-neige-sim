@@ -938,7 +938,7 @@ func _noter_pic(dt: float) -> void:
 		for k in cles.slice(0, 4):
 			haut.append("%s %.1f" % [k, float(Prof.image[k]) / 1000.0])
 		_log("[Pic] t=%.2f image %.1f ; scripts %.1f, physique %.1f, après %.1f ; %s ; étape %s ; physique : %d actifs, %d paires" % [
-			_rel_t, dt * 1000.0, pr - ph, ph, ap, ", ".join(haut), LigneRemontee.derniere_etape,
+			_rel_t, dt * 1000.0, pr - ph, ph, ap, ", ".join(haut), LigneRemontee.derniere_etape(),
 			PhysicsServer3D.get_process_info(PhysicsServer3D.INFO_ACTIVE_OBJECTS), PhysicsServer3D.get_process_info(PhysicsServer3D.INFO_COLLISION_PAIRS)])
 	Prof.image.clear()
 
