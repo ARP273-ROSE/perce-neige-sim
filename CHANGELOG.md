@@ -5,6 +5,20 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.91.0 — 15 décembre 2026
+
+- **Plantages possibles au chargement, sur PC** (repris de l'audit de Cimes, même moteur) : la construction des
+  remontées tourne sur plusieurs cœurs, et des données communes y étaient écrites sans protection. L'une d'elles a fait
+  planter Cimes (« double free », 5 chargements sur 30). Toutes sont maintenant protégées, et le module C++ ne garde
+  plus d'adresse d'objet d'une image à l'autre.
+- **Animaux** (retour d'utilisateur : « les marmottes sont invisibles même en bonne saison, le dahu aussi ») :
+  marmottes plus nombreuses et plus proches, qui se dressent à votre approche et sifflent (enregistrement réel), ne
+  rentrant au terrier qu'à 9 m ; chamois plus près ; dahu bien plus fréquent ; nouveaux bouquetins, qui ne fuient pas
+  et vous regardent passer ; pattes, sabots et pelage plus détaillés.
+- **Animaux en couleur sur la PWA** : en rendu OpenGL (PWA, certains PC), ils sortaient tout noirs.
+- **Vérifié** : nouveau banc des 67 remontées construites sur plusieurs cœurs, 5 chargements sans erreur ; captures
+  de chaque espèce ; 37 fichiers de tests ; test de confidentialité.
+
 ## 1.90.0 — 11 décembre 2026
 
 - **Ciel clair sans voile** (repris de Cimes, consigne « laisse le contraste à fond ») : par beau temps, visibilité
