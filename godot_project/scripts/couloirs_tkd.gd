@@ -354,7 +354,9 @@ const LONG_MASQUE: int = 4096
 const LARG_MASQUE: int = 96
 const DEMI_MASQUE: float = 24.0
 const MARGE_MASQUE: float = 0.5
-const MAX_TKD: int = 8
+## (32 : une station de téléskis en a plus de 8 — à 8, le sol restait sous les traces suivantes : « on est sous
+## terre entre deux couches », essai à l'écran d'une station relevée, 06/12/2026 ; même nombre dans le nuanceur)
+const MAX_TKD: int = 32
 
 
 func masque() -> Array:

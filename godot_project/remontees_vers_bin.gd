@@ -1,4 +1,4 @@
-## Écrit data/remontees/lignes.bin depuis le tableau généré par exporter_jeu.py.
+## Écrit data/station/lignes.bin depuis le tableau généré par exporter_jeu.py.
 ##   godot --headless --path godot_project --script remontees_vers_bin.gd -- SOURCE.gd
 extends SceneTree
 

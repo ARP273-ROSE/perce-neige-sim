@@ -13,15 +13,28 @@ class_name Meteo
 extends Node
 
 const FICHIER: String = "user://meteo.cfg"
-const URL: String = "https://api.open-meteo.com/v1/forecast?latitude=45.4519&longitude=6.899&elevation=2100" \
-	+ "&current=temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,snowfall,visibility" \
-	+ "&wind_speed_unit=ms&timezone=Europe%2FParis"
+## Bulletin au point météo de la station (DonneesStation, table LIEU) ; "" si la station n'en donne pas.
+const SERVICE: String = "https://api.open-meteo.com/v1/forecast"
+const DEMANDE: String = "&current=temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,snowfall,visibility" \
+	+ "&wind_speed_unit=ms&timezone="
+
+
+static func url() -> String:
+	var lieu: Dictionary = DonneesStation.table("LIEU")
+	if lieu.is_empty():
+		return ""
+	return "%s?latitude=%s&longitude=%s&elevation=%s%s%s" % [SERVICE, String.num(float(lieu["meteo_latitude"]), 4),
+		String.num(float(lieu["meteo_longitude"]), 4), String.num(float(lieu["meteo_altitude"]), 0), DEMANDE,
+		String(lieu["fuseau"]).uri_encode()]
+
 const PERIODE_S: float = 900.0
+## Taille au-delà de laquelle la réponse du service météo est refusée (octets).
+const REPONSE_MAX: int = 65536
 ## Densité du brouillard × visibilité : 1 % de contraste à la visibilité (e^-4,6)
 const DENSITE_VIS: float = 4.6
 ## Visibilité par temps clair (m, ESTIMÉ) : l'air sec d'hiver en montagne porte à plus de 100 km ; le service météo
-## plafonne sa valeur vers 24 km. À 60 km, la moitié du contraste était perdue à 9 km ; à 120 km il en reste les trois
-## quarts (essai à l'écran du 09/12/2026, repris de Cimes 0.2.5).
+## plafonne sa valeur vers 24 km. À 60 km, la moitié du contraste était perdue à 9 km (essai à l'écran du 09/12/2026,
+## Aiguilles Rouges vues des Grands Montets dans une brume blanche) ; à 120 km il en reste les trois quarts.
 const VIS_CLAIR: float = 120000.0
 const MODES: Array = ["reelle", "beau", "neige"]
 const LIBELLES: Dictionary = {"reelle": "METEO REELLE", "beau": "GRAND BEAU", "neige": "JOUR DE NEIGE"}
@@ -97,6 +110,9 @@ func _ready() -> void:
 		return
 	_http = HTTPRequest.new()
 	_http.timeout = 15.0
+	# (la réponse du service fait un kilo-octet : au-delà de REPONSE_MAX elle est abandonnée, pas gardée en mémoire)
+	_http.body_size_limit = REPONSE_MAX
+	_http.max_redirects = 2
 	add_child(_http)
 	_http.request_completed.connect(_recu)
 	_demander()
@@ -112,14 +128,16 @@ func _process(delta: float) -> void:
 func _demander() -> void:
 	if _http == null or _http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
 		return
-	_http.request(URL, PackedStringArray(["User-Agent: perce-neige-sim"]))
+	if url() == "":
+		return
+	_http.request(url(), PackedStringArray(["User-Agent: cimes"]))
 
 
 func _recu(result: int, code: int, _entetes: PackedStringArray, corps: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		return
 	var j: Variant = JSON.parse_string(corps.get_string_from_utf8())
-	if not (j is Dictionary) or not (j as Dictionary).has("current"):
+	if not (j is Dictionary) or not ((j as Dictionary).get("current") is Dictionary):
 		return
 	var c: Dictionary = j["current"]
 	var heure: String = String(c.get("time", ""))
@@ -127,6 +145,7 @@ func _recu(result: int, code: int, _entetes: PackedStringArray, corps: PackedByt
 	_reel = {"temp": float(c.get("temperature_2m", 0.0)), "vent": float(c.get("wind_speed_10m", 0.0)),
 		"rafales": maxf(float(c.get("wind_gusts_10m", 0.0)), float(c.get("wind_speed_10m", 0.0))),
 		"dir": float(c.get("wind_direction_10m", 0.0)), "nuages": clampf(float(c.get("cloud_cover", 0.0)) / 100.0, 0.0, 1.0),
+		# (la visibilité des modèles plafonne vers 24 km : au-delà de 20 km relevés, c'est l'air clair — 60 km)
 		"neige": float(c.get("snowfall", 0.0)), "visibilite": _vis_relevee(float(c.get("visibility", 50000.0))),
 		"code": int(c.get("weather_code", 0)), "source": "réelle %s" % heure}
 	# (des flocons sans cumul : codes WMO 71-77 et 85-86, neige faible)
@@ -142,11 +161,9 @@ func _recu(result: int, code: int, _entetes: PackedStringArray, corps: PackedByt
 static var altitude_vue: float = NAN
 
 
-const ALTITUDE_RELEVE: float = 2100.0           # (elevation=2100 de l'URL : conditions données à Val Claret)
-
-
 static func altitude_reference() -> float:
-	return ALTITUDE_RELEVE
+	var lieu: Dictionary = DonneesStation.table("LIEU")
+	return float(lieu.get("meteo_altitude", NAN)) if not lieu.is_empty() else NAN
 
 
 ## Gradient de température (°C par mètre) : air sec par beau temps, air saturé sous les nuages ou la neige.
@@ -220,19 +237,18 @@ static func couverture() -> float:
 	return n * n * (3.0 - 2.0 * n)
 
 
-## Visibilité relevée (m) : celle des modèles plafonne vers 24 km ; au-delà de 20 km, c'est l'air clair (VIS_CLAIR).
+## Visibilité du moment (m), bornée à 80 m – VIS_CLAIR.
 static func _vis_relevee(v: float) -> float:
 	return VIS_CLAIR if v >= 20000.0 else maxf(v, 50.0)
 
 
 ## Densité du voile d'air (brouillard exponentiel) : nulle par temps clair — contraste entier jusqu'à l'horizon
-## (consigne d'utilisateur, 09/12/2026 : « laisse le contraste à fond ») ; sinon 1 % de contraste à la visibilité.
+## (consigne de l'utilisateur, 09/12/2026 : « laisse le contraste à fond ») ; sinon 1 % de contraste à la visibilité.
 static func densite_voile() -> float:
 	var v: float = visibilite()
 	return 0.0 if v >= VIS_CLAIR else DENSITE_VIS / v
 
 
-## Visibilité du moment (m), bornée à 80 m – VIS_CLAIR.
 static func visibilite() -> float:
 	_init_une_fois()
 	return clampf(float(cond.get("visibilite", VIS_CLAIR)), 80.0, VIS_CLAIR)

@@ -1,4 +1,4 @@
-## Écrit data/remontees/funival_bruits.bin : les bruits des textures procédurales du Funival, calculés par la vraie
+## Écrit data/station/funival_bruits.bin : les bruits des textures procédurales du Funival, calculés par la vraie
 ## cuisson (Funival.cuire_textures, en notant chaque bruit), pour ne pas les recalculer en jeu.
 ##   godot --headless --path godot_project -s bruits_funival.gd
 extends SceneTree

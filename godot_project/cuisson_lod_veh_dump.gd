@@ -27,9 +27,9 @@ func _tick() -> void:
 		if String(lg.famille) == "cabine_tph":
 			st = "fornet" if String(lg.name) == "tph_fornet" else ""
 		var liv: String = "" if String(lg.famille) == "cabine_tph" else String(lg.station)   # (téléphériques : pas de livrée posée)
-		var cle: String = "%s|%s|%s|%s|%s" % [lg.famille, liv, LigneRemontee.TEINTES_CABINES.get(String(lg.name), ""), str(String(lg.name) in LigneRemontee.LIGNES_A108), st]
+		var cle: String = "%s|%s|%s|%s|%s" % [lg.famille, liv, DonneesStation.table("TEINTES_CABINES").get(String(lg.name), ""), str(String(lg.name) in DonneesStation.table("LIGNES_A108")), st]
 		if not types.has(cle):
-			types[cle] = {"famille": lg.famille, "livree": liv, "teinte": LigneRemontee.TEINTES_CABINES.get(String(lg.name), ""), "a108": String(lg.name) in LigneRemontee.LIGNES_A108, "style": st, "lignes": []}
+			types[cle] = {"famille": lg.famille, "livree": liv, "teinte": DonneesStation.table("TEINTES_CABINES").get(String(lg.name), ""), "a108": String(lg.name) in DonneesStation.table("LIGNES_A108"), "style": st, "lignes": []}
 		(types[cle]["lignes"] as Array).append(String(lg.name))
 	DirAccess.make_dir_recursive_absolute("user://veh_dump")
 	var i: int = 0

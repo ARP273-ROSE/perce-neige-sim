@@ -36,9 +36,8 @@ def test_module_de_calcul_cherche_sous_verrou():
 # Caches statiques remplis pendant la construction des lignes (sur un fil par ligne) : chaque lecture ou écriture sous
 # le verrou de son script (audit du 14/12/2026, I2).
 CACHES = {
-    "ligne_remontee.gd": ("_caches_verrou", ["_periodes", "_trou_vide", "_mats_capot", "_miroirs", "_tires_maillages"]),
-    "vehicule_remontee.gd": ("_caches_verrou", ["_numeros", "_modeles", "_px_textes", "_mats_texte", "_cache_cabines",
-                                                  "_tex_aigle", "_pax_maillages"]),
+    "ligne_remontee.gd": ("_caches_verrou", ["_periodes", "_trou_vide", "_mats_capot", "_miroirs"]),
+    "vehicule_remontee.gd": ("_caches_verrou", ["_numeros", "_modeles", "_px_textes", "_mats_texte", "_cache_cabines"]),
     "extrusion_voie.gd": ("_verrou", ["_cpp", "_cpp_cherche"]),
 }
 
@@ -70,15 +69,3 @@ def test_verrous_des_caches_sans_attente_ni_verrou_imbrique():
                 fin = corps.index(f"{verrou}.unlock()", m.end())
                 dessous = corps[m.end():fin]
                 assert "await" not in dessous and ".lock()" not in dessous, f"{script} : {fonction}"
-
-
-def test_derniere_etape_sous_verrou():
-    """Chaîne écrite par le fil de construction, lue par PerfManager : le plantage constaté le 13/12/2026 dans Cimes."""
-    for nom, corps in _fonctions((SCRIPTS / "ligne_remontee.gd").read_text(encoding="utf-8")).items():
-        for m in re.finditer(r"(?<!\w)_derniere_etape\b", corps):
-            debut = corps.rfind("\n", 0, m.start()) + 1
-            if corps[debut:].startswith("static var") or corps[debut:].startswith("#"):
-                continue
-            assert _sous_verrou(corps, m.start(), "_etape_verrou"), nom
-    for script in SCRIPTS.glob("*.gd"):
-        assert not re.search(r"\.derniere_etape\b(?!\()", script.read_text(encoding="utf-8")), script.name

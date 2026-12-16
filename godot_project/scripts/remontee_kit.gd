@@ -362,7 +362,7 @@ static func cylindre(parent: Node3D, r_bas: float, r_haut: float, h: float, xf: 
 		seg: int = 16) -> MeshInstance3D:
 	# la pièce a les dimensions de sa clé (au dixième de millimètre) : sinon elle gardait celles du premier demandeur,
 	# et la même barre sortait sous deux formes selon l'ordre de construction des lignes (rail du lanceur de
-	# Grattalu, écart d'empreinte une fois sur dix ; relevé de la session Cimes, 05/12/2026)
+	# Grattalu, écart d'empreinte une fois sur dix — 05/12/2026)
 	r_bas = snappedf(r_bas, 0.0001)
 	r_haut = snappedf(r_haut, 0.0001)
 	h = snappedf(h, 0.0001)

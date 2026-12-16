@@ -1,7 +1,7 @@
 ## Dameuses de nuit (19/11/2026) : le soir et la nuit, de la fermeture des pistes (17 h 30) au matin, une ou deux
-## dameuses travaillent sur les pistes balisées autour de la caméra (PistesDonnees, comme les skieurs IA). Engin
-## dessiné ici (pas la copie d'un modèle de marque) : chenilles, lame à l'avant, fraise et peigne à l'arrière,
-## cabine éclairée, gyrophares orange, phares, treuil sur le capot.
+## dameuses travaillent sur les pistes balisées autour de la caméra (PistesDonnees, comme les skieurs IA). Corps et
+## flèche du treuil : modèle 3D (moteur/modeles/{complet,leger}/dameuse.glb, allégé, sans marque ni logo ni inscription) ; lame à
+## l'avant, fraise à l'arrière, cabine éclairée, gyrophares orange, phares ; chenilles animées dessinées ici.
 ## Sur une pente raide (> 38 %), la dameuse est treuillée : un câble d'acier tendu court de la flèche du treuil à
 ## un ancrage en amont, posé sur la neige là où le relief le soulève. Câble DANGEREUX : le skieur qui le touche
 ## tombe (main._maj_nuit). Bruit de moteur diesel de synthèse (aucun son sous droits).
@@ -21,14 +21,15 @@ const N_SEG: int = 30
 const RAYON_CABLE: float = 0.022           # câble de 11 mm, épaissi pour qu'on le devine
 const PAS_ECH: float = 40.0
 const CASE_ECH: float = 250.0
-const DEMI_LONG: float = 3.35              # demi-longueur hors tout, lame et fraise comprises
-const DEMI_LARG: float = 2.4
+const DEMI_LONG: float = 4.35              # demi-longueur hors tout, lame et fraise comprises (modèle 3D)
+const DEMI_LARG: float = 2.75
 
 var relief: ReliefBuilder = null
 ## Heure de damage (posé par main) ; faux : plus aucune dameuse.
 var actives: bool = false
 var n_voulu: int = 0
 var engins: Array = []                    # Dictionary par dameuse
+var garees: Array = []                    # garées le jour, pilotables (DameusePilote les pose et les retire)
 var _axes: Array = []
 var _longs: Array = []
 var _ech_cases: Dictionary = {}
@@ -47,6 +48,17 @@ var _n_forcees: int = 0
 var phares_max: int = 2
 
 static var _maillage: ArrayMesh = null
+## Modèle 3D (corps, flèche du treuil) : voir modele().
+const MODELE_GLB: String = "dameuse"            # Modeles3D : complète (PC) ou légère (web, iPad)
+## Flèche du treuil : pivot de la tourelle sur le capot, sortie du câble (œil de guidage) dans le repère de la flèche.
+const PIVOT_FLECHE := Vector3(-0.016, 2.67, -0.496)
+const BOUT_FLECHE := Vector3(0.0, 0.107, -2.686)
+## Sans le modèle 3D (dépôt public du funiculaire, qui ne l'embarque pas) : la dameuse dessinée d'avant (25/11/2026),
+## sa flèche en col de cygne sur le tambour du capot, bec vers l'avant au repos. Posés par modele().
+static var procedurale: bool = false
+static var pivot_fleche: Vector3 = PIVOT_FLECHE
+static var bout_fleche: Vector3 = BOUT_FLECHE
+static var repos_fleche: float = PI
 static var _maillage_fleche: ArrayMesh = null
 static var _maillage_ancre: ArrayMesh = null
 static var _cyl_cable: CylinderMesh = null
@@ -136,27 +148,7 @@ static func _mat_std(c: Color, rough: float, metal: float = 0.0) -> StandardMate
 	return m
 
 
-static func _boite(st: SurfaceTool, taille: Vector3, xf: Transform3D) -> void:
-	var b := BoxMesh.new()
-	b.size = taille
-	st.append_from(b, 0, xf)
-
-
-static func _cyl(st: SurfaceTool, r: float, h: float, xf: Transform3D, seg: int = 12) -> void:
-	var c := CylinderMesh.new()
-	c.top_radius = r
-	c.bottom_radius = r
-	c.height = h
-	c.radial_segments = seg
-	c.rings = 1
-	st.append_from(c, 0, xf)
-
-
-static func _xf(p: Vector3, rx: float = 0.0, ry: float = 0.0, rz: float = 0.0) -> Transform3D:
-	return Transform3D(Basis.from_euler(Vector3(rx, ry, rz)), p)
-
-
-## Lame : largeur du versoir central, de chaque aile (repliée à 32° vers l'avant), abscisse de son dos.
+## (dessin d'avant, sans le modèle 3D) lame : largeur du centre, des ailes, position.
 const LAME_CENTRE: float = 4.0
 const LAME_AILE: float = 0.80
 const LAME_Z: float = -3.05
@@ -189,18 +181,40 @@ static func _poutre(st: SurfaceTool, a: Vector3, b: Vector3, e: float) -> void:
 	st.append_from(bm, 0, Transform3D(Basis(x, y, z), (a + b) * 0.5))
 
 
+static func _boite(st: SurfaceTool, taille: Vector3, xf: Transform3D) -> void:
+	var b := BoxMesh.new()
+	b.size = taille
+	st.append_from(b, 0, xf)
+
+
+static func _cyl(st: SurfaceTool, r: float, h: float, xf: Transform3D, seg: int = 12) -> void:
+	var c := CylinderMesh.new()
+	c.top_radius = r
+	c.bottom_radius = r
+	c.height = h
+	c.radial_segments = seg
+	c.rings = 1
+	st.append_from(c, 0, xf)
+
+
+static func _xf(p: Vector3, rx: float = 0.0, ry: float = 0.0, rz: float = 0.0) -> Transform3D:
+	return Transform3D(Basis.from_euler(Vector3(rx, ry, rz)), p)
+
+
 ## Train de roulement (retour d'utilisateur du 25/11/2026 : « fais des chenilles qui tournent ») : par côté, une
 ## bande en boucle autour du barbotin (arrière) et de la poulie (avant), crampons d'acier dessinés par le nuanceur et
 ## qui défilent à la vitesse d'avance (le brin du bas reste posé sur la neige) ; barbotin, poulie et quatre paires
 ## de galets tournent dans le nuanceur (centre en UV2, rayon en UV.x). Un maillage pour toutes les dameuses : elles
 ## roulent toutes à V, en marche avant.
-const CH_X: float = 1.78
-const CH_LARG: float = 1.30
-const CH_R: float = 0.42                   # rayon extérieur de la bande aux extrémités
-const CH_Y: float = 0.45
-const CH_ZAV: float = -1.95
-const CH_ZAR: float = 1.85
-const CH_EP: float = 0.08
+# (cotes relevées sur le modèle 3D du corps : voies, barbotin, poulie, galets)
+const CH_X: float = 1.28
+const CH_LARG: float = 1.66
+const CH_R: float = 0.46                   # rayon extérieur de la bande aux extrémités
+const CH_Y: float = 0.47
+const CH_ZAV: float = -1.86
+const CH_ZAR: float = 1.90
+const CH_EP: float = 0.12
+const CH_GALETS: Array = [-1.085, -0.313, 0.458, 1.23]
 static var _maillage_train: ArrayMesh = null
 
 
@@ -352,8 +366,8 @@ static func _train() -> ArrayMesh:
 	for sd in [-1.0, 1.0]:
 		var xc: float = sd * CH_X
 		var roues: Array = [[CH_ZAR, CH_Y, rr, true], [CH_ZAV, CH_Y, rr, false]]
-		for zg in [-1.06, -0.35, 0.35, 1.06]:
-			roues.append([zg, CH_Y - CH_R + CH_EP + 0.31, 0.30, false])
+		for zg in CH_GALETS:
+			roues.append([zg, CH_Y - CH_R + CH_EP + 0.32, 0.31, false])
 		for w in roues:
 			var zc: float = w[0]
 			var yc: float = w[1]
@@ -431,6 +445,34 @@ void fragment() {
 }
 """
 	(mats["gyro"] as ShaderMaterial).shader = sh
+	# Corps et flèche du treuil : modèle 3D (res://modeles/{complet,leger}/dameuse.glb, allégé, sans marque ni logo ; chenilles et galets
+	# à part, animés par _train()). Chaque surface porte le nom d'une matière ci-dessus, remplacée ici par la nôtre
+	# (vitres éclairées, gyrophares clignotants, phares).
+	var mm: Dictionary = Modeles3D.maillages(MODELE_GLB) if Modeles3D.existe(MODELE_GLB) else {}
+	if not (mm.get("corps") is ArrayMesh and mm.get("fleche") is ArrayMesh):
+		_modele_dessine(mats)
+		return _maillage
+	_maillage = (mm["corps"] as ArrayMesh).duplicate()
+	_maillage_fleche = (mm["fleche"] as ArrayMesh).duplicate()
+	# (pièces minces du modèle, tôles et grilles : vues des deux côtés)
+	for k3 in mats:
+		if mats[k3] is StandardMaterial3D:
+			(mats[k3] as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+	for am in [_maillage, _maillage_fleche]:
+		for k2 in range((am as ArrayMesh).get_surface_count()):
+			var m0: Material = (am as ArrayMesh).surface_get_material(k2)
+			var nom: String = m0.resource_name if m0 != null else "noir"
+			(am as ArrayMesh).surface_set_material(k2, mats.get(nom, mats["noir"]))
+	_ancrage_et_cable()
+	return _maillage
+
+
+## Dameuse dessinée (sans le modèle 3D) : corps, lame, fraise, flèche — le dessin d'avant le modèle (25/11/2026).
+static func _modele_dessine(mats: Dictionary) -> void:
+	procedurale = true
+	pivot_fleche = Vector3(0.0, 3.05, 1.45)
+	bout_fleche = Vector3(0.0, 0.0, -1.9)
+	repos_fleche = 0.0
 	var sts: Dictionary = {}
 	for k in mats:
 		var st := SurfaceTool.new()
@@ -544,6 +586,10 @@ void fragment() {
 	stf.generate_normals()
 	_maillage_fleche = stf.commit()
 	_maillage_fleche.surface_set_material(0, mats["caisse"])
+	_ancrage_et_cable()
+
+
+static func _ancrage_et_cable() -> void:
 	# ancrage : piquet balisé orange et blanc
 	var sta := SurfaceTool.new()
 	sta.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -568,7 +614,7 @@ void fragment() {
 	_mat_cable.emission = Color(0.55, 0.58, 0.62)
 	_mat_cable.emission_energy_multiplier = 0.25
 	_cyl_cable.material = _mat_cable
-	return _maillage
+
 
 
 ## Bruit de diesel de synthèse : 1 s en boucle (36 cycles d'allumage, harmoniques, bouffées filtrées, cliquetis
@@ -628,7 +674,8 @@ func _creer(i: int, s: float, sens: float) -> Dictionary:
 	racine.add_child(tr)
 	var piv := Node3D.new()
 	piv.name = "Fleche"
-	piv.position = Vector3(0.0, 3.05, 1.45)
+	piv.position = pivot_fleche
+	piv.rotation = Vector3(0.0, repos_fleche, 0.0)          # au repos, bec vers l'arrière (modèle 3D)
 	racine.add_child(piv)
 	var mf := MeshInstance3D.new()
 	mf.mesh = _maillage_fleche
@@ -728,6 +775,9 @@ func _process(delta: float) -> void:
 		n_voulu = maxi(n_max(), _n_forcees) if actives else 0
 		for k in range(engins.size() - 1, -1, -1):
 			var pk: Vector3 = engins[k]["noeud"].global_position
+			# (dameuse pilotée par le joueur, DameusePilote : jamais retirée sous lui)
+			if bool(engins[k].get("a_bord", false)):
+				continue
 			if k >= n_voulu or Vector2(pk.x, pk.z).distance_to(Vector2(pc.x, pc.z)) > RETRAIT:
 				_retirer(k)
 		if actives and engins.size() < n_voulu:
@@ -736,7 +786,8 @@ func _process(delta: float) -> void:
 				var e0: Array = ech[_rng.randi_range(0, ech.size() - 1)]
 				_creer(int(e0[0]), float(e0[1]), 1.0 if _rng.randf() < 0.5 else -1.0)
 	for e in engins:
-		_poser(e, delta)
+		if not bool(e.get("pilote", false)):     # pilotée ou laissée là par le joueur : DameusePilote la pose
+			_poser(e, delta)
 	_phares(pc)
 	_maj_lointaines(delta, pc)
 
@@ -842,13 +893,13 @@ func _lacher(e: Dictionary) -> void:
 	e["pts"] = PackedVector3Array()
 	((e["cable"] as MultiMeshInstance3D).multimesh).visible_instance_count = 0
 	(e["ancre_mi"] as MeshInstance3D).visible = false
-	(e["fleche"] as Node3D).rotation = Vector3.ZERO
+	(e["fleche"] as Node3D).rotation = Vector3(0.0, repos_fleche, 0.0)
 
 
 ## Câble tendu de la flèche à l'ancrage, droit, posé sur la neige là où le relief dépasse la ligne droite.
 func _tendre(e: Dictionary) -> void:
 	var piv: Node3D = e["fleche"]
-	var a: Vector3 = piv.global_transform * Vector3(0.0, 0.0, -1.9)
+	var a: Vector3 = piv.global_transform * bout_fleche
 	var b: Vector3 = e["ancre"]
 	var pts := PackedVector3Array()
 	pts.resize(N_SEG + 1)
@@ -893,7 +944,7 @@ func distance_cable(p: Vector3) -> float:
 ## Distance (m) du point p à la caisse de la dameuse la plus proche (boîte hors tout) ; INF sans dameuse.
 func distance_dameuse(p: Vector3) -> float:
 	var best: float = INF
-	for e in engins:
+	for e in engins + garees:
 		var racine: Node3D = e["noeud"]
 		var l: Vector3 = racine.global_transform.affine_inverse() * p
 		var dx: float = maxf(absf(l.x) - DEMI_LARG, 0.0)
@@ -915,14 +966,14 @@ func treuil_actif() -> bool:
 func _phares(pc: Vector3) -> void:
 	var proche: Dictionary = {}
 	var dmin: float = 250.0
-	for e in engins:
+	for e in engins + garees:
 		var d: float = (e["noeud"] as Node3D).global_position.distance_to(pc)
 		if d < dmin:
 			dmin = d
 			proche = e
-	for e in engins:
+	for e in engins + garees:
 		var ph: Array = e["phares"]
-		var voulu: int = phares_max if e == proche else 0
+		var voulu: int = phares_max if e == proche and not bool(e.get("phares_off", false)) else 0
 		while ph.size() < voulu:
 			var sp := SpotLight3D.new()
 			sp.light_color = Color(1.0, 0.97, 0.90)
@@ -933,7 +984,7 @@ func _phares(pc: Vector3) -> void:
 			sp.shadow_enabled = false
 			sp.light_specular = 0.2
 			if ph.is_empty():
-				sp.position = Vector3(0.0, 3.12, -1.6)
+				sp.position = Vector3(0.0, 2.85, -2.2)
 				sp.rotation = Vector3(deg_to_rad(-14.0), 0.0, 0.0)
 			else:
 				# feu de travail arrière, sur la fraise

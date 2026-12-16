@@ -62,13 +62,14 @@ func preparer(r: ReliefBuilder) -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
-		# (couleur d'instance blanche, obligatoire en OpenGL — PWA, PC en rendu de secours — : sans elle, la donnée
-		# d'instance seule y rend la couleur nulle et tous les animaux sortaient noirs, capture du 15/12/2026)
+		# (couleur d'instance blanche : sans elle, le rendu Compatibility — PWA, PC en secours — lit une couleur nulle
+		# et le nuanceur des pattes, ALBEDO = COLOR.rgb, rend les bêtes noires ; relevé du simulateur du funiculaire,
+		# 15/12/2026)
 		mm.use_colors = true
 		mm.mesh = mailles[k]
 		mm.instance_count = int(nmax[k])
-		for i in range(mm.instance_count):
-			mm.set_instance_color(i, Color.WHITE)
+		for i_c in range(mm.instance_count):
+			mm.set_instance_color(i_c, Color.WHITE)
 		mm.visible_instance_count = 0
 		var mi := MultiMeshInstance3D.new()
 		mi.name = "Faune_" + k

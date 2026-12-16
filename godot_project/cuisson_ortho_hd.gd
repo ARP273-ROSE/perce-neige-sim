@@ -10,8 +10,10 @@ extends SceneTree
 const TUILE: int = 2000
 const TAILLE: int = 2048
 const MARGE: int = 24
-const NI: int = 17251
-const NJ: int = 21076
+## Nœuds de la grille au mètre, lignes et colonnes : ceux de Tignes – Val d'Isère par défaut, sinon --ni= et --nj=
+## (donnés par outils/pack_hd_station.py pour une autre station).
+var NI: int = 17251
+var NJ: int = 21076
 var _cache: Dictionary = {}
 var _dossier: String = ""
 
@@ -66,6 +68,10 @@ func _initialize() -> void:
 			_dossier = a.trim_prefix("--ortho=")
 		if a.begins_with("--sortie="):
 			sortie = a.trim_prefix("--sortie=")
+		if a.begins_with("--ni="):
+			NI = clampi(int(a.trim_prefix("--ni=")), 2, 60001)
+		if a.begins_with("--nj="):
+			NJ = clampi(int(a.trim_prefix("--nj=")), 2, 60001)
 	var nl: int = (NI - 1 + TUILE - 1) / TUILE
 	var nc: int = (NJ - 1 + TUILE - 1) / TUILE
 	var corps: PackedByteArray = PackedByteArray()

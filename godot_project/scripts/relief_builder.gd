@@ -45,8 +45,8 @@ uniform vec3 brume = vec3(0.50, 0.62, 0.78);
 uniform vec4 pieces[12];
 uniform int n_pieces = 0;
 uniform sampler2D masque_tkd : filter_nearest, repeat_disable;
-uniform vec4 tkd_axe[8];            // traces damées des TKD (CouloirsTkd) : origine x, z, direction x, z
-uniform vec4 tkd_dim[8];            // longueur, demi-largeur de la bande, rangées de l'atlas (v0, v1)
+uniform vec4 tkd_axe[32];            // traces damées des TKD (CouloirsTkd) : origine x, z, direction x, z
+uniform vec4 tkd_dim[32];            // longueur, demi-largeur de la bande, rangées de l'atlas (v0, v1)
 uniform int n_tkd = 0;
 uniform float perce_pieces = 0.0;   // grille fine à 5 m : percée aussi sous les pièces des gares (pieces[], masque_gares)
 uniform float perce_tkd = 0.0;      // grille fine à 5 m (ReliefFin, une « pièce ») : percée aussi sous les traces des TKD
@@ -59,6 +59,7 @@ uniform vec4 volumes[48];           // volumes percés (ReliefBuilder.percer_vol
 uniform int n_volumes = 0;
 varying vec3 pw;
 uniform float hiver = 0.0;          // skieur : neige, relief ombré
+uniform vec2 limite_neige = vec2(1750.0, 1950.0);    // altitudes entre lesquelles la neige s'installe (table RELIEF de la station)
 uniform float leger = 0.0;          // crans ≥ 3 : sans grain ni détail de près
 uniform sampler2D pistes : filter_linear, repeat_disable;
 uniform float avec_pistes = 0.0;
@@ -87,7 +88,7 @@ float bruit(vec2 p) {
 vec3 en_hiver(vec3 c, vec2 uv, vec3 cam) {
 	vec3 n = normalize(nw);
 	float dam = avec_pistes > 0.5 ? texture(pistes, uv).r : 0.0;
-	float neige = smoothstep(0.62, 0.80, n.y) * smoothstep(1750.0, 1950.0, pw.y);
+	float neige = smoothstep(0.62, 0.80, n.y) * smoothstep(limite_neige.x, limite_neige.y, pw.y);
 	neige = max(neige, dam);
 	// ombrage marqué (la neige ne se lit que par ses ombres)
 	float l = 0.36 + 0.74 * max(dot(n, normalize(soleil)), 0.0);
@@ -260,6 +261,7 @@ uniform float gamma = 1.0;
 uniform vec3 brume = vec3(0.50, 0.62, 0.78);
 varying vec3 pw;
 uniform float hiver = 0.0;          // skieur : neige, relief ombré
+uniform vec2 limite_neige = vec2(1750.0, 1950.0);    // altitudes entre lesquelles la neige s'installe (table RELIEF de la station)
 uniform float leger = 0.0;          // crans ≥ 3 : sans grain ni détail de près
 uniform sampler2D pistes : filter_linear, repeat_disable;
 uniform float avec_pistes = 0.0;
@@ -288,7 +290,7 @@ float bruit(vec2 p) {
 vec3 en_hiver(vec3 c, vec2 uv, vec3 cam) {
 	vec3 n = normalize(nw);
 	float dam = avec_pistes > 0.5 ? texture(pistes, uv).r : 0.0;
-	float neige = smoothstep(0.62, 0.80, n.y) * smoothstep(1750.0, 1950.0, pw.y);
+	float neige = smoothstep(0.62, 0.80, n.y) * smoothstep(limite_neige.x, limite_neige.y, pw.y);
 	neige = max(neige, dam);
 	// ombrage marqué (la neige ne se lit que par ses ombres)
 	float l = 0.36 + 0.74 * max(dot(n, normalize(soleil)), 0.0);
@@ -312,8 +314,8 @@ void fragment() {
 		discard;
 	}
 	// bord du décor : l'anneau s'efface sur fondu_bord m (tramage, sans tri des transparences) ; contraste entier
-	// partout ailleurs (consigne d'utilisateur, 09/12/2026 : « laisse le contraste à fond, tu floutes à la limite
-	// de la zone du décor » — repris de Cimes 0.2.5)
+	// partout ailleurs (consigne de l'utilisateur, 09/12/2026 : « laisse le contraste à fond, tu floutes à la limite
+	// de la zone du décor »)
 	float bord = min(min(pw.x - anneau.x, anneau.z - pw.x), min(pw.z - anneau.y, anneau.w - pw.z));
 	float garde = clamp(bord / fondu_bord, 0.0, 1.0);
 	if (garde < 1.0 && fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) > garde * garde) {
@@ -380,7 +382,7 @@ var pret: bool = false
 # orthophotos 2048 px pour une bonne carte graphique ; maille de 50 m
 # (4 fois moins de triangles) et orthophotos 1024 px sinon.
 const BUDGET_US: int = 3000
-## Budget par image de la préparation initiale (µs). Derrière l'écran de chargement, on peut le monter : sans fil
+## Budget par image de la préparation initiale (µs). Derrière un écran d'attente, on peut le monter : sans fil
 ## parallèle (navigateur) et à quelques images par seconde, 3 ms par image faisaient durer la préparation des minutes.
 var budget_us: int = BUDGET_US
 var _pas: int = 1                     # 1 = 25 m, 2 = 50 m
@@ -397,6 +399,38 @@ var _mat_terrain: ShaderMaterial = null
 var _mat_loin: ShaderMaterial = null
 var _tex_ortho: ImageTexture = null
 var _mat_trait: ShaderMaterial = null
+# --- couronne grossière d'un anneau lointain à deux mailles (table RELIEF_COURONNE, relief_couronne.f32 et .jpg,
+# déduits par la porte : cimes/porte.gd, _deux_mailles) : au-delà de l'anneau fin, jusqu'au bord du relevé lointain, à
+# la maille du relevé. Même nuanceur que l'anneau ; le fondu de bord passe de l'anneau fin au bord de la couronne.
+# Rien sans la table. Raccord : bords de l'anneau fin et du trou confondus (porte.gd, _raccorder_couronne), plus une
+# jupe de JUPE_COURONNE m sous le bord du trou contre les fentes d'arrondi. Préparée dans son fil, posée avant « prêt ».
+const JUPE_COURONNE: float = 40.0
+var _couronne: Dictionary = {}        # table RELIEF_COURONNE retenue ({} : pas de couronne)
+var _tache_couronne: int = -1
+var _tableaux_couronne: Array = []
+var _img_couronne: Image = null
+var _mat_couronne: ShaderMaterial = null
+var _t0_couronne: int = 0
+## Durée de la préparation de la couronne, de build() à sa pose (ms) : lue par les bancs. −1 sans couronne.
+var couronne_ms: int = -1
+var _couronne_fil_ms: float = 0.0
+## Anneau fin d'un anneau à deux mailles : ses hauteurs viennent en flottants (relief_lointain_hauteurs.f32, déduit
+## par la porte à la place de l'image 16 bits) — ni image à décoder, ni arrondi au raccord avec la couronne ; ses
+## sommets enfouis sous le relief détaillé, qu'aucun triangle ne prend, ne sont ni calculés ni envoyés
+## (_tableaux_lointain_direct). Faux pour toute autre station : chemin d'origine, inchangé.
+var _hl_direct: bool = false
+## Où part le temps de la construction (ms, par étape, « total » de build() à « prêt ») : lu par les bancs
+## (cimes/banc_lointain.gd). Étapes de la préparation comptées dans son fil ; sans fils (par tranches), elles
+## comprennent l'attente entre deux images.
+var temps_ms: Dictionary = {}
+var _t_build: int = 0
+var _t_etape: int = 0
+
+
+func _temps(nom: String) -> void:
+	var t: int = Time.get_ticks_usec()
+	temps_ms[nom] = float(temps_ms.get(nom, 0.0)) + (t - _t_etape) / 1000.0
+	_t_etape = t
 
 # --- aménagements des gares : pièces de terrain fines -------------------------
 ## Posé par main.gd avant la fin de la construction : une entrée par gare,
@@ -429,9 +463,10 @@ var _pieces: Array = []               # [rect, nx, nz, hauteurs, masque] (bancs)
 
 func build(t: TunnelBuilder, cran: int = 0) -> void:
 	tunnel = t
-	for k in range(PALIERS.size()):
+	for k in range(DonneesStation.table("PALIERS").size()):
 		amenageurs.append(_amenagement_palier.bind(k))
 	amenageurs.append(_amenagements_gares_plain_pied)
+	amenageurs.append(_amenagements_arrets_trains)
 	_cran_depart = cran
 	_pas = 1 if cran <= 2 else 2
 	# 21 km d'emprise depuis le 09/10/2026 (Tignes – Val d'Isère) : 4096 px =
@@ -440,10 +475,21 @@ func build(t: TunnelBuilder, cran: int = 0) -> void:
 	# (photo au mètre du pack : celle-ci ne sert plus qu'au loin, à plus de 16 m par texel)
 	if ReliefFin.voulu(cran) and ReliefFin.niveau_hd() > 0 and FileAccess.file_exists(ReliefFin.dossier_pack().path_join("ortho.pnhd")):
 		_ortho_l = 2048
+	_t_build = Time.get_ticks_usec()
+	_t_etape = _t_build
 	_octets = _octets_png("res://textures/relief_hauteurs.png")
-	_octets_loin = _octets_png("res://textures/relief_lointain_hauteurs.png")
+	_temps("image_hauteurs")
+	if not DonneesStation.table("RELIEF_COURONNE").is_empty():
+		var hl: PackedFloat32Array = DonneesStation.octets("relief_lointain_hauteurs.f32", "").to_float32_array()
+		if hl.size() == ReliefLointainDonnees.N * ReliefLointainDonnees.N:
+			_hl = hl
+			_hl_direct = true
+	if not _hl_direct:
+		_octets_loin = _octets_png("res://textures/relief_lointain_hauteurs.png")
+	_temps("image_hauteurs_lointain")
 	_h.resize(ReliefDonnees.NX * ReliefDonnees.NZ)
-	_hl.resize(ReliefLointainDonnees.N * ReliefLointainDonnees.N)
+	if not _hl_direct:
+		_hl.resize(ReliefLointainDonnees.N * ReliefLointainDonnees.N)
 	_dx = (ReliefDonnees.X_EST - ReliefDonnees.X_OUEST) / float(ReliefDonnees.NX - 1)
 	_dz = (ReliefDonnees.Z_SUD - ReliefDonnees.Z_NORD) / float(ReliefDonnees.NZ - 1)
 	var i0: int = 0
@@ -462,6 +508,8 @@ func build(t: TunnelBuilder, cran: int = 0) -> void:
 			_tuiles.append([a * cl, mini((a + 1) * cl, nl - 1), b * cl, mini((b + 1) * cl, nl - 1), true])
 	_tableaux.resize(_tuiles.size())
 	visible = false
+	_couronne_lancer()
+	_temps("tuiles_listees")
 	if OS.has_feature("threads"):
 		_tache = WorkerThreadPool.add_task(_preparer_tout, false, "relief")
 	print("[Relief] maille %d m, orthophoto %d px, %d tuiles, préparation %s" % [
@@ -470,7 +518,9 @@ func build(t: TunnelBuilder, cran: int = 0) -> void:
 
 
 func _octets_png(chemin: String) -> PackedByteArray:
-	var img: Image = (load(chemin) as Texture2D).get_image()
+	var img: Image = DonneesStation.image(chemin.get_file(), chemin)
+	if img == null:
+		return PackedByteArray()
 	if img.is_compressed():
 		img.decompress()
 	img.convert(Image.FORMAT_RGB8)
@@ -487,12 +537,18 @@ func _exit_tree() -> void:
 		if get_tree().process_frame.is_connected(_emettre_image_piece):
 			get_tree().process_frame.disconnect(_emettre_image_piece)
 		_image_piece.emit()
+	for t in _pieces_taches:
+		WorkerThreadPool.wait_for_task_completion(int(t))
+	_pieces_taches.clear()
 	if _tache >= 0:
 		while not WorkerThreadPool.is_task_completed(_tache):
 			RenderingServer.force_sync()
 			OS.delay_msec(1)
 		WorkerThreadPool.wait_for_task_completion(_tache)
 		_tache = -1
+	if _tache_couronne >= 0:
+		WorkerThreadPool.wait_for_task_completion(_tache_couronne)
+		_tache_couronne = -1
 
 
 func _process(delta: float) -> void:
@@ -538,20 +594,28 @@ func _preparer(fin_us: int) -> void:
 			# puis anneau lointain
 			if _k < nz:
 				var base: int = _k * nx
+				# (lues une fois par ligne de grille : ce sont des variables depuis que l'emprise vient de la station,
+				# et 580 000 lectures de plus ralentissaient assez le décodage pour déplacer la suite — voir l'audit)
+				var h_base: float = ReliefDonnees.H_BASE
+				var h_echelle: float = ReliefDonnees.H_ECHELLE
 				for j in range(nx):
 					var o: int = 3 * (base + j)
-					_h[base + j] = ReliefDonnees.H_BASE \
-						+ float(int(_octets[o]) * 256 + int(_octets[o + 1])) * ReliefDonnees.H_ECHELLE
+					_h[base + j] = h_base + float(int(_octets[o]) * 256 + int(_octets[o + 1])) * h_echelle
+			elif _hl_direct:
+				_raccorder_anneau_direct()
+				_k = nz + ReliefLointainDonnees.N - 1
 			else:
 				_decoder_ligne_lointaine(_k - nz)
 			_k += 1
+			if _k == nz:
+				_temps("decodage")
 			if _k >= nz + ReliefLointainDonnees.N:
+				_temps("decodage_lointain")
 				var seules: bool = ReliefFin.normales_voulues(_cran_depart)
 				var h0: PackedFloat32Array = _h.duplicate() if ReliefFin.voulu(_cran_depart) or seules else PackedFloat32Array()
-				# (sur un fil, attendre que main ait posé les aménagements des gares du funiculaire : _creuser_gares saute le
-				# déblai à moins de 30 m d'eux ; fil en avance, la liste était vide et le déblai mordait la gare du glacier —
-				# arrivée du TSD Vanoise 2,3 m plus bas, pylônes et galets changés, aussi Panoramic, Grattalu, départ du TPH
-				# de la Grande Motte : la géométrie dépendait de la vitesse de la machine ; relevé de la session Cimes, 05/12/2026)
+				# (les gares du funiculaire s'annoncent au fil principal après le départ de ce fil : sans les attendre,
+				# le déblai des gares voisines — sauté à moins de 30 m d'elles, _creuser_gare — était fait ou non
+				# selon la vitesse de la machine, 2,3 m d'écart à l'arrivée de la Vanoise ; audit du 05/12/2026)
 				if OS.get_thread_caller_id() != OS.get_main_thread_id():
 					var attente: int = Time.get_ticks_msec() + 20000
 					while not amenagements_poses and Time.get_ticks_msec() < attente:
@@ -571,15 +635,19 @@ func _preparer(fin_us: int) -> void:
 				_k = 0
 				_octets = PackedByteArray()
 				_octets_loin = PackedByteArray()
+				_temps("gares_et_relief_fin")
 		else:
 			var t: Array = _tuiles[_k]
-			_tableaux[_k] = _tableaux_lointain(t) if t[4] else _tableaux_tuile(t)
+			_tableaux[_k] = (_tableaux_lointain_direct(t) if _hl_direct else _tableaux_lointain(t)) if t[4] else _tableaux_tuile(t)
+			_temps("tuiles_lointaines" if t[4] else "tuiles")
 			_k += 1
 			if _k >= _tuiles.size():
 				# images de l'orthophoto préparées ici (fil de travail quand il
 				# y en a un) : au fil principal, l'envoi seul
 				_img_ortho = _image_ortho("res://textures/relief_ortho.jpg")
+				_temps("photo")
 				_img_loin = _image_ortho("res://textures/relief_lointain.jpg")
+				_temps("photo_lointaine")
 				_etape = 2
 				_k = 0
 		if Time.get_ticks_usec() > fin_us:
@@ -592,15 +660,49 @@ func _decoder_ligne_lointaine(i: int) -> void:
 	var n: int = ReliefLointainDonnees.N
 	var pas: float = ReliefLointainDonnees.PAS
 	var z: float = ReliefLointainDonnees.Z_NORD + i * pas
+	var x_ouest: float = ReliefLointainDonnees.X_OUEST
+	var h_echelle: float = ReliefLointainDonnees.H_ECHELLE
 	for j in range(n):
 		var o: int = 3 * (i * n + j)
-		var x: float = ReliefLointainDonnees.X_OUEST + j * pas
-		var hh: float = float(int(_octets_loin[o]) * 256 + int(_octets_loin[o + 1])) \
-			* ReliefLointainDonnees.H_ECHELLE
+		var x: float = x_ouest + j * pas
+		var hh: float = float(int(_octets_loin[o]) * 256 + int(_octets_loin[o + 1])) * h_echelle
 		if x > ReliefDonnees.X_OUEST - pas and x < ReliefDonnees.X_EST + pas \
 				and z > ReliefDonnees.Z_NORD - pas and z < ReliefDonnees.Z_SUD + pas:
 			hh = _hauteur_bloc(x, z)
 		_hl[i * n + j] = hh
+
+
+## Anneau en flottants (_hl_direct) : hauteurs déjà dans _hl ; les non finies mises à 0, et seuls les nœuds à deux
+## mailles au plus du bord du bloc détaillé (dedans, et une maille dehors) prennent l'altitude du bloc, comme
+## _decoder_ligne_lointaine — plus au cœur, aucun triangle : la valeur déduite par la porte (le même relief) reste.
+func _raccorder_anneau_direct() -> void:
+	var n: int = ReliefLointainDonnees.N
+	var pas: float = ReliefLointainDonnees.PAS
+	var xo: float = ReliefLointainDonnees.X_OUEST
+	var zn: float = ReliefLointainDonnees.Z_NORD
+	for q in range(n * n):
+		if not is_finite(_hl[q]):
+			_hl[q] = 0.0
+	# (nœuds strictement à moins d'une maille hors du bloc, comme la condition d'origine)
+	var j_a: int = maxi(int(floor((ReliefDonnees.X_OUEST - pas - xo) / pas)) + 1, 0)
+	var j_b: int = mini(int(ceil((ReliefDonnees.X_EST + pas - xo) / pas)) - 1, n - 1)
+	var i_a: int = maxi(int(floor((ReliefDonnees.Z_NORD - pas - zn) / pas)) + 1, 0)
+	var i_b: int = mini(int(ceil((ReliefDonnees.Z_SUD + pas - zn) / pas)) - 1, n - 1)
+	# (au cœur d'une rangée : de la bande ouest on saute à la bande est)
+	var j_c: int = int(ceil((ReliefDonnees.X_OUEST + 2.0 * pas - xo) / pas))
+	var j_d: int = int(floor((ReliefDonnees.X_EST - 2.0 * pas - xo) / pas))
+	for i in range(i_a, i_b + 1):
+		var z: float = zn + i * pas
+		var au_coeur: bool = z > ReliefDonnees.Z_NORD + 2.0 * pas and z < ReliefDonnees.Z_SUD - 2.0 * pas and j_d > j_c
+		var j: int = j_a
+		while j <= j_b:
+			if au_coeur and j > j_c and j < j_d:
+				j = j_d
+			var x: float = xo + j * pas
+			if x > ReliefDonnees.X_OUEST - pas and x < ReliefDonnees.X_EST + pas \
+					and z > ReliefDonnees.Z_NORD - pas and z < ReliefDonnees.Z_SUD + pas:
+				_hl[i * n + j] = _hauteur_bloc(x, z)
+			j += 1
 
 
 func _tableaux_tuile(t: Array) -> Array:
@@ -762,6 +864,84 @@ func _tableaux_lointain(t: Array) -> Array:
 	return arr
 
 
+## _tableaux_lointain pour l'anneau en flottants (_hl_direct) : mêmes triangles, mais les sommets enfouis sous le
+## bloc détaillé (toutes leurs mailles sautées) ne sont pas faits — 40 % des sommets de l'anneau fin de Chamonix —,
+## tableaux remplis en place et normale calculée sur place (même formule que _normale_grille).
+func _tableaux_lointain_direct(t: Array) -> Array:
+	var n: int = ReliefLointainDonnees.N
+	var pas: float = ReliefLointainDonnees.PAS
+	var xo: float = ReliefLointainDonnees.X_OUEST
+	var zn: float = ReliefLointainDonnees.Z_NORD
+	var w: int = t[3] - t[2] + 1
+	var ht: int = t[1] - t[0] + 1
+	var verts: PackedVector3Array = PackedVector3Array()
+	var uvs: PackedVector2Array = PackedVector2Array()
+	var normales: PackedVector3Array = PackedVector3Array()
+	var idx: PackedInt32Array = PackedInt32Array()
+	var carte: PackedInt32Array = PackedInt32Array()     # nœud de la tuile → sommet (−1 : enfoui)
+	verts.resize(w * ht)
+	uvs.resize(w * ht)
+	normales.resize(w * ht)
+	carte.resize(w * ht)
+	idx.resize((w - 1) * (ht - 1) * 6)
+	# enfoui : les quatre mailles autour du nœud sont entièrement dans le bloc détaillé
+	var x_a: float = ReliefDonnees.X_OUEST + pas
+	var x_b: float = ReliefDonnees.X_EST - pas
+	var z_a: float = ReliefDonnees.Z_NORD + pas
+	var z_b: float = ReliefDonnees.Z_SUD - pas
+	var inv: float = 1.0 / (n - 1)
+	var m: int = 0
+	var c: int = 0
+	for ii in range(t[0], t[1] + 1):
+		var z: float = zn + ii * pas
+		var dans_z: bool = z >= z_a and z <= z_b
+		var i0: int = maxi(ii - 1, 0)
+		var i1: int = mini(ii + 1, n - 1)
+		var dz: float = pas * (i1 - i0)
+		var v: float = float(ii) * inv
+		var base: int = ii * n
+		for jj in range(t[2], t[3] + 1):
+			var x: float = xo + jj * pas
+			if dans_z and x >= x_a and x <= x_b:
+				carte[c] = -1
+				c += 1
+				continue
+			var j0: int = maxi(jj - 1, 0)
+			var j1: int = mini(jj + 1, n - 1)
+			carte[c] = m
+			c += 1
+			verts[m] = Vector3(x, _hl[base + jj], z)
+			uvs[m] = Vector2(float(jj) * inv, v)
+			normales[m] = Vector3(-(_hl[base + j1] - _hl[base + j0]) / (pas * (j1 - j0)), 1.0,
+				-(_hl[i1 * n + jj] - _hl[i0 * n + jj]) / dz).normalized()
+			m += 1
+	verts.resize(m)
+	uvs.resize(m)
+	normales.resize(m)
+	var k: int = 0
+	for a_i in range(ht - 1):
+		var z0: float = zn + (t[0] + a_i) * pas
+		var maille_z: bool = z0 >= ReliefDonnees.Z_NORD and z0 + pas <= ReliefDonnees.Z_SUD
+		for a_j in range(w - 1):
+			var x0: float = xo + (t[2] + a_j) * pas
+			if maille_z and x0 >= ReliefDonnees.X_OUEST and x0 + pas <= ReliefDonnees.X_EST:
+				continue
+			var a: int = a_i * w + a_j
+			var q1: int = carte[a + 1]
+			var q2: int = carte[a + w]
+			idx[k] = carte[a]; idx[k + 1] = q1; idx[k + 2] = q2
+			idx[k + 3] = q1; idx[k + 4] = carte[a + w + 1]; idx[k + 5] = q2
+			k += 6
+	idx.resize(k)
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normales
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_INDEX] = idx
+	return arr
+
+
 var _img_ortho: Image = null
 var _img_loin: Image = null
 
@@ -773,7 +953,9 @@ func _image_ortho(chemin: String) -> Image:
 	if OS.has_feature("web"):
 		img = load(chemin.replace("res://textures/", "res://textures/web/")) as Image
 	else:
-		img = (load(chemin) as Texture2D).get_image()
+		img = DonneesStation.image(chemin.get_file(), chemin)
+	if img == null:
+		img = Image.create(4, 4, false, Image.FORMAT_RGB8)
 	if img.is_compressed():
 		img.decompress()
 	# (mode allégé de la PWA : 25 Mo de moins, 03/11/2026)
@@ -814,12 +996,16 @@ func _creer_maillages(fin_us: int) -> void:
 		_k += 1
 		if Time.get_ticks_usec() > fin_us:
 			return
+	if not _couronne.is_empty() and not _couronne_poser():
+		return
 	while not _finition_pas():
 		if Time.get_ticks_usec() > fin_us:
 			return
 	_tableaux.clear()
 	_etape = 3
 	pret = true
+	_temps("maillages_et_finitions")
+	temps_ms["total"] = (Time.get_ticks_usec() - _t_build) / 1000.0
 	print("[Relief] prêt")
 
 
@@ -870,13 +1056,152 @@ func _materiaux_pas() -> void:
 			_mat_loin.set_shader_parameter("bloc", Vector4(ReliefDonnees.X_OUEST, ReliefDonnees.Z_NORD,
 				ReliefDonnees.X_EST, ReliefDonnees.Z_SUD))
 			var cote_l: float = (ReliefLointainDonnees.N - 1) * ReliefLointainDonnees.PAS
+			# (anneau à deux mailles : l'anneau fin ne s'efface pas à son bord, c'est la couronne qui s'efface au sien)
 			_mat_loin.set_shader_parameter("anneau", Vector4(ReliefLointainDonnees.X_OUEST, ReliefLointainDonnees.Z_NORD,
-				ReliefLointainDonnees.X_OUEST + cote_l, ReliefLointainDonnees.Z_NORD + cote_l))
+				ReliefLointainDonnees.X_OUEST + cote_l, ReliefLointainDonnees.Z_NORD + cote_l) if _couronne.is_empty()
+				else _couronne_cadre())
 		5:
 			_hiver_mat(_mat_terrain, true)
 		6:
 			_hiver_mat(_mat_loin, false)
 	_pas_mat += 1
+
+
+## Couronne de l'anneau à deux mailles : table lue et vérifiée, maillage préparé dans son fil (sans fils : à la pose).
+func _couronne_lancer() -> void:
+	var t: Dictionary = DonneesStation.table("RELIEF_COURONNE")
+	if t.is_empty():
+		return
+	var n: int = int(t["n"])
+	var a: int = int(t["trou"][0])
+	var b: int = int(t["trou"][1])
+	var h: PackedFloat32Array = DonneesStation.octets("relief_couronne.f32", "").to_float32_array()
+	if n < 4 or n > 16384 or not (float(t["pas"]) > 0.0) or h.size() != n * n or a < 1 or b <= a or b >= n - 1:
+		push_warning("Relief : couronne du relief lointain illisible, laissée")
+		return
+	_couronne = t
+	_t0_couronne = Time.get_ticks_msec()
+	if OS.has_feature("threads"):
+		_tache_couronne = WorkerThreadPool.add_task(_couronne_preparer.bind(h), false, "couronne")
+	else:
+		_couronne_preparer(h)
+
+
+## Emprise de la couronne (x ouest, z nord, x est, z sud).
+func _couronne_cadre() -> Vector4:
+	var cote: float = (int(_couronne["n"]) - 1) * float(_couronne["pas"])
+	return Vector4(float(_couronne["x_ouest"]), float(_couronne["z_nord"]), float(_couronne["x_ouest"]) + cote,
+		float(_couronne["z_nord"]) + cote)
+
+
+## Fil de la couronne : sommets (n × n, plus la jupe), normales, coordonnées de la photo, triangles hors du trou ; et
+## sa photo décodée (relief_couronne.jpg, cadre « uv » de la table).
+func _couronne_preparer(h: PackedFloat32Array) -> void:
+	var n: int = int(_couronne["n"])
+	var pas: float = float(_couronne["pas"])
+	var xo: float = float(_couronne["x_ouest"])
+	var zn: float = float(_couronne["z_nord"])
+	var a: int = int(_couronne["trou"][0])
+	var b: int = int(_couronne["trou"][1])
+	var uv0: Vector2 = Vector2(float(_couronne["uv"][0]), float(_couronne["uv"][1]))
+	var uv1: Vector2 = Vector2(float(_couronne["uv"][2]), float(_couronne["uv"][3])) - uv0
+	var verts: PackedVector3Array = PackedVector3Array()
+	var normales: PackedVector3Array = PackedVector3Array()
+	var uvs: PackedVector2Array = PackedVector2Array()
+	var nb: int = n * n
+	var nj: int = 4 * (b - a)                  # sommets de la jupe : le tour du trou
+	verts.resize(nb + nj)
+	normales.resize(nb + nj)
+	uvs.resize(nb + nj)
+	var inv: float = 1.0 / (n - 1)
+	for q in range(nb):
+		if not is_finite(h[q]):
+			h[q] = 0.0
+	for j in range(n):
+		var j0: int = maxi(j - 1, 0)
+		var j1: int = mini(j + 1, n - 1)
+		var z: float = zn + j * pas
+		for i in range(n):
+			var i0: int = maxi(i - 1, 0)
+			var i1: int = mini(i + 1, n - 1)
+			var q: int = j * n + i
+			verts[q] = Vector3(xo + i * pas, h[q], z)
+			normales[q] = Vector3(-(h[j * n + i1] - h[j * n + i0]) / (pas * (i1 - i0)), 1.0,
+				-(h[j1 * n + i] - h[j0 * n + i]) / (pas * (j1 - j0))).normalized()
+			uvs[q] = uv0 + uv1 * Vector2(i * inv, j * inv)
+	var idx: PackedInt32Array = PackedInt32Array()
+	idx.resize(((n - 1) * (n - 1) - (b - a) * (b - a)) * 6 + nj * 6)
+	var m: int = 0
+	for j in range(n - 1):
+		var dans_j: bool = j >= a and j < b
+		for i in range(n - 1):
+			if dans_j and i >= a and i < b:
+				continue
+			var c: int = j * n + i
+			idx[m] = c; idx[m + 1] = c + 1; idx[m + 2] = c + n
+			idx[m + 3] = c + 1; idx[m + 4] = c + n + 1; idx[m + 5] = c + n
+			m += 6
+	# jupe : tour du trou (nord, est, sud, ouest), chaque sommet du bord recopié JUPE_COURONNE m plus bas
+	var tour: PackedInt32Array = PackedInt32Array()
+	for i in range(a, b):
+		tour.append(a * n + i)
+	for j in range(a, b):
+		tour.append(j * n + b)
+	for i in range(b, a, -1):
+		tour.append(b * n + i)
+	for j in range(b, a, -1):
+		tour.append(j * n + a)
+	for t in range(nj):
+		verts[nb + t] = verts[tour[t]] - Vector3(0.0, JUPE_COURONNE, 0.0)
+		normales[nb + t] = normales[tour[t]]
+		uvs[nb + t] = uvs[tour[t]]
+	for t in range(nj):
+		var u: int = (t + 1) % nj
+		idx[m] = tour[t]; idx[m + 1] = tour[u]; idx[m + 2] = nb + t
+		idx[m + 3] = tour[u]; idx[m + 4] = nb + u; idx[m + 5] = nb + t
+		m += 6
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normales
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_INDEX] = idx
+	_img_couronne = _image_ortho("res://textures/relief_couronne.jpg")
+	_tableaux_couronne = arr
+	_couronne_fil_ms = float(Time.get_ticks_msec() - _t0_couronne)
+
+
+## Fil principal : pose la couronne sous le relief dès que son fil a fini. Vrai quand elle est posée.
+func _couronne_poser() -> bool:
+	if couronne_ms >= 0:
+		return true
+	if _tache_couronne >= 0:
+		if not WorkerThreadPool.is_task_completed(_tache_couronne):
+			return false
+		WorkerThreadPool.wait_for_task_completion(_tache_couronne)
+		_tache_couronne = -1
+	_mat_couronne = _shader(SHADER_LOINTAIN)
+	_mat_couronne.set_shader_parameter("ortho", ImageTexture.create_from_image(_img_couronne))
+	_img_couronne = null
+	# (aucun trou découpé au nuanceur : le maillage n'a pas de triangle dans l'anneau fin, la jupe reste entière)
+	_mat_couronne.set_shader_parameter("bloc", Vector4(1e9, 1e9, -1e9, -1e9))
+	_mat_couronne.set_shader_parameter("anneau", _couronne_cadre())
+	_hiver_mat(_mat_couronne, false)
+	var am: ArrayMesh = ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _tableaux_couronne)
+	am.surface_set_material(0, _mat_couronne)
+	_tableaux_couronne = []
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.name = "Couronne"
+	mi.mesh = am
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.layers = 1 | Cabin.LAYER_RELIEF
+	add_child(mi)
+	couronne_ms = Time.get_ticks_msec() - _t0_couronne
+	temps_ms["couronne_fil"] = _couronne_fil_ms
+	print("COURONNE ", JSON.stringify({"sommets": am.surface_get_array_len(0),
+		"triangles": am.surface_get_array_index_len(0) / 3, "pret_ms": couronne_ms}))
+	return true
 
 
 ## Fin du chargement, un morceau à la fois (ensemble : une image de 430 ms). Vrai quand tout est posé.
@@ -886,6 +1211,56 @@ var _pieces_pire_us: int = 0
 var _piece_en_cours: bool = false
 var _t_piece: int = 0
 const PIECE_US: int = 6000
+## Pièces fines sur les autres cœurs (16/12/2026) : chaque pièce calculée par une tâche (_piece_donnees, sans pause),
+## posée sur le fil principal dans l'ordre des aménagements, une par image, dès qu'elle est prête ; mêmes tableaux
+## qu'en une fois sur le fil principal (banc_pieces_fils). Page web, machine à un cœur ou --pieces-fils=1 : comme
+## avant, étalées sur le fil principal.
+const FILS_PIECES_MAX: int = 8
+static var fils_pieces_imposes: int = -1
+var _pieces_taches: PackedInt64Array = PackedInt64Array()
+var _pieces_boites: Array = []
+var _pieces_lancees: int = 0
+
+
+static func fils_pieces() -> int:
+	if fils_pieces_imposes > 0:
+		return fils_pieces_imposes
+	for mot in OS.get_cmdline_user_args():
+		if mot.begins_with("--pieces-fils="):
+			return maxi(1, int(mot.trim_prefix("--pieces-fils=")))
+	if OS.has_feature("web") or OS.get_processor_count() < 2:
+		return 1
+	return clampi(OS.get_processor_count() - 1, 1, FILS_PIECES_MAX)
+
+
+## Lance les tâches des pièces suivantes (au plus fils_pieces() en cours) ; pose la prochaine dans l'ordre si elle
+## est prête. Vrai quand toutes sont posées.
+func _pieces_en_fond() -> bool:
+	while _pieces_lancees < amenagements.size() and _pieces_lancees - _k_fin < fils_pieces():
+		var boite: Array = [null]
+		_pieces_boites.append(boite)
+		_pieces_taches.append(WorkerThreadPool.add_task(_piece_donnees.bind(amenagements[_pieces_lancees], Callable(),
+			boite), false, "relief : pièce fine"))
+		_pieces_lancees += 1
+	if _k_fin >= amenagements.size():
+		return true
+	if not WorkerThreadPool.is_task_completed(_pieces_taches[_k_fin]):
+		return false
+	var t0: int = Time.get_ticks_usec()
+	WorkerThreadPool.wait_for_task_completion(_pieces_taches[_k_fin])
+	var d: Variant = (_pieces_boites[_k_fin] as Array)[0]
+	_pieces_boites[_k_fin] = null
+	if d != null:
+		_poser_piece(d)
+	var dt: int = Time.get_ticks_usec() - t0
+	_pieces_us += dt
+	_pieces_pire_us = maxi(_pieces_pire_us, dt)
+	_k_fin += 1
+	if _k_fin >= amenagements.size():
+		_pieces_taches.clear()
+		_pieces_boites.clear()
+		return true
+	return false
 
 
 var couloirs: CouloirsTkd = null
@@ -978,6 +1353,8 @@ func _finition_pas() -> bool:
 		1:
 			if _piece_en_cours:
 				return false
+			if fils_pieces() > 1 and not _pieces_en_fond():
+				return false
 			if _k_fin < amenagements.size():
 				# étalée sur plusieurs images (PIECE_US au plus par image) : la pièce commune de cinq gares voisines
 				# prenait 109 ms d'un bloc sur ce PC
@@ -986,7 +1363,9 @@ func _finition_pas() -> bool:
 				_piece_etalee(amenagements[_k_fin])
 				_k_fin += 1
 				return false
-			print("[Relief] pièces fines : %d, %.0f ms en tout, pire tranche %.1f ms" % [amenagements.size(), _pieces_us / 1000.0, _pieces_pire_us / 1000.0])
+			print("[Relief] pièces fines : %d, %.0f ms en tout, pire tranche %.1f ms%s" % [amenagements.size(),
+				_pieces_us / 1000.0, _pieces_pire_us / 1000.0,
+				(" (pose sur le fil principal ; calcul sur %d fils)" % fils_pieces()) if fils_pieces() > 1 else ""])
 			_poser_trous()
 			_bandes_couloirs = couloirs.maillages() if couloirs != null else []
 			_k_fin = 0
@@ -1011,7 +1390,8 @@ func _finition_pas() -> bool:
 			_build_flancs()
 			_pas_fin = 3
 		3:
-			_build_trait()
+			if tunnel != null:      # (station sans funiculaire : pas de trait de tunnel)
+				_build_trait()
 			_pas_fin = 4
 		4:
 			_build_lieux()
@@ -1601,10 +1981,8 @@ const SORTIE_L: float = 40.0
 ## dehors, le sol du couloir est d'autant plus bas)
 const SORTIE_FOSSE: float = 1.2
 # bâtiments existants ; 3S : machinerie en fosse, gare posée à son niveau (creux de 10 m, PC 03/11/2026)
-const DEBLAI_NON: Array = ["tph_grande_motte", "olympique"]
 ## Gares amont sans déblai : TKD du 3000, posée devant la bouche est du tunnel de la piste (RemonteesDomaine
 ## ._amont_impose) — son déblai creusait la bouche de 7 m (bench_tunnel_piste, 29/11/2026).
-const DEBLAI_NON_AMONT: Array = []
 
 
 ## Maille à 50 m : le déblai couvre des mailles entières, plus large qu'à 25 m (4 m de trop au pied de
@@ -1631,28 +2009,60 @@ func _creuser_gares() -> void:
 
 
 func _creuser_gares_corps() -> void:
+	var liste: bool = "--liste-deblais" in OS.get_cmdline_user_args()
+	var faits: Array = []
+	var chantier: Array = []        # [clé, aval ?, nez, sens vers l'arrière, demi-largeur, longueur, fosse de sortie, famille]
 	var interieur: Dictionary = {}
-	for j in RemonteesDomaine.JUMELAGES:
+	for j in DonneesStation.table("JUMELAGES"):
 		interieur[[j[0], false]] = true    # (tronçon bas : gare amont intermédiaire)
 		interieur[[j[1], true]] = true
 	for D in RemonteesDonnees.LIGNES:
 		var cle: String = String(D["cle"])
-		if cle not in DEBLAI_NON:
+		if cle not in DonneesStation.table("DEBLAI_NON"):
 			var a: Vector2 = RemonteesDomaine.monde(float(D["aval"][0]), float(D["aval"][1]))
 			var b: Vector2 = RemonteesDomaine.monde(float(D["amont"][0]), float(D["amont"][1]))
 			if a.distance_to(b) < 10.0:
 				continue
 			var dirh: Vector2 = (b - a).normalized()
-			a += dirh * float(RemonteesDomaine.AVANCES_AVAL.get(cle, 0.0))
-			b -= dirh * float(RemonteesDomaine.RECULS_AMONT.get(cle, 0.0))
+			a += dirh * float(DonneesStation.table("AVANCES_AVAL").get(cle, 0.0))
+			b -= dirh * float(DonneesStation.table("RECULS_AMONT").get(cle, 0.0))
 			var demi: float = float(D["voie"]) * 0.5 + 1.5
 			var lg: float = LigneRemontee.l_gare_pour(String(D["famille"])) + 2.0
 			for bout in [[true, a, -dirh], [false, b, dirh]]:
-				if interieur.has([cle, bout[0]]) or _sur_replat(cle, bout[0]) or (not bool(bout[0]) and cle in DEBLAI_NON_AMONT):
+				if interieur.has([cle, bout[0]]) or _sur_replat(cle, bout[0]) or (not bool(bout[0]) and cle in DonneesStation.table("DEBLAI_NON_AMONT")):
 					continue
-				_creuser_gare(bout[1], bout[2], demi, lg, SORTIE_FOSSE if _telecabine(String(D["famille"])) else 0.0)
+				# gare accrochée au versant : son rabot suffit. Le déblai à 25 m éteignait le relevé au mètre (lidar) sur
+				# deux mailles autour (fusion_relief, mailles « tenues ») — jusqu'au quai du train du Montenvers, 09/12/2026
+				if "%s:%s" % [cle, "aval" if bool(bout[0]) else "amont"] in DonneesStation.table("GARES_ACCROCHEES"):
+					continue
+				chantier.append([cle, bool(bout[0]), bout[1], bout[2], demi, lg, SORTIE_FOSSE if _telecabine(String(D["famille"])) else 0.0, String(D["famille"])])
+	# (quai au relevé : niveaux visés par toutes les gares pris sur le relief d'origine, avant le premier déblai)
+	var premier: bool = _quai_releve_voulu() and _viser_gares(chantier)
+	for c in chantier:
+		var cle_b: Array = [c[0], c[1]]
+		var vise: Array = _vise0.get(cle_b, [])
+		var voisines: Array = []
+		if not vise.is_empty():
+			for c2 in chantier:
+				if int((_vise0[[c2[0], c2[1]]] as Array)[3]) == int(vise[3]) or (c2[2] as Vector2).distance_to(c[2]) > VOISINE_PORTEE:
+					continue
+				# (gares liées : même sol, le plus bas l'emporte comme avant)
+				if not _liees(c, c2):
+					voisines.append(c2)
+				elif premier and float((_vise0[[c2[0], c2[1]]] as Array)[2]) < float(vise[2]) and (String(c2[7]).begins_with("perche") or String(c2[7]) == "cabine_tph"):
+					# liée à un téléski ou à un téléphérique plus bas (sans pièce : posé sur celle de la gare) : la pièce
+					# vise le sol tel qu'il est à son tour, comme avant — à son propre relevé, elle le soulevait (téléski
+					# de Truche sous l'arrivée de Chaux, +1,5 m ; téléphérique de la Saulire, +0,8 m)
+					_y_nez0[cle_b] = _hauteur_tri((c[2] as Vector2).x, (c[2] as Vector2).y)
+		var fait: Array = _creuser_gare(c[2], c[3], c[4], c[5], c[6], float(_y_nez0.get(cle_b, NAN)), vise, voisines)
+		if liste:
+			faits.append([c[0], c[1], c[2], c[3], c[4], c[5], fait, voisines])
+	_chantier0 = chantier
+	if liste:
+		_lister_deblais(faits)
 	_araser_cretes()
 	_poser_replats()
+	_creuser_couloirs_cable()
 
 
 ## Replats communs à plusieurs gares (remarque d'utilisateur, iPad du 08/11/2026 : « le socle de la gare amont du 3S
@@ -1662,8 +2072,6 @@ func _creuser_gares_corps() -> void:
 ## [[clé, aval ?, recul derrière la gare (m)]..., altitude du replat, demi-largeur ajoutée, raccord (m)]
 ## Gare aval du 3S (« le sol rentre à l'intérieur de la gare aval », 09/11/2026) : le relief y dépassait de 0,2 m la dalle,
 ## qui suit son altitude au nez de la gare (DEBLAI_NON : pas de déblai).
-const REPLATS: Array = [[[["olympique", false, 30.0], ["tsd6_fontaine_froide", false, 8.0]], 2689.5, 6.0, 25.0],
-	[[["olympique", true, 8.0]], 1832.30, 4.0, 14.0]]
 
 
 static func _bb_poly(poly: PackedVector2Array) -> Rect2:
@@ -1674,7 +2082,7 @@ static func _bb_poly(poly: PackedVector2Array) -> Rect2:
 
 
 func _y_replat(cle: String, aval: bool) -> float:
-	for rp in REPLATS:
+	for rp in DonneesStation.table("REPLATS"):
 		for g in rp[0]:
 			if String(g[0]) == cle and bool(g[1]) == aval:
 				return float(rp[1])
@@ -1682,7 +2090,7 @@ func _y_replat(cle: String, aval: bool) -> float:
 
 
 func _sur_replat(cle: String, aval: bool) -> bool:
-	for rp in REPLATS:
+	for rp in DonneesStation.table("REPLATS"):
 		for g in rp[0]:
 			if String(g[0]) == cle and bool(g[1]) == aval:
 				return true
@@ -1700,15 +2108,6 @@ func _sur_replat(cle: String, aval: bool) -> bool:
 ## la mort entre la gare amont de Brévières et l'aval de Boisses alors que c'est level » ; données : 1772 et 1770 m) :
 ## le relief les mettait à 7,8 m d'écart, sur une rampe à 35 % ; palier commun au niveau du quai de Brévières (au niveau des
 ## Boisses, le dernier pylône de Brévières passait en creux : bench_profil_lignes).
-const PALIERS: Array = [[[["tph_fornet", false, 10.0, true], ["tcd10_vallon_iseran", true, 30.0, false]], 2322.9, 5.0, 10.0],
-	# (1768 m : le sol du LiDAR HD au départ des Boisses est à 1769 m, comme la fiche ; le palier à 1755 m, pris sur
-	# l'ancien relief, enterrait les deux gares de 14 m et dressait le P2 des Boisses à 48 m — retour d'utilisateur du
-	# 25/11/2026 : « pylône 2 TCD Boisses à 45 m, trop haut »)
-	[[["tcd8_brevieres", false, 10.0, false], ["tcd10_boisses", true, 10.0, false]], 1768.0, 5.0, 25.0],
-	# départs des TSD Marais et Aiguille Rouge, côte à côte (retour d'utilisateur du 19/11/2026 : « le terrassement de
-	# la gare aval de Marais recouvre le départ d'Aiguille Rouge, Marais un peu plus haut ; les deux doivent être
-	# level ») : quais à 2161,96 et 2163,39 m, palier commun à mi-hauteur
-	[[["tsd6_marais", true, 10.0, false], ["tsd6_aiguille_rouge", true, 10.0, false]], 2162.7, 5.0, 10.0]]
 
 
 ## Gares de plain-pied (retour d'utilisateur du 16/11/2026 : « tes terrassements où on est super haut ; en vrai on
@@ -1720,20 +2119,127 @@ const PALIERS: Array = [[[["tph_fornet", false, 10.0, true], ["tcd10_vallon_iser
 ## Pas pour : téléskis (pas de quai), téléphériques et Funival (bâtiments), replats et paliers communs, gares
 ## intermédiaires des lignes jumelées (une pièce pour les deux).
 const SEUIL_PLAIN_PIED: float = 2.0
+const SEUIL_TPH: float = 0.8           # sol au-dessus du niveau visé sous l'emprise d'un téléphérique : pièce à lui
+const FONDU_TPH: float = 12.0
 const SEUIL_REBORD: float = 0.6        # dévers sous une gare à partir duquel ses abords sont raccordés
 const SEUIL_CREUX: float = 1.2          # terrain des abords (à 8 m) au-dessus de la gare
 ## Longueur de l'aire d'arrivée à pied, à plat, derrière le bout du quai (m).
 const ACCES_PLAIN_PIED: float = 12.0
 
 
+## Gares des trains d'une station (Cimes, trains.json), sans relief au mètre (pack HD absent) : terrasse au niveau du rail sous la voie, le quai et le
+## bâtiment de chaque arrêt nommé, raccordée à la pente — « les bons trucs au bon niveau » (essai à l'écran du
+## 09/12/2026, Montenvers : la gare était dans la pente, la voie sous la neige). Pièce fine, comme les gares de
+## plain-pied des remontées.
+const TERRASSE_LONG: float = 60.0      # m le long de la voie
+const TERRASSE_LARGE: float = 32.0     # m en travers (voie, quai, bâtiment, abords)
+const TERRASSE_RACCORD: float = 20.0
+const CHEMIN_MAX: float = 200.0        # gare de remontée reliée à pied au plus à cette distance (m)
+const CHEMIN_DEMI: float = 4.0
+const CHEMIN_RACCORD: float = 15.0
+
+
+func _amenagements_arrets_trains() -> Dictionary:
+	if not ResourceLoader.exists("res://cimes/trains_donnees.gd"):
+		return {}
+	var td: GDScript = load("res://cimes/trains_donnees.gd")
+	var n: int = 0
+	for l in td.lire():
+		var pts: PackedVector3Array = l["points"]
+		for a in l["arrets"]:
+			var d: float = float(a["d"])
+			var cumul: float = 0.0
+			for k in range(1, pts.size()):
+				var pas: float = Vector2(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z).length()
+				if cumul + pas < d and k < pts.size() - 1:
+					cumul += pas
+					continue
+				var q: Vector3 = pts[k - 1].lerp(pts[k], clampf((d - cumul) / maxf(pas, 0.001), 0.0, 1.0))
+				var u: Vector2 = Vector2(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z).normalized()
+				var v: Vector2 = Vector2(-u.y, u.x)
+				var c: Vector2 = Vector2(q.x, q.z)
+				var poly: PackedVector2Array = PackedVector2Array([
+					c - u * TERRASSE_LONG * 0.5 - v * TERRASSE_LARGE * 0.5, c + u * TERRASSE_LONG * 0.5 - v * TERRASSE_LARGE * 0.5,
+					c + u * TERRASSE_LONG * 0.5 + v * TERRASSE_LARGE * 0.5, c - u * TERRASSE_LONG * 0.5 + v * TERRASSE_LARGE * 0.5])
+				if Geometry2D.is_polygon_clockwise(poly):
+					poly.reverse()
+				# relief au mètre (lidar) sous la gare : le vrai terrain y est déjà, rien à terrasser (remarque d'utilisateur
+				# du 09/12/2026 : « avec lidar si t'es au bon endroit t'as pas besoin de faire du remblai »)
+				# (releve_ici, pas fine_ici : la gare accrochée voisine éteint fine_ici autour d'elle — Montenvers, 09/12/2026)
+				if fin != null and fin.releve_ici(c.x, c.y):
+					break
+				var bb: Rect2 = _bb_poly(poly)
+				if bb.position.x < ReliefDonnees.X_OUEST or bb.end.x > ReliefDonnees.X_EST \
+						or bb.position.y < ReliefDonnees.Z_NORD or bb.end.y > ReliefDonnees.Z_SUD:
+					break
+				# (le tracé relevé est la plateforme ; la terrasse 5 cm dessous)
+				var terrasse: Dictionary = {"rect": bb.grow(TERRASSE_RACCORD + 6.0), "plats": [[poly, q.y - 0.05, TERRASSE_RACCORD]], "masque": true}
+				amenagements.append(terrasse)
+				n += 1
+				# chemin à pied vers une gare de remontée voisine (Montenvers → TC Mer de Glace, 09/12/2026 : « tellement
+				# abrupt que j'y arrive pas ») : rampe continue du bord de la terrasse au quai de la gare
+				for D in RemonteesDonnees.LIGNES:
+					var prof: Array = D["profil"]
+					for bout in [[D["aval"], 0.0], [D["amont"], float(prof[prof.size() - 1][1])]]:
+						var g: Vector2 = RemonteesDomaine.monde(float(bout[0][0]), float(bout[0][1]))
+						var dg: float = g.distance_to(c)
+						if dg > CHEMIN_MAX:
+							continue
+						# quai de la gare : altitude des données (profil relatif à l'aval), sinon le relief
+						var y_quai_g: float = float(D["altitude_aval"]) + float(bout[1]) if D.has("altitude_aval") else hauteur_ligne(g.x, g.y)
+						if absf(y_quai_g - q.y) < 3.0:
+							continue
+						var vers: Vector2 = (g - c) / maxf(dg, 0.01)
+						var bord: Vector2 = c + vers * minf(TERRASSE_LARGE * 0.5, dg * 0.5)
+						var bas: Vector3 = Vector3(g.x, y_quai_g, g.y)
+						# gare accrochée au versant (bâtiment en encorbellement, rien dessous) : la rampe part de derrière le
+						# bâtiment, au niveau du quai — partie du nez, elle montait dans la gare et laissait le vide derrière
+						# (TC Mer de Glace, retour d'essai du 13/12/2026 : « face à une falaise sans accès »)
+						if "%s:%s" % [String(D["cle"]), "aval" if bout[0] == D["aval"] else "amont"] in DonneesStation.table("GARES_ACCROCHEES"):
+							var pied: Vector2 = g - vers * minf(LigneRemontee.l_gare_pour(String(D["famille"])) + 2.0, dg * 0.5)
+							bas = Vector3(pied.x, y_quai_g, pied.y)
+						var haut: Vector3 = Vector3(bord.x, q.y - 0.05, bord.y)
+						if bas.y > haut.y:
+							var t: Vector3 = bas
+							bas = haut
+							haut = t
+						var rr: Rect2 = Rect2(g, Vector2.ZERO).expand(bord).grow(CHEMIN_DEMI + CHEMIN_RACCORD + 6.0)
+						# (dans la pièce de la gare quand elle en a une : une seule pièce compte en un point, la première)
+						var hote: Dictionary = {}
+						for am0 in amenagements:
+							if ((am0 as Dictionary)["rect"] as Rect2).has_point(g):
+								hote = am0
+								break
+						# (la pièce de la gare, posée avant, s'étend alors jusqu'à l'arrêt et y cachait la terrasse du train :
+						# le relief d'origine y remontait 1,7 m au-dessus de la voie, Montenvers, 13/12/2026 — la terrasse
+						# est reprise dans cette pièce ; sans pièce de gare, la rampe va dans celle de la terrasse)
+						if hote.is_empty() or hote == terrasse:
+							hote = terrasse
+						else:
+							if not hote.has("plats"):
+								hote["plats"] = []
+							if not (terrasse["plats"][0] in (hote["plats"] as Array)):
+								(hote["plats"] as Array).append(terrasse["plats"][0])
+							hote["rect"] = (hote["rect"] as Rect2).merge(terrasse["rect"])
+						if not hote.has("rampes"):
+							hote["rampes"] = []
+						(hote["rampes"] as Array).append([bas, haut, CHEMIN_DEMI, CHEMIN_RACCORD])
+						hote["rect"] = (hote["rect"] as Rect2).merge(rr)
+						print("[Relief] chemin gare de train → %s : %.0f m, %.1f m de dénivelé" % [String(D["cle"]), dg, absf(bas.y - haut.y)])
+				break
+	if n > 0:
+		print("[Relief] terrasses des gares de train : %d" % n)
+	return {}
+
+
 func _amenagements_gares_plain_pied() -> Dictionary:
 	var hors: Dictionary = {}
 	# gare intermédiaire de deux lignes jumelées : une seule pièce, sous les deux gares dos à dos
 	var double: Dictionary = {}
-	for j in RemonteesDomaine.JUMELAGES:
+	for j in DonneesStation.table("JUMELAGES"):
 		double[[j[0], false]] = true
 		hors[[j[1], true]] = true
-	for pl in PALIERS:
+	for pl in DonneesStation.table("PALIERS"):
 		for g in pl[0]:
 			hors[[String(g[0]), bool(g[1])]] = true
 	var liste: bool = "--liste-plain-pied" in OS.get_cmdline_user_args()
@@ -1741,7 +2247,27 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 	for D in RemonteesDonnees.LIGNES:
 		var cle: String = String(D["cle"])
 		var fam: String = String(D["famille"])
-		if fam.begins_with("perche") or fam == "cabine_funi" or fam == "cabine_tph":
+		if fam == "cabine_tph":
+			# (quai au relevé : le téléphérique garde son niveau visé sous son emprise — plat tenu, que ceux des voisines
+			# n'entament pas ; pièce à lui seulement quand le sol des voisines y dépasse ce niveau)
+			for c in _chantier0:
+				if String(c[0]) != cle or hors.has([cle, bool(c[1])]) or not _vise0.has([cle, bool(c[1])]):
+					continue
+				# (liée à une voisine : même sol qu'elle, comme avant)
+				if _chantier0.any(func(c2: Array) -> bool: return c2 != c and (c2[2] as Vector2).distance_to(c[2]) < VOISINE_PORTEE and _liees(c, c2)):
+					continue
+				var poly_t: PackedVector2Array = _poly_emprise(c)
+				var bb_t: Rect2 = _bb_poly(poly_t)
+				var e_t: Vector2 = _sol_emprise(c[2], c[3], c[4], c[5])
+				var v_t: Array = _vise0[[cle, bool(c[1])]]
+				var y_v: float = float(v_t[2]) - 0.3
+				if float(v_t[1]) - float(v_t[0]) < 1.0 or e_t.y - y_v <= SEUIL_TPH:
+					y_v = e_t.y                # (au plus haut du sol sous l'emprise, comme RemonteesDomaine la pose sans pièce)
+				cands.append({"rect": bb_t.grow(FONDU_TPH + 6.0), "plat": [poly_t, y_v, FONDU_TPH], "seul": e_t.y - y_v > SEUIL_TPH, "y_gare": e_t.y,
+					"replat": false, "rabot": [], "r_seule": bb_t.grow(FONDU_TPH + 6.0), "tient": true,
+					"nom": "%-26s %-5s sol %.1f à %.1f m → %.1f (téléphérique), raccord %.0f m" % [cle, "aval" if bool(c[1]) else "amont", e_t.x, e_t.y, y_v, FONDU_TPH]})
+			continue
+		if fam.begins_with("perche") or fam == "cabine_funi":
 			continue
 		var a: Vector2 = RemonteesDomaine.monde(float(D["aval"][0]), float(D["aval"][1]))
 		var b: Vector2 = RemonteesDomaine.monde(float(D["amont"][0]), float(D["amont"][1]))
@@ -1749,14 +2275,14 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 			continue
 		var u: Vector2 = (b - a).normalized()
 		var lat: Vector2 = Vector2(-u.y, u.x)
-		a += u * float(RemonteesDomaine.AVANCES_AVAL.get(cle, 0.0))
-		b -= u * float(RemonteesDomaine.RECULS_AMONT.get(cle, 0.0))
+		a += u * float(DonneesStation.table("AVANCES_AVAL").get(cle, 0.0))
+		b -= u * float(DonneesStation.table("RECULS_AMONT").get(cle, 0.0))
 		# toute la largeur du quai et de ses talus (quai : voie / 2 + 5 m, plus le contour extérieur du double
 		# embarquement), et derrière, l'aire d'arrivée à pied côté portillons : à voie / 2 + 4 m et l_gare + 10 m, les
 		# bords du quai et la rampe d'accès des télésièges (jusqu'à 40 m) sortaient de la pièce, sur des remblais de
 		# 2 à 7 m (retour d'utilisateur : « tes terrassements où on est super haut ; en vrai on arrive de plain-pied »)
 		var jum: bool = false
-		for jg in RemonteesDomaine.JUMELAGES:
+		for jg in DonneesStation.table("JUMELAGES"):
 			jum = jum or cle in jg
 		var hl: float = float(D["voie"]) * 0.5 + 8.0 + (LigneRemontee.DECAL_CONTOUR if jum else 0.0)
 		var t0: float = -6.0
@@ -1791,10 +2317,12 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 			# que le raccord de celle-ci ne creuse pas le replat (Olympique : 1,8 m de remblai sinon)
 			var y_rp: float = _y_replat(cle, aval)
 			var denivelee: float = mx - mn
-			var seul: bool = denivelee >= SEUIL_PLAIN_PIED and cle not in DEBLAI_NON and is_nan(y_rp)
+			var seul: bool = denivelee >= SEUIL_PLAIN_PIED and cle not in DonneesStation.table("DEBLAI_NON") and is_nan(y_rp)
 			if not is_nan(y_rp):
 				y_plat = y_rp
-			elif cle in DEBLAI_NON:
+			elif _y_nez0.has([cle, aval]) and denivelee >= SEUIL_PLAIN_PIED and not double.has([cle, aval]):
+				y_plat = clampf(float(_y_nez0[[cle, aval]]), minf(y_plat, mx - TERRASSE_MAX), maxf(y_plat, mn + TERRASSE_MAX))
+			elif cle in DonneesStation.table("DEBLAI_NON"):
 				y_plat = mx
 			elif denivelee < SEUIL_PLAIN_PIED:
 				# gare en creux (retour d'utilisateur du 16/11/2026 : « le bas de l'Aiguille Percée m'a l'air sous
@@ -1837,6 +2365,19 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 					y_gare = maxf(y_gare, hauteur_ligne(qg.x, qg.y))
 				tg += 3.0
 			# rectangle de la pièce de la gare seule (règle d'origine : emprise de la gare, premier arrivé)
+			# gare accrochée au versant (TC Mer de Glace au Montenvers, vue aérienne d'utilisateur du 09/12/2026 :
+			# plateforme en encorbellement) : ni plat ni remblai ; seul le terrain au-dessus du quai est rasé sous le
+			# bâtiment, la pente reste en dessous
+			if "%s:%s" % [cle, "aval" if aval else "amont"] in DonneesStation.table("GARES_ACCROCHEES"):
+				var prof_a: Array = D["profil"]
+				var y_q: float = float(D.get("altitude_aval", y_gare)) + (0.0 if aval else float(prof_a[prof_a.size() - 1][1]))
+				var emprise: PackedVector2Array = PackedVector2Array([o + vers * t0n - lat * hln, o + vers * t1n - lat * hln,
+					o + vers * t1n + lat * hln, o + vers * t0n + lat * hln])
+				if Geometry2D.is_polygon_clockwise(emprise):
+					emprise.reverse()
+				amenagements.append({"rect": _bb_poly(emprise).grow(12.0), "rabots": [[emprise, y_q - 0.3, 6.0]], "masque": true})
+				print("[Relief] gare accrochée : %s %s à %.1f m" % [cle, "aval" if aval else "amont", y_q])
+				continue
 			var pn: Rect2 = Rect2(o + vers * t0n, Vector2.ZERO).expand(o + vers * t0n + lat * hln).expand(o + vers * t0n - lat * hln) 				.expand(o + vers * t1n + lat * hln).expand(o + vers * t1n - lat * hln)
 			# télécabines : couloir de sortie rasé sous le quai devant le nez (voir SORTIE_FOSSE)
 			var rabot: Array = []
@@ -1847,7 +2388,37 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 					y_plat - SORTIE_FOSSE, 6.0]
 			cands.append({"rect": bb.grow(fondu + 6.0), "plat": [poly, y_plat, fondu], "seul": seul, "y_gare": y_gare, "replat": not is_nan(y_rp), "rabot": rabot,
 				"r_seule": pn.grow(fondu + 6.0),
+				"emprise": _poly_emprise([cle, aval, o, vers, float(D["voie"]) * 0.5 + 1.5, lgg + 2.0]) if _vise0.has([cle, aval]) and is_nan(y_rp) else PackedVector2Array(),
+				"point": o,
 				"nom": "%-26s %-5s sol %.1f à %.1f m → %.1f, raccord %.0f m" % [cle, "aval" if aval else "amont", mn, mx, y_plat, fondu]})
+	# gares dont les emprises se recouvrent en plan (quai au relevé) : une seule plate-forme, un seul niveau de pièce,
+	# la moyenne des leurs. Avec deux niveaux, la plate-forme de l'une couvrait le quai de l'autre (télésiège des
+	# 3 Vallées, à 21 m et 26° du funitel voisin, 1,6 m au-dessus du plancher de ses cabines : on ne pouvait pas y
+	# embarquer — banc_station)
+	var g_emp: Array = range(cands.size())
+	for i in range(cands.size()):
+		if (cands[i].get("emprise", PackedVector2Array()) as PackedVector2Array).is_empty():
+			continue
+		for j in range(i):
+			if (cands[j].get("emprise", PackedVector2Array()) as PackedVector2Array).is_empty() or g_emp[i] == g_emp[j]:
+				continue
+			# (pas les gares au même point : déjà posées au plus haut de leurs deux plats, comme avant)
+			if (cands[i]["rect"] as Rect2).intersects(cands[j]["rect"]) and (cands[i]["point"] as Vector2).distance_to(cands[j]["point"]) > MEME_POINT \
+					and not Geometry2D.intersect_polygons(cands[i]["emprise"], cands[j]["emprise"]).is_empty():
+				var g_i: int = g_emp[i]
+				for k in range(cands.size()):
+					if g_emp[k] == g_i:
+						g_emp[k] = g_emp[j]
+	var y_groupe: Dictionary = {}
+	for i in range(cands.size()):
+		var yg: Array = y_groupe.get(g_emp[i], [0.0, 0])
+		y_groupe[g_emp[i]] = [float(yg[0]) + float(cands[i]["plat"][1]), int(yg[1]) + 1]
+	for i in range(cands.size()):
+		var c: Dictionary = cands[i]
+		if int(y_groupe[g_emp[i]][1]) > 1:
+			c["plat"][1] = float(y_groupe[g_emp[i]][0]) / float(y_groupe[g_emp[i]][1])
+			if not (c["rabot"] as Array).is_empty():
+				c["rabot"][1] = float(c["plat"][1]) - SORTIE_FOSSE
 	# pas sur un aménagement déjà posé (palier du Fornet à côté du départ des Pyramides : le socle du Vallon se
 	# retrouvait à nu, 35 bords ouverts à bench_garde_fous)
 	var deja: Array = amenagements.duplicate()
@@ -1960,10 +2531,10 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 		# avait déjà sa pièce reste entier, l'autre est rogné ; mêlés, les deux quais restaient sur 4 m de remblai, et au
 		# même niveau, le câble de l'une changeait de profil (bench_profil_lignes)
 		for i in range(membres.size()):
-			if not bool(membres[i]["seule"]):
+			if not bool(membres[i]["seule"]) and not membres[i].has("tient"):
 				continue
 			for j in range(membres.size()):
-				if i == j or bool(membres[j]["seule"]):
+				if i == j or membres[j].has("tient") or (bool(membres[j]["seule"]) and not membres[i].has("tient")):
 					continue
 				var pj: PackedVector2Array = membres[j]["plat"][0]
 				if Geometry2D.intersect_polygons(membres[i]["plat"][0], pj).is_empty():
@@ -2019,7 +2590,7 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 
 
 func _amenagement_palier(k: int) -> Dictionary:
-	var pl: Array = PALIERS[k]
+	var pl: Array = DonneesStation.table("PALIERS")[k]
 	var y: float = float(pl[1])
 	var fondu: float = float(pl[3])
 	var coins: PackedVector2Array = PackedVector2Array()
@@ -2032,8 +2603,8 @@ func _amenagement_palier(k: int) -> Dictionary:
 			var u: Vector2 = (b - a).normalized()
 			var lat: Vector2 = Vector2(-u.y, u.x)
 			# (gares avancées ou reculées sur leur axe : le Vallon, 42 m)
-			var o: Vector2 = a + u * float(RemonteesDomaine.AVANCES_AVAL.get(String(g[0]), 0.0)) if bool(g[1]) \
-					else b - u * float(RemonteesDomaine.RECULS_AMONT.get(String(g[0]), 0.0))
+			var o: Vector2 = a + u * float(DonneesStation.table("AVANCES_AVAL").get(String(g[0]), 0.0)) if bool(g[1]) \
+					else b - u * float(DonneesStation.table("RECULS_AMONT").get(String(g[0]), 0.0))
 			var vers: Vector2 = -u if bool(g[1]) else u          # vers l'arrière de la gare
 			var t0: float = fondu if bool(g[3]) else -8.0
 			var t1: float = LigneRemontee.l_gare_pour(String(D["famille"])) + 2.0 + float(g[2])
@@ -2052,7 +2623,7 @@ func _amenagement_palier(k: int) -> Dictionary:
 
 ## Terrain mis au niveau du replat sous l'emprise de chaque gare (remblai comme déblai), raccord doux autour.
 func _poser_replats() -> void:
-	for rp in REPLATS:
+	for rp in DonneesStation.table("REPLATS"):
 		var rects: Array = []        # [centre, axe, demi-longueur, demi-largeur]
 		for g in rp[0]:
 			for D in RemonteesDonnees.LIGNES:
@@ -2104,7 +2675,6 @@ func _poser_replats() -> void:
 ## d'utilisateur, 04/11/2026 : la montagne a été creusée, replat de 30 m). Déblai côté haut, remblai
 ## côté bas. [clé, d du centre, demi-longueur le long de la ligne, demi-largeur en travers,
 ## abaissement sous le point le plus haut du replat]
-const ARASEMENTS: Array = [["tsd6_leissieres", 581.0, 15.0, 28.0, 4.6]]
 const ARASEMENT_RACCORD: float = 18.0
 
 
@@ -2112,11 +2682,10 @@ const ARASEMENT_RACCORD: float = 18.0
 ## du relevé fin, et la cabine du 3S les traversait à l'approche de l'ouvrage (l'altitude du câble vient du
 ## document, on ne la touche pas). [clé, d début, d fin, demi-largeur, altitude maximale]. Plafond resté
 ## au-dessus du sol fin (2708,7 m à d=1785).
-const PLAFONDS_25: Array = [["olympique", 1772.0, 1826.0, 12.0, 2711.0]]
 
 
 func _plafonner_grille() -> void:
-	for pl in PLAFONDS_25:
+	for pl in DonneesStation.table("PLAFONDS_25"):
 		for D in RemonteesDonnees.LIGNES:
 			if String(D["cle"]) == pl[0]:
 				var a: Vector2 = RemonteesDomaine.monde(float(D["aval"][0]), float(D["aval"][1]))
@@ -2143,7 +2712,7 @@ func _plafonner_grille() -> void:
 
 
 func _araser_cretes() -> void:
-	for ar in ARASEMENTS:
+	for ar in DonneesStation.table("ARASEMENTS"):
 		for D in RemonteesDonnees.LIGNES:
 			if String(D["cle"]) == ar[0]:
 				var a: Vector2 = RemonteesDomaine.monde(float(D["aval"][0]), float(D["aval"][1]))
@@ -2183,13 +2752,80 @@ func _araser(a: Vector2, u: Vector2, ar: Array) -> void:
 
 ## Télécabine débrayable (couloir de sortie des gares) : ni téléphérique, ni 3S, ni funiculaire.
 static func _telecabine(fam: String) -> bool:
-	return fam.begins_with("cabine") and not fam in ["cabine_tph", "cabine_3s", "cabine_funi"]
+	return fam.begins_with("cabine") and not fam in ["cabine_tph", "cabine_3s", "cabine_funi", "cabine_funitel"]
 
 
-func _creuser_gare(o: Vector2, u: Vector2, demi: float, long_g: float, fosse_sortie: float = 0.0) -> void:
-	for am in amenagements:
-		if (am["rect"] as Rect2).grow(30.0).has_point(o):
-			return                         # gare du funiculaire
+## Quai au relevé (table TERRASSEMENT_GARES, « quai_au_releve » ; mise par la porte pour les stations dont les données
+## 3D sont déduites du paquet, absente à Tignes) : sur un versant, le déblai à DEBLAI_PART puis le plat à mi-hauteur
+## mettaient presque toutes les gares 5 à 7 m sous le profil relevé au nez (banc_altitude_gares, 12/12/2026 :
+## 20 gares sur 282 aux 3 Vallées, 17/198 à Chamonix). Le déblai et le plat visent alors le relief d'origine au nez,
+## avec au plus TERRASSE_MAX m de remblai (ou de déblai) sous l'emprise — la moitié de la dénivelée si elle est plus
+## grande, comme avant : au nez sans borne, le remblai sous l'aire d'arrivée allait jusqu'à 18,7 m aux 3 Vallées
+## (90 % des gares sous 7,2 m, contre 2,6 m avant) — les « terrassements où on est super haut » du 16/11/2026.
+const TERRASSE_MAX: float = 4.0
+var _y_nez0: Dictionary = {}        # [clé, aval ?] → relief au nez avant tout déblai
+
+
+static func _quai_releve_voulu() -> bool:
+	return bool((DonneesStation.table("TERRASSEMENT_GARES") as Dictionary).get("quai_au_releve", false))
+
+
+## Gares voisines (quai au relevé seulement ; banc_altitude_gares et `--liste-deblais`, 12/12/2026) : les déblais se
+## faisaient l'un après l'autre, chaque gare mesurant son emprise et son nez sur le sol déjà creusé par les précédentes,
+## et le plus bas l'emportait partout — toute la maille de 25 m autour d'une emprise est mise à son niveau. Une gare à
+## 20-40 m d'une voisine plus basse se retrouvait 5 à 7 m sous le relevé (Furi : le départ du Matterhorn Express 2, à
+## 1 854 m, abaissait les deux téléphériques relevés à 1 860-1 861 m ; Trockener Steg, Blauherd, Plan Maison), et le sol
+## abaissé derrière elle faisait descendre sa pièce de plain-pied (Rosaël, derrière l'arrivée de la télécabine d'Orelle).
+## Désormais : 1. le niveau visé par chaque gare est pris sur le relief d'origine, avant le premier déblai ; 2. les
+## gares au même point de la carte (gare d'angle ou de passage : à moins de MEME_POINT m) visent un seul niveau, la
+## moyenne des leurs ; 3. un nœud de la grille n'est creusé que par la gare dont l'emprise est la plus proche — sauf
+## entre gares liées (quais et aires d'arrivée qui se recouvrent, _poly_large : elles partagent le même sol, le plus bas
+## l'emporte comme avant ; les séparer relevait l'une au niveau de l'autre — _liees). Le couloir de sortie des télécabines reste
+## creusé partout : garde des cabines. 4. un téléphérique (sans pièce de plain-pied) garde son niveau visé sous son
+## emprise dans la pièce d'une voisine, ou dans la sienne quand le sol y dépasse ce niveau (_amenagements_gares_plain_pied).
+const MEME_POINT: float = 2.0
+const VOISINE_PORTEE: float = 250.0
+var _vise0: Dictionary = {}         # [clé, aval ?] → [sol le plus bas, le plus haut sous l'emprise, niveau visé, groupe]
+var _chantier0: Array = []          # gares creusées (voir _creuser_gares_corps)
+
+
+func _viser_gares(chantier: Array) -> bool:
+	var nouvelles: Array = []
+	for c in chantier:
+		var cle_b: Array = [c[0], c[1]]
+		if _vise0.has(cle_b):
+			continue
+		var o: Vector2 = c[2]
+		var e: Vector2 = _sol_emprise(o, c[3], c[4], c[5])
+		_y_nez0[cle_b] = _hauteur_tri(o.x, o.y)
+		var y: float = e.x + (e.y - e.x) * DEBLAI_PART
+		y = clampf(float(_y_nez0[cle_b]), maxf(e.x, minf(y, e.y - TERRASSE_MAX)), minf(e.y, maxf(y, e.x + TERRASSE_MAX)))
+		_vise0[cle_b] = [e.x, e.y, y, _vise0.size()]
+		nouvelles.append(c)
+	for i in range(nouvelles.size()):
+		for j in range(i):
+			var vi: Array = _vise0[[nouvelles[i][0], nouvelles[i][1]]]
+			var vj: Array = _vise0[[nouvelles[j][0], nouvelles[j][1]]]
+			if vi[3] != vj[3] and (nouvelles[i][2] as Vector2).distance_to(nouvelles[j][2]) <= MEME_POINT:
+				var g_i: int = int(vi[3])
+				for c in nouvelles:
+					var vc: Array = _vise0[[c[0], c[1]]]
+					if int(vc[3]) == g_i:
+						vc[3] = vj[3]
+	var somme: Dictionary = {}
+	for c in nouvelles:
+		var v: Array = _vise0[[c[0], c[1]]]
+		var sg: Array = somme.get(v[3], [0.0, 0])
+		somme[v[3]] = [float(sg[0]) + float(v[2]), int(sg[1]) + 1]
+	for c in nouvelles:
+		var v: Array = _vise0[[c[0], c[1]]]
+		if int(somme[v[3]][1]) > 1:
+			v[2] = float(somme[v[3]][0]) / float(somme[v[3]][1])
+	return not nouvelles.is_empty()
+
+
+## Sol le plus bas (x) et le plus haut (y) sous l'emprise d'une gare.
+func _sol_emprise(o: Vector2, u: Vector2, demi: float, long_g: float) -> Vector2:
 	var lat: Vector2 = Vector2(-u.y, u.x)
 	var mi: float = INF
 	var ma: float = -INF
@@ -2201,9 +2837,87 @@ func _creuser_gare(o: Vector2, u: Vector2, demi: float, long_g: float, fosse_sor
 			mi = minf(mi, h)
 			ma = maxf(ma, h)
 		t += 3.0
+	return Vector2(mi, ma)
+
+
+## Emprise d'une gare du chantier (celle de son déblai), sens direct.
+static func _poly_emprise(c: Array) -> PackedVector2Array:
+	var o: Vector2 = c[2]
+	var u: Vector2 = c[3]
+	var lat: Vector2 = Vector2(-u.y, u.x) * float(c[4])
+	var poly: PackedVector2Array = PackedVector2Array([o - u * 2.0 - lat, o + u * float(c[5]) - lat, o + u * float(c[5]) + lat, o - u * 2.0 + lat])
+	if Geometry2D.is_polygon_clockwise(poly):
+		poly.reverse()
+	return poly
+
+
+## Gares liées : le quai de l'une est sur le quai ou l'aire d'arrivée de l'autre (même sol) ; un téléski (ni quai ni
+## pièce), dès qu'il est à portée du raccord de l'autre (MARGE_TELESKI) et vise plus bas : le sol relevé de sa
+## voisine le soulevait (Truche sous l'arrivée de Chaux, +1,8 m).
+const MARGE_TELESKI: float = 12.0
+
+
+func _liees(c: Array, c2: Array) -> bool:
+	if not Geometry2D.intersect_polygons(_poly_emprise(c), _poly_large(c2)).is_empty() \
+			or not Geometry2D.intersect_polygons(_poly_emprise(c2), _poly_large(c)).is_empty():
+		return true
+	var bas: Array = c if float((_vise0[[c[0], c[1]]] as Array)[2]) <= float((_vise0[[c2[0], c2[1]]] as Array)[2]) else c2
+	if not String(bas[7]).begins_with("perche"):
+		return false
+	var haut: Array = c2 if bas == c else c
+	var large: PackedVector2Array = _poly_large(haut)
+	for q in _poly_emprise(bas):
+		if _dist_poly(q, large) < MARGE_TELESKI:
+			return true
+	return false
+
+
+## Emprise large : quai, talus et aire d'arrivée à pied des gares à pièce de plain-pied (mêmes cotes que
+## _amenagements_gares_plain_pied), l'emprise du déblai pour les autres (téléskis, téléphériques, funiculaires).
+static func _poly_large(c: Array) -> PackedVector2Array:
+	var fam: String = c[7]
+	if fam.begins_with("perche") or fam == "cabine_funi" or fam == "cabine_tph":
+		return _poly_emprise(c)
+	var o: Vector2 = c[2]
+	var u: Vector2 = c[3]
+	var voie: float = (float(c[4]) - 1.5) * 2.0
+	var lgg: float = float(c[5]) - 2.0
+	var lat: Vector2 = Vector2(-u.y, u.x) * (voie * 0.5 + 8.0)
+	var t1: float = maxf(lgg + 10.0, lgg + voie * 0.25 + 8.25 + ACCES_PLAIN_PIED)
+	var poly: PackedVector2Array = PackedVector2Array([o - u * 6.0 - lat, o + u * t1 - lat, o + u * t1 + lat, o - u * 6.0 + lat])
+	if Geometry2D.is_polygon_clockwise(poly):
+		poly.reverse()
+	return poly
+
+
+## Distance d'un point à l'emprise d'une gare du chantier (0 dedans).
+static func _dist_emprise(q: Vector2, c: Array) -> float:
+	var v: Vector2 = q - (c[2] as Vector2)
+	var u: Vector2 = c[3]
+	var tv: float = v.dot(u)
+	return Vector2(maxf(maxf(-2.0 - tv, tv - float(c[5])), 0.0), maxf(absf(v.dot(Vector2(-u.y, u.x))) - float(c[4]), 0.0)).length()
+
+
+## Rend [sol le plus bas, le plus haut sous l'emprise avant ce déblai, niveau visé] ; vide : pas de déblai.
+## `vise` (quai au relevé) : [sol le plus bas, le plus haut, niveau visé] pris avant tout déblai (_viser_gares) ;
+## `voisines` : gares du chantier dont l'emprise garde les nœuds qui lui sont les plus proches.
+func _creuser_gare(o: Vector2, u: Vector2, demi: float, long_g: float, fosse_sortie: float = 0.0, y_nez: float = NAN,
+		vise: Array = [], voisines: Array = []) -> Array:
+	for am in amenagements:
+		if (am["rect"] as Rect2).grow(30.0).has_point(o):
+			return []                      # gare du funiculaire
+	var lat: Vector2 = Vector2(-u.y, u.x)
+	var e: Vector2 = _sol_emprise(o, u, demi, long_g) if vise.is_empty() else Vector2(float(vise[0]), float(vise[1]))
+	var mi: float = e.x
+	var ma: float = e.y
 	# (gare sur le plat : pas de déblai, mais le couloir de sortie, si le terrain monte devant le nez)
 	var plat: bool = ma - mi < 1.0
 	var y: float = mi + (ma - mi) * DEBLAI_PART
+	if not vise.is_empty():
+		y = float(vise[2])
+		plat = plat and y >= mi        # (niveau commun de deux gares au même point, sous un sol plat : creusé)
+	elif not is_nan(y_nez):
+		y = clampf(y_nez, maxf(mi, minf(y, ma - TERRASSE_MAX)), minf(ma, maxf(y, mi + TERRASSE_MAX)))
 	var n: int = ReliefDonnees.NX
 	var m_c: float = maxf(_dx, _dz) * _pas
 	var r: float = maxf(long_g + demi + m_c * 2.0 + (ma - y) / DEBLAI_TALUS, SORTIE_L + demi + m_c * 2.0)
@@ -2220,15 +2934,86 @@ func _creuser_gare(o: Vector2, u: Vector2, demi: float, long_g: float, fosse_sor
 			var dt: float = maxf(maxf(-2.0 - tv, tv - long_g), 0.0)
 			var dx: float = maxf(absf(xv) - demi, 0.0)
 			# toute la maille qui touche l'emprise, puis le talus
-			var dist: float = maxf(Vector2(dt, dx).length() - m_c, 0.0)
+			var d_emp: float = Vector2(dt, dx).length()
+			var dist: float = maxf(d_emp - m_c, 0.0)
 			var k: int = i * n + j
-			if not plat:
-				_h[k] = minf(_h[k], y - 0.3 + dist * DEBLAI_TALUS)
+			if not plat and y - 0.3 + dist * DEBLAI_TALUS < _h[k]:
+				var mien: bool = true
+				for c2 in voisines:
+					if _dist_emprise(v + o, c2) < d_emp - 0.01:
+						mien = false
+						break
+				if mien:
+					_h[k] = y - 0.3 + dist * DEBLAI_TALUS
 			var devant: float = -2.0 - tv
 			if fosse_sortie > 0.0 and devant > 0.0 and devant < SORTIE_L:
 				var dxs: float = maxf(maxf(absf(xv) - demi - 1.0, 0.0) - m_c, 0.0)
 				_h[k] = minf(_h[k], y - 0.3 - fosse_sortie + maxf(devant - SORTIE_PLAT, 0.0) * SORTIE_PENTE + dxs * DEBLAI_TALUS) \
 					if absf(xv) < demi + 1.0 + m_c + 8.0 else _h[k]
+	return [mi, ma, NAN if plat else y]
+
+
+## `--liste-deblais` : par gare creusée, le relief au nez avant tout déblai, le sol sous l'emprise à son tour (le plus
+## bas, le plus haut), le niveau visé, le sol au nez après tous les déblais, et le déblai le plus bas qui atteint le nez
+## (le sien ou celui d'une voisine) : « DEBLAI clé bout nez0 … emprise … à … vise … sol … par clé bout (niveau) ».
+func _lister_deblais(faits: Array) -> void:
+	var m_c: float = maxf(_dx, _dz) * _pas
+	for f in faits:
+		var o: Vector2 = f[2]
+		var bas: float = INF
+		var par: String = "-"
+		for g in faits:
+			if (g[6] as Array).is_empty() or is_nan(float(g[6][2])):
+				continue
+			var d_g: float = _dist_emprise(o, g)
+			if (g[7] as Array).any(func(c2: Array) -> bool: return _dist_emprise(o, c2) < d_g - 0.01):
+				continue                   # (nez plus proche d'une autre emprise : cette gare ne le creuse pas)
+			var y_g: float = float(g[6][2]) - 0.3 + maxf(d_g - m_c, 0.0) * DEBLAI_TALUS
+			if y_g < bas:
+				bas = y_g
+				par = "%s %s (%.1f)" % [g[0], "aval" if bool(g[1]) else "amont", float(g[6][2])]
+		var e: Array = f[6]
+		print("DEBLAI %-34s %-5s nez0 %7.1f emprise %s vise %s sol %7.1f par %s" % [f[0], "aval" if bool(f[1]) else "amont",
+			float(_y_nez0.get([f[0], bool(f[1])], NAN)), "sautée" if e.is_empty() else "%7.1f à %7.1f" % [float(e[0]), float(e[1])],
+			"-" if e.is_empty() or is_nan(float(e[2])) else "%7.1f" % float(e[2]), _hauteur_tri(o.x, o.y), par])
+
+
+## Couloirs sous le câble (table COULOIRS_CABLE, vide sauf mention : [clé, aval ?, longueur, pente, profondeur]) : à la
+## sortie d'une gare perchée, la maille de 25 m remplit le vide que le câble franchit (retour d'utilisateur du
+## 11/12/2026 : « le Panoramic passe sous terre », à l'Aiguille du Midi et à la Pointe Helbronner). Le sol y est
+## abaissé sous la droite du câble — sol de la gare moins la profondeur, plus la pente fois la distance — sur la
+## largeur de la voie et un talus raide.
+func _creuser_couloirs_cable() -> void:
+	for c in DonneesStation.table("COULOIRS_CABLE"):
+		for D in RemonteesDonnees.LIGNES:
+			if String(D["cle"]) != String(c[0]):
+				continue
+			var a: Vector2 = RemonteesDomaine.monde(float(D["aval"][0]), float(D["aval"][1]))
+			var b: Vector2 = RemonteesDomaine.monde(float(D["amont"][0]), float(D["amont"][1]))
+			var aval: bool = bool(c[1])
+			var o: Vector2 = a if aval else b
+			var u: Vector2 = ((b - a) if aval else (a - b)).normalized()
+			var lat: Vector2 = Vector2(-u.y, u.x)
+			var longueur: float = float(c[2])
+			var demi: float = float(D["voie"]) * 0.5 + 3.0
+			var y0: float = _hauteur_tri(o.x, o.y) - float(c[4])
+			var n: int = ReliefDonnees.NX
+			var r: float = longueur + demi + maxf(_dx, _dz) * _pas * 2.0
+			var j0: int = clampi(int((minf(o.x, o.x + u.x * longueur) - r * 0.5 - ReliefDonnees.X_OUEST) / _dx), 0, n - 1)
+			var j1: int = clampi(int((maxf(o.x, o.x + u.x * longueur) + r * 0.5 - ReliefDonnees.X_OUEST) / _dx) + 1, 0, n - 1)
+			var i0: int = clampi(int((minf(o.y, o.y + u.y * longueur) - r * 0.5 - ReliefDonnees.Z_NORD) / _dz), 0, ReliefDonnees.NZ - 1)
+			var i1: int = clampi(int((maxf(o.y, o.y + u.y * longueur) + r * 0.5 - ReliefDonnees.Z_NORD) / _dz) + 1, 0, ReliefDonnees.NZ - 1)
+			for i in range(i0, i1 + 1):
+				for j in range(j0, j1 + 1):
+					var v: Vector2 = Vector2(ReliefDonnees.X_OUEST + j * _dx, ReliefDonnees.Z_NORD + i * _dz) - o
+					var t: float = v.dot(u)
+					if t < 0.0 or t > longueur:
+						continue
+					# (toute la maille qui touche la voie, comme au déblai des gares : l'interpolation relevait le fond)
+					var dx: float = maxf(absf(v.dot(lat)) - demi - maxf(_dx, _dz) * _pas, 0.0)
+					var k: int = i * n + j
+					_h[k] = minf(_h[k], y0 + float(c[3]) * t + dx * DEBLAI_TALUS * 2.0)
+			break
 
 
 ## Distance d'un point à un polygone (0 dedans).
@@ -2257,16 +3042,53 @@ const MAX_VOLUMES: int = 16
 var _volumes: Dictionary = {}           # clé → [Transform3D]
 
 
-func percer_volume(cle: String, boites: Array) -> void:
+## `sans_sol` : le relief n'y porte plus non plus (CollisionsJeu retire ses triangles du volume) — à demander quand
+## autre chose y porte à sa place (rocher fin d'un édifice : on marchait sur le relief de la station, non dessiné,
+## au-dessus de la tranchée du Gros Rognon).
+var _volumes_sans_sol: Dictionary = {}  # clé → true
+signal volumes_modifies(rect: Rect2)
+
+
+func percer_volume(cle: String, boites: Array, sans_sol: bool = false) -> void:
 	_volumes[cle] = boites
 	for m in _mats_hiver:
 		_poser_volumes_sur(m)
+	if sans_sol:
+		_volumes_sans_sol[cle] = true
+		volumes_modifies.emit(_emprise_boites(boites))
 
 
 func reboucher_volume(cle: String) -> void:
+	var boites: Array = _volumes.get(cle, [])
 	if _volumes.erase(cle):
 		for m in _mats_hiver:
 			_poser_volumes_sur(m)
+		if _volumes_sans_sol.erase(cle):
+			volumes_modifies.emit(_emprise_boites(boites))
+
+
+## Emprise en plan (x, z) de boîtes orientées.
+static func _emprise_boites(boites: Array) -> Rect2:
+	var r: Rect2 = Rect2()
+	var premier: bool = true
+	for xf in boites:
+		for k in range(8):
+			var w: Vector3 = (xf as Transform3D) * Vector3(1.0 if k & 1 else -1.0, 1.0 if k & 2 else -1.0, 1.0 if k & 4 else -1.0)
+			if premier:
+				r = Rect2(Vector2(w.x, w.z), Vector2.ZERO)
+				premier = false
+			else:
+				r = r.expand(Vector2(w.x, w.z))
+	return r
+
+
+## Volumes où le relief ne porte pas : inverses des boîtes (un point p est dedans si |inv * p| ≤ 1 sur les trois axes).
+func volumes_sans_sol() -> Array:
+	var inv: Array = []
+	for cle in _volumes_sans_sol:
+		for xf in _volumes.get(cle, []):
+			inv.append((xf as Transform3D).affine_inverse())
+	return inv
 
 
 func _poser_volumes_sur(m: ShaderMaterial) -> void:
@@ -2410,6 +3232,16 @@ var _h25: PackedFloat32Array = PackedFloat32Array()
 ## posée en jeu sur le fil principal (gare amont du Funival : 28 ms d'un bloc, relevé du 12/11/2026). Sans elle,
 ## tout se fait d'un bloc, comme avant.
 func _build_piece(am: Dictionary, pause: Callable = Callable()) -> void:
+	var boite: Array = [null]
+	await _piece_donnees(am, pause, boite)
+	if boite[0] != null:
+		_poser_piece(boite[0])
+
+
+## Tableaux d'une pièce fine, sans toucher à la scène : sur le fil principal (étalée par `pause`) ou, sans `pause`,
+## sur un fil de travail (lit le relief, la voie du tunnel et la grille fine, n'écrit que dans ses propres tableaux).
+## Résultat dans boite[0] : [rect, au masque, nx, nz, tableaux, masque des bâtiments, recalage] (null si abandon).
+func _piece_donnees(am: Dictionary, pause: Callable, boite: Array) -> void:
 	# (maille à 50 m : le fondu vers les tuiles ne doit pas atteindre les ouvrages, ici 8 m d'écart entre les grilles)
 	var r: Rect2 = (am["rect"] as Rect2).grow(GRANDI_PIECE if _pas > 1 else 0.0)
 	var au_masque: bool = bool(am.get("masque", false))
@@ -2560,8 +3392,6 @@ func _build_piece(am: Dictionary, pause: Callable = Callable()) -> void:
 	arr[Mesh.ARRAY_INDEX] = idx
 	if pause.is_valid():
 		await pause.call()
-	var mesh: ArrayMesh = ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	# masque des bâtiments (0,25 m par pixel)
 	# (pièce sans bâtiment : masque d'un pixel, une texture de moins par gare)
 	var mw: int = 1 if am.get("trous", []).is_empty() else int(ceil(r.size.x * 4.0))
@@ -2584,8 +3414,23 @@ func _build_piece(am: Dictionary, pause: Callable = Callable()) -> void:
 					img.set_pixel(j, i, Color.WHITE)
 	if pause.is_valid():
 		await pause.call()
+	boite[0] = [r, au_masque, nx, nz, arr, img, recal]
+
+
+## Pose d'une pièce fine (fil principal) : maillage, matériau, emprise, index des pièces.
+func _poser_piece(d: Array) -> void:
 	if _pieces_abandon:
 		return
+	var r: Rect2 = d[0]
+	var au_masque: bool = d[1]
+	var nx: int = d[2]
+	var nz: int = d[3]
+	var arr: Array = d[4]
+	var img: Image = d[5]
+	var recal: Variant = d[6]
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	mesh.surface_set_material(0, _materiau_piece(r, img))
 	var mi_p: MeshInstance3D = _instance(mesh, "PieceGare")
 	if au_masque:
@@ -2823,16 +3668,26 @@ func _build_flancs() -> void:
 var _mats_hiver: Array = []
 var _hiver: float = 0.0
 var _tex_pistes: Texture2D = null
+var _pistes_cherchees: bool = false
 
 
 func _hiver_mat(m: ShaderMaterial, pistes_ok: bool) -> void:
 	if pistes_ok:
-		if _tex_pistes == null:
-			_tex_pistes = load("res://textures/web/pistes_masque.png" if OS.has_feature("web")
-				else "res://textures/pistes_masque.png") as Texture2D
-		m.set_shader_parameter("pistes", _tex_pistes)
-		m.set_shader_parameter("avec_pistes", 1.0)
+		if _tex_pistes == null and not _pistes_cherchees:
+			_pistes_cherchees = true
+			if DonneesStation.fichiers != null:
+				# (station ouverte par la porte : son masque à elle, ou aucun — jamais celui du dossier du moteur)
+				var im_p: Image = DonneesStation.image("pistes_masque.png", "") if DonneesStation.chemin("pistes_masque.png", "") != "" else null
+				if im_p != null:
+					_tex_pistes = ImageTexture.create_from_image(im_p)
+			else:
+				_tex_pistes = load("res://textures/web/pistes_masque.png" if OS.has_feature("web")
+					else "res://textures/pistes_masque.png") as Texture2D
+		if _tex_pistes != null:
+			m.set_shader_parameter("pistes", _tex_pistes)
+			m.set_shader_parameter("avec_pistes", 1.0)
 	m.set_shader_parameter("hiver", _hiver)
+	m.set_shader_parameter("limite_neige", ReliefDonnees.LIMITE_NEIGE)
 	m.set_shader_parameter("leger", 1.0 if _leger else 0.0)
 	_mats_hiver.append(m)
 	if not _volumes.is_empty():

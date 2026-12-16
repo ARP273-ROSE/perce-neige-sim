@@ -89,9 +89,15 @@ static inline float demi_flottant(uint16_t v) {
 Array NoyauRemontee::fusion_relief(const PackedFloat32Array &h, const PackedFloat32Array &h0, const PackedByteArray &ecart,
 		int nx, int nz, int k, const PackedFloat32Array &rects, double x0, double z0, double dx, double dz) const {
 	Array sortie;
+	// (grille d'au moins deux nœuds par côté : en dessous, « nx - 2 » plus bas devient un indice négatif ;
+	// tailles comparées sur 64 bits : nx * nz en entier court pouvait déborder)
+	if (k < 1 || nx < 2 || nz < 2) {
+		return sortie;
+	}
 	const int64_t nj = int64_t(nx - 1) * k + 1;
 	const int64_t ni = int64_t(nz - 1) * k + 1;
-	if (k < 1 || h.size() != nx * nz || h0.size() != nx * nz || ecart.size() != ni * nj * 2) {
+	const int64_t noeuds = int64_t(nx) * nz;
+	if (h.size() != noeuds || h0.size() != noeuds || ecart.size() != ni * nj * 2) {
 		return sortie;
 	}
 	const float *ph = h.ptr();
@@ -200,6 +206,7 @@ void NoyauRemontee::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_sieges_vides", "vides"), &NoyauRemontee::set_sieges_vides);
 	ClassDB::bind_method(D_METHOD("set_vent", "vent", "k_aire"), &NoyauRemontee::set_vent);
 	ClassDB::bind_method(D_METHOD("set_vitesse", "vitesse"), &NoyauRemontee::set_vitesse);
+	ClassDB::bind_method(D_METHOD("set_elastique", "q", "s_motrice", "longueur"), &NoyauRemontee::set_elastique);
 	ClassDB::bind_method(D_METHOD("set_temps", "tab_s"), &NoyauRemontee::set_temps);
 	ClassDB::bind_method(D_METHOD("set_ligne", "ligne"), &NoyauRemontee::set_ligne);
 	ClassDB::bind_method(D_METHOD("etape", "dt", "regime", "vue", "vue_active", "corps_actifs", "onde_amp", "onde_t",
@@ -759,7 +766,12 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 		if (v == nullptr) {
 			continue;
 		}
-		const double s = s_veh[i];
+		double s = s_veh[i];
+		// câble élastique : le véhicule pincé sur le câble (pince fixe partout, débrayable en ligne) suit son écart
+		if (el_q != 0.0 && el_l > 1.0 && (fixe || zone(s).idx < 0)) {
+			const double d = std::fmod(std::fmod(s - el_s0, el_l) + el_l, el_l);
+			s = std::fmod(std::fmod(s + el_q * std::sin(Math_PI * d / el_l), longueur) + longueur, longueur);
+		}
 		Vector3 p, d3;
 		point_cable(s, p, d3);
 		bool proche = true;

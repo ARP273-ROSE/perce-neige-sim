@@ -63,10 +63,11 @@ static func _lire_ctx() -> String:
 
 
 static func _compter(mesh: Mesh) -> void:
-	lectures_carte += 1
 	var ctx: String = _lire_ctx()
 	var c: String = mesh.get_class() + ("@" + ctx if ctx != "" else "")
+	# (compteurs incrémentés depuis plusieurs fils : sous verrou, 15/12/2026)
 	verrou.lock()
+	lectures_carte += 1
 	lectures_par_type[c] = int(lectures_par_type.get(c, 0)) + 1
 	verrou.unlock()
 

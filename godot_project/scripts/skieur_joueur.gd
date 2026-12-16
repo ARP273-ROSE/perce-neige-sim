@@ -69,6 +69,7 @@ var assis: bool = false
 ## À bord d'une remontée (siège ou cabine) : posé chaque image par
 ## RemonteesDomaine, il ne marche ni ne glisse (retour d'utilisateur, 22/10/2026)
 var embarque: bool = false
+var _rame_exclue: Variant = null          # (caméra : caisses du train où l'on est, exclues du bras)
 ## Grande cabine où l'on marche (posé par RemonteesDomaine) ; pas voulu à bord (monde, m/s relatif), lu par lui.
 var marche_a_bord: bool = false
 var pas_a_bord: Vector3 = Vector3.ZERO
@@ -96,6 +97,9 @@ const RETOUR_TILT_CORDE: float = 3.0       # 1/s : retour en douceur à la vue n
 ## Voiture qui porte le skieur (nœud de la voiture), ou null.
 var support: Node3D = null
 var _support_xf: Transform3D = Transform3D.IDENTITY
+var _ancre_support: Node3D = null    # voiture de train où il se tient immobile : sa place y est tenue (_porter)
+var _ancre_loc: Vector3 = Vector3.ZERO
+var _ancre_monde: Vector3 = Vector3.ZERO
 var _cap: float = 0.0
 var _phase: float = 0.0
 var _chute: float = 0.0
@@ -289,7 +293,7 @@ func _ready() -> void:
 	pivot.add_child(bras)
 	camera = Camera3D.new()
 	camera.near = 0.05
-	camera.far = 60000.0
+	camera.far = 250000.0    # (horizon d'une station : silhouettes jusqu’à 190 km)
 	camera.fov = 70.0
 	bras.add_child(camera)
 	_visuel = Node3D.new()
@@ -373,9 +377,9 @@ static func _calculer_apparence(d: Dictionary) -> void:
 	d["chasse"] = chausses[2]
 	d["poussee"] = chausses.slice(3)
 	d["genoux"] = genoux
-	d["skis_pieds"] = SkieurMesh.skis_aux_pieds(mat)
-	d["skis_pieds_v"] = SkieurMesh.skis_aux_pieds(mat, SkieurMesh.CHASSE_ANGLE)
-	d["ski_chausse"] = SkieurMesh.skis_aux_pieds(mat, 0.0, true, true)
+	d["skis_pieds"] = SkieurMesh.skis_aux_pieds(mat, 0.0, false, false, true)
+	d["skis_pieds_v"] = SkieurMesh.skis_aux_pieds(mat, SkieurMesh.CHASSE_ANGLE, false, false, true)
+	d["ski_chausse"] = SkieurMesh.skis_aux_pieds(mat, 0.0, true, true, true)
 	d["tibia"] = SkieurMesh.tibia(mat)
 	d["cuisse"] = SkieurMesh.cuisse(mat)
 	d["baton"] = SkieurMesh.baton(mat)
@@ -1155,7 +1159,7 @@ func obstacle_devant() -> bool:
 
 ## À pied, au sol : se hisse sur l'obstacle devant (là où il regarde), de la plus petite hauteur qui passe jusqu'à
 ## HISSER_MAX, gares comprises. Rien si le dessus n'est pas plat ou si la tête cogne. Vrai s'il est monté.
-func hisser() -> bool:
+func hisser(essai: bool = false) -> bool:
 	if chausse or embarque or assis or support != null or not is_on_floor():
 		return false
 	var av: Vector3 = Vector3(-sin(_cap), 0.0, -cos(_cap))
@@ -1165,6 +1169,9 @@ func hisser() -> bool:
 			var p0: Vector3 = global_position
 			if _monter_marche(av * float(l), float(h), 0.85):
 				if global_position.y > y0 + 0.12:
+					if essai:                  # (bouton SE HISSER : seulement si l'on monterait vraiment)
+						global_position = p0
+						return true
 					velocity = Vector3.ZERO
 					dernier_sol = global_position
 					hisse.emit()
@@ -1235,6 +1242,17 @@ func _marcher_pas(delta: float, dir: Vector3, vite: bool) -> void:
 	if support != null and support.has_meta("funival") and dir.length() < 0.05 and is_on_floor():
 		velocity = Vector3.ZERO
 		return
+	# (immobile dans une voiture de train : pas de pas de physique non plus, et sa place dans la voiture est tenue — sur
+	# une voie en pente, chaque pas le remontait d'une fraction de millimètre vers le haut de la pente : 0,2 à 0,4 m par
+	# tronçon du Montenvers, à la montée comme à la descente, rien sur le plat — banc des trains, tour de ligne, 14/12/2026)
+	if support != null and support.has_meta("rame_de_train") and dir.length() < 0.05 and is_on_floor() and velocity.y <= 0.0:
+		velocity = Vector3.ZERO
+		if _ancre_support != support or global_position != _ancre_monde:
+			_ancre_support = support
+			_ancre_loc = support.global_transform.affine_inverse() * global_position
+			_ancre_monde = global_position
+		return
+	_ancre_support = null
 	var v_cible: Vector3 = dir * ((V_COURSE if sol_terrain and support == null and not approche_bati else V_COURSE_BATI)
 		if vite else V_MARCHE)
 	var vh0: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
@@ -1456,6 +1474,40 @@ func _corps_enfonce() -> bool:
 	return not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
+## Sols superposés à la verticale de (x, z), de y_haut à y_bas (relief, plancher d'édifice, quai, toit…), du plus haut au
+## plus bas : ceux où le skieur tient debout, le corps hors de tout et `libre` m sans rien au-dessus de la tête.
+func sols_debout(x: float, z: float, y_haut: float, y_bas: float, libre: float) -> PackedFloat32Array:
+	var out: PackedFloat32Array = PackedFloat32Array()
+	var espace: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var c: CapsuleShape3D = CapsuleShape3D.new()
+	# (aminci de 5 cm, comme _corps_enfonce : un mur longé ne compte pas)
+	c.radius = RAYON - 0.05
+	c.height = TAILLE + libre - 0.12
+	var q: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+	q.shape = c
+	q.collision_mask = collision_mask
+	q.exclude = [get_rid()]
+	var y: float = y_haut
+	for _k in range(32):
+		if y <= y_bas:
+			break
+		var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(Vector3(x, y, z), Vector3(x, y_bas, z), collision_mask, [get_rid()])
+		# (une plateforme de gare a sa face utile tournée vers le bas ; elle porte quand même)
+		rq.hit_back_faces = true
+		var h: Dictionary = espace.intersect_ray(rq)
+		if h.is_empty():
+			break
+		var sol: Vector3 = h["position"]
+		y = sol.y - 0.05
+		if (h["normal"] as Vector3).y < 0.7:
+			continue
+		# (capsule relevée de 12 cm : ni le sol ni sa pente ne comptent)
+		q.transform = Transform3D(Basis.IDENTITY, sol + Vector3.UP * (0.12 + c.height * 0.5))
+		if espace.intersect_shape(q, 1).is_empty():
+			out.append(sol.y)
+	return out
+
+
 ## Dans quelque chose : la capsule touche dès qu'on la bouge de 5 cm, de tous côtés (un mur d'un seul côté n'y suffit pas).
 func enferme() -> bool:
 	var xf: Transform3D = global_transform.translated(Vector3.UP * 0.08)
@@ -1488,8 +1540,10 @@ func place_au_sol(relief: Node, haut_max: float, rayon: float) -> Vector3:
 				continue
 			var sur: Vector3 = (h["position"] as Vector3) + Vector3.UP * 0.05
 			var xf: Transform3D = Transform3D(global_transform.basis, sur + Vector3.UP * 0.08)
+			# (et la tête libre : pas sous un plancher plus bas que lui)
 			if not test_move(xf, Vector3.UP * 0.01) and not test_move(xf, Vector3(0.05, 0.0, 0.0)) \
-					and not test_move(xf, Vector3(-0.05, 0.0, 0.0)) and not test_move(xf, Vector3(0.0, 0.0, 0.05)):
+					and not test_move(xf, Vector3(-0.05, 0.0, 0.0)) and not test_move(xf, Vector3(0.0, 0.0, 0.05)) \
+					and not sols_debout(x, z, sur.y + 0.3, sur.y - 0.3, 0.3).is_empty():
 				return sur
 	return Vector3.INF
 
@@ -1578,6 +1632,18 @@ func _porter() -> void:
 		support = null
 		return
 	var xf: Transform3D = support.global_transform
+	# immobile dans une voiture de train (_marcher_pas) : reposé à sa place dans la voiture, sans cumul d'une image à
+	# l'autre ; déplacé par autre chose entre-temps (point de départ, banc), il n'y est plus tenu
+	if _ancre_support == support and global_position == _ancre_monde and xf.origin.distance_to(_support_xf.origin) < 60.0:
+		var dl0: float = wrapf(atan2((xf.basis * _support_xf.basis.inverse()).z.x, (xf.basis * _support_xf.basis.inverse()).z.z), -PI, PI)
+		if is_finite(dl0):
+			cam_yaw += dl0
+			_cap += dl0
+		global_position = xf * _ancre_loc
+		_ancre_monde = global_position
+		_support_xf = xf
+		return
+	_ancre_support = null
 	# (par différences au support : à 5 km de l'origine, comme le Funival, composer les transformées en flottants 32 bits
 	# faisait dériver le skieur immobile de 2,5 cm/s vers les portes)
 	var d: Transform3D = Transform3D(xf.basis * _support_xf.basis.inverse(), Vector3.ZERO)
@@ -1641,6 +1707,13 @@ func _trouver_support() -> void:
 				var vv: Node3D = (ov as Node).get_meta("vehicule") as Node3D
 				if absf((vv.global_transform.affine_inverse() * p).x) < 1.70:
 					trouve = vv
+	# dans une voiture de train, il reste porté tant qu'il est dans sa caisse, quoi que touche le rayon (banc des trains
+	# du 11/12/2026 : au départ du Montenvers, le rayon touchait le quai, le piéton perdait son support et la rame
+	# repartait sans lui, 49 m après l'arrêt)
+	if trouve == null and support != null and is_instance_valid(support) and support.has_meta("rame_de_train"):
+		var loc_t: Vector3 = support.global_transform.affine_inverse() * p
+		if absf(loc_t.x) < 1.70 and loc_t.y > -0.5 and loc_t.y < 3.0:
+			trouve = support
 	if trouve != support:
 		support = trouve
 		if support != null:
@@ -2211,6 +2284,19 @@ func _camera() -> void:
 	if not is_instance_valid(support):
 		support = null
 	var sup_cam: Node3D = support as Node3D
+	# à bord d'un train, la caméra en orbite sort de la voiture et tourne autour de la rame : les caisses de SA rame
+	# sont exclues du bras (retour d'essai du 16/12/2026 : « la caméra reste coincée dans la voiture ») ; les autres
+	# véhicules, le décor et le relief (tunnels) l'arrêtent toujours. Vue intérieure : la 1re personne.
+	var rame_cam: Variant = sup_cam.get_meta("corps_rame") if sup_cam != null and sup_cam.has_meta("corps_rame") else null
+	if rame_cam != _rame_exclue:
+		bras.clear_excluded_objects()
+		bras.add_excluded_object(get_rid())
+		if rame_cam != null:
+			for rid in rame_cam:
+				bras.add_excluded_object(rid)
+		_rame_exclue = rame_cam
+	if rame_cam != null:
+		bras.collision_mask &= ~CollisionsJeu.COUCHE_CAMERA_BORD
 	var decal_voulu: Vector3 = Vector3.ZERO
 	if sup_cam != null and not embarque and not premiere_personne:
 		var x_loc: float = sup_cam.to_local(global_position).x
@@ -2247,10 +2333,18 @@ func _camera() -> void:
 func dehors(relief: ReliefBuilder) -> bool:
 	if relief == null or support != null:
 		return false
-	var h: float = relief.hauteur(global_position.x, global_position.z)
-	var tp: Array = relief.terrain_piece(global_position.x, global_position.z)
+	return lieu_dehors(relief, global_position)
+
+
+## Ce point est-il à l'air libre (ni sous le relief, ni dans un bâtiment) ? Sert aussi pour la caméra : skieur dans
+## une gare ou à bord d'un train, caméra en orbite dehors.
+static func lieu_dehors(relief: ReliefBuilder, p: Vector3) -> bool:
+	if relief == null:
+		return false
+	var h: float = relief.hauteur(p.x, p.z)
+	var tp: Array = relief.terrain_piece(p.x, p.z)
 	if not is_nan(float(tp[0])):
 		if bool(tp[1]):
 			return false          # dans un bâtiment
 		h = float(tp[0])
-	return global_position.y > h - 3.0
+	return p.y > h - 3.0

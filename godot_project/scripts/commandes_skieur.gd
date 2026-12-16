@@ -14,6 +14,9 @@ var skieur: SkieurJoueur = null
 var main: Node = null
 var poste: PosteRemontee = null
 var _b_poste: Button = null
+## Pupitre des trains de la station (cimes/poste_train.gd), s'il y en a : à bord d'une rame ou sur un quai, le bouton
+## PUPITRE l'ouvre à la place du poste de remontée.
+var poste_train: PanelContainer = null
 ## Remontée du pupitre (celle où l'on est, ou la plus proche) : lue par main.gd pour la télémesure du PC.
 var ligne_suivie: LigneRemontee = null
 var _t_poste: float = 0.0
@@ -40,6 +43,7 @@ var _b_mesure: Button = null
 var _b_auto: Button = null
 var _b_evac: Button = null
 var _b_corde: Button = null
+var _b_inter: Button = null
 var _b_exploit: Button = null
 var _boutons: Array = []
 var _info: Label = null                 # vitesse et piste, à ski
@@ -54,6 +58,33 @@ var _carte_masquee: bool = false
 var _carte_a_pied: bool = false
 var _chausse: bool = false
 var _b_carte: Button = null
+var _b_rejoindre: Button = null
+const Rejoindre = preload("res://scripts/rejoindre_joueur.gd")
+
+
+## Touche P, bouton REJOINDRE (RejoindreJoueur).
+func rejoindre() -> void:
+	if main == null:
+		return
+	var m: String = Rejoindre.demander(main, self)
+	if m != "":
+		message(m, 3.0)
+## Station sans funiculaire : ni service automatique, ni retour à la conduite.
+## (QUITTER d'une station Cimes lancée seule reste : il ramène au lanceur.)
+func retirer_funiculaire() -> void:
+	var garder: bool = _b_quitter != null and _b_quitter.has_meta("lanceur")
+	# (retirés aussi de _boutons : _sur_un_bouton y lisait `visible` d'un bouton libéré au premier doigt posé — plantage
+	# 0xC0000005 de la version publiée, où Godot ne vérifie pas les objets libérés ; 0.2.8 à 0.2.11, Chamonix et
+	# Les 3 Vallées, reproduit le 11/12/2026 en tournant la vue au doigt)
+	for b in [_b_exploit, null if garder else _b_quitter]:
+		if b != null:
+			_boutons.erase(b)
+			b.queue_free()
+	_b_exploit = null
+	if not garder:
+		_b_quitter = null
+
+
 var _b_quitter: Button = null           # caché sur le PC : la barre de la fenêtre a CONDUIRE (même geste)
 
 
@@ -114,6 +145,15 @@ func _ready() -> void:
 		if rm_c != null:
 			rm_c.descendre_corde())
 	col.add_child(_b_corde)
+	# ligne continue (Olympe, Saulire Express, Pas du Lac) : descendre à la prochaine gare intermédiaire au lieu de la
+	# traverser (demande du 11/12/2026 ; touche N)
+	_b_inter = _bouton("DESCENDRE ICI", "Ligne à plusieurs tronçons : descendre à la prochaine gare intermédiaire (sinon on reste à bord) — touche N", "N")
+	_b_inter.visible = false
+	_b_inter.pressed.connect(func() -> void:
+		var rm_i: RemonteesDomaine = main.get("remontees") if main != null else null
+		if rm_i != null:
+			rm_i.basculer_descente_inter())
+	col.add_child(_b_inter)
 	_b_exploit = _bouton("SERVICE AUTO", "Service automatique du funiculaire : embarquements et départs enchaînés sans conducteur, même en skieur (touche X ; Web : aussi F3)", "X")
 	_b_exploit.toggle_mode = true
 	_b_exploit.toggled.connect(func(on: bool) -> void:
@@ -188,7 +228,10 @@ func _ready() -> void:
 	_b_poste.toggle_mode = true
 	_b_poste.visible = false
 	_b_poste.toggled.connect(func(on: bool) -> void:
-		poste.visible = on)
+		if poste_train != null and not (poste_train.get("ligne") as Dictionary).is_empty():
+			poste_train.visible = on
+		else:
+			poste.visible = on)
 	col.add_child(_b_poste)
 	poste = PosteRemontee.new()
 	poste.name = "PosteRemontee"
@@ -201,6 +244,14 @@ func _ready() -> void:
 	# ouvert, il replie le pupitre en surimpression du PC ; déplier celui-ci le ferme (fermer_poste)
 	GlisserPanneau.activer(poste)
 	poste.visibility_changed.connect(_poste_affiche)
+	if ResourceLoader.exists("res://cimes/poste_train.gd"):
+		poste_train = (load("res://cimes/poste_train.gd") as GDScript).new()
+		poste_train.name = "PosteTrain"
+		poste_train.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		poste_train.position = Vector2(16.0, 140.0)
+		poste_train.visible = false
+		_racine.add_child(poste_train)
+		GlisserPanneau.activer(poste_train)
 	_b_mesure = _bouton("MESURE", "Relevé de fluidité : une minute de mesures (images par seconde, à-coups), envoyé au développeur pour optimiser le jeu sur cet appareil (touche F10)", "F10")
 	_b_mesure.pressed.connect(func() -> void:
 		var pm: Node = main.get("perf_manager") if main != null else null
@@ -221,6 +272,11 @@ func _ready() -> void:
 		if main != null:
 			PanneauReseau.ouvrir(self, main.reseau_client()))
 	col.add_child(b_r)
+	# se poser à côté d'un autre joueur du salon (16/12/2026) : visible en salon, avec au moins un autre joueur
+	_b_rejoindre = _bouton("REJOINDRE", "Se poser à côté d'un autre joueur du salon, où qu'il soit — sur la piste, dans son siège, sa cabine, sa rame (touche P)", "P")
+	_b_rejoindre.pressed.connect(rejoindre)
+	_b_rejoindre.visible = false
+	col.add_child(_b_rejoindre)
 	_b_vue = _bouton("CAMÉRA", "Changer de caméra : par les yeux du skieur, ou derrière lui (touche V)", "V")
 	_b_vue.pressed.connect(basculer_vue)
 	col.add_child(_b_vue)
@@ -230,12 +286,24 @@ func _ready() -> void:
 		if main != null:
 			main.basculer_vue_ligne())
 	col.add_child(_b_vue_ligne)
-	var b_q: Button = _bouton("MODE CONDUITE", "Quitter le skieur et revenir à la conduite du Perce-Neige", "F9")
+	# station Cimes lancée seule (sans le pupitre du programme PC) : ce bouton ferme le jeu et rend la main au lanceur
+	# (retour d'utilisateur du 10/12/2026 : « il faut un bouton quitter pour revenir au panneau de lancement »)
+	var porte: Node = get_tree().root.get_node_or_null("CimesPorte") if is_inside_tree() else null
+	var cimes_seul: bool = porte != null and porte.get("station") != null
+	var b_q: Button = _bouton("QUITTER", "Fermer la station et revenir au lanceur de Cimes") if cimes_seul \
+			else _bouton("MODE CONDUITE", "Quitter le skieur et revenir à la conduite du Perce-Neige", "F9")
 	_b_quitter = b_q
+	if cimes_seul:
+		b_q.set_meta("lanceur", true)
 	b_q.pressed.connect(func() -> void:
-		if main != null:
+		if cimes_seul and (main == null or not bool(main.get("client_mode"))):
+			get_tree().quit()
+		elif main != null:
 			main.basculer_skieur())
 	col.add_child(b_q)
+	# (en dernier : quand il apparaît, il ne déplace aucun autre bouton sous le doigt — un clic sur CAMÉRA était
+	# parti sur MULTIJOUEUR, essai à l'écran du 05/12/2026)
+	col.move_child(_b_hisser, -1)
 	for k in range(2):
 		var l: Label = Label.new()
 		l.set_anchors_preset(Control.PRESET_CENTER_TOP if k == 0 else Control.PRESET_CENTER)
@@ -338,6 +406,8 @@ func _suivre_clavier() -> void:
 	if _col != null:
 		_col.offset_left = -24.0 - l
 	for b in _boutons:
+		if not is_instance_valid(b):
+			continue
 		(b as Button).custom_minimum_size.x = l
 		libeller(b, String((b as Button).get_meta("base", (b as Button).text)))
 
@@ -434,7 +504,24 @@ func _process_corps(delta: float) -> void:
 			lg = null
 		# PC : le pupitre de la fenêtre du simulateur est LE poste (cadrans, pannes au choix, évacuation) ; ce poste-ci
 		# faisait doublon (retour d'utilisateur du 24/11/2026) — il reste suivi pour le trajet de la télémesure
-		_b_poste.visible = lg != null and not bool(main.get("client_mode"))
+		# train : à bord d'une rame, ou sur un quai (à 15 m d'un arrêt près d'une remontée, 60 m sinon), le pupitre est
+		# celui de sa ligne — aussi sur le PC, dont la fenêtre n'a pas de pupitre de train
+		var l_train: Dictionary = {}
+		var trains: Node = main.get_node_or_null("Trains") if poste_train != null else null
+		if trains != null and bool(trains.get("pret")) and trains.has_method("ligne_pupitre") and (rm == null or rm.a_bord.is_empty()):
+			l_train = trains.call("ligne_pupitre", skieur, 15.0 if lg != null else 60.0)
+		if not l_train.is_empty():
+			lg = null
+		if poste_train != null:
+			poste_train.set("trains", trains)
+			poste_train.set("skieur", skieur)
+			poste_train.set("ligne", l_train)
+			if l_train.is_empty() and poste_train.visible:
+				poste_train.visible = false
+				_b_poste.set_pressed_no_signal(false)
+			if poste_train.visible:
+				GlisserPanneau.borner(poste_train)
+		_b_poste.visible = (lg != null and not bool(main.get("client_mode"))) or not l_train.is_empty()
 		poste.ligne = lg
 		# ligne suivie : pannes au hasard, télémesure vers le pupitre du PC
 		if lg != ligne_suivie:
@@ -446,7 +533,7 @@ func _process_corps(delta: float) -> void:
 		var sur_e: bool = skieur.sur_echelle()
 		# (il faut l'obstacle à deux relevés de suite, 0,5 s : un siège qui passe ou un mur balayé du regard faisait
 		# surgir le bouton une fraction de seconde et décalait toute la colonne — essai à l'écran du 05/12/2026)
-		var hisser_possible: bool = not skieur.chausse and not skieur.embarque and not skieur.assis and skieur.support == null and not sur_e and not _b_hisser.disabled and not bool(main.get("client_mode")) and skieur.obstacle_devant()
+		var hisser_possible: bool = not skieur.chausse and not skieur.embarque and not skieur.assis and skieur.support == null and not sur_e and not _b_hisser.disabled and not bool(main.get("client_mode")) and skieur.obstacle_devant() and skieur.hisser(true)
 		_n_hisser = _n_hisser + 1 if hisser_possible else 0
 		_b_hisser.visible = _n_hisser >= 2
 		var toit: bool = rm != null and rm.toit_possible()
@@ -459,13 +546,21 @@ func _process_corps(delta: float) -> void:
 			var t_m: String = "MESURE…" if bool(pm2.call("releve_en_cours")) else "MESURE"
 			libeller(_b_mesure, t_m)
 		_b_corde.visible = rm != null and rm.corde_possible()
+		var rj: bool = not Rejoindre.cibles(main.get("reseau")).is_empty()
+		if _b_rejoindre != null and _b_rejoindre.visible != rj:
+			_b_rejoindre.visible = rj
+		var inter: bool = rm != null and rm.descente_inter_possible()
+		if _b_inter.visible != inter:
+			_b_inter.visible = inter
+		if inter:
+			libeller(_b_inter, "RESTER À BORD" if rm.descente_inter else "DESCENDRE ICI")
 		# sur une perche, CHAUSSER devient LÂCHER (lâcher la perche en ligne)
 		var perche: bool = rm != null and rm.sur_perche()
 		var t_ski: String = "LÂCHER" if perche else ("DÉCHAUSSER" if _chausse else "CHAUSSER")
 		libeller(_b_ski, t_ski)
 		if lg == null and poste.visible:
 			poste.visible = false
-			_b_poste.set_pressed_no_signal(false)
+			_b_poste.set_pressed_no_signal(poste_train != null and poste_train.visible)
 		if poste.visible:
 			GlisserPanneau.borner(poste)       # (écran retaillé, plein écran)
 		# boutons en double sur le PC (retour d'utilisateur du 19/11/2026) : QUITTER = CONDUIRE de la barre du PC
@@ -592,7 +687,7 @@ func _sur_un_bouton(p: Vector2) -> bool:
 	if poste != null and poste.is_visible_in_tree() and poste.get_global_rect().has_point(p):
 		return true
 	for b in _boutons:
-		if (b as Button).visible and (b as Button).get_global_rect().has_point(p):
+		if is_instance_valid(b) and (b as Button).visible and (b as Button).get_global_rect().has_point(p):
 			return true
 	return false
 
@@ -618,6 +713,16 @@ func _lacher(i: int) -> void:
 		_doigt_zoom = -1
 
 
+## Fenêtre qui perd ou reprend le premier plan : un doigt (ou un clic pris pour un doigt) dont le relâché tombe hors de
+## la fenêtre restait « posé » — joystick affiché, souris ignorée par le skieur, plus aucune commande (essai à
+## l'écran du 05/12/2026, fenêtre débordant de l'écran en session à distance).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN \
+			or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		if is_inside_tree() and not _doigts.is_empty() or _doigt_joy >= 0 or _doigt_vue >= 0 or _doigt_zoom >= 0:
+			oublier_doigts()
+
+
 ## Tous les doigts oubliés (commandes masquées : on ne verra pas leur relâché).
 func oublier_doigts() -> void:
 	for i in _doigts.keys():
@@ -638,10 +743,10 @@ func _input(event: InputEvent) -> void:
 	# est donc toujours pris en compte, et un doigt « reposé » sans avoir été levé repart de zéro.
 	if event is InputEventScreenTouch and not (event as InputEventScreenTouch).pressed:
 		if (event as InputEventScreenTouch).index in _doigts or (event as InputEventScreenTouch).index in [_doigt_joy, _doigt_vue, _doigt_zoom]:
-			if skieur == null or not skieur.actif or not visible:
+			if not is_instance_valid(skieur) or not skieur.actif or not visible:
 				_lacher((event as InputEventScreenTouch).index)
 				return
-	if skieur == null or not skieur.actif or not visible:
+	if not is_instance_valid(skieur) or not skieur.actif or not visible:
 		return
 	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
 		var ir: int = (event as InputEventScreenTouch).index

@@ -290,7 +290,7 @@ static func contour(c: CanvasItem, r: Rect2, couleur: Color, largeur: float = 1.
 func set_mode_skieur(on: bool) -> void:
 	if _help_label != null:
 		_help_label.visible = not on and not DisplayServer.is_touchscreen_available()
-	for nom in ["CockpitPanelCache", "MachineRoomPanelCache"]:
+	for nom in ["TopStatus", "CockpitPanelCache", "MachineRoomPanelCache"]:
 		var n: CanvasItem = get_node_or_null(nom) as CanvasItem
 		if n != null:
 			n.visible = not on

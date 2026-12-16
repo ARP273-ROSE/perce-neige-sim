@@ -182,7 +182,7 @@ func _fin_image() -> void:
 			# compilations de pipeline depuis l'image précédente (surface, maillage, dessin, spécialisation ; les
 			# moniteurs sont cumulés) : un pic de dessin qui en porte est une compilation, pas du calcul
 			var pc: String = "%d/%d/%d/%d" % [pcn.x - _pc_prec.x, pcn.y - _pc_prec.y, pcn.z - _pc_prec.z, pcn.w - _pc_prec.w]
-			_pics.append("%.2f;%s;%.1f;%.1f;%.1f;%.1f;%s;%s;%s" % [float(t - _t0) / 1e6, _phase, im, pr, ph, de, LigneRemontee.derniere_etape(), ",".join(h), pc])
+			_pics.append("%.2f;%s;%.1f;%.1f;%.1f;%.1f;%s;%s;%s" % [float(t - _t0) / 1e6, _phase, im, pr, ph, de, LigneRemontee.derniere_etape, ",".join(h), pc])
 	if _main != null:
 		_n_ph[_phase] = int(_n_ph.get(_phase, 0)) + 1
 		var tab: Dictionary = _sys.get(_phase, {})

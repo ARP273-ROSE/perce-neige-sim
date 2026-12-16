@@ -93,6 +93,8 @@ func _tick() -> void:
 	ok = ok and ok_p
 	print("repêche ", ok_p)
 	# heure et météo de l'hôte, rendues à la sortie
+	# (beau temps d'abord : la météo réelle de la station peut être la neige, et « rendue » ne se verrait pas)
+	Meteo.prendre("beau")
 	var avant: float = HeureJeu.unix_utc()
 	rc._recevoir_monde([20500.0, 36000.0, 10.0, 2.0], 0.0)
 	var ok_m: bool = absf(HeureJeu.unix_utc() - (20500.0 * 86400.0 + 36000.0)) < 5.0 and HeureJeu.acceleration == 10.0 and Meteo.mode == "neige"

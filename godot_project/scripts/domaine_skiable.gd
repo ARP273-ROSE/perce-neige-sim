@@ -29,6 +29,8 @@ const ENFONCE: float = 1.2                # le poteau descend 1,2 m sous le sol 
                                            # « flottait dans l'air » (retour d'utilisateur, 08/10/2026)
 const R_DISQUE: float = 0.45
 var n_panneaux: int = 0
+var n_panneaux_directions: int = 0
+const PanneauxDirections: GDScript = preload("res://scripts/panneaux_directions.gd")
 var _piquets: Dictionary = {}           # piste → [côté −, côté +] : [[pied, tangente de l'axe]…]
 const R_DEPART: float = 40.0
 const R_ARRIVEE: float = 200.0
@@ -181,6 +183,10 @@ func construire(r: ReliefBuilder) -> void:
 	await _construire_panneaux()
 	if _abandon:
 		return
+	# flèches indicatrices aux départs et aux croisements (photos du 15/12/2026)
+	await PanneauxDirections.new(self).construire()
+	if _abandon:
+		return
 	await _tranche()
 	if _abandon:
 		return
@@ -245,7 +251,7 @@ func construire(r: ReliefBuilder) -> void:
 	faune.preparer(relief)
 	add_child(faune)
 	faune.croise.connect(func(t: String) -> void: skieur_croise.emit(t))
-	print("[Domaine] %d jalons, %d panneaux, %d fantômes" % [n, n_panneaux, FantomesDonnees.DESCENTES.size()])
+	print("[Domaine] %d jalons, %d panneaux, %d flèches indicatrices, %d fantômes" % [n, n_panneaux, n_panneaux_directions, FantomesDonnees.DESCENTES.size()])
 	pret = true
 	# (graphe des itinéraires de la BOUCLE, en fond : il coûtait 80 ms d'un bloc au départ de la descente)
 	await _preparer_graphe()
@@ -664,8 +670,8 @@ func _faces_panneaux(par_piste: Dictionary) -> void:
 	# transparent (retour d'utilisateur, 09/10/2026 : « tes panneaux de piste ont tendance à
 	# devenir transparents, surtout vus de dos, mais de face aussi »)
 	var quad: ArrayMesh = _disque_texture(R_DISQUE + 0.06)
-	if OS.has_feature("web"):
-		_faces_atlas(par_piste, quad)
+	if OS.has_feature("web") or atlas_force:
+		await _faces_atlas(par_piste, quad)
 		return
 	var lot: Array = []
 	for ip in par_piste:
@@ -677,9 +683,7 @@ func _faces_panneaux(par_piste: Dictionary) -> void:
 		var f: PanneauPiste = PanneauPiste.new()
 		f.nom = String(par_piste[ip][0])
 		f.couleur = COULEURS[int(par_piste[ip][1])]
-		# la station de la piste (retour d'utilisateur, 09/10/2026 : « sur le domaine de Val
-		# d'Isère, tu mets Val d'Isère sur tes panneaux, pas Tignes »)
-		f.station = "VAL D'ISÈRE" if StationsPistes.VAL_DISERE.has(int(ip)) else "TIGNES"
+		f.station = station_de_piste(int(ip))
 		f.size = Vector2(px, px)
 		sv.add_child(f)
 		add_child(sv)
@@ -695,18 +699,77 @@ func _faces_panneaux(par_piste: Dictionary) -> void:
 			return
 
 
-## PWA : faces tirées d'un atlas fabriqué d'avance (bake_panneaux_web.gd). Dessiner et
-## relire 300 faces à l'entrée en mode skieur créait ~1 900 textures de passage, et
-## l'iPad perdait son contexte WebGL.
+## Nom de station écrit sur les faces : la commune de la piste quand la donnée existe (Tignes – Val d'Isère :
+## StationsPistes ; retour d'utilisateur, 09/10/2026 : « sur le domaine de Val d'Isère, tu mets Val d'Isère sur tes
+## panneaux, pas Tignes »), sinon le nom de la station ouverte (16/12/2026 : « TIGNES » était écrit partout).
+static func station_de_piste(ip: int) -> String:
+	var id: String = DonneesStation.id_station
+	if id == "" or id == "tignes-val-disere":
+		return "VAL D'ISÈRE" if StationsPistes.VAL_DISERE.has(ip) else "TIGNES"
+	var nom: String = DonneesStation.nom_station
+	return (nom if nom != "" else id.replace("-", " ")).to_upper()
+
+
+## PWA : toutes les faces de la station dessinées d'un coup en grille dans UNE SubViewport, relue une fois en UNE
+## texture, puis libérée (16/12/2026). Une SubViewport et une relecture par piste créaient ~1 900 textures de passage
+## et l'iPad perdait son contexte WebGL ; l'atlas fabriqué d'avance qui les avait remplacées ne valait que pour
+## Tignes : ailleurs, ses cases donnaient les faces de Tignes (bleues, mauvais noms). Ici : une cible de rendu et une
+## texture, quel que soit le nombre de pistes. Bancs : atlas_force le prend aussi hors de la page web.
+static var atlas_force: bool = false
+static var atlas_textures: int = 0            # textures créées par le dernier atlas (bancs)
+static var atlas_taille: Vector2i = Vector2i.ZERO
+const ATLAS_MAX: int = 4096                   # côté sûr d'une texture WebGL
+const ATLAS_PX: int = 128
+
+
 func _faces_atlas(par_piste: Dictionary, quad: Mesh) -> void:
-	const COLONNES: int = 16
-	var atlas: Texture2D = load("res://textures/web/panneaux_atlas.png")
-	var lignes: int = atlas.get_height() / 128
+	var n: int = par_piste.size()
+	if n == 0:
+		return
+	var colonnes: int = int(ceil(sqrt(float(n))))
+	var lignes: int = int(ceil(float(n) / colonnes))
+	var px: int = mini(ATLAS_PX, ATLAS_MAX / colonnes)
+	var sv: SubViewport = SubViewport.new()
+	sv.size = Vector2i(colonnes * px, lignes * px)
+	sv.disable_3d = true
+	sv.transparent_bg = false
+	sv.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var fond: ColorRect = ColorRect.new()
+	fond.color = Color(0.94, 0.94, 0.92)          # (couleur du liseré : les mipmaps ne mêlent pas les cases voisines)
+	fond.size = Vector2(sv.size)
+	sv.add_child(fond)
+	var rang: Dictionary = {}
 	for ip in par_piste:
+		var k: int = rang.size()
+		rang[ip] = k
+		var f: PanneauPiste = PanneauPiste.new()
+		f.nom = String(par_piste[ip][0])
+		f.couleur = COULEURS[int(par_piste[ip][1])]
+		f.station = station_de_piste(int(ip))
+		f.position = Vector2((k % colonnes) * px, (k / colonnes) * px)
+		f.size = Vector2(px, px)
+		sv.add_child(f)
+	add_child(sv)
+	await _attendre_image(true)
+	await _attendre_image(true)
+	if _abandon:
+		sv.queue_free()
+		return
+	var img: Image = sv.get_texture().get_image()
+	sv.queue_free()
+	if img == null or img.is_empty():
+		return
+	img.convert(Image.FORMAT_RGB8)                # (face opaque : aucun alpha à moyenner)
+	img.generate_mipmaps()
+	var atlas: ImageTexture = ImageTexture.create_from_image(img)
+	atlas_textures = 2                            # la cible de rendu (libérée) et l'atlas
+	atlas_taille = sv.size
+	for ip in par_piste:
+		var k2: int = rang[ip]
 		var m: StandardMaterial3D = StandardMaterial3D.new()
 		m.albedo_texture = atlas
-		m.uv1_scale = Vector3(1.0 / COLONNES, 1.0 / lignes, 1.0)
-		m.uv1_offset = Vector3(float(int(ip) % COLONNES) / COLONNES, float(int(ip) / COLONNES) / lignes, 0.0)
+		m.uv1_scale = Vector3(1.0 / colonnes, 1.0 / lignes, 1.0)
+		m.uv1_offset = Vector3(float(k2 % colonnes) / colonnes, float(k2 / colonnes) / lignes, 0.0)
 		_poser_face(ip, par_piste, quad, m)
 
 

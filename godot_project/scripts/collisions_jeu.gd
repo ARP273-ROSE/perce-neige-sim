@@ -70,7 +70,7 @@ func construire(main: Node, zones_terrain: Array, synchrone: bool = false) -> vo
 	mobiles = main.get_tree().get_nodes_in_group("collision_mobile")
 	var tun: TunnelBuilder = main.get("tunnel")
 	var zones: Array = []
-	for s in [0.0, PNConstants.LENGTH]:
+	for s in ([0.0, PNConstants.LENGTH] if tun != null else []):      # (station sans funiculaire : aucune gare à lui)
 		var o: Vector3 = tun.transform_at(s).origin
 		zones.append(AABB(o - Vector3(DEMI_ZONE_GARE, 90.0, DEMI_ZONE_GARE),
 			Vector3(2.0 * DEMI_ZONE_GARE, 180.0, 2.0 * DEMI_ZONE_GARE)))
@@ -92,6 +92,8 @@ func construire(main: Node, zones_terrain: Array, synchrone: bool = false) -> vo
 	var relief: ReliefBuilder = main.get("relief")
 	if relief != null and relief.has_signal("sol_modifie") and not relief.sol_modifie.is_connected(_sur_sol_modifie):
 		relief.sol_modifie.connect(_sur_sol_modifie)
+	if relief != null and relief.has_signal("volumes_modifies") and not relief.volumes_modifies.is_connected(_sur_volumes):
+		relief.volumes_modifies.connect(_sur_volumes)
 	if relief != null:
 		for z in zones_terrain:
 			_zones_relief.append(z as Rect2)
@@ -810,9 +812,11 @@ func _sol_autour(relief: ReliefBuilder, p: Vector3) -> void:
 	var demande: Vector2i = c
 	_sol_centre = c
 	var grille: PackedFloat32Array = relief.fin.noeuds_grille()
+	var vols: Array = relief.volumes_sans_sol()
 	var calcul: Callable = func() -> void:
 		var faces: PackedVector3Array = _hd_outil.call("facettes", grille, ReliefFin.NJ, ReliefFin.NI, demande.x - SOL_DEMI, demande.y - SOL_DEMI, 2 * SOL_DEMI,
 			ReliefFin.X0, ReliefFin.Z0, ReliefFin.PX, ReliefFin.PZ, _sol_rects)
+		faces = hors_volumes(faces, vols)
 		var f: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
 		f.set_faces(faces)
 		f.backface_collision = true
@@ -1039,7 +1043,70 @@ var refaits: int = 0
 ## seule forme de 22 000 triangles faisait 10 ms de set_faces puis 15 ms d'entrée dans le monde physique, d'un seul
 ## tenant (image figée à l'entrée du skieur). `d_un_coup` : tous les morceaux tout de suite, et les anciennes formes
 ## retirées dans la même image (jamais de trou pendant le remplacement).
+## Volumes percés où le relief ne porte pas (ReliefBuilder.percer_volume, `sans_sol`) : les triangles du relief qui y
+## tombent sont retirés — on marchait sur le relief de la station, non dessiné, au-dessus de la tranchée d'un édifice.
+## Triangle à cheval sur le bord : redécoupé en quatre jusqu'à COTE_BORD m de côté, chaque morceau gardé si son centre
+## est dehors (le relief dépasse ou manque d'autant au bord du volume, au plus).
+const COTE_BORD: float = 0.5
+
+
+static func hors_volumes(faces: PackedVector3Array, vols: Array) -> PackedVector3Array:
+	if vols.is_empty():
+		return faces
+	var out: PackedVector3Array = PackedVector3Array()
+	for k in range(0, faces.size() - 2, 3):
+		_tri_hors_volumes(faces[k], faces[k + 1], faces[k + 2], vols, out)
+	return out
+
+
+static func _tri_hors_volumes(a: Vector3, b: Vector3, c: Vector3, vols: Array, out: PackedVector3Array) -> void:
+	var touche: bool = false
+	for inv in vols:
+		var la: Vector3 = (inv as Transform3D) * a
+		var lb: Vector3 = (inv as Transform3D) * b
+		var lc: Vector3 = (inv as Transform3D) * c
+		var mini: Vector3 = la.min(lb).min(lc)
+		var maxi: Vector3 = la.max(lb).max(lc)
+		# (tout entier d'un même côté d'une face de la boîte : dehors)
+		if mini.x > 1.0 or mini.y > 1.0 or mini.z > 1.0 or maxi.x < -1.0 or maxi.y < -1.0 or maxi.z < -1.0:
+			continue
+		# (trois sommets dans la boîte, convexe : dedans tout entier)
+		if mini.x >= -1.0 and mini.y >= -1.0 and mini.z >= -1.0 and maxi.x <= 1.0 and maxi.y <= 1.0 and maxi.z <= 1.0:
+			return
+		touche = true
+	if not touche:
+		out.append_array([a, b, c])
+		return
+	if maxf(a.distance_to(b), maxf(b.distance_to(c), c.distance_to(a))) <= COTE_BORD:
+		var g: Vector3 = (a + b + c) / 3.0
+		for inv in vols:
+			var lg: Vector3 = ((inv as Transform3D) * g).abs()
+			if lg.x <= 1.0 and lg.y <= 1.0 and lg.z <= 1.0:
+				return
+		out.append_array([a, b, c])
+		return
+	var ab: Vector3 = (a + b) * 0.5
+	var bc: Vector3 = (b + c) * 0.5
+	var ca: Vector3 = (c + a) * 0.5
+	_tri_hors_volumes(a, ab, ca, vols, out)
+	_tri_hors_volumes(ab, b, bc, vols, out)
+	_tri_hors_volumes(ca, bc, c, vols, out)
+	_tri_hors_volumes(ab, bc, ca, vols, out)
+
+
+## Volume percé posé ou retiré après les collisions du relief : les formes qui touchent son emprise sont refaites, le
+## sol au mètre l'est au prochain passage à pied (_sol_autour).
+func _sur_volumes(rect: Rect2) -> void:
+	_sol_centre = Vector2i(-1073741824, 0)
+	for cle in _relief_cles.keys():
+		if (_relief_cles[cle][1] as Rect2).intersects(rect):
+			_refaire_relief(String(cle))
+
+
 func _poser_relief(cle: String, info: Array, faces: PackedVector3Array, d_un_coup: bool) -> void:
+	var rel_v: ReliefBuilder = _main.get("relief") if _main != null else null
+	if rel_v != null:
+		faces = hors_volumes(faces, rel_v.volumes_sans_sol())
 	_relief_cles[cle] = info
 	_relief_gen += 1
 	var gen: int = _relief_gen

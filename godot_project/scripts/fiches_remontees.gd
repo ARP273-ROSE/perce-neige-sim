@@ -4,13 +4,13 @@ extends RefCounted
 ## Données : remontees-mecaniques.net, Lumiplan, OpenStreetMap (data/remontees/fiches_info.json, une entrée par ligne).
 ## Une valeur que les sources ne donnent pas n'est pas affichée ; le nombre de véhicules du jeu est donné à part.
 
-const FICHIER: String = "res://data/remontees/fiches_info.json"
+const FICHIER: String = "res://data/station/fiches_info.json"
 static var _d: Dictionary = {}
 
 
 static func fiche(cle: String) -> Dictionary:
 	if _d.is_empty():
-		var f: FileAccess = FileAccess.open(FICHIER, FileAccess.READ)
+		var f: FileAccess = FileAccess.open(DonneesStation.chemin("fiches_info.json", FICHIER), FileAccess.READ)
 		if f != null:
 			var j: Variant = JSON.parse_string(f.get_as_text())
 			if j is Dictionary:

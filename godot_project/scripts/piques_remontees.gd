@@ -632,6 +632,11 @@ static func pique(evt: String, lg: LigneRemontee, lang: String = "fr") -> String
 ## l'affiche dans sa propre langue, qui peut différer de celle de la vue 3D.
 static func pique_paire(evt: String, lg: LigneRemontee) -> Array:
 	_charger()
+	# piques propres à la ligne (données de la station, réglage « piques ») : tirées six fois sur dix, ou toujours
+	# quand l'évènement n'a pas de liste commune (PULSE)
+	var propres: Array = ((lg.reglage("piques", {}) as Dictionary).get(evt, []) as Array) if lg != null else []
+	if not propres.is_empty() and (evt == "PULSE" or randf() < 0.6):
+		return _tirer(propres, evt + "@" + String(lg.name))
 	var fam: String = famille(lg)
 	var l: Array = _liste(evt, fam)
 	if l.is_empty() and evt.begins_with("PANNE_"):
@@ -639,7 +644,11 @@ static func pique_paire(evt: String, lg: LigneRemontee) -> Array:
 		l = _liste(evt, fam)
 	if l.is_empty():
 		return []
-	var cle: String = evt + "_" + fam
+	return _tirer(l, evt + "_" + fam)
+
+
+## Une paire [fr, en] de `l`, sans redonner les deux tiers des dernières tirées sous la clé `cle`.
+static func _tirer(l: Array, cle: String) -> Array:
 	var vus: Array = _vus.get(cle, [])
 	var libres: Array = []
 	for i in range(l.size()):

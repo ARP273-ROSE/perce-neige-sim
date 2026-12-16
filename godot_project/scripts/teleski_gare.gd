@@ -56,6 +56,9 @@ func construire(g: Node3D, aval: bool, znez: float, zc: float) -> void:
 		elif lsp():
 			_arrivee_lsp(g, zc)
 			_anneau_guidage(g, zc)
+		elif lg.tkd_dessin_2026():
+			_retour_suspendu(g, zc)
+			_anneau_guidage(g, zc)
 		else:
 			_mat_poma(g, aval, zc)
 			_anneau_guidage(g, zc)
@@ -388,11 +391,10 @@ func _chalet(g: Node3D, b: Vector3, t: Vector3, cote: float) -> void:
 ## la poulie de tension, sur un fût tubulaire blanc, est tirée vers l'arrière par des câbles qui montent au
 ## sommet d'un poussard (mât en treillis incliné vers elle) ; contrepoids cylindrique blanc au pied du
 ## poussard ; barres de protection rouges. Cotes estimées sur photo.
-const LIGNES_LSP: Array = ["tkd_col_du_palet", "tkd_pays_desert"]
 
 
 func lsp() -> bool:
-	return String(lg.name) in LIGNES_LSP
+	return String(lg.name) in DonneesStation.table("LIGNES_LSP")
 
 
 func _arrivee_lsp(g: Node3D, zc: float) -> void:
@@ -523,6 +525,54 @@ func _jambe_et_contrepoids(g: Node3D, zc: float, y0: float) -> void:
 		RemonteeKit.barre(g, Vector3(xc, y0 + 0.4, zc + dz), Vector3(xc, H - 0.4, zc + dz), 0.035, "galva", 6)
 	RemonteeKit.boite_en(g, Vector3(0.7, 1.5, 0.55), Vector3(xc, yc, zc), "beton")
 	RemonteeKit.barre(g, Vector3(xc, yc + 0.75, zc), Vector3(xc, H - 0.3, zc), 0.012, "cable", 5)
+
+
+## Retour suspendu d'un TKD (photo d'un retour prise sur place, 15/12/2026) : la roue à rayons, inclinée dans le
+## plan du câble qui arrive, n'est pas posée sur un mât mais PEND sous un bras horizontal au sommet d'un mât
+## tubulaire planté derrière elle (hors du tour des perches) ; jambe de force du mât au bras, contrepoids de tension
+## le long du mât ; une petite poulie de déviation sur poteau sous chaque brin, côté ligne. Cotes ESTIMÉES.
+func _retour_suspendu(g: Node3D, zc: float) -> void:
+	var R: float = lg.voie * 0.5
+	var a: float = atan(lg.pente_arrivee_tkd())
+	var bas: Basis = Basis(Vector3.RIGHT, a)
+	var cp: Vector3 = Vector3(lg.x_poulie(false), lg.H_CABLE_GARE + lg.dz_arrivee_tkd(), zc)
+	var dessus: Vector3 = cp + bas * Vector3(0, 1.32, 0)     # dessus du palier de l'arbre (LigneRemontee._poulie)
+	var y_bras: float = dessus.y + 1.1
+	var zm: float = zc - (R + 1.7)                            # mât derrière la roue (−z : à l'opposé de la ligne)
+	var y0: float = _gy(g, 0.0, zm)
+	RemonteeKit.boite_en(g, Vector3(1.4, 0.5, 1.4), Vector3(0, y0 - 0.15, zm), "beton")
+	RemonteeKit.boite_en(g, Vector3(0.8, 0.05, 0.8), Vector3(0, y0 + 0.12, zm), "galva")
+	var hm: float = y_bras + 0.35 - y0
+	RemonteeKit.cylindre(g, 0.26, 0.20, hm, Transform3D(Basis.IDENTITY, Vector3(0, y0 + hm * 0.5, zm)), "galva", 18)
+	for f in [0.35, 0.7]:
+		RemonteeKit.cylindre(g, 0.30, 0.30, 0.06, Transform3D(Basis.IDENTITY, Vector3(0, y0 + hm * f, zm)), "galva", 18)
+	RemonteeKit.cylindre(g, 0.40, 0.40, 1.7, Transform3D(Basis.IDENTITY, Vector3(0, y0 + 0.85, zm)), "mousse_orange", 16)
+	var y: float = y0 + 2.2
+	while y < y_bras - 0.3:
+		RemonteeKit.barre(g, Vector3(-0.2, y, zm - 0.30), Vector3(0.2, y, zm - 0.30), 0.015, "galva", 5)
+		y += 0.32
+	# bras jusqu'au-dessus de l'arbre, suspente jusqu'au bâti, jambe de force
+	RemonteeKit.poutre(g, Vector3(0, y_bras, zm), Vector3(dessus.x, y_bras, dessus.z + 0.4), 0.26, 0.34, "galva")
+	RemonteeKit.poutre(g, Vector3(dessus.x, y_bras, dessus.z), dessus, 0.30, 0.30, "galva")
+	RemonteeKit.poutre(g, Vector3(0, y_bras - 2.4, zm), Vector3(0, y_bras - 0.1, lerpf(zm, dessus.z, 0.55)), 0.18, 0.18, "galva")
+	# contrepoids de tension entre deux rails, derrière le mât
+	var zc2: float = zm - 0.75
+	for dx in [-0.32, 0.32]:
+		RemonteeKit.barre(g, Vector3(dx, y0 + 0.4, zc2), Vector3(dx, y_bras - 0.6, zc2), 0.035, "galva", 6)
+	var yc: float = lerpf(y0, y_bras, 0.45)
+	RemonteeKit.boite_en(g, Vector3(0.55, 1.5, 0.7), Vector3(0, yc, zc2), "beton")
+	RemonteeKit.barre(g, Vector3(0, yc + 0.75, zc2), Vector3(0, y_bras - 0.2, zc2), 0.012, "cable", 5)
+	# poulies de déviation sur poteaux, sous chaque brin, côté ligne (axe en travers, dans le plan de la roue)
+	for montee in [true, false]:
+		var xb: float = lg._x_brin(montee)
+		var pt: Vector3 = cp + bas * Vector3(xb - cp.x, 0.0, R + 2.5)
+		var c: Vector3 = pt - Vector3(0, 0.27, 0)
+		var xpo: float = xb + signf(xb) * 0.95          # (hors du couloir du skieur tracté)
+		var yp: float = _gy(g, xpo, c.z)
+		RemonteeKit.cylindre(g, 0.25, 0.25, 0.08, Transform3D(Basis(Vector3.BACK, PI * 0.5), c), "peinture_anthracite", 16)
+		RemonteeKit.boite_en(g, Vector3(absf(xpo - xb) + 0.1, 0.10, 0.10), Vector3((xpo + xb) * 0.5, c.y, c.z), "galva")
+		RemonteeKit.cylindre(g, 0.09, 0.08, c.y + 0.05 - yp, Transform3D(Basis.IDENTITY, Vector3(xpo, (c.y + yp) * 0.5, c.z)), "galva", 10)
+		RemonteeKit.cylindre(g, 0.22, 0.22, 1.5, Transform3D(Basis.IDENTITY, Vector3(xpo, yp + 0.75, c.z)), "mousse_orange", 12)
 
 
 ## Anneau de guidage de la gare amont Poma : les perches tournent avec le
@@ -769,8 +819,7 @@ func _depart(g: Node3D, znez: float, zc: float) -> void:
 	RemonteeKit.boite_en(g, Vector3(0.22, 0.22, 0.16), Vector3(xf, yf + 1.15, zf), "jaune_securite")
 	RemonteeKit.cylindre(g, 0.06, 0.06, 0.05, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(xf, yf + 1.15, zf + 0.09)), "rouge_val", 12)
 	# panneau « départ » sur le poteau du couloir
-	var lab: MeshInstance3D = RemonteeKit.texte_fige(g, "DÉPART\n%s" % lg.nom_court(), 56, 0.004, Color(0.08, 0.20, 0.55))
-	lab.position = Vector3(c_ext, _gy(g, c_ext, q.z + 9.0) + 1.6, q.z + 9.0)
+	plaque(g, "DÉPART\n%s" % lg.nom_court(), 56, Color(0.08, 0.20, 0.55), Vector3(c_ext, _gy(g, c_ext, q.z + 9.0) + 1.6, q.z + 9.0))
 	_cabane(g, Vector3(xb + sx * x_cabane(), 0, q.z + 2.5), sx)
 
 
@@ -785,9 +834,28 @@ func _arrivee(g: Node3D, zc: float) -> void:
 		var yp: float = _gy(g, x, zz)
 		RemonteeKit.barre(g, Vector3(x, yp - 0.2, zz), Vector3(x, yp + 1.6, zz), 0.022, "jaune_securite", 5)
 		RemonteeKit.boite_en(g, Vector3(0.02, 0.30, 0.42), Vector3(x, yp + 1.4, zz - 0.21), "rouge_val")
-	var lab: MeshInstance3D = RemonteeKit.texte_fige(g, "LÂCHEZ\nLA PERCHE", 48, 0.004, Color(0.65, 0.06, 0.08))
-	lab.position = Vector3(xb + signf(xb) * 1.4, _gy(g, xb + signf(xb) * 1.4, z + 6.0) + 2.2, z + 6.0 + 0.1)
+	var xl: float = xb + signf(xb) * 1.4
+	plaque(g, "LÂCHEZ\nLA PERCHE", 48, Color(0.65, 0.06, 0.08), Vector3(xl, _gy(g, xl, z + 6.0) + 2.2, z + 6.0 + 0.1),
+			_gy(g, xl, z + 6.0) - 0.2)
 	_cabane(g, Vector3(-signf(xb) * (lg.voie * 0.5 + 3.0), 0, zc + 3.0), -signf(xb))
+
+
+## Panneau : plaque blanche opaque cernée de rouge, texte des deux côtés (lisible de face comme de dos), face vers
+## +Z ; poteau gris jusqu'à `y_pied` s'il est donné. Le texte seul, sans plaque, flottait et paraissait transparent
+## (retour d'utilisateur, 16/12/2026 : panneau « lâchez la perche » transparent).
+static func plaque(g: Node3D, texte: String, taille: int, coul: Color, pos: Vector3, y_pied: float = NAN) -> void:
+	var av: MeshInstance3D = RemonteeKit.texte_fige(g, texte, taille, 0.004, coul)
+	av.position = pos
+	var bb: AABB = av.mesh.get_aabb()
+	var t: Vector3 = Vector3(bb.size.x + 0.18, bb.size.y + 0.14, 0.03)
+	var zc: float = pos.z + bb.position.z - 0.004 - t.z * 0.5
+	var c: Vector3 = Vector3(pos.x + bb.get_center().x, pos.y + bb.get_center().y, zc)
+	RemonteeKit.boite_en(g, t, c, "blanc_plaque")
+	RemonteeKit.boite_en(g, Vector3(t.x + 0.06, t.y + 0.06, t.z * 0.6), c, "rouge_val")
+	var ar: MeshInstance3D = RemonteeKit.texte_fige(g, texte, taille, 0.004, coul)
+	ar.transform = Transform3D(Basis(Vector3.UP, PI), Vector3(c.x + bb.get_center().x, pos.y, zc - t.z * 0.5 - 0.004 + bb.position.z))
+	if not is_nan(y_pied):
+		RemonteeKit.barre(g, Vector3(c.x, y_pied, zc), Vector3(c.x, c.y - t.y * 0.5, zc), 0.035, "peinture_gris", 6)
 
 
 ## Cabane du perchman : planches vertes, grandes vitres, toit d'un pan. Montaval (photos du Signal et du

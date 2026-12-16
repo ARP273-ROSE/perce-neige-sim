@@ -23,18 +23,35 @@ extends Node3D
 const KF: int = 5                    # grille du dépôt : 5,00 m
 const KHD: int = 25                  # pack haute définition : 1,00 m
 const KMOYEN: int = 10               # voie moyenne : 2,50 m, sans la grille au mètre en mémoire
-const NCX: int = ReliefDonnees.NX - 1
-const NCZ: int = ReliefDonnees.NZ - 1
-const L_X: float = (ReliefDonnees.X_EST - ReliefDonnees.X_OUEST) / float(NCX)
-const L_Z: float = (ReliefDonnees.Z_SUD - ReliefDonnees.Z_NORD) / float(NCZ)
+## (emprise lue de la station par ReliefDonnees : variables, recalées par caler() quand la station change)
+static var NCX: int = ReliefDonnees.NX - 1
+static var NCZ: int = ReliefDonnees.NZ - 1
+static var L_X: float = (ReliefDonnees.X_EST - ReliefDonnees.X_OUEST) / float(NCX)
+static var L_Z: float = (ReliefDonnees.Z_SUD - ReliefDonnees.Z_NORD) / float(NCZ)
 static var K: int = KF               # mailles fines par maille à 25 m
 static var NJ: int = NCX * KF + 1
 static var NI: int = NCZ * KF + 1
 static var PX: float = L_X / KF
 static var PZ: float = L_Z / KF
-const X0: float = ReliefDonnees.X_OUEST
-const Z0: float = ReliefDonnees.Z_NORD
-const FICHIER: String = "res://data/relief_fin/domaine.bin"
+static var X0: float = ReliefDonnees.X_OUEST
+static var Z0: float = ReliefDonnees.Z_NORD
+
+
+## Reprend l'emprise de ReliefDonnees (données de station rechargées), la finesse en cours gardée.
+static func caler() -> void:
+	NCX = ReliefDonnees.NX - 1
+	NCZ = ReliefDonnees.NZ - 1
+	L_X = (ReliefDonnees.X_EST - ReliefDonnees.X_OUEST) / float(NCX)
+	L_Z = (ReliefDonnees.Z_SUD - ReliefDonnees.Z_NORD) / float(NCZ)
+	X0 = ReliefDonnees.X_OUEST
+	Z0 = ReliefDonnees.Z_NORD
+	NJ = NCX * K + 1
+	NI = NCZ * K + 1
+	PX = L_X / K
+	PZ = L_Z / K
+
+
+const FICHIER: String = "res://data/station/relief_fin.bin"
 const FONDU: float = 64.0
 const R1: float = 256.0              # demi-côté de la grille à 5 m
 const R2: float = 640.0              # à 10 m
@@ -62,6 +79,7 @@ var foret: ReliefForet = null
 var normales_seules: bool = false
 var _hn: PackedFloat32Array = PackedFloat32Array()   # altitude des nœuds de la grille fine
 var _fine: PackedByteArray = PackedByteArray()       # par maille à 25 m : 1 si la grille fine y est le sol
+var _releve: PackedByteArray = PackedByteArray()     # le même à la fusion, avant le raccord autour des aménagements
 var _mat: ShaderMaterial = null
 var _mi: Array = []
 var _centre: Vector2 = Vector2(INF, INF)
@@ -94,18 +112,26 @@ static func voulu_sans_forcer(cran: int) -> bool:
 static var pack_abime: bool = false
 
 
+## Un pack par station : le sous-dossier au nom de la station ouverte (réglé par la porte) passe d'abord ; sinon le
+## dossier lui-même, comme avant (pack unique).
+static var station_pack: String = ""
+
+
 static func dossier_pack() -> String:
+	var base: String = OS.get_executable_path().get_base_dir().path_join("pack_hd")
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--pack-hd="):
-			return a.trim_prefix("--pack-hd=")
-	return OS.get_executable_path().get_base_dir().path_join("pack_hd")
+			base = a.trim_prefix("--pack-hd=")
+	if station_pack.is_valid_filename() and FileAccess.file_exists(base.path_join(station_pack).path_join("relief.pnhd")):
+		return base.path_join(station_pack)
+	return base
 
 
 ## Niveau de détail du pack selon la machine. 2 : sol au mètre, photo pleine (1,45 Go de grille, 1,1 Go
 ## de mémoire vidéo). 1 : sol à 2,50 m, photo réduite (230 Mo, 300 Mo). 0 : grille du dépôt.
 ## Mémoire vidéo inconnue (hors Windows) : la mémoire vive seule décide. --hd-niveau=n force.
 static func niveau_hd() -> int:
-	if "--sans-hd" in OS.get_cmdline_user_args() or not ClassDB.class_exists("ReliefHD"):
+	if "--sans-hd" in OS.get_cmdline_user_args() or not ClassDB.class_exists("ReliefHD") or DonneesStation.pack_hd_refuse:
 		return 0
 	if not FileAccess.file_exists(dossier_pack().path_join("relief.pnhd")):
 		return 0
@@ -146,7 +172,7 @@ static func _regler_grille(k: int) -> void:
 static func _permis() -> bool:
 	if OS.has_feature("web") or "--sans-relief-fin" in OS.get_cmdline_user_args():
 		return false
-	return FileAccess.file_exists(FICHIER)
+	return FileAccess.file_exists(DonneesStation.chemin("relief_fin.bin", FICHIER))
 
 
 ## Sans le pack, aux crans où la grille à 5 m n'est pas affichée : ses normales seules, en texture, sur
@@ -163,7 +189,7 @@ static func normales_voulues(cran: int) -> bool:
 func preparer_normales(r: ReliefBuilder, h0: PackedFloat32Array) -> void:
 	var debut: int = Time.get_ticks_usec()
 	_regler_grille(KF)
-	var f: FileAccess = FileAccess.open(FICHIER, FileAccess.READ)
+	var f: FileAccess = FileAccess.open(DonneesStation.chemin("relief_fin.bin", FICHIER), FileAccess.READ)
 	if f == null:
 		return
 	var ecart: PackedByteArray = f.get_buffer(f.get_length()).decompress(NI * NJ * 2, FileAccess.COMPRESSION_DEFLATE)
@@ -185,7 +211,7 @@ func preparer(r: ReliefBuilder, h0: PackedFloat32Array) -> void:
 	rel = r
 	var debut: int = Time.get_ticks_usec()
 	_regler_grille(KF)
-	var f: FileAccess = FileAccess.open(FICHIER, FileAccess.READ)
+	var f: FileAccess = FileAccess.open(DonneesStation.chemin("relief_fin.bin", FICHIER), FileAccess.READ)
 	if f == null:
 		return
 	var compresse: PackedByteArray = f.get_buffer(f.get_length())
@@ -207,6 +233,7 @@ func preparer(r: ReliefBuilder, h0: PackedFloat32Array) -> void:
 		return
 	_hn = res[0]
 	_fine = res[1]
+	_releve = res[1]
 	var h_retouche: PackedFloat32Array = r._h
 	r._h = res[2]
 	_raboter_teleskis(r, h_retouche)
@@ -340,7 +367,7 @@ func _preparer_hd(r: ReliefBuilder, h0: PackedFloat32Array, h_retouche: PackedFl
 		if pire > 4.0:
 			print("[ReliefHD] %s : couloir à %.1f m du relevé au pire, raccord en pente douce" % [String(D["cle"]), pire])
 	if n.has_method("set_pistes"):
-		var im: Image = (load("res://textures/pistes_masque.png") as Texture2D).get_image()
+		var im: Image = DonneesStation.image("pistes_masque.png", "res://textures/pistes_masque.png")
 		if im != null:
 			if im.is_compressed():
 				im.decompress()
@@ -530,6 +557,14 @@ func fine_ici(x: float, z: float) -> bool:
 	var cj: int = int(floor((x - X0) / L_X))
 	var ci: int = int(floor((z - Z0) / L_Z))
 	return cj >= 0 and ci >= 0 and cj < NCX and ci < NCZ and _fine[ci * NCX + cj] == 1
+
+
+## Relevé fin présent en (x, z), qu'un aménagement voisin l'y ait remplacé ou non : le raccord
+## du relief HD éteint fine_ici autour des gares, selon l'ordre d'arrivée des fils.
+func releve_ici(x: float, z: float) -> bool:
+	var cj: int = int(floor((x - X0) / L_X))
+	var ci: int = int(floor((z - Z0) / L_Z))
+	return cj >= 0 and ci >= 0 and cj < NCX and ci < NCZ and ci * NCX + cj < _releve.size() and _releve[ci * NCX + cj] == 1
 
 
 ## Altitude sur les triangles de la grille fine ; (x, z) dans une maille où fine_ici est vrai.

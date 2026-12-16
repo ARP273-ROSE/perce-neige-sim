@@ -6,7 +6,6 @@ extends Node3D
 ## non sourcés, estimés. On attrape une poignée en s'arrêtant au départ, skis aux pieds ; on lâche en tournant, en freinant
 ## ou à l'arrivée.
 
-const FILS: Array = [["Fil neige du Replat", [45.4677504, 6.8885693], [45.4698677, 6.8901320]]]
 const VITESSE: float = 3.0           # m/s (demande de l'utilisateur, 02/12/2026)
 const H_CABLE: float = 0.85
 const ECART: float = 1.3
@@ -35,7 +34,7 @@ var _t_verif: float = 0.0
 
 
 static func poser_tous(parent: RemonteesDomaine, r: ReliefBuilder) -> void:
-	for t in FILS:
+	for t in DonneesStation.table("FILS_NEIGE"):
 		var n: FilNeige = FilNeige.new()
 		n.name = "FilNeige"
 		n.nom = String(t[0])

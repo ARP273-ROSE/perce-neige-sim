@@ -17,6 +17,13 @@ extends Node3D
 ## étroite, élargi en tête jusqu'à la voie (évasement), un sabot court par
 ## voie posé directement sur la tête, portique de levage au-dessus.
 @export var va_et_vient: bool = false
+## Va-et-vient : matière du fût et de la tête, et côtés du fût dans le sens de la ligne (pied, tête), en mètres.
+## Défaut : acier galvanisé, fût presque droit (Grande Motte). Réglages de ligne « pylones » et « fut_pylone ».
+var matiere_fut: String = "galva_pylone"
+## Va-et-vient : portique bas à deux poteaux au lieu du pylône en treillis (réglage de ligne « pylones » : « portiques »,
+## ligne de service de l'Aiguille du Midi).
+var portique: bool = false
+var fut_ligne: Vector2 = Vector2(10.0, 9.0)
 ## Sol sous un point (0, ?, z) du pylône, relatif à sa base (tours accolées
 ## d'un long sabot, sur la crête) ; posé par la ligne.
 var sol_z: Callable = Callable()
@@ -96,7 +103,7 @@ func _debut_construction() -> Array:
 	mobiles.clear()
 	_galets.clear()
 	if va_et_vient:
-		return [_construire_vav]
+		return [_construire_portique] if portique else [_construire_vav]
 	return _phases_3s()
 
 
@@ -129,6 +136,12 @@ func _phases_3s() -> Array:
 			a_echelle = true
 			echelle_bas = Vector3(0, _sol(0.0, z_e) + 0.2, z_e)
 			echelle_haut = Vector3(0, float(y_c.call(z_e)) - 1.0, z_e))
+	elif Modeles3D.existe(MODELE_PYLONE_3S):
+		ph.append(func() -> void: _pylone_3s_glb(y_c, m))
+		# (tête du modèle : traverses, plate-forme et portique ; échelle du fût jusque sous la plate-forme)
+		ph.append(func() -> void:
+			_echelle(Vector3(0, _sol(0.0, 0.3) + 0.3, 0.3), Vector3(0, float(y_c.call(0.0)) + Y_BAS_TETE_3S, 0.3)))
+		return ph
 	else:
 		ph.append(func() -> void: _fut_3s(y_c, m))
 		ph.append(func() -> void:
@@ -336,6 +349,111 @@ func _escalier(z: float, y_c: Callable, m: String) -> void:
 
 
 ## P1 et P2 : fût à quatre montants, sur ses plots.
+## Pylône de 3S d'après un modèle 3D acheté (Modeles3D, res://modeles_prives/, hors dépôt ; sans lui, le dessin) :
+## treillis à 4 pieds ancrés, découpé en trois pièces — tête (traverses, plate-forme, portique ; les poutres de sabot
+## restent celles du moteur, qui suivent le câble), module (une travée en croix du fût, 2,70 m) et ancrage (pied d'une
+## membrure). Fût : modules empilés en nombre entier depuis la tête, le dernier ajusté (0,5 à 1,5 fois) et tiré
+## jusqu'aux ancrages, chacun sur le relief à sa propre altitude ; membrures écartées avec la descente (fruit du modèle).
+const MODELE_PYLONE_3S: String = "pylone_3s"
+const H_MODULE_3S: float = 2.70
+## Bas de la tête sous le câble (haut du fût).
+const Y_BAS_TETE_3S: float = -3.54
+const H_ANCRAGE_3S: float = 0.60
+## Membrures en haut du fût (demi-écarts, x en travers, z le long) et fruit (élargissement des demi-écarts par mètre
+## de descente), mesurés sur le modèle.
+const MEMBRURE_3S: Vector2 = Vector2(2.15, 1.70)
+const FRUIT_3S: Vector2 = Vector2(0.094, 0.138)
+
+
+func _ecart_3s(d: float) -> Vector2:
+	return MEMBRURE_3S + FRUIT_3S * maxf(d, 0.0)
+
+
+func _pylone_3s_glb(y_c: Callable, m: String) -> void:
+	var mm: Dictionary = Modeles3D.maillages(MODELE_PYLONE_3S)
+	var mat: Material = RemonteeKit.mat(m)
+	var habille := func(nom: String) -> ArrayMesh:
+		return Modeles3D.habiller(mm[nom], func(_n: String) -> Material: return mat)
+	var y0: float = float(y_c.call(0.0))
+	var yh: float = y0 + Y_BAS_TETE_3S
+	var tete: MeshInstance3D = MeshInstance3D.new()
+	tete.name = "Tete3S"
+	tete.mesh = habille.call("tete")
+	tete.position = Vector3(0, y0, 0)
+	add_child(tete)
+	# coins : position selon la descente, descente selon le sol au coin (deux passes)
+	var plots: bool = forme == "plots"
+	var coins: Array = []
+	var d_moy: float = yh - _sol(0.0, 0.0)
+	for passe in range(2):
+		coins.clear()
+		var somme: float = 0.0
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				var e: Vector2 = _ecart_3s(d_moy)
+				var x: float = sx * e.x
+				var z: float = sz * e.y
+				var y_b: float = _sol(x, z)
+				var y_a: float = y_b + (3.8 if plots else 0.5)          # dessus du plot ou du massif
+				coins.append([x, z, y_b, y_a])
+				somme += yh - (y_a + H_ANCRAGE_3S)
+		d_moy = somme / 4.0
+	# massifs (comme le dessin) et ancrages du modèle
+	var anc: ArrayMesh = habille.call("ancrage")
+	for c in coins:
+		var x: float = c[0]
+		var z: float = c[1]
+		if plots:
+			RemonteeKit.cylindre(self, 0.72, 0.72, 4.3, Transform3D(Basis.IDENTITY, Vector3(x, float(c[2]) + 1.65, z)), "beton", 14)
+			RemonteeKit.cylindre(self, 0.86, 0.86, 2.3, Transform3D(Basis.IDENTITY, Vector3(x, float(c[2]) + 0.65, z)), "matelas_piste", 14)
+		else:
+			RemonteeKit.cylindre(self, 0.75, 0.75, 1.0, Transform3D(Basis.IDENTITY, Vector3(x, float(c[2]), z)), "beton", 12)
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		mi.mesh = anc
+		mi.transform = Transform3D(Basis.from_scale(Vector3(signf(x), 1.0, signf(z))), Vector3(x, float(c[3]), z))
+		add_child(mi)
+	# fût : modules empilés depuis la tête, le dernier tiré jusqu'au haut des ancrages (interpolation des 4 coins)
+	var n: int = maxi(1, roundi(d_moy / H_MODULE_3S))
+	var src: Array = (mm["module"] as Mesh).surface_get_arrays(0)
+	var V0: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+	var N0: PackedVector3Array = src[Mesh.ARRAY_NORMAL]
+	var I0: PackedInt32Array = src[Mesh.ARRAY_INDEX]
+	var V: PackedVector3Array = PackedVector3Array()
+	var N: PackedVector3Array = PackedVector3Array()
+	var I: PackedInt32Array = PackedInt32Array()
+	for k in range(n):
+		var y_haut: float = yh - k * H_MODULE_3S
+		var base: int = V.size()
+		for i in range(V0.size()):
+			var p: Vector3 = V0[i]
+			var t: float = p.y / H_MODULE_3S                  # 0 en bas du module, 1 en haut
+			var y: float = y_haut - (1.0 - t) * H_MODULE_3S
+			if k == n - 1:
+				# bas du dernier module sur le haut des ancrages, coin par coin
+				var u: float = clampf(0.5 + 0.5 * p.x / MEMBRURE_3S.x, 0.0, 1.0)
+				var w: float = clampf(0.5 + 0.5 * p.z / MEMBRURE_3S.y, 0.0, 1.0)
+				var g: float = lerpf(lerpf(float(coins[0][3]), float(coins[1][3]), w),
+					lerpf(float(coins[2][3]), float(coins[3][3]), w), u) + H_ANCRAGE_3S
+				y = lerpf(g, y_haut, t)
+			var e: Vector2 = _ecart_3s(yh - y)
+			V.append(Vector3(p.x * e.x / MEMBRURE_3S.x, y, p.z * e.y / MEMBRURE_3S.y))
+			N.append(N0[i])
+		for j in I0:
+			I.append(base + j)
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = V
+	arr[Mesh.ARRAY_NORMAL] = N
+	arr[Mesh.ARRAY_INDEX] = I
+	var am: ArrayMesh = ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	am.surface_set_material(0, mat)
+	var fut: MeshInstance3D = MeshInstance3D.new()
+	fut.name = "Fut3S"
+	fut.mesh = am
+	add_child(fut)
+
+
 func _fut_3s(y_c: Callable, m: String) -> void:
 	var b0: float = 5.5
 	var y_t: float = float(y_c.call(0.0)) - DESSOUS_POUTRE - 0.25
@@ -418,7 +536,7 @@ func _construire_vav() -> void:
 	#  - sabots de 12 m cintrés de toute la déviation, sur la tête.
 	# Rien ne passe dans le gabarit du chariot (|x − x0| < 0,6 m au-dessus de −0,3 m), du bras de suspente
 	# (x0 + 0,85 m, à l'extérieur) ni de la cabine (|x − x0| < 1,55 m sous le toit, 5,2 m sous les porteurs).
-	var m: String = "galva_pylone"
+	var m: String = matiere_fut
 	var yc: float = hauteur_porteurs()                # porteurs sur le sabot
 	var x0: float = voie * 0.5
 	var y_s: float = yc - 1.2                         # dessus de la tête (= hauteur)
@@ -433,8 +551,8 @@ func _construire_vav() -> void:
 	if y_cb > 0.5 and y_cb < yt:
 		bx0 = minf(bx0, (w_cb * yt - bx1 * y_cb) / (yt - y_cb))
 	bx0 = maxf(bx0, bx1 + 1.0)
-	var bz0: float = 10.0
-	var bz1: float = 9.0
+	var bz0: float = fut_ligne.x
+	var bz1: float = fut_ligne.y
 	var demi := func(y: float) -> Vector2:
 		var u: float = clampf(y / yt, 0.0, 1.0)
 		return Vector2(lerpf(bx0, bx1, u), lerpf(bz0, bz1, u)) * 0.5
@@ -648,6 +766,97 @@ func _construire_vav() -> void:
 			# entretoise sous la fente, d'une joue à l'autre, puis la jambe jusqu'à la tête
 			RemonteeKit.boite_en(sab, Vector3(2.0 * e_j + 0.22, 0.14, 0.30), Vector3(x0b, -0.97 - kappa * sz6 * sz6 * 0.5, sz6), m)
 			RemonteeKit.poutre(sab, Vector3(x0b, -0.98 - kappa * sz6 * sz6 * 0.5, sz6), Vector3(x0b, (y_s - yc) * cos(pente), sz6), 0.30, 0.30, m)
+
+
+## Portique de la ligne de service de l'Aiguille du Midi (photo d'utilisateur du 16/12/2026, hors dépôt ; toutes les cotes
+## ESTIMÉES) : deux poteaux en profilé de part et d'autre des deux voies, traverse haute au-dessus des chariots, sous elle
+## un balancier de galets doubles par voie (le porteur sur deux galets, le tracteur sur deux galets plus bas, entre deux
+## joues suspendues côté intérieur) ; traverse basse sous le passage des nacelles portant deux galets, croix de
+## contreventement sous elle, jambes de force dans le sens de la ligne, massifs au ras du sol.
+## Gabarit gardé libre : chariot (|x − x0| < 0,2 m au-dessus du câble), barre de suspente (x0 + 0,3 m vers l'extérieur),
+## nacelle (|x − x0| < 0,8 m, jusqu'à 3,8 m sous le câble, plus la pente sur sa demi-longueur).
+func _construire_portique() -> void:
+	var m: String = matiere_fut
+	var yc: float = hauteur_porteurs()
+	var x0: float = voie * 0.5
+	var xp: float = x0 + 1.8                          # axe des poteaux
+	var y_top: float = yc + 1.1                       # traverse haute
+	var tg: float = absf(tan(pente))
+	var y_low: float = yc - 3.9 - 1.1 * tg - 0.3      # traverse basse, sous la nacelle à 1 m du plan du portique
+	var basse: bool = y_low > 1.0
+	var pieds: Array = []
+	for sx in [-1.0, 1.0]:
+		var y_b: float = _sol(sx * xp, 0.0)
+		pieds.append(y_b)
+		# poteau en profilé (âme et deux semelles), massif de béton au ras du sol
+		RemonteeKit.boite_en(self, Vector3(0.30, y_top + 0.15 - y_b, 0.04), Vector3(sx * xp, (y_top + 0.15 + y_b) * 0.5, 0), m)
+		for sf in [-1.0, 1.0]:
+			RemonteeKit.boite_en(self, Vector3(0.04, y_top + 0.15 - y_b, 0.30), Vector3(sx * xp + sf * 0.15, (y_top + 0.15 + y_b) * 0.5, 0), m)
+		RemonteeKit.boite_en(self, Vector3(1.2, 1.0, 1.2), Vector3(sx * xp, y_b - 0.2, 0), "beton")
+		RemonteeKit.boite_en(self, Vector3(0.6, 0.06, 0.6), Vector3(sx * xp, y_b + 0.33, 0), m)
+		# jambes de force dans le sens de la ligne, vers l'amont et vers l'aval
+		var y_j: float = (y_low if basse else yc - 4.0)
+		y_j = maxf(y_j, y_b + 1.0)
+		for sz in [-1.0, 1.0]:
+			var zj: float = sz * clampf((y_j - y_b) * 0.45, 1.0, 2.5)
+			var yj0: float = _sol(sx * xp, zj)
+			RemonteeKit.poutre(self, Vector3(sx * xp, yj0 + 0.2, zj), Vector3(sx * xp, y_j, sz * 0.15), 0.14, 0.14, m)
+			RemonteeKit.boite_en(self, Vector3(0.7, 0.6, 0.7), Vector3(sx * xp, yj0 - 0.05, zj), "beton")
+	# traverse haute (au-dessus des chariots), goussets aux angles
+	RemonteeKit.boite_en(self, Vector3(2.0 * xp + 0.6, 0.36, 0.30), Vector3(0, y_top, 0), m)
+	for sx2 in [-1.0, 1.0]:
+		RemonteeKit.poutre(self, Vector3(sx2 * xp, y_top - 1.0, 0), Vector3(sx2 * (xp - 1.0), y_top - 0.18, 0), 0.10, 0.10, m)
+	# balanciers de galets doubles, suspendus sous la traverse haute, un par voie
+	var sab: Node3D = Node3D.new()
+	sab.position = Vector3(0, yc, 0)
+	sab.rotation.x = pente
+	add_child(sab)
+	var rc: float = PyloneRemontee.R_CABLE
+	for sx3 in [-1.0, 1.0]:
+		var xv: float = sx3 * x0
+		var si: float = -sx3                              # côté intérieur (la barre de suspente est à l'extérieur)
+		# suspente du balancier : deux tirants côté intérieur, de la traverse au niveau des galets
+		for sz2 in [-0.35, 0.35]:
+			RemonteeKit.barre(self, Vector3(xv + si * 0.32, y_top - 0.18, sz2 * 0.3), Vector3(xv + si * 0.32, yc - 0.15 + sz2 * 0.3 * tan(pente), sz2 * 0.3), 0.04, m, 6)
+		RemonteeKit.boite_en(sab, Vector3(0.24, 0.10, 0.50), Vector3(xv + si * 0.22, -0.15, 0), m)
+		# deux joues de 2,4 m, porteur et tracteur entre elles
+		# (joues ajourées : deux flasques étroits à la hauteur des axes, les galets restent visibles)
+		for sj in [-1.0, 1.0]:
+			RemonteeKit.boite_en(sab, Vector3(0.03, 0.14, 2.0), Vector3(xv + sj * 0.12, -rc - 0.15, 0), m)
+			RemonteeKit.boite_en(sab, Vector3(0.03, 0.12, 2.0), Vector3(xv + sj * 0.12, -0.57, 0), m)
+			for kz2 in [-0.95, 0.0, 0.95]:
+				RemonteeKit.boite_en(sab, Vector3(0.03, 0.50, 0.10), Vector3(xv + sj * 0.12, -0.38, kz2), m)
+		for kz in [-0.7, 0.7]:
+			# galet du porteur, juste sous le câble ; galet du tracteur dessous (Y_TRACTEUR 0,45 m), qui tourne
+			var r_p: float = 0.15
+			RemonteeKit.cylindre(sab, r_p, r_p, 0.12, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(xv, -rc - r_p, kz)), "acier_noir", 12)
+			RemonteeKit.cylindre(sab, 0.025, 0.025, 0.26, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(xv, -rc - r_p, kz)), "acier_noir", 6)
+			var r_t: float = 0.10
+			var yg: float = -0.45 - 0.02 - r_t
+			if _maillage_galet == null:
+				_maillage_galet = RollerMesh.build_galet(true)
+			var kg: float = r_t / RollerMesh.R_BANDE
+			var gmi: MeshInstance3D = MeshInstance3D.new()
+			gmi.name = "GaletTracteur"
+			gmi.mesh = _maillage_galet
+			gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			gmi.transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5).scaled(Vector3(kg, kg, kg)), Vector3(xv, yg, kz))
+			sab.add_child(gmi)
+			mobiles.append(gmi)
+			_galets.append([gmi, sx3, r_t])
+			RemonteeKit.cylindre(sab, 0.02, 0.02, 0.26, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(xv, yg, kz)), "acier_noir", 6)
+	# traverse basse à mi-hauteur, sous le passage des nacelles : deux sabots à galet ; croix de contreventement dessous
+	if basse:
+		RemonteeKit.boite_en(self, Vector3(2.0 * xp, 0.28, 0.26), Vector3(0, y_low, 0), m)
+		for sx4 in [-1.0, 1.0]:
+			RemonteeKit.boite_en(self, Vector3(0.30, 0.22, 0.9), Vector3(sx4 * x0, y_low + 0.25, 0), m)
+			RemonteeKit.cylindre(self, 0.16, 0.16, 0.12, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(sx4 * x0, y_low + 0.45, 0)), "acier_noir", 12)
+		var yb0: float = maxf(float(pieds[0]), float(pieds[1])) + 0.5
+		if y_low - yb0 > 1.0:
+			RemonteeKit.poutre(self, Vector3(-xp, float(pieds[0]) + 0.5, 0), Vector3(xp, y_low - 0.14, 0), 0.10, 0.10, m)
+			RemonteeKit.poutre(self, Vector3(xp, float(pieds[1]) + 0.5, 0), Vector3(-xp, y_low - 0.14, 0), 0.10, 0.10, m)
+	# échelle sur la face extérieure d'un poteau, jusqu'à la traverse haute ; prenable
+	_echelle(Vector3(xp + 0.45, float(pieds[1]) + 0.4, 0), Vector3(xp + 0.45, y_top + 0.2, 0))
 
 
 ## Hauteur (locale) d'appui des porteurs.

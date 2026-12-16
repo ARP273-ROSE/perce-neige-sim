@@ -27,10 +27,6 @@ const H_BANDE: float = 0.03                  # dessus de la bande au-dessus de l
 const PERIODE_RAYURES: float = 0.40          # m : une rayure claire tous les 40 cm (on la voit avancer)
 
 ## [nom, [lat, lon] du bas, [lat, lon] du haut] — relevé GPS (embarquement et débarquement).
-const TAPIS: Array = [
-	["Pim", [45.4302006, 6.9957608], [45.4318184, 6.9938724]],
-	["Pam", [45.4301921, 6.9957460], [45.4318098, 6.9938576]],
-]
 const CONSTRUIRE_JUSQUA: float = 900.0
 const DEMI_GALERIE: float = 0.70            # demi-largeur intérieure d'un tube (bandes à 1,5 m d'axe en axe : tubes accolés)
 const H_PIED_GALERIE: float = 1.70           # hauteur des côtés droits
@@ -44,9 +40,9 @@ const RECUL_PORTAIL: float = 0.4             # portail du bas, 0,4 m avant le d�
 static func _axe_commun() -> Array:
 	var a0: Vector2 = Vector2.ZERO
 	var b0: Vector2 = Vector2.ZERO
-	for t in TAPIS:
-		a0 += RemonteesDomaine.monde(float(t[1][0]), float(t[1][1])) / TAPIS.size()
-		b0 += RemonteesDomaine.monde(float(t[2][0]), float(t[2][1])) / TAPIS.size()
+	for t in DonneesStation.table("TAPIS"):
+		a0 += RemonteesDomaine.monde(float(t[1][0]), float(t[1][1])) / DonneesStation.table("TAPIS").size()
+		b0 += RemonteesDomaine.monde(float(t[2][0]), float(t[2][1])) / DonneesStation.table("TAPIS").size()
 	return [a0, b0]
 
 
@@ -93,7 +89,7 @@ var _parque: Vector3 = Vector3.INF          # déposé à skis au bout, immobile
 ## Les tapis du domaine, enfants de `parent`.
 static func poser_tous(parent: RemonteesDomaine, r: ReliefBuilder) -> Array:
 	var out: Array = []
-	for t in TAPIS:
+	for t in DonneesStation.table("TAPIS"):
 		var n: TapisRoulant = TapisRoulant.new()
 		n.name = "Tapis_" + String(t[0])
 		n.nom = String(t[0])
@@ -263,7 +259,7 @@ func _construire() -> void:
 		RemonteeKit.boite(joues, Vector3(LARGEUR + 0.32, 0.12, 0.30), Transform3D(Basis.looking_at(dir, Vector3.UP), c0 + dir * (-0.85 if bas else 0.85) + Vector3(0, 0.02, 0)), "peinture_anthracite")
 	MeshMerge.merge(joues, [], "Joues", true)
 	_galerie()
-	if nom == String(TAPIS[0][0]):
+	if nom == String(DonneesStation.table("TAPIS")[0][0]):
 		_gare_haute()
 
 

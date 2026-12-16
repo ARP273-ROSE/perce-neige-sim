@@ -18,8 +18,30 @@ extends Node3D
 
 ## Bouches relevées sur l'image aérienne (retour d'essai du 05/12/2026, « entrée sortie tunnel ») : l'ouest à 1 m
 ## de l'ancien tracé OSM, l'est à 5 m (3,7 m plus au nord, 3 m plus à l'ouest) ; 61 m d'une bouche à l'autre.
-const A_LL: Vector2 = Vector2(45.4187139, 7.0199278)    # bouche ouest (lat, lon) : sortie
-const B_LL: Vector2 = Vector2(45.4187028, 7.0207083)    # bouche est : entrée, portes
+## Où il est, et la remontée qui arrive devant sa bouche ouest : table TUNNEL_PISTE des données de la station.
+## Une station sans cette table n'a pas de tunnel de piste.
+static func prevu() -> bool:
+	var d: Dictionary = DonneesStation.table("TUNNEL_PISTE")
+	return d.has("a_lat") and d.has("a_lon") and d.has("b_lat") and d.has("b_lon")
+
+
+## Bouche ouest (lat, lon) : sortie.
+static func a_ll() -> Vector2:
+	var d: Dictionary = DonneesStation.table("TUNNEL_PISTE")
+	return Vector2(float(d.get("a_lat", 0.0)), float(d.get("a_lon", 0.0)))
+
+
+## Bouche est (lat, lon) : entrée, portes.
+static func b_ll() -> Vector2:
+	var d: Dictionary = DonneesStation.table("TUNNEL_PISTE")
+	return Vector2(float(d.get("b_lat", 0.0)), float(d.get("b_lon", 0.0)))
+
+
+## Remontée dont l'arrivée est imposée devant la bouche ouest ("" : aucune).
+static func ligne_liee() -> String:
+	return String((DonneesStation.table("TUNNEL_PISTE") as Dictionary).get("ligne", "")) if prevu() else ""
+
+
 const R_TUBE: float = 1.6         # rayon du tube
 const Y_CENTRE: float = 1.15      # centre du cercle au-dessus du sol de neige
 const DEMI: float = 1.1           # demi-largeur du sol (corde du cercle)
@@ -54,8 +76,10 @@ func _dessus(u: float) -> float:
 ## Aménagement du relief (appelé quand hauteur() répond) ; construit le tube.
 func amenagement_relief(rel: ReliefBuilder) -> Dictionary:
 	relief = rel
-	var pa: Vector2 = RemonteesDomaine.monde(A_LL.x, A_LL.y)
-	var pb: Vector2 = RemonteesDomaine.monde(B_LL.x, B_LL.y)
+	if not prevu():
+		return {}
+	var pa: Vector2 = RemonteesDomaine.monde(a_ll().x, a_ll().y)
+	var pb: Vector2 = RemonteesDomaine.monde(b_ll().x, b_ll().y)
 	if not relief.dans_le_bloc(pa.x, pa.y) or not relief.dans_le_bloc(pb.x, pb.y):
 		return {}
 	# (sol des bouches : le sol affiché ; la bouche est, sur la pente raide de la face est, était calée 4,6 m trop haut
@@ -127,7 +151,7 @@ func amenagement_relief(rel: ReliefBuilder) -> Dictionary:
 	# 29/11/2026 : « il lui manque 5 m », l'arrivée était 3,2 m sous le seuil ; « accès à plat au tunnel »)
 	var plats: Array = []
 	var rampes: Array = []
-	var ll3: Vector2 = RemonteesDomaine._amont_impose("tkd_3000")
+	var ll3: Vector2 = RemonteesDomaine._amont_impose(ligne_liee())
 	if ll3 != Vector2.INF:
 		var w3: Vector2 = RemonteesDomaine.monde(ll3.x, ll3.y)
 		var rel3: Vector3 = Vector3(w3.x - a.x, 0.0, w3.y - a.z)
@@ -146,7 +170,7 @@ func amenagement_relief(rel: ReliefBuilder) -> Dictionary:
 		# 16 m en 10 m, était infranchissable à skis, le câble passait 12 m au-dessus et « rentrait dans le sol » à l'arrivée) :
 		# terrain mis à la pente continue de 70 m à 12 m de la gare, sur la ligne aval → arrivée, 16 m de part et d'autre
 		for e3 in RemonteesDomaine.LIGNES_BRUTES:
-			if String(e3["cle"]) == "tkd_3000":
+			if String(e3["cle"]) == ligne_liee():
 				var wa3: Vector2 = RemonteesDomaine.monde(float(e3["aval"][0]), float(e3["aval"][1]))
 				var dir3: Vector2 = (wa3 - w3).normalized()
 				var pr_a: Vector2 = w3 + dir3 * 70.0

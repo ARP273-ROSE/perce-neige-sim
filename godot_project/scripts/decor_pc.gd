@@ -7,7 +7,7 @@ extends Node3D
 ## immeubles et hôtels : crépi, bandeaux de fenêtres à chaque étage, toit plat ou à deux pans ; routes déneigées ;
 ## barrage du Chevril en béton, parapet sur la crête. Pas dans la PWA (fichier hors du paquet web).
 
-const FICHIER: String = "res://data/decor/decor.bin"
+const FICHIER: String = "res://data/station/decor.bin"
 const CARRE: float = 600.0
 const PORTEE_BATI: float = 2600.0
 const PORTEE_ROUTES: float = 1600.0
@@ -20,7 +20,7 @@ var _mats: Dictionary = {}
 
 
 static func disponible() -> bool:
-	return not OS.has_feature("web") and FileAccess.file_exists(FICHIER)
+	return not OS.has_feature("web") and FileAccess.file_exists(DonneesStation.chemin("decor.bin", FICHIER))
 
 
 func _mat(nom: String) -> Material:
@@ -61,7 +61,7 @@ func _mat(nom: String) -> Material:
 
 func construire(r: ReliefBuilder) -> void:
 	relief = r
-	var f: FileAccess = FileAccess.open(FICHIER, FileAccess.READ)
+	var f: FileAccess = FileAccess.open(DonneesStation.chemin("decor.bin", FICHIER), FileAccess.READ)
 	if f == null:
 		return
 	var tete: PackedByteArray = f.get_buffer(20)
@@ -73,19 +73,25 @@ func construire(r: ReliefBuilder) -> void:
 	var carres: Dictionary = {}           # Vector2i → {matière → SurfaceTool}
 	var t0: int = Time.get_ticks_msec()
 	var t_debut: int = t0
+	_t_debut = t0
 	var n_ecartes: int = 0
 	_relever_gares()
-	for i in range(nb):
-		var h: PackedByteArray = f.get_buffer(6)
-		var n: int = h[0]
-		var style: int = h[1]
-		var hm: float = float(h.decode_u16(2)) * 0.1
-		var ht: float = float(h.decode_u16(4)) * 0.1
-		var pts: PackedVector2Array = _suite(f, n)
-		var c: Vector2 = _centre(pts)
-		if _sur_gare(pts, c):
+	# contours et tri des bâtiments sur les gares : hors du fil principal (_trier_batiments) ; ici, ce qui lit le relief
+	var debut_bati: int = f.get_position()
+	var octets: PackedByteArray = f.get_buffer(f.get_length() - debut_bati)
+	var offs: PackedInt32Array = offsets_batiments(octets, nb)
+	f.seek(debut_bati + (offs[nb] if nb > 0 else 0))
+	var tries: Array = await _trier_en_fond(octets, offs)
+	t0 = Time.get_ticks_msec()
+	for e in tries:
+		if e == null:
 			n_ecartes += 1
 			continue
+		var pts: PackedVector2Array = e[0]
+		var style: int = e[1]
+		var hm: float = e[2]
+		var ht: float = e[3]
+		var c: Vector2 = e[4]
 		var ys: Vector2 = _sols(pts)
 		# (les murs et les toits se calculent hors du fil principal, carré par carré, les plus proches d'abord —
 		# _process ; ici, seulement ce qui lit le relief et les lignes)
@@ -126,27 +132,110 @@ func construire(r: ReliefBuilder) -> void:
 	_n_barrages = nba
 	_t_routes = Time.get_ticks_msec() - t_debut
 	_routes_boite = [null]
-	_routes_tache = WorkerThreadPool.add_task(_calculer_routes.bind(a_tracer, _routes_boite))
+	routes_lues = a_tracer
+	routes_pretes = true
+	_lancer_routes(a_tracer)
 
 
+## Routes dessinées, telles que _route_preparer les rend ([points, profil en long, gardés, largeur]) : les passages à
+## niveau des trains (Cimes) se posent à leurs croisements avec la voie. `routes_pretes` : toutes lues.
+var routes_lues: Array = []
+var routes_pretes: bool = false
 var _routes_tache: int = -1
 var _routes_boite: Array = [null]
 var _routes_a_poser: Array = []                # [[carré, tableaux], …]
 
 
-## (fil de travail) Toutes les routes, dans l'ordre du fichier, puis les tableaux de chaque carré.
-func _calculer_routes(liste: Array, boite: Array) -> void:
+## (fil de travail) Routes des carrés `garder` (tous si vide), dans l'ordre du fichier, puis les tableaux de chaque
+## carré. Un carré reçoit les mêmes tronçons, dans le même ordre, quel que soit le partage des carrés entre tâches.
+func _calculer_routes(liste: Array, boite: Array, garder: Dictionary = {}) -> void:
 	var routes: Dictionary = {}
 	for prep in liste:
-		_route_tracer(routes, prep)
+		_route_tracer(routes, prep, garder)
 	var out: Array = []
 	for k in routes:
 		out.append([k, _cuire(k, routes[k])])
 	boite[0] = out
 
 
+## Routes sur plusieurs cœurs (16/12/2026 : une seule tâche, 15 s aux 3 Vallées) : carrés répartis entre
+## taches_bati() tâches, chacune trace toutes les routes mais n'écrit que ses carrés ; tableaux remis dans l'ordre
+## d'une seule tâche (banc_decor_fils).
+var _routes_taches: Array = []                 # [[tâche, boîte], …]
+var _routes_ordre: Array = []                  # carrés dans l'ordre où une seule tâche les crée
+
+
+func _lancer_routes(liste: Array) -> void:
+	var n: int = taches_bati()
+	if n <= 1:
+		_routes_tache = WorkerThreadPool.add_task(_calculer_routes.bind(liste, _routes_boite))
+		return
+	_routes_ordre = carres_routes(liste)
+	var parts: Array = []
+	for i in range(n):
+		parts.append({})
+	for j in range(_routes_ordre.size()):
+		(parts[j % n] as Dictionary)[_routes_ordre[j]] = true
+	for g in parts:
+		if (g as Dictionary).is_empty():
+			continue
+		var b: Array = [null]
+		_routes_taches.append([WorkerThreadPool.add_task(_calculer_routes.bind(liste, b, g)), b])
+	if _routes_taches.is_empty():
+		_routes_tache = WorkerThreadPool.add_task(_calculer_routes.bind(liste, _routes_boite))
+
+
+## Carrés touchés par les routes, dans l'ordre où _route_tracer les crée.
+func carres_routes(liste: Array) -> Array:
+	var vus: Dictionary = {}
+	for prep in liste:
+		var fin: PackedVector2Array = prep[0]
+		var ok: Array = prep[2]
+		for k3 in range(fin.size() - 1):
+			var m: Variant = _milieu_troncon(fin, ok, k3)
+			if m != null:
+				var k: Vector2i = Vector2i(floori(m.x / CARRE), floori(m.y / CARRE))
+				if not vus.has(k):
+					vus[k] = true
+	return vus.keys()
+
+
+## Milieu d'un tronçon de route dessiné (null s'il ne l'est pas : hors des parties gardées, ou sans direction).
+static func _milieu_troncon(fin: PackedVector2Array, ok: Array, k3: int) -> Variant:
+	if not ok[k3] or not ok[k3 + 1]:
+		return null
+	var pa: Vector2 = fin[k3]
+	var pb: Vector2 = fin[k3 + 1]
+	if (pb - fin[maxi(k3 - 1, 0)]).normalized() == Vector2.ZERO or (fin[mini(k3 + 2, fin.size() - 1)] - pa).normalized() == Vector2.ZERO:
+		return null
+	return (pa + pb) * 0.5
+
+
+## Tâches des routes finies : leurs carrés remis dans l'ordre d'une seule tâche (null si elles tournent encore).
+func _routes_finies() -> Variant:
+	for t in _routes_taches:
+		if not WorkerThreadPool.is_task_completed(int(t[0])):
+			return null
+	var par_carre: Dictionary = {}
+	for t in _routes_taches:
+		WorkerThreadPool.wait_for_task_completion(int(t[0]))
+		for e in (t[1] as Array)[0]:
+			par_carre[e[0]] = e
+	_routes_taches.clear()
+	var out: Array = []
+	for k in _routes_ordre:
+		if par_carre.has(k):
+			out.append(par_carre[k])
+	return out
+
+
 func _avancer_routes() -> void:
-	if _routes_tache >= 0:
+	if not _routes_taches.is_empty():
+		var fini: Variant = _routes_finies()
+		if fini == null:
+			return
+		_routes_a_poser = fini
+	elif _routes_tache >= 0:
 		if not WorkerThreadPool.is_task_completed(_routes_tache):
 			return
 		WorkerThreadPool.wait_for_task_completion(_routes_tache)
@@ -154,21 +243,38 @@ func _avancer_routes() -> void:
 		_routes_a_poser = _routes_boite[0]
 		_routes_boite = [null]
 	if not _routes_a_poser.is_empty():
-		var e: Array = _routes_a_poser.pop_back()
-		_poser_cuit("Routes", e[0], e[1], PORTEE_ROUTES)
+		var t_pose: int = Time.get_ticks_usec()
+		while not _routes_a_poser.is_empty() and Time.get_ticks_usec() - t_pose <= POSE_US:
+			var e: Array = _routes_a_poser.pop_back()
+			_poser_cuit("Routes", e[0], e[1], PORTEE_ROUTES)
 		if _routes_a_poser.is_empty():
 			_routes_faites = true
+			_t_fin_routes = Time.get_ticks_msec()
 			_finir()
 	elif not _routes_faites:
 		_routes_faites = true
+		_t_fin_routes = Time.get_ticks_msec()
 		_finir()
 
 
 ## Bâtiments de base, hors du fil principal (08/12/2026) : ils étaient calculés sur le fil principal, 4 ms par image,
 ## et posés tous ensemble à la fin — dans une vallée de 18 000 bâtiments, une minute à 4 ms de moins par image, sans
 ## un seul bâtiment à l'écran. Ici : un carré de CARRE m par tâche, TACHES_BATI à la fois, le plus proche de la caméra
-## d'abord, posé dès qu'il est prêt (un par image).
-const TACHES_BATI: int = 3
+## d'abord, posé dès qu'il est prêt (un par image). Autant de tâches que de cœurs libres (16/12/2026 : 3 avant ;
+## chaque carré est calculé seul, le même quel que soit le nombre de tâches), --decor-fils=N les impose.
+const TACHES_BATI_MAX: int = 8
+static var taches_bati_imposees: int = -1
+
+
+static func taches_bati() -> int:
+	if taches_bati_imposees > 0:
+		return taches_bati_imposees
+	for mot in OS.get_cmdline_user_args():
+		if mot.begins_with("--decor-fils="):
+			return maxi(1, int(mot.trim_prefix("--decor-fils=")))
+	return clampi(OS.get_processor_count() - 1, 1, TACHES_BATI_MAX)
+
+
 var _bati_a_faire: Dictionary = {}             # Vector2i → [[contour, style, hm, ht, y_min, y_max], …]
 var _bati_taches: Array = []                   # [identifiant de tâche, carré, [résultat]]
 var _lus: bool = false
@@ -180,27 +286,36 @@ var _n_barrages: int = 0
 var _t_lecture: int = 0
 var _t_routes: int = 0
 var _t_debut_bati: int = 0
+var _t_fin_bati: int = 0
+var _t_fin_routes: int = 0
+var _t_debut: int = 0
+
+
+## Carrés prêts posés dans la même image tant que la pose a pris moins de POSE_US (au moins un) : un seul par image
+## laissait 733 carrés des 3 Vallées attendre leur tour 12 s à 60 images par seconde, les tâches déjà finies.
+const POSE_US: int = 2000
 
 
 func _avancer_bati() -> void:
-	var posee: bool = false
+	var t_pose: int = Time.get_ticks_usec()
 	for i in range(_bati_taches.size() - 1, -1, -1):
 		var t: Array = _bati_taches[i]
-		if posee or not WorkerThreadPool.is_task_completed(int(t[0])):
+		if Time.get_ticks_usec() - t_pose > POSE_US or not WorkerThreadPool.is_task_completed(int(t[0])):
 			continue
 		WorkerThreadPool.wait_for_task_completion(int(t[0]))
 		_bati_taches.remove_at(i)
 		_poser_cuit("Bati", t[1], (t[2] as Array)[0], PORTEE_BATI)
-		posee = true
 	if _bati_a_faire.is_empty():
 		if _bati_taches.is_empty():
+			if _t_fin_bati == 0:
+				_t_fin_bati = Time.get_ticks_msec()
 			_finir()
 		return
 	if _t_debut_bati == 0:
 		_t_debut_bati = Time.get_ticks_msec()
 	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 	var q: Vector2 = Vector2(cam.global_position.x, cam.global_position.z) if cam != null else Vector2.ZERO
-	while _bati_taches.size() < TACHES_BATI and not _bati_a_faire.is_empty():
+	while _bati_taches.size() < taches_bati() and not _bati_a_faire.is_empty():
 		var best: float = INF
 		var choix: Vector2i = Vector2i.ZERO
 		for k in _bati_a_faire:
@@ -272,8 +387,8 @@ func _finir() -> void:
 	pret = true
 	print("[Decor] triangles de base : %d" % _n_tri)
 	print("[Decor] %d bâtiments (%d écartés : gares et lignes), %d barrages, %d carrés" % [_n_bati, _n_ecartes, _n_barrages, _n_carres])
-	print("[Decor] lecture %d ms, routes préparées à %d ms, bâtiments posés en %d ms" % [_t_lecture, _t_routes,
-		Time.get_ticks_msec() - _t_debut_bati])
+	print("[Decor] lecture %d ms, routes préparées à %d ms, bâtiments posés en %d ms, routes posées à %d ms, fin à %d ms" % [
+		_t_lecture, _t_routes, _t_fin_bati - _t_debut_bati, _t_fin_routes - _t_debut, Time.get_ticks_msec() - _t_debut])
 
 
 ## Emprises de nos gares et couloirs des lignes [repère inverse, longueur, demi-largeur, longueur de gare] : la BD TOPO
@@ -369,15 +484,81 @@ func _sur_gare(pts: PackedVector2Array, c: Vector2) -> bool:
 
 
 func _suite(f: FileAccess, n: int) -> PackedVector2Array:
-	var b: PackedByteArray = f.get_buffer(8 + 4 * (n - 1))
-	var x: int = b.decode_s32(0)
-	var z: int = b.decode_s32(4)
+	return _suite_octets(f.get_buffer(8 + 4 * (n - 1)), 0, n)
+
+
+static func _suite_octets(b: PackedByteArray, o: int, n: int) -> PackedVector2Array:
+	var x: int = b.decode_s32(o)
+	var z: int = b.decode_s32(o + 4)
 	var out: PackedVector2Array = PackedVector2Array([Vector2(x, z) * 0.1])
 	for k in range(n - 1):
-		x += b.decode_s16(8 + 4 * k)
-		z += b.decode_s16(10 + 4 * k)
+		x += b.decode_s16(o + 8 + 4 * k)
+		z += b.decode_s16(o + 10 + 4 * k)
 		out.append(Vector2(x, z) * 0.1)
 	return out
+
+
+## Début de chaque bâtiment dans les octets qui suivent l'en-tête (nb + 1 valeurs : la dernière, début des routes).
+static func offsets_batiments(b: PackedByteArray, nb: int) -> PackedInt32Array:
+	var offs: PackedInt32Array = PackedInt32Array()
+	offs.resize(nb + 1)
+	var o: int = 0
+	for i in range(nb):
+		offs[i] = o
+		o += 6 + 8 + 4 * (b[o] - 1)
+	offs[nb] = o
+	return offs
+
+
+## (fil de travail ou fil principal) Bâtiments a..b-1 : [contour, style, hauteur des murs, du toit, centre], ou null
+## pour un bâtiment sur une gare ou une ligne. Ne lit que les octets du fichier et les emprises des gares.
+func _trier_batiments(b: PackedByteArray, offs: PackedInt32Array, a: int, fin: int, out: Array) -> void:
+	for i in range(a, fin):
+		var o: int = offs[i]
+		var n: int = b[o]
+		var pts: PackedVector2Array = _suite_octets(b, o + 6, n)
+		var c: Vector2 = _centre(pts)
+		if _sur_gare(pts, c):
+			out.append(null)
+		else:
+			out.append([pts, int(b[o + 1]), float(b.decode_u16(o + 2)) * 0.1, float(b.decode_u16(o + 4)) * 0.1, c])
+
+
+## Tri des bâtiments par bandes : sur les autres cœurs (une bande = un tableau, mises bout à bout dans l'ordre du
+## fichier), ou par paquets de 4 ms sur le fil principal avec un seul fil. Même liste dans les deux cas (banc_decor_fils).
+const BANDE_BATI: int = 256
+
+
+func _trier_en_fond(b: PackedByteArray, offs: PackedInt32Array) -> Array:
+	var nb: int = offs.size() - 1
+	var nbandes: int = (nb + BANDE_BATI - 1) / BANDE_BATI
+	var bandes: Array = []
+	for k in range(nbandes):
+		bandes.append([])
+	if taches_bati() > 1 and nbandes > 1:
+		var tache: int = WorkerThreadPool.add_group_task(func(k: int) -> void:
+			_trier_batiments(b, offs, k * BANDE_BATI, mini(nb, (k + 1) * BANDE_BATI), bandes[k]),
+			nbandes, taches_bati(), false, "décor : tri des bâtiments")
+		_tache_tri = tache
+		while not WorkerThreadPool.is_group_task_completed(tache):
+			await get_tree().process_frame
+		WorkerThreadPool.wait_for_group_task_completion(tache)
+		_tache_tri = -1
+	else:
+		var t0: int = Time.get_ticks_msec()
+		for k in range(nbandes):
+			for a in range(k * BANDE_BATI, mini(nb, (k + 1) * BANDE_BATI), 16):
+				_trier_batiments(b, offs, a, mini(mini(nb, (k + 1) * BANDE_BATI), a + 16), bandes[k])
+				if Time.get_ticks_msec() - t0 > 4:
+					await get_tree().process_frame
+					t0 = Time.get_ticks_msec()
+	var tout: Array = []
+	for bd in bandes:
+		tout.append_array(bd)
+	return tout
+
+
+var _tache_tri: int = -1
 
 
 static func _centre(pts: PackedVector2Array) -> Vector2:
@@ -473,9 +654,18 @@ var _t_det: float = 0.0
 
 
 func _process(delta: float) -> void:
+	if Prof.actif:
+		var t0_prof: int = Time.get_ticks_usec()
+		_process_corps(delta)
+		Prof.ajouter("decor_pc", t0_prof)
+	else:
+		_process_corps(delta)
+
+
+func _process_corps(delta: float) -> void:
 	if _lus and not pret:
 		_avancer_bati()
-		if _routes_tache >= 0 or not _routes_a_poser.is_empty():
+		if _routes_tache >= 0 or not _routes_taches.is_empty() or not _routes_a_poser.is_empty():
 			_avancer_routes()
 	if _cases_det.is_empty():
 		return
@@ -543,6 +733,9 @@ func _poser_detail() -> void:
 
 
 func _exit_tree() -> void:
+	if _tache_tri >= 0:
+		WorkerThreadPool.wait_for_group_task_completion(_tache_tri)
+		_tache_tri = -1
 	_bati_a_faire.clear()
 	for t in _bati_taches:
 		WorkerThreadPool.wait_for_task_completion(int(t[0]))
@@ -550,6 +743,9 @@ func _exit_tree() -> void:
 	if _routes_tache >= 0:
 		WorkerThreadPool.wait_for_task_completion(_routes_tache)
 		_routes_tache = -1
+	for t in _routes_taches:
+		WorkerThreadPool.wait_for_task_completion(int(t[0]))
+	_routes_taches.clear()
 	if _tache >= 0:
 		WorkerThreadPool.wait_for_task_completion(_tache)
 		_tache = -1
@@ -912,7 +1108,7 @@ func _route_preparer(pts: PackedVector2Array, larg: float, importance: int) -> A
 
 
 ## Route : sa chaussée et ses bourrelets de neige (fil de travail).
-func _route_tracer(routes: Dictionary, prep: Array) -> void:
+func _route_tracer(routes: Dictionary, prep: Array, garder: Dictionary = {}) -> void:
 	var fin: PackedVector2Array = prep[0]
 	var yl: PackedFloat32Array = prep[1]
 	var ok: Array = prep[2]
@@ -934,7 +1130,10 @@ func _route_tracer(routes: Dictionary, prep: Array) -> void:
 			continue
 		var oa: Vector2 = Vector2(-ta.y, ta.x)
 		var ob: Vector2 = Vector2(-tb.y, tb.x)
-		var d: Dictionary = _sts(routes, (pa + pb) * 0.5)
+		var m: Vector2 = (pa + pb) * 0.5
+		if not garder.is_empty() and not garder.has(Vector2i(floori(m.x / CARRE), floori(m.y / CARRE))):
+			continue
+		var d: Dictionary = _sts(routes, m)
 		for e in bandes:
 			for s in [-1.0, 1.0]:
 				var v: Array = []

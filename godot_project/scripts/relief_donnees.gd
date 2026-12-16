@@ -1,45 +1,49 @@
 class_name ReliefDonnees
 extends RefCounted
-## GÉNÉRÉ par tools_relief3d.py — relief IGN RGE ALTI + orthophoto IGN
-## (Licence Ouverte Etalab 2.0). Ne pas éditer à la main.
-##
-## Emprise dans le repère du jeu (x vers l'est, z vers le sud, origine au
-## pied de la voie) ; la ligne 0 de relief_hauteurs.png est au NORD (z_nord).
+## Emprise du relief principal de la station ouverte, dans le repère du jeu (x vers l'est, z vers le sud) ; la
+## ligne 0 de relief_hauteurs.png est au NORD (Z_NORD). Lue dans les données de la station (tables RELIEF et
+## LIEUX_NOMMES de domaine.json) : rien ici n'est propre à un lieu. Sans table, une grille de deux nœuds.
 
-const NX: int = 844
-const NZ: int = 691
-const X_OUEST: float = -6167.80
-const X_EST: float = 14917.00
-const Z_NORD: float = -8695.66
-const Z_SUD: float = 8558.94
-const H_BASE: float = 1300.0
-const H_ECHELLE: float = 0.1     # altitude = H_BASE + (256·R + G) × H_ECHELLE
+static var NX: int = 2
+static var NZ: int = 2
+static var X_OUEST: float = 0.0
+static var X_EST: float = 25.0
+static var Z_NORD: float = 0.0
+static var Z_SUD: float = 25.0
+static var H_BASE: float = 0.0
+static var H_ECHELLE: float = 0.1     # altitude = H_BASE + (256·R + G) × H_ECHELLE
+## Altitudes (m) entre lesquelles la neige s'installe en hiver : rien dessous, partout dessus (hors roche raide).
+static var LIMITE_NEIGE: Vector2 = Vector2(1750.0, 1950.0)
+## Lieux nommés : [nom, x, z, altitude affichée (0 = aucune)]
+static var LIEUX: Array = []
+static var _amorce: bool = prendre()
 
-## Lieux nommés (OpenStreetMap) : [nom, x, z, altitude affichée (0 = aucune)]
-const LIEUX: Array = [
-	["Lac de Tignes", 388.8, -1536.7, 0],
-	["Tignes le Lac", 672.3, -1986.4, 0],
-	["Val Claret", 77.2, -492.5, 0],
-	["Grande Motte", -2272.6, 4574.8, 3653],
-	["Dôme de Pramecou", -1630.7, 1949.9, 3081],
-	["Pointe de Pramecou", -2356.9, 1625.9, 3009],
-	["Rochers de la Grande Balme", -1080.1, 971.4, 2882],
-	["Col de la Leisse", 712.1, 3047.5, 2761],
-	["La Tovière", 1637.5, -475.8, 2696],
-	["Lac du Chevril", 3395.3, -3364.5, 0],
-	["Grand Lac de Chardonet", -1245.7, -1535.6, 0],
-	["Aiguille Percée", -688.1, -3520.4, 2748],
-	["Les Brévières", 1574.2, -6537.2, 0],
-	["Le Lavachet", 1127.5, -2110.0, 0],
-	["Val d'Isère", 6228.5, 258.9, 0],
-	["La Daille", 5150.1, -923.3, 0],
-	["Le Fornet", 8752.4, 174.3, 0],
-	["Rocher de Bellevarde", 4070.0, 745.4, 2826],
-	["Tête du Solaise", 7357.7, 2250.4, 2551],
-	["Col de l'Iseran", 10297.9, 3871.3, 2764],
-	["Signal de l'Iseran", 11113.1, 2174.7, 3237],
-	["Glacier du Pissaillas", 12183.8, 5998.6, 0],
-	["Pointe de la Sana", 1442.3, 7437.9, 3435],
-	["Aiguille de la Grande Sassière", 7876.2, -5912.7, 3747],
-	["Tsanteleina", 11479.4, -3076.2, 3601],
-]
+
+## Reprend l'emprise dans les données de la station (appelé à chaque chargement de ces données). Une emprise
+## incohérente (moins de deux nœuds, bords inversés) est écartée : la grille par défaut reste.
+static func prendre() -> bool:
+	var r: Dictionary = DonneesStation.table("RELIEF")
+	var nx: int = int(r.get("nx", 2))
+	var nz: int = int(r.get("nz", 2))
+	var xo: float = float(r.get("x_ouest", 0.0))
+	var xe: float = float(r.get("x_est", 25.0))
+	var zn: float = float(r.get("z_nord", 0.0))
+	var zs: float = float(r.get("z_sud", 25.0))
+	var he: float = float(r.get("h_echelle", 0.1))
+	var bon: bool = nx >= 2 and nz >= 2 and nx <= 16384 and nz <= 16384 and xe > xo and zs > zn and he > 0.0
+	if not bon:
+		push_error("ReliefDonnees : emprise du relief incohérente, grille par défaut")
+		nx = 2; nz = 2; xo = 0.0; xe = 25.0; zn = 0.0; zs = 25.0; he = 0.1
+	NX = nx
+	NZ = nz
+	X_OUEST = xo
+	X_EST = xe
+	Z_NORD = zn
+	Z_SUD = zs
+	H_BASE = float(r.get("h_base", 0.0))
+	H_ECHELLE = he
+	var en: Dictionary = DonneesStation.table("ENNEIGEMENT")
+	var bas: float = float(en.get("bas", 1750.0))
+	LIMITE_NEIGE = Vector2(bas, maxf(float(en.get("haut", 1950.0)), bas + 1.0))
+	LIEUX = DonneesStation.table("LIEUX_NOMMES")
+	return bon

@@ -1,0 +1,592 @@
+{
+ "notes": {
+  "PALIERS": "(1768 m : le sol du LiDAR HD au départ des Boisses est à 1769 m, comme la fiche ; le palier à 1755 m, pris sur l'ancien relief, enterrait les deux gares de 14 m et dressait le P2 des Boisses à 48 m — retour d'utilisateur du 25/11/2026 : « pylône 2 TCD Boisses à 45 m, trop haut ») départs des TSD Marais et Aiguille Rouge, côte à côte (retour d'utilisateur du 19/11/2026 : « le terrassement de la gare aval de Marais recouvre le départ d'Aiguille Rouge, Marais un peu plus haut ; les deux doivent être level ») : quais à 2161,96 et 2163,39 m, palier commun à mi-hauteur",
+  "RELIEF": "Emprise du relief principal dans le repère du jeu (x vers l'est, z vers le sud) ; la ligne 0 de relief_hauteurs.png est au nord. altitude = h_base + (256·R + G) × h_echelle. Relief IGN RGE ALTI, Licence Ouverte Etalab 2.0.",
+  "LIEUX_NOMMES": "Lieux nommés (OpenStreetMap) : nom, x, z, altitude affichée (0 = aucune).",
+  "RELIEF_LOINTAIN": "Anneau de relief lointain (carré de n nœuds, maille pas, rotondité de la Terre incluse) ; ligne 0 de relief_lointain_hauteurs.png au nord. altitude = (256·R + G) × h_echelle. Terrain Tiles (SRTM / EU-DEM / GMTED), photo aérienne IGN (Licence Ouverte Etalab 2.0).",
+  "TUNNEL_PISTE": "Tunnel de piste percé dans une arête (piste noire du Tunnel, Pissaillas ; bouches relevées par l'utilisateur sur photo aérienne le 05/12/2026 : ouest 45°25'07,37\"N 7°01'11,74\"E à 2 929,6 m, est 45°25'07,33\"N 7°01'14,55\"E à 2 946,4 m — altitudes de la photo, non reprises : le jeu prend celles de son relief ; avant, tracé OpenStreetMap) : bouche ouest a (sortie), bouche est b (entrée, portes). `ligne` : remontée dont l'arrivée est imposée devant la bouche ouest, `devant` mètres dehors dans l'axe et `cote` mètres sur le côté de la montée (retour d'essai du 29/11/2026 : l'arrivée des données était sur la crête, 15 m au-dessus de la bouche). Table absente : pas de tunnel.",
+  "REGLAGES": "gare_aval_funiculaire : la ligne part de la gare haute du funiculaire (quai dans son bâtiment), au lieu d'une gare à elle au point des données.",
+  "FUNICULAIRE": "La station a un funiculaire souterrain construit par le moteur (modèle perce_neige : tunnel, gares, salle des machines, deux rames, pupitre). Table absente : aucun funiculaire n'est construit, on arrive à ski (table DEPART_SKIEUR : lat, lon, cap en degrés ; sans elle, au pied de la première remontée)."
+ },
+ "tables": {
+  "TSF_DEBUTANTS": [
+   "tsf4_rosset",
+   "tsf3_panoramic",
+   "tsf4_village",
+   "tsf4_almes",
+   "tsf4_cema"
+  ],
+  "JUMELAGES": [
+   [
+    "tsd6_bollin",
+    "tsd6_fresse"
+   ]
+  ],
+  "AVANCES_AVAL": {
+   "tcd10_vallon_iseran": 42.0
+  },
+  "COMPOS_IMPOSEES": {
+   "tcd10_daille": {
+    "2": [
+     [
+      6,
+      "C"
+     ]
+    ]
+   },
+   "tsd6_palafour": {
+    "14": {
+     "montee": [
+      [
+       12,
+       "C"
+      ]
+     ],
+     "descente": [
+      [
+       10,
+       "C"
+      ]
+     ]
+    }
+   },
+   "tcd10_vallon_iseran": {
+    "1": [
+     [
+      12,
+      "S"
+     ]
+    ]
+   }
+  },
+  "BRINS_ECHANGES": [
+   "tsd4_vanoise",
+   "tsf4_village",
+   "tsd6_laisinant",
+   "tsd4_datcha",
+   "tsd6_glacier",
+   "tsf4_cema"
+  ],
+  "BRINS_EGAUX": {
+   "tsd4_cascade": [],
+   "tsf3_mont_blanc": [
+    2
+   ],
+   "tke2_montet": [
+    2
+   ]
+  },
+  "BATTERIES_MIXTES": {
+   "tsd4_cascade": {
+    "7": [
+     [
+      8,
+      "SC"
+     ]
+    ],
+    "13": [
+     [
+      12,
+      "SC"
+     ]
+    ]
+   }
+  },
+  "RECULS_AMONT": {
+   "tsd6_fontaine_froide": 28.0,
+   "tcd8_brevieres": 32.0
+  },
+  "CROISEMENTS": [
+   [
+    "tsd4_pyramides",
+    "tcd10_vallon_iseran"
+   ],
+   [
+    "tcd10_toviere",
+    "tsd6_paquis"
+   ]
+  ],
+  "RETOUR_DROIT": [
+   "tkd_3000"
+  ],
+  "PYLONES_AJOUTES": {
+   "tkd_3000": [
+    {
+     "f": 0.632,
+     "retour": false
+    },
+    {
+     "f": 0.953,
+     "retour": true
+    }
+   ]
+  },
+  "RETOUR_SANS": {
+   "tkd_3000": [
+    0,
+    1
+   ]
+  },
+  "HAUTEURS_MIN": {
+   "tph_grande_motte": {
+    "0": 30.0
+   },
+   "tkd_3000": {
+    "1": 6.4
+   }
+  },
+  "DEUX_SENS": [
+   "tsd6_leissieres"
+  ],
+  "TETES_IMPOSEES": {
+   "tcd10_daille": {
+    "0": 5.81,
+    "1": 22.65,
+    "2": 68.1
+   },
+   "tcd10_vallon_iseran": {
+    "0": 6.4,
+    "1": 34.0
+   },
+   "tsf4_cugnai": {
+    "7": 217.7,
+    "8": 215.3
+   },
+   "tsd6_fresse": {
+    "1": 44.14
+   }
+  },
+  "DIAMETRES_POULIES": {
+   "tsd8_tommeuses": [
+    7.2,
+    6.1
+   ]
+  },
+  "SOCLES_GARES": {
+   "tcd10_vallon_iseran": {
+    "true": [
+     "pierre",
+     1.5
+    ]
+   }
+  },
+  "LIGNES_A108": [
+   "tsd8_tommeuses",
+   "tsd6_bollin",
+   "tsd6_fresse"
+  ],
+  "TEINTES_CABINES": {
+   "tcd10_toviere": "gris",
+   "tcd8_brevieres": "gris",
+   "tcd10_solaise": "noire",
+   "tcd10_daille": "noire",
+   "tcd10_vallon_iseran": "noire"
+  },
+  "NUMEROS_MELANGES": [
+   "tsd6_bollin",
+   "tsd6_fresse",
+   "tsd4_lanches",
+   "tsd4_vanoise"
+  ],
+  "DEBLAI_NON": [
+   "tph_grande_motte",
+   "olympique"
+  ],
+  "DEBLAI_NON_AMONT": [],
+  "REPLATS": [
+   [
+    [
+     [
+      "olympique",
+      false,
+      30.0
+     ],
+     [
+      "tsd6_fontaine_froide",
+      false,
+      8.0
+     ]
+    ],
+    2689.5,
+    6.0,
+    25.0
+   ],
+   [
+    [
+     [
+      "olympique",
+      true,
+      8.0
+     ]
+    ],
+    1832.3,
+    4.0,
+    14.0
+   ]
+  ],
+  "PALIERS": [
+   [
+    [
+     [
+      "tph_fornet",
+      false,
+      10.0,
+      true
+     ],
+     [
+      "tcd10_vallon_iseran",
+      true,
+      30.0,
+      false
+     ]
+    ],
+    2322.9,
+    5.0,
+    10.0
+   ],
+   [
+    [
+     [
+      "tcd8_brevieres",
+      false,
+      10.0,
+      false
+     ],
+     [
+      "tcd10_boisses",
+      true,
+      10.0,
+      false
+     ]
+    ],
+    1768.0,
+    5.0,
+    25.0
+   ],
+   [
+    [
+     [
+      "tsd6_marais",
+      true,
+      10.0,
+      false
+     ],
+     [
+      "tsd6_aiguille_rouge",
+      true,
+      10.0,
+      false
+     ]
+    ],
+    2162.7,
+    5.0,
+    10.0
+   ]
+  ],
+  "ARASEMENTS": [
+   [
+    "tsd6_leissieres",
+    581.0,
+    15.0,
+    28.0,
+    4.6
+   ]
+  ],
+  "PLAFONDS_25": [
+   [
+    "olympique",
+    1772.0,
+    1826.0,
+    12.0,
+    2711.0
+   ]
+  ],
+  "LIGNES_LSP": [
+   "tkd_col_du_palet",
+   "tkd_pays_desert"
+  ],
+  "REGLAGES": {
+   "tph_fornet": {
+    "tension_h": 1100000.0,
+    "diametre_porteur": 44.0,
+    "motrice_amont": false,
+    "voie_porteurs": 8.0,
+    "pas_galets": 0.84,
+    "marche": {
+     "pts": [
+      [
+       0.0,
+       10.0
+      ],
+      [
+       1.0,
+       10.0
+      ]
+     ],
+     "a_dem": 0.6,
+     "a_frein": 0.55,
+     "v_pas": 1.2,
+     "d_pas": 4.0
+    },
+    "modele_gares": "fornet"
+   },
+   "tph_grande_motte": {
+    "tension_h": 1300000.0,
+    "diametre_porteur": 50.0,
+    "motrice_amont": true,
+    "voie_porteurs": 9.0,
+    "pas_galets": 0.74,
+    "marche": {
+     "pts": [
+      [
+       0.0,
+       10.0
+      ],
+      [
+       1.0,
+       10.0
+      ]
+     ],
+     "v_pylone": 7.4,
+     "garde_apres_pylone": true,
+     "a_dem": 0.45,
+     "a_frein": 0.31,
+     "v_pas": 1.0,
+     "d_pas": 6.0
+    },
+    "modele_gares": "grande_motte",
+    "son_ligne": "tph_gm_ligne",
+    "gare_aval_funiculaire": true
+   },
+   "tcd10_boisses": {
+    "groupe_son": "boisses"
+   }
+  },
+  "LIEU": {
+   "latitude": 45.45188591,
+   "longitude": 6.89898136,
+   "meteo_latitude": 45.4519,
+   "meteo_longitude": 6.899,
+   "meteo_altitude": 2100.0,
+   "fuseau": "Europe/Paris"
+  },
+  "FILS_NEIGE": [
+   [
+    "Fil neige du Replat",
+    [
+     45.4677504,
+     6.8885693
+    ],
+    [
+     45.4698677,
+     6.890132
+    ]
+   ]
+  ],
+  "TAPIS": [
+   [
+    "Pim",
+    [
+     45.4302006,
+     6.9957608
+    ],
+    [
+     45.4318184,
+     6.9938724
+    ]
+   ],
+   [
+    "Pam",
+    [
+     45.4301921,
+     6.995746
+    ],
+    [
+     45.4318098,
+     6.9938576
+    ]
+   ]
+  ],
+  "RELIEF": {
+   "nx": 844,
+   "nz": 691,
+   "x_ouest": -6167.8,
+   "x_est": 14917.0,
+   "z_nord": -8695.66,
+   "z_sud": 8558.94,
+   "h_base": 1300.0,
+   "h_echelle": 0.1
+  },
+  "LIEUX_NOMMES": [
+   [
+    "Lac de Tignes",
+    388.8,
+    -1536.7,
+    0
+   ],
+   [
+    "Tignes le Lac",
+    672.3,
+    -1986.4,
+    0
+   ],
+   [
+    "Val Claret",
+    77.2,
+    -492.5,
+    0
+   ],
+   [
+    "Grande Motte",
+    -2272.6,
+    4574.8,
+    3653
+   ],
+   [
+    "Dôme de Pramecou",
+    -1630.7,
+    1949.9,
+    3081
+   ],
+   [
+    "Pointe de Pramecou",
+    -2356.9,
+    1625.9,
+    3009
+   ],
+   [
+    "Rochers de la Grande Balme",
+    -1080.1,
+    971.4,
+    2882
+   ],
+   [
+    "Col de la Leisse",
+    712.1,
+    3047.5,
+    2761
+   ],
+   [
+    "La Tovière",
+    1637.5,
+    -475.8,
+    2696
+   ],
+   [
+    "Lac du Chevril",
+    3395.3,
+    -3364.5,
+    0
+   ],
+   [
+    "Grand Lac de Chardonet",
+    -1245.7,
+    -1535.6,
+    0
+   ],
+   [
+    "Aiguille Percée",
+    -688.1,
+    -3520.4,
+    2748
+   ],
+   [
+    "Les Brévières",
+    1574.2,
+    -6537.2,
+    0
+   ],
+   [
+    "Le Lavachet",
+    1127.5,
+    -2110.0,
+    0
+   ],
+   [
+    "Val d'Isère",
+    6228.5,
+    258.9,
+    0
+   ],
+   [
+    "La Daille",
+    5150.1,
+    -923.3,
+    0
+   ],
+   [
+    "Le Fornet",
+    8752.4,
+    174.3,
+    0
+   ],
+   [
+    "Rocher de Bellevarde",
+    4070.0,
+    745.4,
+    2826
+   ],
+   [
+    "Tête du Solaise",
+    7357.7,
+    2250.4,
+    2551
+   ],
+   [
+    "Col de l'Iseran",
+    10297.9,
+    3871.3,
+    2764
+   ],
+   [
+    "Signal de l'Iseran",
+    11113.1,
+    2174.7,
+    3237
+   ],
+   [
+    "Glacier du Pissaillas",
+    12183.8,
+    5998.6,
+    0
+   ],
+   [
+    "Pointe de la Sana",
+    1442.3,
+    7437.9,
+    3435
+   ],
+   [
+    "Aiguille de la Grande Sassière",
+    7876.2,
+    -5912.7,
+    3747
+   ],
+   [
+    "Tsanteleina",
+    11479.4,
+    -3076.2,
+    3601
+   ]
+  ],
+  "RELIEF_LOINTAIN": {
+   "n": 221,
+   "x_ouest": -22470.0,
+   "z_nord": -20790.0,
+   "pas": 200.0,
+   "h_echelle": 0.25
+  },
+  "TUNNEL_PISTE": {
+   "a_lat": 45.4187139,
+   "a_lon": 7.0199278,
+   "b_lat": 45.4187028,
+   "b_lon": 7.0207083,
+   "ligne": "tkd_3000",
+   "devant": 10.0,
+   "cote": 9.0
+  },
+  "FUNICULAIRE": {
+   "modele": "perce_neige"
+  }
+ }
+}

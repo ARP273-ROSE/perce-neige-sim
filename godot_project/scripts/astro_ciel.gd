@@ -13,7 +13,7 @@ static func _jours(t_unix: float) -> float:
 
 
 ## Temps sidéral local (rad) à l'instant t (UTC, s) et à la longitude lon (degrés est).
-static func tsl(t_unix: float, lon: float = HeureJeu.LONGITUDE) -> float:
+static func tsl(t_unix: float, lon: float = DonneesStation.longitude) -> float:
 	var n: float = _jours(t_unix)
 	var tc: float = n / 36525.0
 	var gmst: float = 280.46061837 + 360.98564736629 * n + 0.000387933 * tc * tc
@@ -62,7 +62,7 @@ static func lune_equatorial(t_unix: float) -> Vector2:
 
 ## Matrice équateur (de la date) → repère du jeu, à l'instant t, pour la latitude du site.
 ## Colonnes : images des axes équatoriaux (point vernal, 90° d'ascension droite, pôle nord céleste).
-static func base_equateur(t_unix: float, lat: float = HeureJeu.LATITUDE, lon: float = HeureJeu.LONGITUDE) -> Basis:
+static func base_equateur(t_unix: float, lat: float = DonneesStation.latitude, lon: float = DonneesStation.longitude) -> Basis:
 	var th: float = tsl(t_unix, lon)
 	var ph: float = deg_to_rad(lat)
 	var st: float = sin(th)

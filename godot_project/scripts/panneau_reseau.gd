@@ -82,7 +82,7 @@ static func ouvrir(parent: Node, client: ReseauClient) -> CanvasLayer:
 					s2.set_border_width_all(3 if s2.bg_color.is_equal_approx(col) else 0))
 		l_nom.add_child(bc)
 	var e_url: LineEdit = null
-	if client.url == "":
+	if client.url == "" or not Serveurs.admise(client.url):
 		var l_url: HBoxContainer = HBoxContainer.new()
 		l_url.alignment = BoxContainer.ALIGNMENT_CENTER
 		l_url.add_theme_constant_override("separation", 8)
@@ -96,7 +96,9 @@ static func ouvrir(parent: Node, client: ReseauClient) -> CanvasLayer:
 		var u: String = e_url.text.strip_edges() if e_url != null else ""
 		if u != "":
 			client.url = u
-		client.garder_reglages(u)
+		# (une adresse refusée n'est pas gardée : au lancement suivant le champ, masqué dès qu'une adresse est connue,
+		# n'aurait plus permis de la corriger)
+		client.garder_reglages(u if Serveurs.admise(u) else "")
 	var b_creer: Button = _gros_bouton("CRÉER UN SALON", Vector2(420, 64))
 	b_creer.name = "Creer"
 	b_creer.pressed.connect(func() -> void:
@@ -110,7 +112,8 @@ static func ouvrir(parent: Node, client: ReseauClient) -> CanvasLayer:
 	liste.alignment = BoxContainer.ALIGNMENT_CENTER
 	liste.add_theme_constant_override("separation", 8)
 	boite.add_child(liste)
-	var aucun: Label = PanneauHeure.etiquette("Recherche des salons ouverts…", 18)
+	# (sans relais réglé, rien n'est cherché : le dire, au lieu d'une recherche qui ne finit pas — essai du 06/12/2026)
+	var aucun: Label = PanneauHeure.etiquette("Recherche des salons ouverts…" if client.url != "" else "Aucun relais réglé : pas de salons à montrer", 18)
 	aucun.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
 	liste.add_child(aucun)
 	var remplir := func(salons: Array) -> void:

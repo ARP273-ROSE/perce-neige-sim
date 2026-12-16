@@ -623,7 +623,7 @@ static func _r_grille(c: Color, vide: Color, nx: int, ny: int, f: float) -> Arra
 ## Bruits des textures (FastNoiseLite.get_seamless_image), calculés une fois pour toutes (outil :
 ## bruits_funival.gd) : chacun prenait 10 à 17 ms d'un bloc sur le fil principal (PWA, relevé du 12/11/2026).
 ## Fichier : suite de [clé (u16 + UTF-8), octets (u32 + L8)]. Repli : le calcul, si le fichier manque.
-const FICHIER_BRUITS: String = "res://data/remontees/funival_bruits.bin"
+const FICHIER_BRUITS: String = "res://data/station/funival_bruits.bin"
 static var _bruits_cuits: Dictionary = {}
 static var _bruits_lus: bool = false
 static var enregistrer_bruits: bool = false     # (outil : garde chaque bruit calculé dans bruits_calcules)
@@ -634,8 +634,8 @@ static func _bruit_cuit(cle: String) -> PackedByteArray:
 	RemonteeKit.verrou.lock()
 	if not _bruits_lus:
 		_bruits_lus = true
-		if not enregistrer_bruits and FileAccess.file_exists(FICHIER_BRUITS):
-			var f := FileAccess.open(FICHIER_BRUITS, FileAccess.READ)
+		if not enregistrer_bruits and FileAccess.file_exists(DonneesStation.chemin("funival_bruits.bin", FICHIER_BRUITS)):
+			var f := FileAccess.open(DonneesStation.chemin("funival_bruits.bin", FICHIER_BRUITS), FileAccess.READ)
 			while f.get_position() < f.get_length():
 				var k: String = f.get_buffer(f.get_16()).get_string_from_utf8()
 				_bruits_cuits[k] = f.get_buffer(f.get_32())
@@ -3113,6 +3113,7 @@ func _process_corps(delta: float) -> void:
 		if etat == "arret_normal" and va <= 0.0:
 			etat = "arret"
 	vitesse_reelle = absf(_v)
+	_rebond(delta)          # câble élastique (tracteur + câble inférieur)
 	_maj_positions()
 	_maj_corps_skieur()
 	_dt = 0.0
@@ -3258,6 +3259,43 @@ const D_TRACTEUR: float = 0.052        # diamètre (estimé ; non publié)
 const H_ATTACHE_INF: float = 0.12
 const A_CHAINETTE_INF: float = 600.0
 const D_INFERIEUR: float = 0.025       # câble tracteur aval 25 mm, 42 870 daN, Tréfileurope 1987 (funiculaires-france.fr)
+
+
+## Câble élastique, adapté au funiculaire à deux véhicules : chaque rame pend au tracteur (vers la poulie motrice de
+## la gare amont) ET au câble inférieur (vers la poulie de tension de la gare aval), deux ressorts en parallèle
+## (EntrainementCable : raideur EA/L du tracteur + EA_inf/L_inf). L'utilisateur a constaté à bord qu'il n'y a ni
+## recul ni rebond sensibles à l'arrêt (remarque du 08/11/2026) ; l'essai du 05/12/2026 à ζ 0,15 donnait 32 cm
+## d'écart en route et 11 cm de rebond à quai. Retenu ici (consigne du 16/12/2026 : « le modèle de calcul pour tous
+## les câbles, adapté à chaque type, partout sans exception ») avec un amortissement fort — rames sur rails, galets et
+## câble inférieur tenu par un contrepoids, qui absorbent — : ζ 0,9 (presque critique : retour sans oscillation) et les rigidités d'après les diamètres. Toutes
+## ces valeurs sont ESTIMÉES (réglages de ligne « ea_tracteur », « zeta_tracteur », « ea_retour ») ; à reprendre
+## avec des valeurs mesurées (rigidité réelle, prétension du câble inférieur).
+const EA_TRACTEUR_FUNIVAL: float = 1.2e8     # N, tracteur 52 mm — ESTIMÉ
+const EA_INFERIEUR: float = 2.5e7            # N, câble inférieur 25 mm — ESTIMÉ
+const ZETA_FUNIVAL: float = 0.9              # ESTIMÉ
+
+
+func cable_elastique() -> bool:
+	return true
+
+
+func ea_tracteur() -> float:
+	return float(reglage("ea_tracteur", EA_TRACTEUR_FUNIVAL))
+
+
+func zeta_tracteur() -> float:
+	return float(reglage("zeta_tracteur", ZETA_FUNIVAL))
+
+
+func ea_retour() -> float:
+	return float(reglage("ea_retour", EA_INFERIEUR))
+
+
+## Câble inférieur qui tient la rame `i` : de son bout aval à la poulie de tension de la gare aval, puis jusqu'à
+## l'autre rame (les deux rames sont sur le même câble inférieur).
+func _longueur_retour(_i: int) -> float:
+	var d1: float = _s_cab1 if is_finite(_s_cab1) else longueur_h() - _s
+	return maxf(_s, 0.0) + maxf(d1, 0.0) + 50.0
 
 
 func _maj_positions() -> void:

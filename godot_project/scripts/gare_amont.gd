@@ -1127,6 +1127,12 @@ func point_depart() -> Array:
 	return [p, atan2(-vers.x, -vers.z)]
 
 
+## Dépose par la carte : debout sur la terrasse, entre deux tables (au point de départ « à table », il arrivait
+## contre le banc, le plateau à la taille — essai à l'écran du 05/12/2026). [position monde, cap].
+func point_terrasse() -> Array:
+	return [_p(TABLE_SKIEUR.x, TABLE_SKIEUR.y + 3.0, 0.05), point_depart()[1]]
+
+
 func _pied_escalier() -> Array:
 	var e: Array = _escalier_repere()
 	var m: Vector2 = e[0]

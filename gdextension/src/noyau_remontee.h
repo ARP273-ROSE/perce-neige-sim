@@ -44,6 +44,11 @@ class NoyauRemontee : public RefCounted {
 
 	// --- constantes ------------------------------------------------------------
 	double vitesse = 5.0;
+	// câble élastique de la boucle (LigneRemontee._maj_elastique) : écart modal q (m), abscisse de la motrice,
+	// longueur de la boucle ; déplacement q·sin(π·d/L) des véhicules pincés sur le câble
+	double el_q = 0.0;
+	double el_s0 = 0.0;
+	double el_l = 0.0;
 	double v_emb = 1.0;
 	double l_frein = 18.0;
 	double l_ouverture = 2.5;
@@ -160,6 +165,11 @@ public:
 		psi0_joueur = p_psi0;
 	}
 	void set_vitesse(double v) { vitesse = v; }
+	void set_elastique(double q, double s0, double l) {
+		el_q = q;
+		el_s0 = s0;
+		el_l = l;
+	}
 	// vent dans le repère de la ligne (m/s) et ½·ρ·Cx·S du véhicule (kg/m)
 	void set_vent(const Vector3 &p_vent, double p_k_aire) {
 		vent = p_vent;

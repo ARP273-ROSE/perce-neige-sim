@@ -1068,10 +1068,15 @@ func _finir_releve() -> void:
 ## peut pas récupérer un fichier du dossier utilisateur (demande d'un
 ## utilisateur, 26/10/2026 : « ajoute le bouton »). Le résumé, et les images
 ## lentes (> 25 ms) image par image : tout tient sous 256 Kio.
-const COLLECTE: String = "https://fenice.giff.re/rapports/collecte.php"
-
-
+## L'adresse vient du fichier de réglages des serveurs (Serveurs) ; sans elle le relevé reste sur la machine.
 func _envoyer_releve(r: PackedStringArray) -> void:
+	var collecte: String = Serveurs.adresse("collecte")
+	if collecte == "":
+		_log("[Relevé] pas de point de collecte réglé : relevé gardé sur la machine")
+		_auto_situation = ""
+		if main != null and main.has_method("_flash"):
+			main.call("_flash", "Relevé de fluidité gardé sur cette machine")
+		return
 	var lentes: PackedStringArray = PackedStringArray([_rel[0]])
 	for k in range(1, _rel.size()):
 		if float(_rel[k].split(";")[1]) > 25.0 and lentes.size() < 1500:
@@ -1099,10 +1104,11 @@ func _envoyer_releve(r: PackedStringArray) -> void:
 	var req: HTTPRequest = HTTPRequest.new()
 	add_child(req)
 	req.timeout = 20.0
+	req.body_size_limit = 65536          # (seul le code de la réponse sert : son corps n'est pas gardé au-delà)
 	req.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
 		req.queue_free()
 		var ok: bool = code >= 200 and code < 300
-		_log("[Relevé] envoi au NAS : %s (%d)" % ["fait" if ok else "échec", code])
+		_log("[Relevé] envoi au point de collecte : %s (%d)" % ["fait" if ok else "échec", code])
 		if auto != "":
 			if ok and main != null and main.get("state_receiver") != null:
 				main.state_receiver.envoyer({"releve_auto_fait": auto})
@@ -1111,7 +1117,7 @@ func _envoyer_releve(r: PackedStringArray) -> void:
 	var en_tetes: PackedStringArray = PackedStringArray([
 		"Content-Type: application/json",
 		"X-App: %s/%s" % ["funiculaire-pwa" if _web else "funiculaire-pc", PNConstants.VERSION_APP]])
-	if req.request(COLLECTE, en_tetes, HTTPClient.METHOD_POST, corps) != OK:
+	if req.request(collecte, en_tetes, HTTPClient.METHOD_POST, corps) != OK:
 		req.queue_free()
 		if main != null and main.has_method("_flash"):
 			main.call("_flash", "Relevé : envoi impossible")

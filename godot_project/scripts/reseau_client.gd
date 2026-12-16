@@ -125,17 +125,15 @@ func _init() -> void:
 	set_process(false)
 
 
-const RELAIS_PUBLIC: String = "wss://funiculaire.giff.re/reseau"
-
-
 ## Adresse du relais : réglage (user://reseau.cfg, ou --reseau=URL), sinon, dans le navigateur, /reseau de
-## l'origine de la page (wss:// en https).
+## l'origine de la page (wss:// en https), sinon celle du fichier de réglages des serveurs (Serveurs) — aucune
+## adresse n'est écrite dans le code.
 static func url_par_defaut() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--reseau="):
 			return a.trim_prefix("--reseau=")
 	var cfg := ConfigFile.new()
-	if cfg.load("user://reseau.cfg") == OK and String(cfg.get_value("reseau", "url", "")) != "":
+	if cfg.load("user://reseau.cfg") == OK and Serveurs.admise(String(cfg.get_value("reseau", "url", ""))):
 		return String(cfg.get_value("reseau", "url", ""))
 	if OS.has_feature("web"):
 		var u: Variant = JavaScriptBridge.eval(
@@ -145,7 +143,7 @@ static func url_par_defaut() -> String:
 		return ""
 	# appli PC : le relais public de la PWA (retour d'utilisateur du 21/11/2026 : champ vide, le frère « a rejoint »
 	# sans jamais atteindre le relais — et il ne pouvait de toute façon rien y taper)
-	return RELAIS_PUBLIC
+	return Serveurs.adresse("relais")
 
 
 func charger_reglages() -> void:
@@ -179,15 +177,27 @@ func maintenant() -> float:
 
 # --- salon -----------------------------------------------------------------------------------------------
 
+## Station jouée (identifiant de son paquet, posé par la porte de Cimes ; vide : le domaine d'origine). Un salon est
+## lié à sa station : la liste ne montre que ceux de la même, le relais refuse d'y entrer depuis une autre (retour
+## d'utilisateur du 11/12/2026 : des joueurs de deux stations se seraient vus sur un relief qui n'est pas le leur).
+static var station_jeu: String = ""
+
+
 func creer() -> void:
-	_entree = {"t": "creer", "nom": nom, "c": [couleur.r, couleur.g, couleur.b]}
+	_entree = {"t": "creer", "nom": nom, "c": [couleur.r, couleur.g, couleur.b], "station": station_jeu}
 	_ouvrir()
 
 
 func rejoindre(code_saisi: String) -> void:
 	code = code_saisi.strip_edges().to_upper().replace("-", "").replace(" ", "")
-	_entree = {"t": "rejoindre", "code": code, "nom": nom, "c": [couleur.r, couleur.g, couleur.b]}
+	_entree = entree_rejoindre(code)
 	_ouvrir()
+
+
+## Message d'entrée dans un salon : le même au premier essai et aux reconnexions. (La reconnexion l'écrivait sans la
+## station : sur une station de Cimes, le relais la refusait — « autre station » — et l'on restait dehors.)
+func entree_rejoindre(c: String) -> Dictionary:
+	return {"t": "rejoindre", "code": c, "nom": nom, "c": [couleur.r, couleur.g, couleur.b], "station": station_jeu}
 
 
 ## Liste des salons ouverts, redemandée toutes les PERIODE_LISTE s jusqu'à arreter_liste() (panneau fermé, salon
@@ -195,6 +205,9 @@ func rejoindre(code_saisi: String) -> void:
 func lister() -> void:
 	if url == "":
 		_statut("Adresse du relais à régler")
+		return
+	if not Serveurs.admise(url):
+		_statut("Adresse du relais refusée : liaison chiffrée exigée (wss://)")
 		return
 	_liste_voulue = true
 	if _ws_liste != null:
@@ -237,14 +250,17 @@ func _poll_liste(delta: float) -> void:
 		_t_liste -= delta
 		if _t_liste <= 0.0:
 			_t_liste = PERIODE_LISTE
-			_ws_liste.send_text(JSON.stringify({"t": "liste"}))
+			# (avec la station : le relais ne donne que ses salons ; un relais d'avant l'ignore, le tri ci-dessous reste)
+			_ws_liste.send_text(JSON.stringify({"t": "liste", "station": station_jeu}))
 		# (un bouton de la liste peut fermer cette connexion pendant liste_recue : on s'arrête là)
 		while _ws_liste != null and _ws_liste.get_available_packet_count() > 0:
 			var d: Variant = JSON.parse_string(_ws_liste.get_packet().get_string_from_utf8())
 			if d is Dictionary and String((d as Dictionary).get("t", "")) == "liste" and (d as Dictionary).get("d") is Array:
 				salons_ouverts = []
 				for e in (d as Dictionary)["d"]:
-					if e is Dictionary and String(e.get("code", "")).length() == 8:
+					if e is Dictionary and String(e.get("code", "")).length() == 8 \
+							and (not e.has("station") or String(e["station"]) == station_jeu):
+						# (relais d'avant les stations : il ne dit rien, le salon reste proposé)
 						salons_ouverts.append({"code": String(e["code"]), "hote": String(e.get("hote", "?")).substr(0, 16),
 							"n": int(e.get("n", 1))})
 				liste_recue.emit(salons_ouverts)
@@ -271,6 +287,9 @@ func _ouvrir() -> void:
 	if url == "":
 		_statut("Adresse du relais à régler")
 		return
+	if not Serveurs.admise(url):
+		_statut("Adresse du relais refusée : liaison chiffrée exigée (wss://)")
+		return
 	_voulu = true
 	_ws = WebSocketPeer.new()
 	_seau = SEAU_RAFALE - 1.0          # (le message d'entrée)
@@ -290,6 +309,10 @@ func _ouvrir() -> void:
 func _fin() -> void:
 	connecte = false
 	pairs.clear()
+	var tr0: Node = _trains()
+	if tr0 != null:
+		tr0.set("instant_fige", NAN)
+	_trains_vus.clear()
 	for lg in _cal_lignes:
 		if is_instance_valid(lg):
 			(lg as LigneRemontee).facteur_temps = 1.0
@@ -346,6 +369,7 @@ func _process(delta: float) -> void:
 		while _ws.get_available_packet_count() > 0:
 			_recevoir(_ws.get_packet().get_string_from_utf8())
 		if connecte:
+			_horloge_trains()
 			_journal(delta)
 			_envoyer(delta)
 			_dessiner()
@@ -353,23 +377,86 @@ func _process(delta: float) -> void:
 		var raison: String = _ws.get_close_reason()
 		_ws = null
 		_fin()
+		# Entrée refusée par le relais (fermeture « salon » : autre station, salon plein ou inconnu ; son message
+		# « erreur », envoyé juste avant, est perdu avec la fermeture) : rien à retenter — on retentait cinq fois en vain
+		# sans jamais dire pourquoi (audit du 15/12/2026).
+		if raison == "salon" or raison.begins_with("salon:"):
+			_voulu = false
+			var pourquoi: String = raison.trim_prefix("salon").trim_prefix(":").strip_edges()
+			_statut("Refusé : " + (pourquoi if pourquoi != "" else "salon introuvable, plein ou d'une autre station"))
 		if _voulu and code != "" and _reconnexions < RECONNEXIONS_MAX:
 			_reconnexions += 1
 			_t_reconnexion = 2.0 * pow(2.0, _reconnexions - 1)
-			_entree = {"t": "rejoindre", "code": code, "nom": nom, "c": [couleur.r, couleur.g, couleur.b]}
+			_entree = entree_rejoindre(code)
 			if jeton != "":
 				_entree["jeton"] = jeton
 			_statut("Coupé (%s) — reconnexion…" % raison)
 			guet.signaler("COUPURE", temps_local())
 		else:
 			_voulu = false
-			_statut("Déconnecté" + ((" (%s)" % raison) if raison != "" else ""))
+			if not statut.begins_with("Refusé"):
+				_statut("Déconnecté" + ((" (%s)" % raison) if raison != "" else ""))
 			set_process(_ws_liste != null)
 
 
+## Forme exigée d'un message reçu, par type : champs lus sans valeur de repli plus bas. Un message d'un autre
+## joueur qui ne la suit pas est ignoré en entier (il levait une erreur de script à chaque réception).
+## "n" nombre fini, "s" texte, "v" suite de trois nombres finis.
+const TAILLE_MESSAGE_MAX: int = 65536
+const FORMES: Dictionary = {
+	"arrivee": {"id": "n"}, "depart": {"id": "n"}, "horloge": {"c": "n", "s": "n"},
+	"etat": {"tc": "n", "p": "v"}, "corde": {"ph": "n", "l": "s", "s": "n"},
+}
+const FORME_CORDE_TIREE: Dictionary = {"tc": "n", "psi": "n", "a": "v", "p": "v"}
+const FORME_MEMBRE: Dictionary = {"id": "n", "nom": "s"}
+
+
+static func _champ_ok(x: Variant, genre: String) -> bool:
+	match genre:
+		"n":
+			return (x is float or x is int) and is_finite(float(x))
+		"s":
+			return x is String and (x as String).length() <= 256
+		"v":
+			if not (x is Array and (x as Array).size() == 3):
+				return false
+			for c in (x as Array):
+				if not ((c is float or c is int) and is_finite(float(c))):
+					return false
+			return true
+	return false
+
+
+static func _suit(d: Dictionary, forme: Dictionary) -> bool:
+	for champ in forme:
+		if not d.has(champ) or not _champ_ok(d[champ], forme[champ]):
+			return false
+	return true
+
+
+## Vrai si le message décodé peut être traité : type en texte, champs obligatoires de son type bien formés.
+static func forme_ok(d: Dictionary) -> bool:
+	if not d.get("t") is String:
+		return false
+	var t: String = d["t"]
+	if not _suit(d, FORMES.get(t, {})):
+		return false
+	if t == "corde" and int(d["ph"]) == 1 and not _suit(d, FORME_CORDE_TIREE):
+		return false
+	if t == "bienvenue":
+		if d.has("membres") and not d["membres"] is Array:
+			return false
+		for mb in d.get("membres", []):
+			if not (mb is Dictionary and _suit(mb, FORME_MEMBRE)):
+				return false
+	return true
+
+
 func _recevoir(txt: String) -> void:
+	if txt.length() > TAILLE_MESSAGE_MAX:
+		return
 	var m: Variant = JSON.parse_string(txt)
-	if not (m is Dictionary):
+	if not (m is Dictionary) or not forme_ok(m):
 		return
 	var d: Dictionary = m
 	match String(d.get("t", "")):
@@ -387,7 +474,7 @@ func _recevoir(txt: String) -> void:
 				decalage = float(d.get("ts", 0.0)) - temps_local()
 			for mb in d.get("membres", []):
 				if int(mb["id"]) != mon_id:
-					_nouveau_pair(int(mb["id"]), String(mb["nom"]), mb["c"])
+					_nouveau_pair(int(mb["id"]), String(mb["nom"]), mb.get("c", [0.8, 0.2, 0.2]))
 			_n_horloge = 0
 			_t_horloge = 0.0
 			LigneRemontee.sur_geste = _geste_ligne
@@ -591,6 +678,7 @@ func _envoyer(delta: float) -> void:
 		_gestes_locaux()
 		_places_perche()
 		_suivre_drapeaux()
+		_suivre_trains()
 	_t_lignes -= delta
 	if _t_lignes <= 0.0:
 		_t_lignes = PERIODE_LIGNES
@@ -661,6 +749,8 @@ func etat_local() -> Dictionary:
 				e["av"] = int(rd.get("ensemble_id"))
 	elif sk.embarque and sk.support != null:
 		e["po"] = 3
+		if _a_bord_train(sk, p, e):
+			return e
 		# dans une rame du funiculaire : sa place dans la rame (même rame chez les autres, calée)
 		var rame: Node3D = main.call("_rame_du_skieur") if main.has_method("_rame_du_skieur") else null
 		if rame != null and main.get("physics") != null:
@@ -669,6 +759,10 @@ func etat_local() -> Dictionary:
 			e["i"] = _rame_commune(rame)
 			e["s"] = clampf(_pn_commun(float(main.physics.s), 0.0, 0)[0], 0.0, 99999.0)
 			e["o"] = [_borne(o2.x, 39.9), _borne(o2.y, 39.9), _borne(o2.z, 39.9)]
+	# au poste d'une dameuse : elle, chez les autres (DameusePilote.etat_reseau, lu par leur DameusePilote)
+	var dp: Node = main.get("dameuse_pilote")
+	if dp != null and bool(dp.get("a_bord")):
+		e["dam"] = dp.call("etat_reseau")
 	return e
 
 
@@ -726,6 +820,10 @@ static func calable(lg: LigneRemontee) -> bool:
 
 
 static func _reference(lg: LigneRemontee) -> int:
+	# (marche pulsée : le véhicule 0, tête de son train — un autre véhicule en ligne pouvait être la 2e ou 3e cabine
+	# d'un train chez l'un et la 1re chez l'autre, et les trains restaient décalés de l'écart des cabines)
+	if lg.pulsee() and not lg._vehicules.is_empty():
+		return 0
 	for k in range(lg._vehicules.size()):
 		if lg.zone_vehicule(k) == "ligne":
 			return k
@@ -783,6 +881,13 @@ func _lignes_a_publier() -> Array:
 		out.push_front([NOM_SOL, 0.0, 0.0, 0.0, 0, 0, 0.0, sol])
 	if _drap >= 0:
 		out.push_front([PN_CMD, float(_drap_seq), 0.0, 0.0, 0, clampi(_drap, 0, 9), 0.0, []])
+	var tr: Node = _trains()
+	if tr != null:
+		for l in tr.get("lignes"):
+			var nt: String = nom_train(String(l["cle"]))
+			if pilote_de(nt) == mon_id:
+				out.append([nt, clampf(float(l["retard"]), 0.0, 99999.0), 0.0, clampf(float(l["regime"]), 0.0, 1.0),
+					0 if bool(l["marche"]) else 2, clampi(int(l["cran"]), 0, 9), 1.0, []])
 	var ph: Variant = main.get("physics") if main != null else null
 	if ph != null and pilote_de(PN) == mon_id:
 		var c: Array = _pn_commun(float(ph.s), float(ph.v), int(ph.direction))
@@ -927,6 +1032,9 @@ func _caler(d: Dictionary, id: int) -> void:
 			continue
 		if pilote_de(n) != id or (_prise.has(n) and tl - float(_prise[n]) < ATTENTE_PRISE):
 			continue
+		if n.begins_with(PREFIXE_TRAIN):
+			_recevoir_train(n, e, age)
+			continue
 		if n == PN:
 			var x0: Array = e[7]
 			if x0.size() >= 2 and main != null:
@@ -951,16 +1059,21 @@ func _caler(d: Dictionary, id: int) -> void:
 		# (tronçons jumelés : calés sur le tronçon HAUT, dont les sièges sont tous pareils ; le bas suit au même
 		# facteur. Calé sur le bas, modulo son espacement, le haut pouvait rester décalé d'un siège du bas — l'autre
 		# solution du jumelage — et ses sièges à mi-chemin de ceux de l'hôte)
-		if not calable(lg) or float(e[1]) < 0.0 or lg.role == "bas":
+		# (lignes à plusieurs tronçons : calées sur le tronçon du haut, toute la chaîne suit)
+		if not calable(lg) or float(e[1]) < 0.0 or lg.lien(false) != null:
 			continue
-		var jm: LigneRemontee = lg.jumelee if lg.jumelee != null and is_instance_valid(lg.jumelee) else null
+		var ch: Array = lg.chaine() if lg.jumele() else []
+		var jm: LigneRemontee = lg.lien(true)
 		var vh: float = float(e[2])
 		var v: float = lg.vitesse_reelle
 		var f: float = 1.0
 		var k: int = _reference(lg)
-		var esp: float = lg.espacement
+		# (marche pulsée : les véhicules se ressemblent d'un train au suivant, pas d'un espacement au suivant)
+		var esp: float = lg._pas_pulse() if lg.pulsee() else lg.espacement
 		var sh: float = float(e[1]) + vh * age
-		var ecart: float = wrapf(sh - float(lg._vehicules[k][1]), -esp * 0.5, esp * 0.5) if k >= 0 else 0.0
+		var ecart: float = 0.0
+		if k >= 0:
+			ecart = wrapf(sh - float(lg._vehicules[k][1]), -esp * 0.5, esp * 0.5) if lg.pulsee() else ecart_proche(lg, sh, esp)
 		if k >= 0 and absf(v) < 0.05 and absf(vh) < 0.05:
 			# arrêtées toutes deux : la marche du temps n'y peut rien. Première fois depuis sa construction (on arrive
 			# à une ligne arrêtée par un autre) : ses véhicules sont posés d'un coup à la place de ceux du pilote
@@ -974,7 +1087,7 @@ func _caler(d: Dictionary, id: int) -> void:
 			# (aussi après un gel de l'image, 02/12/2026 : jusqu'à un demi-espacement de retard, rattrapé en une minute à
 			# quelques % — un autre joueur y était dessiné à 40 m ; sauf si l'on est soi-même à bord de la ligne)
 			var ab: Array = rd.get("a_bord")
-			var dessus: bool = not ab.is_empty() and (ab[0] == lg or (jm != null and ab[0] == jm))
+			var dessus: bool = not ab.is_empty() and (ab[0] == lg or ab[0] in ch)
 			if absf(ecart) > esp * 0.25 and (int(_calees.get(lg, -1)) != lg.constructions or not dessus):
 				# première fois depuis sa construction, loin de la place du pilote : d'un coup plutôt qu'en 10 s (à la
 				# perche prise aussitôt arrivés, l'autre aurait été dessiné sur la perche voisine)
@@ -991,9 +1104,10 @@ func _caler(d: Dictionary, id: int) -> void:
 				1.0 + FACTEUR_MAX)
 			calages += 1
 		lg.facteur_temps = f
-		if jm != null:
-			jm.facteur_temps = f
-			_cal_lignes[jm] = tl
+		for jm2 in ch:
+			if jm2 != lg:
+				(jm2 as LigneRemontee).facteur_temps = f
+				_cal_lignes[jm2] = tl
 	for lg2 in _cal_lignes.keys():
 		if not is_instance_valid(lg2) or tl - float(_cal_lignes[lg2]) > 3.0:
 			if is_instance_valid(lg2):
@@ -1056,6 +1170,11 @@ func _geste_ligne(lg: LigneRemontee, ordre: String = "", arg: Variant = null) ->
 ## Commande d'une remontée faite par un autre joueur : exécutée ici comme au poste (construite ou pas).
 func _executer_ordre(d: Dictionary) -> void:
 	var o: String = String(d.get("o", ""))
+	var lt: Dictionary = _ligne_train(String(d.get("l", "")))
+	if not lt.is_empty() and o in ["demarrer", "arreter", "cran"]:
+		_trains().call("commander", lt, o, int(d.get("k", lt["cran"])))
+		_trains_vus[String(d["l"])] = [bool(lt["marche"]), int(lt["cran"])]
+		return
 	var rd: Node = main.get("remontees") if main != null else null
 	if not (o in ORDRES) or rd == null:
 		return
@@ -1068,9 +1187,12 @@ func _executer_ordre(d: Dictionary) -> void:
 
 
 ## Mener le funiculaire (hors mode skieur) : on en demande la main, renouvelée toutes les 10 s.
+## Programme PC (client_mode : le pupitre Python mène la rame, même quand on skie) : la main toujours demandée — un
+## autre hôte publiait sa rame, que le pupitre remettait à sa place à l'image suivante : la rame sautait (PLAN DU
+## 11/12, item 6).
 func _gestes_locaux() -> void:
 	_t_pn -= 0.1
-	if main != null and main.get("physics") != null and not bool(main.get("mode_skieur")) and _t_pn <= 0.0:
+	if main != null and main.get("physics") != null and (not bool(main.get("mode_skieur")) or bool(main.get("client_mode"))) and _t_pn <= 0.0:
 		_t_pn = 10.0
 		_demander(PN)
 
@@ -1207,6 +1329,9 @@ func _place_a_bord(id: int, ref: Dictionary, t: float) -> Vector3:
 	if rd == null:
 		return Vector3.INF
 	var o0: Vector3 = Vector3(ref["o"][0], ref["o"][1], ref["o"][2])
+	if String(ref["l"]).begins_with(PREFIXE_TRAIN):
+		var xt: Variant = repere_voiture_train(String(ref["l"]), int(ref["i"]))
+		return (xt as Transform3D) * o0 if xt != null else Vector3.INF
 	if String(ref["l"]) == PN:
 		# (rames du funiculaire calées : la même rame, à la même place)
 		var rame: Node3D = _rame_locale(int(ref["i"]))
@@ -1240,7 +1365,7 @@ func _place_a_bord(id: int, ref: Dictionary, t: float) -> Vector3:
 		pr["choix"] = cle
 		pr["veh"] = int(ab[1])
 	elif cur >= 0 and cur < lg._vehicules.size() and absf(wrapf(float(lg._vehicules[cur][1]) - s,
-			-lg.longueur_boucle * 0.5, lg.longueur_boucle * 0.5)) < lg.espacement * 0.35:
+			-lg.longueur_boucle * 0.5, lg.longueur_boucle * 0.5)) < ecart_voisins(lg) * 0.35:
 		pass
 	elif int(pv[0]) < 0 or float(pv[1]) > lg.espacement:
 		return Vector3.INF
@@ -1258,6 +1383,32 @@ func _place_a_bord(id: int, ref: Dictionary, t: float) -> Vector3:
 	if nv.position.distance_to(pc) > 3.0:
 		return lg.global_transform * pc + nv.global_transform.basis * o
 	return nv.global_transform * o
+
+
+## Écart (signé, le long de la boucle) entre l'abscisse `sh` du véhicule de référence du pilote et le plus proche de
+## nos véhicules en ligne. Pris modulo l'espacement, il était faux là où les véhicules en ligne ne sont pas à
+## l'espacement de la ligne : 3S des Grands Montets, 319,8 m en ligne pour 313,9 m d'espacement — 5,9 m d'erreur par
+## véhicule d'écart entre la référence du pilote et la nôtre, une ligne qui s'éloignait de 30 m au lieu de se caler
+## (essai à deux du 15/12/2026). Sans véhicule en ligne : modulo l'espacement, comme avant.
+static func ecart_proche(lg: LigneRemontee, sh: float, esp: float) -> float:
+	var L: float = lg.longueur_boucle
+	var best: float = INF
+	for j in range(lg._vehicules.size()):
+		if lg.zone_vehicule(j) != "ligne":
+			continue
+		var d: float = wrapf(sh - float(lg._vehicules[j][1]), -L * 0.5, L * 0.5)
+		if absf(d) < absf(best):
+			best = d
+	if best == INF:
+		var k: int = _reference(lg)
+		return wrapf(sh - float(lg._vehicules[k][1]), -esp * 0.5, esp * 0.5) if k >= 0 else 0.0
+	return best
+
+
+## Écart entre deux véhicules voisins : l'espacement, ou en marche pulsée l'écart des cabines d'un même train (gardé à
+## l'espacement de la ligne, un joueur restait dessiné dans la cabine voisine de la sienne, 6 m plus loin).
+static func ecart_voisins(lg: LigneRemontee) -> float:
+	return clampf(lg._pulse("ecart", 6.0), 3.0, 40.0) if lg.pulsee() else lg.espacement
 
 
 ## Notre véhicule le plus proche de l'abscisse `s` d'une ligne : [indice, distance] ([-1, INF] sans véhicule).
@@ -1888,3 +2039,143 @@ func _cacher_cordes(vues: Array) -> void:
 				if is_instance_valid(mi2):
 					(mi2 as Node).queue_free()
 			_cordes_mi.erase(id2)
+
+
+# --- trains d'une station (Cimes, TrainsDomaine) -----------------------------------------------------------------
+
+## Les rames suivent un horaire fonction de l'heure (TrainsDomaine.instant : l'heure UTC de l'appareil). Dans un salon,
+## c'est l'heure du relais (temps commun) : deux appareils dont l'horloge diffère d'une seconde voyaient la même rame à
+## une seconde de trajet l'une de l'autre (audit du 15/12/2026). TrainsDomaine.instant_fige, posé à chaque image, revient
+## à l'heure de l'appareil (NAN) à la sortie du salon.
+const PREFIXE_TRAIN: String = "trn_"
+var _trains_vus: Dictionary = {}           # nom réseau → [marche, cran] (dernier état publié, reçu ou vu)
+
+
+func _trains() -> Node:
+	var tr: Node = main.get_node_or_null("Trains") if main != null and is_instance_valid(main) else null
+	return tr if tr != null and tr.get("lignes") is Array and tr.has_method("commander") else null
+
+
+func _horloge_trains() -> void:
+	var tr: Node = _trains()
+	if tr != null:
+		tr.set("instant_fige", maintenant())
+
+
+## Nom réseau d'une ligne de train (au format des lignes du relais : [a-z0-9_], 40 caractères au plus) ; les versions
+## d'avant ne connaissent pas ces noms : elles les ignorent (« lignes », « cmd ») ou ne dessinent que la position
+## (« etat »).
+static func nom_train(cle: String) -> String:
+	var n: String = PREFIXE_TRAIN + cle
+	return n if n.length() <= 40 else PREFIXE_TRAIN + cle.sha256_text().left(24)
+
+
+func _ligne_train(n: String) -> Dictionary:
+	var tr: Node = _trains()
+	if tr == null or not n.begins_with(PREFIXE_TRAIN):
+		return {}
+	for l in tr.get("lignes"):
+		if nom_train(String(l["cle"])) == n:
+			return l
+	return {}
+
+
+## Pupitre (PosteTrain → TrainsDomaine.commander) : un changement de marche ou de cran que nous n'avons pas reçu est un
+## geste d'ici — on demande la main sur la ligne et l'ordre part à tout le salon, comme au poste d'une remontée (le
+## pupitre d'un joueur n'arrêtait que ses propres rames, audit du 15/12/2026).
+func _suivre_trains() -> void:
+	var tr: Node = _trains()
+	if tr == null:
+		return
+	for l in tr.get("lignes"):
+		var n: String = nom_train(String(l["cle"]))
+		var vu: Array = [bool(l["marche"]), int(l["cran"])]
+		if not _trains_vus.has(n):
+			_trains_vus[n] = vu
+			continue
+		var av: Array = _trains_vus[n]
+		if vu == av:
+			continue
+		_trains_vus[n] = vu
+		_demander(n)
+		var ordre: String = "cran" if bool(av[0]) == bool(vu[0]) else ("demarrer" if bool(vu[0]) else "arreter")
+		_envoyer_txt(JSON.stringify({"t": "cmd", "l": n, "a": 2, "o": ordre, "k": clampi(int(vu[1]), 0, 9),
+			"tc": maintenant()}), true)
+
+
+## État d'une ligne de train publié par son pilote : marche, cran, régime ; le retard sur l'horaire (temps que la ligne
+## n'a pas parcouru) est repris, avancé de l'âge du message — les rames reviennent aux places de celles du pilote.
+func _recevoir_train(n: String, e: Array, age: float) -> void:
+	var l: Dictionary = _ligne_train(n)
+	if l.is_empty():
+		return
+	# (geste au pupitre d'ici pas encore relevé par _suivre_trains : l'état du pilote l'effaçait avant qu'il parte —
+	# arrêt perdu une fois sur cinq, essai du 15/12/2026 ; il part au prochain tour, la main demandée)
+	var n_vus: Array = _trains_vus.get(n, [])
+	if not n_vus.is_empty() and [bool(l["marche"]), int(l["cran"])] != n_vus:
+		return
+	l["marche"] = int(e[4]) == 0
+	l["cran"] = clampi(int(e[5]), 0, LigneRemontee.CRANS.size() - 1)
+	var reg: float = clampf(float(e[3]), 0.0, 1.0)
+	l["regime"] = reg
+	var retard: float = float(e[1]) + (1.0 - reg) * clampf(age, 0.0, 2.0)
+	l["retard"] = retard if absf(float(l["retard"]) - retard) > 2.0 else lerpf(float(l["retard"]), retard, 0.5)
+	_trains_vus[n] = [bool(l["marche"]), int(l["cran"])]
+	calages += 1
+
+
+## Dans une rame de train : ligne (nom réseau), rang de la voiture (rame dans sa ligne × 2 + voiture), place dans la
+## voiture — les autres le posent dans LEUR rame (calée par l'horaire commun) au lieu de sa position d'il y a
+## DELAI_RENDU, quelques mètres derrière une rame lancée (audit du 15/12/2026).
+func _a_bord_train(sk: SkieurJoueur, p: Vector3, e: Dictionary) -> bool:
+	var tr: Node = _trains()
+	var r: Dictionary = tr.call("rame_de", sk) if tr != null else {}
+	if r.is_empty():
+		return false
+	var rang: int = 0
+	for r2 in tr.get("rames"):
+		if is_same(r2, r):
+			break
+		if is_same(r2["ligne"], r["ligne"]):
+			rang += 1
+	var voitures: Array = r["voitures"]
+	for c in range(voitures.size()):
+		var noeud: Node3D = voitures[c]["noeud"]
+		if noeud == sk.support:
+			var o: Vector3 = noeud.global_transform.affine_inverse() * p
+			e["l"] = nom_train(String(r["ligne"]["cle"]))
+			e["i"] = clampi(rang * 2 + c, 0, 2000)
+			e["s"] = clampf(float((r["etat"] as Dictionary).get("s", 0.0)), 0.0, 99999.0)
+			e["o"] = [_borne(o.x, 39.9), _borne(o.y, 39.9), _borne(o.z, 39.9)]
+			return true
+	return false
+
+
+## Repère (monde) de la voiture `i` (rang de la rame dans sa ligne × 2 + voiture) d'une ligne de train, ou null. Rame
+## hors de portée chez nous (TrainsDomaine.PORTEE_RAME) : son nœud n'est plus déplacé, le passager y restait figé loin
+## de sa vraie place — le repère est alors refait depuis l'horaire, comme TrainsDomaine le pose.
+func repere_voiture_train(n: String, i: int) -> Variant:
+	var l: Dictionary = _ligne_train(n)
+	if l.is_empty() or i < 0:
+		return null
+	var tr: Node = _trains()
+	var rang: int = 0
+	for r in tr.get("rames"):
+		if not is_same(r["ligne"], l):
+			continue
+		if rang == i / 2:
+			var voitures: Array = r["voitures"]
+			if i % 2 >= voitures.size():
+				return null
+			var noeud: Node3D = voitures[i % 2]["noeud"]
+			var e: Dictionary = r["etat"]
+			if bool(r.get("vue", true)) or e.is_empty() or not tr.has_method("point_voie"):
+				return noeud.global_transform
+			var sens: float = 1.0 if i % 2 == 0 else -1.0
+			var pa: Vector3 = tr.call("point_voie", l, float(e["s"]), bool(e["evite"]))
+			var pb: Vector3 = tr.call("point_voie", l, float(e["s"]) + sens * float(l["cotes"]["appui_dehors"]), bool(e["evite"]))
+			if (pb - pa).length() < 0.01:
+				return noeud.global_transform
+			return Transform3D(Basis.looking_at((pb - pa).normalized(), Vector3.UP), (pa + pb) * 0.5)
+		rang += 1
+	return null

@@ -25,7 +25,7 @@ func construire(relief: ReliefBuilder) -> void:
 	var t0: int = Time.get_ticks_usec()
 	points = PointsLumineux.new("FenetresVillages", 3.0 if not OS.has_feature("web") else 3.5)
 	add_child(points)
-	var oct: PackedByteArray = Marshalls.base64_to_raw(BatiDonnees.DONNEES)
+	var oct: PackedByteArray = BatiDonnees.octets()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1800
 	var teintes: Array = [Color(1.0, 0.78, 0.45), Color(1.0, 0.70, 0.38), Color(1.0, 0.86, 0.60), Color(0.95, 0.90, 0.80)]

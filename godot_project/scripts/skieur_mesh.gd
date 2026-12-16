@@ -720,8 +720,17 @@ const CHASSE_ANGLE: float = 0.31          # rad (≈ 18°)
 const CHASSE_X: float = 0.30              # m, demi-écart des pieds
 ## `chasse` : angle (rad) du chasse-neige — chaque ski pivote autour de sa
 ## spatule, les talons s'écartent, les pieds sont plus larges.
-static func skis_aux_pieds(mat: Material, chasse: float = 0.0, chaussures: bool = false, un_seul: bool = false) -> ArrayMesh:
+static func skis_aux_pieds(mat: Material, chasse: float = 0.0, chaussures: bool = false, un_seul: bool = false,
+		detail: bool = false) -> ArrayMesh:
 	var b: Bati = Bati.new()
+	if detail and Modeles3D.existe(MODELE_SKI):
+		for sx in ([1.0] if un_seul else [-1.0, 1.0]):
+			var xc: float = 0.0 if un_seul else sx * (0.10 if chasse == 0.0 else CHASSE_X)
+			var xf: Transform3D = Transform3D(Basis(Vector3.UP, sx * chasse), Vector3(xc, 0.0, -0.05))
+			_glb_dans(b, "ski", xf, sx < 0.0)
+			if chaussures:
+				_glb_dans(b, "chaussure", xf, sx < 0.0)
+		return b.commit(mat)
 	var prof: Array = [[0.0, 0.030], [0.025, 0.050], [0.08, 0.056], [0.30, 0.053], [0.60, 0.046],
 		[0.85, 0.0425], [1.10, 0.047], [1.35, 0.057], [1.48, 0.062], [1.57, 0.058], [1.64, 0.047],
 		[1.68, 0.030], [1.70, 0.012]]
@@ -775,6 +784,35 @@ static func skis_aux_pieds(mat: Material, chasse: float = 0.0, chaussures: bool 
 			b.lod = 2
 	b.lod = 0
 	return b.commit(mat)
+
+
+## Ski (avec sa fixation) et chaussure d'après un modèle 3D acheté (Modeles3D, res://modeles_prives/, hors dépôt ;
+## textures de marque non reprises : couleurs des parts du skieur) : skieur jouable seulement (`detail`). Repère : milieu
+## de la chaussure sur la semelle du ski, spatule vers −z, pied droit (le gauche en miroir) ; ski ramené à 1,70 m.
+const MODELE_SKI: String = "equipement_ski"
+
+
+## Ajoute au bâti la pièce `piece` du modèle, transformée par `xf` (miroir en x d'abord si `miroir`). Part de chaque
+## surface : son nom (« p15 »…) ; dessous du ski : semelle.
+static func _glb_dans(b: Bati, piece: String, xf: Transform3D, miroir: bool) -> void:
+	var m: Mesh = Modeles3D.maillages(MODELE_SKI).get(piece)
+	if m == null:
+		return
+	var sm: Vector3 = Vector3(-1.0 if miroir else 1.0, 1.0, 1.0)
+	for k in range(m.get_surface_count()):
+		var m0: Material = m.surface_get_material(k)
+		var part: int = int((m0.resource_name if m0 != null else "p15").trim_prefix("_t").trim_prefix("p"))
+		var a: Array = m.surface_get_arrays(k)
+		var V: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var N: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		var I: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		var base: int = b.v.size()
+		for i in range(V.size()):
+			var nn: Vector3 = xf.basis * (N[i] * sm)
+			var pp: int = P_SKI_SEMELLE if part == P_SKI and N[i].y < -0.5 else part
+			b.pt(xf * (V[i] * sm), nn, pp)
+		for t in range(0, I.size(), 3):
+			b.tri(base + I[t], base + I[t + 1], base + I[t + 2])
 
 
 ## Semelle des chaussures au-dessus de la semelle des skis (corps chaussé posé d'autant plus haut :

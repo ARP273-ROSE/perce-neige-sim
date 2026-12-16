@@ -57,6 +57,7 @@ func _initialize() -> void:
 	_ligne.vitesse = float(D["vitesse"])
 	_ligne.espacement = float(D["espacement"])
 	_ligne.famille = String(D["famille"])
+	_ligne.prendre_reglages(D)
 	_ligne.sens_droite = bool(D["sens_droite"])
 	_ligne.nom_ligne = String(D["nom"])
 	_ligne.constructeur = String(D.get("constructeur", ""))

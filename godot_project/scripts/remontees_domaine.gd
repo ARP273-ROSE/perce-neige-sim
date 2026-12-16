@@ -8,8 +8,7 @@ extends Node3D
 ## ligne dont le milieu est à plus de ACTIVE_JUSQUA m de la caméra ne fait
 ## plus avancer ses véhicules.
 
-const LAT_O: float = 45.45188591       # origine du monde : pied de la voie du funiculaire
-const LON_O: float = 6.89898136        # (mêmes constantes que tools_relief3d.py)
+## Origine du monde (latitude, longitude) : donnée de la station (DonneesStation.latitude / longitude).
 const M_LAT: float = 111320.0
 ## (PWA : distances réduites — l'arrivée à Val Claret, au milieu de dizaines de
 ## lignes, saccadait sur iPad ; retour d'utilisateur, 24/10/2026)
@@ -48,7 +47,6 @@ var _reste_cabine: Array = []
 ## 8 s expiré, la cabine encore à quai portes ouvertes le reprenait comme un skieur qui monte) ; s'il y est encore
 ## quand elle quitte la gare, il repart assis.
 var _sortie_cabine: Array = []
-const TSF_DEBUTANTS: Array = ["tsf4_rosset", "tsf3_panoramic", "tsf4_village", "tsf4_almes", "tsf4_cema"]
 ## Siège : [ligne, instant d'arrivée] pour reconnaître qui reprend aussitôt le siège en sens inverse.
 var _arrivee_siege: Array = []
 var _sous_terre: bool = false    # caméra sous terre (funiculaire) : remontées cachées
@@ -170,8 +168,8 @@ signal pique(evt: String, lg: LigneRemontee)
 
 
 static func monde(lat: float, lon: float) -> Vector2:
-	var m_lon: float = M_LAT * cos(deg_to_rad(LAT_O))
-	return Vector2((lon - LON_O) * m_lon, -(lat - LAT_O) * M_LAT)
+	var m_lon: float = M_LAT * cos(deg_to_rad(DonneesStation.latitude))
+	return Vector2((lon - DonneesStation.longitude) * m_lon, -(lat - DonneesStation.latitude) * M_LAT)
 
 
 var sons: SonsRemontees = null
@@ -197,7 +195,7 @@ func construire(r: ReliefBuilder) -> void:
 			await get_tree().process_frame
 			t0 = Time.get_ticks_usec()
 	_jumeler()
-	_croisements()
+	await _croisements()
 	LigneRemontee.prechauffer_maillages()
 	_caisses_au_chargement()
 	# double tapis de la tête de Solaise (demande d'utilisateur du 12/11/2026)
@@ -220,7 +218,6 @@ func _caisses_au_chargement() -> void:
 ## Tronçons jumelés : [bas, haut]. Bollin–Fresse dans sa configuration
 ## d'avant 2019 (aiguillage à la gare intermédiaire, double embarquement en
 ## bas — retour d'utilisateur, 24/10/2026 : « je veux l'ancienne config »).
-const JUMELAGES: Array = [["tsd6_bollin", "tsd6_fresse"]]
 
 
 ## Décalage latéral de l'axe d'un téléski coudé au droit de d (points [d, x], interpolés).
@@ -248,7 +245,6 @@ func _ligne_nommee(cle: String) -> LigneRemontee:
 ## Fornet 2 m après le nez OSM du Vallon, on embarque au Vallon 22 à 36 m plus
 ## loin ; la gare du Fornet déborde de 26 m de son nez, celle du Vallon de 34 m
 ## derrière le sien).
-const AVANCES_AVAL: Dictionary = {"tcd10_vallon_iseran": 42.0}
 ## Gares amont reculées vers l'aval (m) : la gare du haut de Fontaine Froide
 ## était dans le bâtiment de l'Olympique à Bellevarde (retour d'utilisateur,
 ## 27/10/2026 ; emprises : 3S x 4059-4103 / z 983-1009, Fontaine Froide
@@ -261,70 +257,307 @@ const PYLONE_SORTIE_GARE: float = 12.0
 ## avant l'arrivée, le câble redescend de la bosse et repasse à plat dessous (« Palafour 15 c'était le pylône en
 ## compression avec câble au-dessus des poulies », 29/11/2026 : les données le donnaient porteur, le câble passait sur
 ## ses galets support du mauvais côté).
-const COMPOS_IMPOSEES: Dictionary = {"tcd10_daille": {2: [[6, "C"]]},
-	"tsd6_palafour": {14: {"montee": [[12, "C"]], "descente": [[10, "C"]]}},
-	"tcd10_vallon_iseran": {1: [[12, "S"]]}}
 ## Relevés « gauche / droite » lus « montée / descente » : sur ces six lignes, TOUS les pylônes support dont les deux
 ## brins diffèrent avaient plus de galets à la descente (33 sur 33), alors que la montée, plus chargée, en demande au
 ## moins autant ; les autres lignes qui diffèrent sont toutes dans le bon sens (audit des relevés, retour d'essai
 ## PC/PWA du 02/12/2026). Brins échangés.
-const BRINS_ECHANGES: Array = ["tsd4_vanoise", "tsf4_village", "tsd6_laisinant", "tsd4_datcha", "tsd6_glacier", "tsf4_cema"]
 ## Relevés à un seul nombre par pylône (le même des deux côtés) : la descente avait pris 8 galets par défaut. Rangs
 ## concernés (vide : tous).
-const BRINS_EGAUX: Dictionary = {"tsd4_cascade": [], "tsf3_mont_blanc": [2], "tke2_montet": [2]}
 ## Cascade, P8 « 4S/4C » et P14 « 6S/6C » dans ce relevé sans colonne de descente : galets dessous et dessus, les deux
 ## côtés pareils (lecture probable, comme les batteries mixtes « SC » des autres relevés).
-const BATTERIES_MIXTES: Dictionary = {"tsd4_cascade": {7: [[8, "SC"]], 13: [[12, "SC"]]}}
 
 
 static func _galets_cotes(cle_l: String, kp: int, q: Dictionary) -> void:
 	if not q.has("montee") or not q.has("descente"):
 		return
-	var mixte: Dictionary = BATTERIES_MIXTES.get(cle_l, {})
+	var mixte: Dictionary = DonneesStation.table("BATTERIES_MIXTES").get(cle_l, {})
 	if mixte.has(kp):
 		q["montee"] = (mixte[kp] as Array).duplicate(true)
 		q["descente"] = (mixte[kp] as Array).duplicate(true)
-	elif BRINS_EGAUX.has(cle_l) and ((BRINS_EGAUX[cle_l] as Array).is_empty() or kp in (BRINS_EGAUX[cle_l] as Array)):
+	elif DonneesStation.table("BRINS_EGAUX").has(cle_l) and ((DonneesStation.table("BRINS_EGAUX")[cle_l] as Array).is_empty() or kp in (DonneesStation.table("BRINS_EGAUX")[cle_l] as Array)):
 		q["descente"] = (q["montee"] as Array).duplicate(true)
-	elif cle_l in BRINS_ECHANGES:
+	elif cle_l in DonneesStation.table("BRINS_ECHANGES"):
 		var m: Variant = q["montee"]
 		q["montee"] = q["descente"]
 		q["descente"] = m
 
 
-const RECULS_AMONT: Dictionary = {"tsd6_fontaine_froide": 28.0, "tcd8_brevieres": 32.0}
 ## Croisements [dessus, dessous] : un pylône à deux étages au point de
 ## croisement, la ligne du dessous plafonnée, celle du dessus au moins
 ## ECART_CROISEMENT m plus haut (retour d'utilisateur, 25/10/2026 : « Pyramides
 ## passe au-dessus du Vallon, pylône à deux étages au croisement »).
 ## (Paquis / Tovière : retour d'essai PC du 29/11/2026, « faut que tu fasses un pylône à deux étages au croisement »)
-const CROISEMENTS: Array = [["tsd4_pyramides", "tcd10_vallon_iseran"], ["tcd10_toviere", "tsd6_paquis"]]
 const H_MAX_DESSOUS: float = 12.0
 const ECART_CROISEMENT: float = 7.0
 
 
+## Croisements où un pylône à deux étages est posé (table CROISEMENTS, et candidats retenus) : [dessus, dessous].
+var croisements_poses: Array = []
+
+
+## Rang d'une famille pour passer dessus (outils/completer_station.py, RANG_CROISEMENT) : à rang égal, c'est le câble
+## calculé le plus haut qui passe dessus.
+static func _rang_croisement(fam: String) -> int:
+	if fam.begins_with("perche"):
+		return 0
+	if fam.begins_with("siege_fixe"):
+		return 1
+	if fam.begins_with("siege"):
+		return 2
+	if fam.begins_with("cabine"):
+		return 3
+	return 9
+
+
+## Point de croisement en plan [t, u] (m de la gare aval de chaque ligne), ou [] s'il n'y en a pas à 20 m au moins des
+## gares.
+static func _point_croisement(hi: LigneRemontee, lo: LigneRemontee) -> Array:
+	if hi.axe_coude or lo.axe_coude:
+		return _point_croisement_coude(hi, lo)
+	var a1: Vector2 = Vector2(hi.transform.origin.x, hi.transform.origin.z)
+	var d1: Vector2 = Vector2(-hi.transform.basis.z.x, -hi.transform.basis.z.z).normalized()
+	var a2: Vector2 = Vector2(lo.transform.origin.x, lo.transform.origin.z)
+	var d2: Vector2 = Vector2(-lo.transform.basis.z.x, -lo.transform.basis.z.z).normalized()
+	var den: float = d1.x * d2.y - d1.y * d2.x
+	if absf(den) < 0.01:
+		return []
+	var w: Vector2 = a2 - a1
+	var t: float = (w.x * d2.y - w.y * d2.x) / den
+	var u: float = (w.x * d1.y - w.y * d1.x) / den
+	if t < 20.0 or t > hi.longueur_h() - 20.0 or u < 20.0 or u > lo.longueur_h() - 20.0:
+		return [t, u, false]
+	return [t, u, true]
+
+
+## Axe en plan d'une ligne, repère du domaine : [x, z, abscisse] de la gare aval, de chaque pylône d'une ligne coudée
+## (décalé de son « x »), de la gare amont.
+static func _axe_plan(lg: LigneRemontee) -> Array:
+	var pts: Array = [lg.transform * Vector3.ZERO]
+	var ds: Array = [0.0]
+	if lg.axe_coude:
+		for p in lg.pylones:
+			pts.append(lg.transform * Vector3(float((p as Dictionary).get("x", 0.0)), 0.0, -float(p["d"])))
+			ds.append(float(p["d"]))
+	pts.append(lg.transform * Vector3(0.0, 0.0, -lg.longueur_h()))
+	ds.append(lg.longueur_h())
+	var axe: Array = []
+	for k in range(pts.size()):
+		axe.append(Vector3((pts[k] as Vector3).x, (pts[k] as Vector3).z, float(ds[k])))
+	return axe
+
+
+## Ligne coudée (axe_coude : Bellecôte passe à 214 m de la droite de ses gares) : le croisement se cherche sur l'axe
+## coudé, portée par portée — sur la droite des gares, un pylône à deux étages était posé là où les lignes ne se
+## croisent pas. [] si les axes ne se coupent pas.
+static func _point_croisement_coude(hi: LigneRemontee, lo: LigneRemontee) -> Array:
+	var a: Array = _axe_plan(hi)
+	var b: Array = _axe_plan(lo)
+	for i in range(a.size() - 1):
+		var p: Vector2 = Vector2(a[i].x, a[i].y)
+		var d1: Vector2 = Vector2(a[i + 1].x, a[i + 1].y) - p
+		for j in range(b.size() - 1):
+			var q: Vector2 = Vector2(b[j].x, b[j].y)
+			var d2: Vector2 = Vector2(b[j + 1].x, b[j + 1].y) - q
+			var den: float = d1.x * d2.y - d1.y * d2.x
+			if absf(den) < 1e-6:
+				continue
+			var w: Vector2 = q - p
+			var s1: float = (w.x * d2.y - w.y * d2.x) / den
+			var s2: float = (w.x * d1.y - w.y * d1.x) / den
+			if s1 < 0.0 or s1 > 1.0 or s2 < 0.0 or s2 > 1.0:
+				continue
+			var t: float = lerpf(a[i].z, a[i + 1].z, s1)
+			var u: float = lerpf(b[j].z, b[j + 1].z, s2)
+			return [t, u, t >= 20.0 and t <= hi.longueur_h() - 20.0 and u >= 20.0 and u <= lo.longueur_h() - 20.0]
+	return []
+
+
+## Ligne dont le câble se calcule à part (LigneRemontee.cable_calcule n'y vaut pas) : un candidat qui la touche est posé.
+static func _cable_a_part(lg: LigneRemontee) -> bool:
+	return lg is Telepherique or lg is Funival or lg.tricable() or lg.vaetvient()
+
+
+## Table CROISEMENTS (Tignes, écrite à la main ; compléments « imposer ») : pylône à deux étages posé.
+## Table CROISEMENTS_CANDIDATS (déduits de la carte, outils/completer_station.py) : les deux câbles sont d'abord
+## calculés sans pylône de croisement, comme le jeu les construira (LigneRemontee.cable_calcule) ; le pylône n'est posé
+## que si l'écart vertical au croisement — plus bas brin du dessus, plus haut brin du dessous, véhicules chargés — est
+## sous ECART_CROISEMENT (la hauteur estimée par la porte se trompait de -24 à +8 m par ligne : un pylône à chaque
+## croisement, même à 26 m d'écart naturel, Ariondaz / Granges, audit du 12/12/2026). Par tours : les lignes
+## retouchées par un pylône posé sont recalculées et leurs autres croisements remesurés, jusqu'à ce qu'aucun ne passe
+## sous la garde. À rang égal (_rang_croisement), le câble calculé le plus haut passe dessus.
 func _croisements() -> void:
-	for c in CROISEMENTS:
+	croisements_poses = []
+	for c in DonneesStation.table("CROISEMENTS"):
+		_poser_croisement(_ligne_nommee(c[0]), _ligne_nommee(c[1]), [c[0], c[1]])
+	var candidats: Array = DonneesStation.table("CROISEMENTS_CANDIDATS")
+	if candidats.is_empty():
+		return
+	var t0: int = Time.get_ticks_usec()
+	# paires mesurables [dessus, dessous, t, u] ; les autres sont posées d'office (ligne à câble à part) ou dites
+	# sans croisement en ligne, comme une paire imposée
+	var paires: Array = []
+	var abscisses: Dictionary = {}        # ligne → abscisses de ses croisements
+	for c in candidats:
 		var hi: LigneRemontee = _ligne_nommee(c[0])
 		var lo: LigneRemontee = _ligne_nommee(c[1])
-		if hi == null or lo == null:
+		var pt: Array = [] if hi == null or lo == null else _point_croisement(hi, lo)
+		if pt.size() != 3 or not bool(pt[2]) or _cable_a_part(hi) or _cable_a_part(lo):
+			_poser_croisement(hi, lo, c)
 			continue
-		var a1: Vector2 = Vector2(hi.transform.origin.x, hi.transform.origin.z)
-		var d1: Vector2 = Vector2(-hi.transform.basis.z.x, -hi.transform.basis.z.z).normalized()
-		var a2: Vector2 = Vector2(lo.transform.origin.x, lo.transform.origin.z)
-		var d2: Vector2 = Vector2(-lo.transform.basis.z.x, -lo.transform.basis.z.z).normalized()
-		var den: float = d1.x * d2.y - d1.y * d2.x
-		if absf(den) < 0.01:
-			continue
-		var w: Vector2 = a2 - a1
-		var t: float = (w.x * d2.y - w.y * d2.x) / den
-		var u: float = (w.x * d1.y - w.y * d1.x) / den
-		if t < 20.0 or t > hi.longueur_h() - 20.0 or u < 20.0 or u > lo.longueur_h() - 20.0:
-			print("[Croisement] %s / %s : pas de croisement en ligne (t %.0f, u %.0f)" % [c[0], c[1], t, u])
-			continue
-		print("[Croisement] %s à %.0f m, %s à %.0f m" % [c[0], t, c[1], u])
-		_pylone_impose(lo, u, 0.0, H_MAX_DESSOUS)
-		_pylone_impose(hi, t, H_MAX_DESSOUS + ECART_CROISEMENT, 999.0)
+		paires.append([hi, lo, float(pt[0]), float(pt[1])])
+		for e in [[hi, float(pt[0])], [lo, float(pt[1])]]:
+			if not abscisses.has(e[0]):
+				abscisses[e[0]] = []
+			(abscisses[e[0]] as Array).append(e[1])
+	var cables: Dictionary = {}          # ligne → {abscisse: [montée, descente]}, repère du domaine
+	var ecarts: Array = []
+	ecarts.resize(paires.size())
+	var h_dessous_nat: Array = []        # hauteur du câble du dessous au-dessus du sol, au croisement, sans pylône
+	h_dessous_nat.resize(paires.size())
+	var h_dessus_nat: Array = []
+	h_dessus_nat.resize(paires.size())
+	var posees: Dictionary = {}
+	var n_calculs: int = 0
+	for tour in range(4):
+		# lignes à (re)calculer : celles d'une paire encore à décider, sans câble à jour — en parallèle sur les autres
+		# cœurs (0,1 à 0,5 s par ligne ; 36 lignes aux 3 Vallées : 7,4 s d'un bloc sur un seul fil) ; sans fils (PWA),
+		# une ligne par image
+		var a_calculer: Array = []
+		for k in range(paires.size()):
+			if posees.has(k):
+				continue
+			for lg in [paires[k][0], paires[k][1]]:
+				if not cables.has(lg) and not lg in a_calculer:
+					a_calculer.append(lg)
+		if a_calculer.is_empty():
+			break
+		await _calculer_cables(a_calculer, abscisses)
+		n_calculs += a_calculer.size()
+		for lg in a_calculer:
+			cables[lg] = _cables_par_d(lg, abscisses[lg])
+		var nouvelles: Array = []
+		for k in range(paires.size()):
+			if posees.has(k):
+				continue
+			var hi: LigneRemontee = paires[k][0]
+			var lo: LigneRemontee = paires[k][1]
+			var y_hi: Array = cables[hi][paires[k][2]]
+			var y_lo: Array = cables[lo][paires[k][3]]
+			var bas_hi: float = minf((y_hi[0] as Vector3).y, (y_hi[1] as Vector3).y)
+			var haut_hi: float = maxf((y_hi[0] as Vector3).y, (y_hi[1] as Vector3).y)
+			var bas_lo: float = minf((y_lo[0] as Vector3).y, (y_lo[1] as Vector3).y)
+			var haut_lo: float = maxf((y_lo[0] as Vector3).y, (y_lo[1] as Vector3).y)
+			if _rang_croisement(hi.famille) == _rang_croisement(lo.famille) and bas_lo - haut_hi > bas_hi - haut_lo:
+				paires[k] = [lo, hi, paires[k][3], paires[k][2]]
+				ecarts[k] = bas_lo - haut_hi
+				h_dessous_nat[k] = haut_hi - float(y_hi[2])
+				h_dessus_nat[k] = bas_lo - float(y_lo[2])
+			else:
+				ecarts[k] = bas_hi - haut_lo
+				h_dessous_nat[k] = haut_lo - float(y_lo[2])
+				h_dessus_nat[k] = bas_hi - float(y_hi[2])
+			if float(ecarts[k]) < ECART_CROISEMENT:
+				nouvelles.append(k)
+		if nouvelles.is_empty():
+			break
+		for k in nouvelles:
+			var hi2: LigneRemontee = paires[k][0]
+			var lo2: LigneRemontee = paires[k][1]
+			print("[Croisement] %s / %s : écart des câbles %.1f m (%.1f et %.1f m du sol), pylône à deux étages" % [
+				hi2.name, lo2.name, ecarts[k], h_dessus_nat[k], h_dessous_nat[k]])
+			_poser_croisement(hi2, lo2, [String(hi2.name), String(lo2.name)], float(h_dessous_nat[k]))
+			posees[k] = true
+			# (retouchées : recalculées au tour suivant pour leurs autres croisements)
+			cables.erase(hi2)
+			cables.erase(lo2)
+	for k in range(paires.size()):
+		if not posees.has(k):
+			print("[Croisement] %s / %s : écart des câbles %.1f m, pas de pylône à deux étages" % [
+				paires[k][0].name, paires[k][1].name, ecarts[k]])
+	print("[Croisement] %d candidat(s), %d posé(s), %d câble(s) calculé(s) en %d ms" % [candidats.size(),
+		croisements_poses.size(), n_calculs, (Time.get_ticks_usec() - t0) / 1000])
+
+
+## Pas plus de FILS_CABLES fils : au-delà ils se gênent (3 Vallées, 12 cœurs logiques, médiane de 3 chargements : 2,3 s
+## à 2 fils, 1,7 à 3, 1,5 à 4, 1,3 à 6, 1,2 à 8, 1,6 à 12 ; 3,6 s sur un seul ; 13/12/2026). Seconde machine (Windows,
+## 24 cœurs logiques, 38 câbles des 3 Vallées, médiane de 3) : 5,0 s sur un seul, 1,7 à 4, 1,5 à 6, 1,9 à 8, 3,4 à 12,
+## 4,4 à 16, 5,6 à 23 — au-delà de 6 le temps remonte jusqu'à dépasser le calcul sur un seul fil (16/12/2026). 6 est
+## au plus près du meilleur sur les deux machines. Et deux cœurs laissés au fil principal et au rendu.
+const FILS_CABLES: int = 6
+## (bancs : --cables-sans-fils mesure le calcul sur un seul fil, comme la version web)
+static var cables_sans_fils: bool = "--cables-sans-fils" in OS.get_cmdline_user_args()
+## (bancs : --fils-cables=N remplace le plafond FILS_CABLES, pour le mesurer sur d'autres machines — audit du 14/12, I10)
+static var fils_cables: int = _fils_cables_demandes()
+
+
+static func _fils_cables_demandes() -> int:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--fils-cables="):
+			return maxi(1, int(a.trim_prefix("--fils-cables=")))
+	return FILS_CABLES
+
+
+## Fils pour les câbles des croisements : le plafond (ou --fils-cables=N), sans prendre les deux cœurs du fil principal
+## et du rendu ; au moins un.
+static func fils_cables_retenus() -> int:
+	return clampi(OS.get_processor_count() - 2, 1, fils_cables)
+
+
+## Câbles calculés (LigneRemontee.cable_calcule) des lignes, sur les autres cœurs quand il y en a.
+func _calculer_cables(lgs: Array, abscisses: Dictionary) -> void:
+	var fils: bool = OS.get_processor_count() > 1 and not OS.has_feature("web") and not cables_sans_fils
+	if not fils:
+		for lg in lgs:
+			await (lg as LigneRemontee).cable_calcule(abscisses[lg])
+			if DisplayServer.get_name() != "headless":
+				await get_tree().process_frame
+		return
+	var tache: int = WorkerThreadPool.add_group_task(func(i: int) -> void:
+		await (lgs[i] as LigneRemontee).cable_calcule(abscisses[lgs[i]]), lgs.size(), fils_cables_retenus(), true, "câbles des croisements")
+	if DisplayServer.get_name() != "headless":
+		while not WorkerThreadPool.is_group_task_completed(tache):
+			await get_tree().process_frame
+	WorkerThreadPool.wait_for_group_task_completion(tache)
+
+
+## Câble calculé d'une ligne, aux abscisses demandées : {abscisse: [montée, descente, sol]} (Vector3, Vector3, altitude ;
+## repère du domaine).
+static func _cables_par_d(lg: LigneRemontee, ds: Array) -> Dictionary:
+	var par_d: Dictionary = {}
+	for j in range(ds.size()):
+		var dj: float = float(ds[j])
+		par_d[dj] = [lg.transform * Vector3(0.0, float(lg.cable_mesure[j][0]), -dj),
+			lg.transform * Vector3(0.0, float(lg.cable_mesure[j][1]), -dj), (lg.transform * Vector3(0.0, lg.terrain(dj), -dj)).y]
+	return par_d
+
+
+## Dessous plafonné à H_MAX_DESSOUS (ou à la borne de sa famille), dessus ECART_CROISEMENT plus haut. Candidats (`h_lo` :
+## hauteur au-dessus du sol du câble du dessous calculé sans pylône de croisement) : un dessous qui passe plus bas n'est
+## pas relevé jusque-là (au moins à la borne basse de sa famille), le dessus monte d'autant moins (Caron se relevait de
+## 9 m au-dessus de la Moutière : compression qui décolle au P1, audit du 12/12/2026). (Écart manquant partagé moitié-
+## moitié entre les deux lignes : essayé, 4 défauts d'audit de plus aux 3 Vallées — Plein Sud abaissé de 7 m sous le
+## Cairn.)
+func _poser_croisement(hi: LigneRemontee, lo: LigneRemontee, c: Array, h_lo: float = INF) -> void:
+	if hi == null or lo == null:
+		return
+	var pt: Array = _point_croisement(hi, lo)
+	if pt.is_empty():
+		if hi.axe_coude or lo.axe_coude:
+			print("[Croisement] %s / %s : pas de croisement sur l'axe coudé" % [c[0], c[1]])
+		return
+	var t: float = float(pt[0])
+	var u: float = float(pt[1])
+	if not bool(pt[2]):
+		print("[Croisement] %s / %s : pas de croisement en ligne (t %.0f, u %.0f)" % [c[0], c[1], t, u])
+		return
+	print("[Croisement] %s à %.0f m, %s à %.0f m" % [c[0], t, c[1], u])
+	# (dessous plafonné à H_MAX_DESSOUS, ou plus bas que sa famille le borne : téléski 9 m, le dessus à 16 m)
+	var h_dessous: float = minf(H_MAX_DESSOUS, LigneRemontee.bornes_hauteur(lo.famille).y)
+	if h_lo < h_dessous:
+		h_dessous = maxf(h_lo, LigneRemontee.bornes_hauteur(lo.famille).x)
+	_pylone_impose(lo, u, 0.0, h_dessous)
+	_pylone_impose(hi, t, h_dessous + ECART_CROISEMENT, 999.0)
+	croisements_poses.append([String(c[0]), String(c[1])])
 
 
 ## Pylône imposé à d (porteur), hauteur de câble au-dessus du sol bornée ;
@@ -334,7 +567,25 @@ func _pylone_impose(lg: LigneRemontee, d: float, h_min: float, h_max: float) -> 
 	for p in lg.pylones:
 		if absf(float(p["d"]) - d) >= 25.0:
 			py.append(p)
-	var n: Dictionary = {"d": d, "montee": [[8, "S"]], "descente": [[8, "S"]], "h_min": h_min, "h_max": h_max, "croisement": true}
+	var g: int = 4 if lg.teleski() else 8
+	var n: Dictionary = {"d": d, "montee": [[g, "S"]], "descente": [[g, "S"]], "h_min": h_min, "h_max": h_max, "croisement": true}
+	# (ligne aux galets composés d'après l'angle — stations importées — : celui-ci aussi, support ou compression selon
+	# que la tête imposée est au-dessus ou au-dessous de la corde de ses voisins ; en support d'office, le câble en
+	# décollait, audit des croisements du 12/12/2026)
+	for p in py:
+		if bool((p as Dictionary).get("compo_estimee", false)):
+			n["compo_estimee"] = true
+			break
+	# (axe coudé : écart à l'axe interpolé entre les voisins, comme PYLONES_AJOUTES)
+	if not py.is_empty() and (py[0] as Dictionary).has("x"):
+		var k: int = 0
+		while k < py.size() and float(py[k]["d"]) < d:
+			k += 1
+		var d0: float = float(py[k - 1]["d"]) if k > 0 else 0.0
+		var x0: float = float(py[k - 1]["x"]) if k > 0 else 0.0
+		var d1: float = float(py[k]["d"]) if k < py.size() else lg.longueur_h()
+		var x1: float = float(py[k]["x"]) if k < py.size() else 0.0
+		n["x"] = lerpf(x0, x1, clampf((d - d0) / maxf(d1 - d0, 0.01), 0.0, 1.0))
 	# hauteur précalculée (precalcul_geometrie.gd), retrouvée par la position
 	for e in lg.get_meta("h_croisements", []):
 		if absf(float(e[0]) - d) < 1.0:
@@ -347,20 +598,36 @@ func _pylone_impose(lg: LigneRemontee, d: float, h_min: float, h_max: float) -> 
 
 
 func _jumeler() -> void:
-	for j in JUMELAGES:
+	for j in DonneesStation.table("JUMELAGES"):
 		var bas: LigneRemontee = _ligne_nommee(j[0])
 		var haut: LigneRemontee = _ligne_nommee(j[1])
 		if bas == null or haut == null:
 			continue
-		bas.jumelee = haut
-		haut.jumelee = bas
-		bas.role = "bas"
-		haut.role = "haut"
+		var cont: bool = (j as Array).size() > 2 and String(j[2]) == "continu"
+		bas.jum_amont = haut
+		haut.jum_aval = bas
+		if cont:
+			# (lignes à plusieurs tronçons : une ligne peut être le haut de l'une et le bas de l'autre — Olympe)
+			bas.continu = true
+			haut.continu = true
+			# (gare intermédiaire à arrêt réel : Jardin Alpin)
+			if (j as Array).size() > 3 and String(j[3]) == "arret":
+				bas.arret_amont = true
+				haut.arret_aval = true
+			# (gare d'angle : passage débrayé sans arrêt, Grand Paradis)
+			if (j as Array).size() > 3 and String(j[3]) == "angle":
+				bas.angle_amont = true
+				haut.angle_aval = true
+		else:
+			bas.jumelee = haut
+			haut.jumelee = bas
+			bas.role = "bas"
+			haut.role = "haut"
 		# un siège sur deux de Bollin monte à Fresse : Fresse au double de la
 		# période ; chaque tronçon garde sa vitesse (4,6 et 5 m/s, fiche RM.net)
 		haut.voie = bas.voie
 		bas.periode_imposee = bas.espacement / bas.vitesse
-		haut.periode_imposee = 2.0 * bas.periode_imposee
+		haut.periode_imposee = (1.0 if cont else 2.0) * bas.periode_imposee
 		haut.espacement = haut.periode_imposee * haut.vitesse
 		haut.rampes = [0.0, haut.rampes[1]]
 
@@ -369,7 +636,7 @@ func _jumeler() -> void:
 ## celles des données, ligne par ligne. Suit le relief chargé, jamais le cran courant : le
 ## régulateur peut changer de cran sans que le câble bouge. Sans relief fin ou sans fichier :
 ## les hauteurs des données.
-const GEOMETRIE_FIN: String = "res://data/remontees/geometrie_fin.json"
+const GEOMETRIE_FIN: String = "res://data/station/geometrie_fin.json"
 var _geo_fin: Variant = null
 static var sans_geometrie_fin: bool = false    # (l'outil de précalcul part des hauteurs des données)
 
@@ -377,8 +644,8 @@ static var sans_geometrie_fin: bool = false    # (l'outil de précalcul part des
 func _geometrie_fin() -> Dictionary:
 	if _geo_fin == null:
 		_geo_fin = {}
-		if not sans_geometrie_fin and relief != null and relief.fin != null and FileAccess.file_exists(GEOMETRIE_FIN):
-			var lu: Variant = JSON.parse_string(FileAccess.get_file_as_string(GEOMETRIE_FIN))
+		if not sans_geometrie_fin and relief != null and relief.fin != null and FileAccess.file_exists(DonneesStation.chemin("geometrie_fin.json", GEOMETRIE_FIN)):
+			var lu: Variant = JSON.parse_string(FileAccess.get_file_as_string(DonneesStation.chemin("geometrie_fin.json", GEOMETRIE_FIN)))
 			if lu is Dictionary:
 				_geo_fin = lu
 	return _geo_fin
@@ -390,12 +657,13 @@ func _geometrie_fin() -> Dictionary:
 ## était sur la crête, 15 m au-dessus de la bouche et 30 m à côté). Les pylônes gardent leur place au sol : d et x
 ## recalculés sur le nouvel axe.
 static func _amont_impose(cle: String) -> Vector2:
-	if cle == "tkd_3000":
+	if not cle.is_empty() and cle == TunnelPiste.ligne_liee():
 		# devant la bouche OUEST du tunnel, côté de la montée : 10 m dehors et 9 m sur le côté (pas dans l'axe du tube) ;
 		# l'arrivée des données était sur l'arête que le tunnel traverse, 16 m plus haut, et l'on basculait sur l'autre
 		# versant ; posée devant la bouche est, au-delà de l'arête, le câble passait dans la bosse (bench_charge)
-		var wa: Vector2 = monde(TunnelPiste.A_LL.x, TunnelPiste.A_LL.y)
-		var wb: Vector2 = monde(TunnelPiste.B_LL.x, TunnelPiste.B_LL.y)
+		var wa: Vector2 = monde(TunnelPiste.a_ll().x, TunnelPiste.a_ll().y)
+		var wb: Vector2 = monde(TunnelPiste.b_ll().x, TunnelPiste.b_ll().y)
+		var reglage: Dictionary = DonneesStation.table("TUNNEL_PISTE")
 		var t: Vector2 = (wb - wa).normalized()
 		var n: Vector2 = Vector2(-t.y, t.x)
 		var D: Dictionary = {}
@@ -406,35 +674,31 @@ static func _amont_impose(cle: String) -> Vector2:
 			var w0: Vector2 = monde(float(D["amont"][0]), float(D["amont"][1]))
 			if (w0 - wa).dot(n) < 0.0:
 				n = -n
-		var w: Vector2 = wa - t * 10.0 + n * 9.0
+		var w: Vector2 = wa - t * float(reglage.get("devant", 10.0)) + n * float(reglage.get("cote", 9.0))
 		return monde_inverse(w)
 	return Vector2.INF
 
 
 ## (lat, lon) d'un point du monde (inverse de monde).
 static func monde_inverse(w: Vector2) -> Vector2:
-	var m_lon: float = M_LAT * cos(deg_to_rad(LAT_O))
-	return Vector2(LAT_O - w.y / M_LAT, LON_O + w.x / m_lon)
+	var m_lon: float = M_LAT * cos(deg_to_rad(DonneesStation.latitude))
+	return Vector2(DonneesStation.latitude - w.y / M_LAT, DonneesStation.longitude + w.x / m_lon)
 
 
 static var LIGNES_BRUTES: Array = []
 ## Téléskis dont le retour va droit malgré le virage de la montée (voir _deplacer_amont)
-const RETOUR_DROIT: Array = ["tkd_3000"]
 ## Pylônes ajoutés sur retour d'essai, en fraction de la longueur de la ligne (retour d'essai PWA du 01/12/2026, TKD du
 ## 3000 : « à un moment le câble à la montée est trop bas et touche par terre » — portée de 183 m entre P1 et P2 ; « en
 ## haut le câble rentre dans le sol à l'arrivée, faut rajouter un pylône » — bosse devant la gare amont). `retour` :
 ## false si le pylône ne porte que la montée (son décalage du virage suivi, x interpolé comme decalage_montee).
-const PYLONES_AJOUTES: Dictionary = {"tkd_3000": [{"f": 0.632, "retour": false}, {"f": 0.953, "retour": true}]}
 ## Pylônes (rang dans les données) que le brin retour ne touche pas : le pylône de retour n'est pas construit (retour
 ## d'essai du 01/12/2026 : « le retour de tkd3000, enlève le pylône au milieu » — le retour va droit de la poulie de
 ## renvoi de la gare aval au pylône suivant).
-const RETOUR_SANS: Dictionary = {"tkd_3000": [0, 1]}
 ## Hauteur minimale du câble au-dessus du sol (m) à un pylône, sur retour d'essai : TPH de la Grande Motte, pylône
 ## unique (« le pylône est trop bas, la cabine rase le sol », 01/12/2026) — câble à 19,6 m, bas de cabine à 11 m au
 ## droit du pylône ; la fiche RM.net (« un seul pylône treillis ») ne donne pas sa hauteur : relevé à 30 m.
 ## TKD du 3000, 2e virage de la montée (rang 1) : à 4,5 m le câble y était en creux (poulie par-dessus, sans guide de
 ## perche) ; relevé, il porte (03/12/2026).
-const HAUTEURS_MIN: Dictionary = {"tph_grande_motte": {0: 30.0}, "tkd_3000": {1: 6.4}}
 
 
 static func _deplacer_amont(D: Dictionary, ll: Vector2) -> Dictionary:
@@ -465,7 +729,7 @@ static func _deplacer_amont(D: Dictionary, ll: Vector2) -> Dictionary:
 	# TKD du 3000 : la montée suit le virage (pylônes décalés), le RETOUR va droit de gare à gare, porté par ses propres
 	# pylônes (retour d'essai du 29/11/2026, point 24-bis : « retour en ligne droite avec son pylône à lui » ; « fini
 	# retour tkd3000 », 30/11) — plus d'axe coudé, que les deux brins suivaient
-	if String(D["cle"]) in RETOUR_DROIT:
+	if String(D["cle"]) in DonneesStation.table("RETOUR_DROIT"):
 		D2["axe_coude"] = false
 	return D2
 
@@ -479,7 +743,8 @@ func _poser(D: Dictionary) -> void:
 	# de la gare du funiculaire (le point OSM est 24 m plus au sud ; une
 	# seconde gare y était construite — retour d'utilisateur, 24/10/2026)
 	var quai_tph: Dictionary = {}
-	if String(D["cle"]) == "tph_grande_motte" and gare_amont != null:
+	# (réglage gare_aval_funiculaire de la ligne : aucune clé de ligne dans le code)
+	if gare_amont != null and bool((DonneesStation.table("REGLAGES") as Dictionary).get(String(D["cle"]), {}).get("gare_aval_funiculaire", false)):
 		quai_tph = gare_amont.tph_quai()
 		var face: Vector2 = Vector2((quai_tph["nez"] as Vector3).x, (quai_tph["nez"] as Vector3).z)
 		var sortie: Vector2 = (b - face).normalized()
@@ -489,21 +754,22 @@ func _poser(D: Dictionary) -> void:
 	if L < 10.0:
 		return
 	dirh /= L
-	for j in JUMELAGES:
+	for j in DonneesStation.table("JUMELAGES"):
 		# gare intermédiaire : chaque tronçon a sa partie, sa poulie à 7 m du coude
 		if String(D["cle"]) == j[1]:
 			var lh: float = LigneRemontee.L_GARE + 7.0
 			a += dirh * lh
 			L -= lh
 		elif String(D["cle"]) == j[0]:
-			var lb: float = LigneRemontee.L_GARE + LigneRemontee.ALLONGE_BAS + 7.0
+			var cont: bool = (j as Array).size() > 2 and String(j[2]) == "continu"
+			var lb: float = LigneRemontee.L_GARE + (0.0 if cont else LigneRemontee.ALLONGE_BAS) + 7.0
 			b -= dirh * lb
 			L -= lb
-	var av: float = float(AVANCES_AVAL.get(String(D["cle"]), 0.0))
+	var av: float = float(DonneesStation.table("AVANCES_AVAL").get(String(D["cle"]), 0.0))
 	if av > 0.0:
 		a += dirh * av
 		L -= av
-	var rc: float = float(RECULS_AMONT.get(String(D["cle"]), 0.0))
+	var rc: float = float(DonneesStation.table("RECULS_AMONT").get(String(D["cle"]), 0.0))
 	if rc > 0.0:
 		b -= dirh * rc
 		L -= rc
@@ -569,6 +835,10 @@ func _poser(D: Dictionary) -> void:
 				break
 			t2 += 1.0
 		rampes[k] = t2
+	# quai amont imposé par la station (réglage « quai_amont », altitude) : gare bâtie par un édifice hors du relief affiché
+	var qa: Variant = (DonneesStation.table("REGLAGES") as Dictionary).get(String(D["cle"]), {}).get("quai_amont")
+	if qa is float:
+		prof[prof.size() - 1] = Vector2(prof[prof.size() - 1].x, float(qa) - h0)
 	if not quai_tph.is_empty():
 		# quais à leur niveau réel : l'étage du bâtiment à l'aval, le
 		# caillebotis au-dessus du sommet à l'amont
@@ -619,7 +889,7 @@ func _poser(D: Dictionary) -> void:
 	# téléskis non concernés (retour d'utilisateur, 02/11/2026)
 	var cle_l: String = String(D["cle"])
 	var mini_galets: bool = cle_l.begins_with("tcd") or cle_l.begins_with("tsd") \
-			or (cle_l.begins_with("tsf") and not cle_l in TSF_DEBUTANTS)
+			or (cle_l.begins_with("tsf") and not cle_l in DonneesStation.table("TSF_DEBUTANTS"))
 	var fines: Dictionary = {}
 	var croisements_fins: Array = []
 	for e_f in _geometrie_fin().get(cle_l, []):
@@ -640,14 +910,22 @@ func _poser(D: Dictionary) -> void:
 					q[sens] = PyloneRemontee.compo_mini(q[sens])
 		_galets_cotes(cle_l, kp, q)
 		# (compositions corrigées sur retour d'essai : voir COMPOS_IMPOSEES)
-		var ci: Dictionary = COMPOS_IMPOSEES.get(cle_l, {})
-		if kp in (RETOUR_SANS.get(cle_l, []) as Array):
+		var ci: Dictionary = DonneesStation.table("COMPOS_IMPOSEES").get(cle_l, {})
+		if kp in (DonneesStation.table("RETOUR_SANS").get(cle_l, []) as Array):
 			q["sans_retour"] = true
-		if (HAUTEURS_MIN.get(cle_l, {}) as Dictionary).has(kp):
-			q["h_min"] = float(HAUTEURS_MIN[cle_l][kp])
+		if (DonneesStation.table("HAUTEURS_MIN").get(cle_l, {}) as Dictionary).has(kp):
+			q["h_min"] = float(DonneesStation.table("HAUTEURS_MIN")[cle_l][kp])
+		# pylône voisin d'un croisement sans pylône à deux étages (portée d'un téléphérique, d'un funitel ; compléments
+		# « croisements.pylones ») : hauteur bornée (tenue comme un pylône de croisement — tête figée au premier calcul —,
+		# le P12 de Planpraz retombait de 19,8 à 10,3 m, en compression)
+		var hc: Dictionary = DonneesStation.table("HAUTEURS_CROISEMENT").get(cle_l, {})
+		if hc.has(kp):
+			q["h_min"] = float(hc[kp][0])
+			q["h_max"] = float(hc[kp][1])
 		if ci.has(kp):
 			# ([[n, type]] pour les deux brins, ou {"montee": …, "descente": …})
 			var cv: Variant = ci[kp]
+			q.erase("compo_estimee")
 			q["montee"] = ((cv as Dictionary)["montee"] if cv is Dictionary else cv as Array).duplicate(true)
 			q["descente"] = ((cv as Dictionary)["descente"] if cv is Dictionary else cv as Array).duplicate(true)
 		var w: Vector2 = a0 + u0 * (float(p["d"]) * L0 / maxf(Ld, 1.0))
@@ -664,7 +942,7 @@ func _poser(D: Dictionary) -> void:
 	for ip in range(py.size() - 2, -1, -1):
 		if float(py[ip]["d"]) > float(py[ip + 1]["d"]) - 12.0 and float(py[ip + 1]["d"]) >= L - PYLONE_SORTIE_GARE - 60.0:
 			py[ip]["d"] = float(py[ip + 1]["d"]) - 12.0
-	for e_a in PYLONES_AJOUTES.get(cle_l, []):
+	for e_a in DonneesStation.table("PYLONES_AJOUTES").get(cle_l, []):
 		var d_a: float = float(e_a["f"]) * L
 		var i_a: int = 0
 		while i_a < py.size() and float(py[i_a]["d"]) < d_a:
@@ -700,6 +978,7 @@ func _poser(D: Dictionary) -> void:
 	lg.vitesse = float(D["vitesse"])
 	lg.espacement = float(D["espacement"])
 	lg.famille = String(D["famille"])
+	lg.prendre_reglages(D)
 	lg.sens_droite = bool(D["sens_droite"])
 	lg.numeros_inverses = bool(D.get("numeros_inverses", false))
 	lg.diametre_cable = float(D.get("diametre_cable", 47.0))
@@ -885,6 +1164,7 @@ func _charge_joueur(ab: Array, present: bool) -> void:
 
 
 func _ready() -> void:
+	message.connect(_noter_message)
 	if not OS.has_feature("web") and (PerfManager.cran_courant >= PerfManager.CRAN_MAX_PC or PerfManager.allege):
 		set_portees_reduites(true)
 	if OS.has_feature("web"):
@@ -988,8 +1268,10 @@ func _construire_proches() -> void:
 		var q: Vector2 = Geometry2D.get_closest_point_to_segment(Vector2(p.x, p.z), Vector2(a.x, a.z), Vector2(b.x, b.z))
 		var d: float = q.distance_to(Vector2(p.x, p.z))
 		# (tronçons jumelés : l'un ne tourne pas sans l'autre, construits ensemble ; l'embarquement est en bas)
-		if lg.jumelee != null and _a_cuit(lg):
-			d = minf(d, _distance_ligne(lg.jumelee, p))
+		# (lignes à plusieurs tronçons : toute la chaîne, le tronçon du haut est loin quand on embarque en bas — Olympe)
+		if lg.jumele() and (_a_cuit(lg) or lg.continu):
+			for jm in lg.chaine():
+				d = minf(d, _distance_ligne(jm, p))
 		if not forcees.is_empty() and forcees.has(String(lg.name)):
 			d = 0.0
 		if d < _construire_jusqua(lg) and d < d_best:
@@ -1009,8 +1291,8 @@ func _construire_proches() -> void:
 
 
 ## Écran de chargement de l'entrée à ski : lignes encore à construire (celle en cours comprise) à moins de `rayon` m
-## de p. Leur première image à l'écran gelait l'iPad 0,4 à 1,3 s chacune (relevés de la PWA 1.89.0 du 08/12/2026 :
-## Lanches, Tichot, Tufs l'une après l'autre au pied du Perce-Neige) : on les laisse se poser derrière l'écran.
+## de p. Leur première image à l'écran gelait l'iPad 0,4 à 1,3 s chacune (relevés de la PWA du 08/12/2026 : Lanches,
+## Tichot, Tufs l'une après l'autre au pied du Perce-Neige) : on les laisse se poser derrière l'écran.
 func lignes_a_construire_pres(p: Vector3, rayon: float) -> Array:
 	var r: Array = []
 	for e in lignes:
@@ -1029,11 +1311,11 @@ func _faire_place(p: Vector3, d_min: float) -> bool:
 	var d_loin: float = d_min + 200.0
 	for e in lignes:
 		var lg: LigneRemontee = e[0]
-		if not lg.pret or lg == _en_cours or (not a_bord.is_empty() and (a_bord[0] == lg or a_bord[0] == lg.jumelee)):
+		if not lg.pret or lg == _en_cours or (not a_bord.is_empty() and (a_bord[0] == lg or a_bord[0] in lg.chaine())):
 			continue
 		var d: float = _distance_ligne(lg, p)
-		if lg.jumelee != null:
-			d = minf(d, _distance_ligne(lg.jumelee, p))
+		for jm in lg.voisines():
+			d = minf(d, _distance_ligne(jm, p))
 		if d > d_loin:
 			d_loin = d
 			loin = lg
@@ -1315,10 +1597,10 @@ func _process_corps(delta: float) -> void:
 	# trois ; la ligne où l'on est assis, toujours à pleine cadence
 	for e in lignes:
 		var lg: LigneRemontee = e[0]
-		if lg.pret and lg != _en_cours and (a_bord.is_empty() or (a_bord[0] != lg and a_bord[0] != lg.jumelee)) \
+		if lg.pret and lg != _en_cours and (a_bord.is_empty() or (a_bord[0] != lg and not (a_bord[0] in lg.chaine()))) \
 				and not (lg is Funival and (lg as Funival).skieur_dedans(skieur.global_position)) \
 				and _distance_ligne(lg, p) > _demolir_au_dela(lg) \
-				and (lg.jumelee == null or _distance_ligne(lg.jumelee, p) > _demolir_au_dela(lg.jumelee)):
+				and lg.chaine().all(func(jm: LigneRemontee) -> bool: return jm == lg or _distance_ligne(jm, p) > _demolir_au_dela(jm)):
 			lg.demolir(_poubelle)
 			lg.set_meta("lancee", false)
 			continue
@@ -1328,13 +1610,20 @@ func _process_corps(delta: float) -> void:
 		var a_bord_ici: bool = (not a_bord.is_empty() and a_bord[0] == lg) or (lg is Funival and (lg as Funival).skieur_dedans(skieur.global_position))
 		# tronçons jumelés : ils tournent ensemble, au même pas (sinon les
 		# sièges qui passent de l'un à l'autre se décalent)
-		var jm: LigneRemontee = lg.jumelee
-		if jm != null and jm.roule:
-			d = minf(d, _distance_ligne(jm, p))
-			a_bord_ici = a_bord_ici or (not a_bord.is_empty() and a_bord[0] == jm)
-			if lg.role == "haut" and not lg._synchro:
+		# (une ligne n'attend que le tronçon du dessous, sur lequel elle se cale : sinon, sur trois tronçons, le bas
+		# attendait le milieu qui attendait le haut)
+		var vs: Array = lg.voisines()
+		if lg.continu:
+			vs = [lg.lien(true)] if lg.lien(true) != null else []
+		if lg.jumele() and vs.all(func(jm: LigneRemontee) -> bool: return jm.roule):
+			# (au même pas que toute la chaîne : la plus proche des lignes qui tournent)
+			for jm in (lg.chaine() if lg.continu else vs):
+				if jm != lg and (jm as LigneRemontee).roule:
+					d = minf(d, _distance_ligne(jm, p))
+					a_bord_ici = a_bord_ici or (not a_bord.is_empty() and a_bord[0] == jm)
+			if lg.lien(true) != null and not lg._synchro:
 				lg.synchroniser()
-		elif jm != null:
+		elif not vs.is_empty():
 			lg.set_process(false)          # il attend son jumeau
 			# (au repos comme les autres : ses véhicules restaient dessinés, figés)
 			if not lg.get_meta("au_repos", false) or _repasse_repos(lg):
@@ -1463,7 +1752,6 @@ static func vitesse_ligne(lg: LigneRemontee) -> float:
 
 ## Remontées qui se prennent dans les deux sens : pas de pique « à la descente »
 ## (retour d'utilisateur, 25/10/2026).
-const DEUX_SENS: Array = ["tsd6_leissieres"]
 
 
 static func _evt_exploitation(evt: String) -> bool:
@@ -1471,9 +1759,9 @@ static func _evt_exploitation(evt: String) -> bool:
 
 
 func _piquer(evt: String, lg: LigneRemontee) -> void:
-	if not is_instance_valid(lg):
+	if not is_instance_valid(lg) or _muet:
 		return
-	if evt == "DESCENTE" and String(lg.name) in DEUX_SENS:
+	if evt == "DESCENTE" and String(lg.name) in DonneesStation.table("DEUX_SENS"):
 		return
 	# pannes et exploitation (pique de la ligne suivie) : seulement si l'on est concerné — à bord, ou dans sa gare
 	# ou sa file (40 m) ; la ligne suivie est la plus proche à 400 m, et ses arrêts piquaient le skieur qui passait
@@ -1559,6 +1847,7 @@ func _embarquement() -> void:
 	if skieur == null or not skieur.actif:
 		return
 	_t += get_process_delta_time()
+	_annoncer_pulse()
 	if a_bord.is_empty():
 		ensemble_id = -1
 	else:
@@ -1618,6 +1907,75 @@ func _embarquement() -> void:
 					return
 
 
+## Marche pulsée expliquée (retour d'utilisateur du 11/12/2026 : « marche pulsée incompréhensible ») : le principe
+## ne change pas (tout le câble s'arrête quand un train de cabines est en gare), mais la ligne d'état dit pourquoi
+## et quand ça repart — à bord, arrêté en ligne ou en gare de départ ; à pied, sur le quai ou à 40 m d'une gare
+## (à 20 m près en hauteur) : départ dans N s, ou prochain train à quai dans N s (durée du dernier trajet mesurée,
+## LigneRemontee.pulse_prochain_arret). Choix le plus sobre : rien en marche à bord, aucune autre fenêtre ; le texte
+## ne change qu'une fois par seconde et laisse 3 s aux autres messages.
+var _pulse_msg: String = ""
+var _t_pulse_msg: float = 0.0
+var _t_autre_msg: float = -1000.0
+var _emet_pulse: bool = false
+const PORTEE_PULSE: float = 40.0
+
+
+func _noter_message(_t_txt: String) -> void:
+	if not _emet_pulse:
+		_t_autre_msg = _t
+
+
+func _annoncer_pulse() -> void:
+	if _t < _t_pulse_msg:
+		return
+	_t_pulse_msg = _t + 0.25
+	var txt: String = texte_pulse()
+	if txt == _pulse_msg or (txt != "" and _t - _t_autre_msg < 3.0):
+		return
+	_pulse_msg = txt
+	if txt != "":
+		_emet_pulse = true
+		message.emit(txt)
+		_emet_pulse = false
+
+
+## Texte de la ligne d'état pour la marche pulsée ("" : rien à dire).
+func texte_pulse() -> String:
+	var lg: LigneRemontee = null
+	var p: Vector3 = skieur.global_position
+	if not a_bord.is_empty():
+		if a_bord.size() > 5 or not is_instance_valid(a_bord[0]) or not (a_bord[0] as LigneRemontee).pulsee():
+			return ""
+		lg = a_bord[0]
+		var r: float = lg.pulse_reprise()
+		if r <= 0.0 or int(a_bord[1]) >= lg.nombre_vehicules():
+			return ""
+		var zn: String = lg.zone_vehicule(a_bord[1])
+		if zn == "ligne":
+			return "Marche pulsée : arrêt en ligne, un autre train de cabines est en gare — reprise dans %d s" % ceili(r)
+		if (zn == "gare_aval") == bool(a_bord[3]):
+			return "Marche pulsée : départ dans %d s" % ceili(r)
+		return ""
+	for lg0 in _lignes_gares(p):
+		var l2: LigneRemontee = lg0
+		if l2.pret and l2.pulsee() and _pres_des_gares(l2, p, PORTEE_PULSE):
+			for aval in [true, false]:
+				var y_quai: float = (l2.global_transform * Vector3(0, l2.terrain(0.0 if aval else l2.longueur_h()), -(0.0 if aval else l2.longueur_h()))).y
+				if absf(p.y - y_quai) < 20.0:
+					lg = l2
+			if lg != null:
+				break
+	if lg == null:
+		return ""
+	var r2: float = lg.pulse_reprise()
+	if r2 > 0.0:
+		return "Marche pulsée : train de cabines à quai, départ dans %d s" % ceili(r2)
+	var n: float = lg.pulse_prochain_arret()
+	if n >= 0.0:
+		return "Marche pulsée : prochain train à quai dans %d s" % ceili(n)
+	return ""
+
+
 ## Toit des téléphériques : trappe au plafond (x, z de la cabine), hauteur du plancher au dessus du toit.
 const TRAPPE: Vector2 = Vector2(-0.5, -1.6)
 const H_TOIT_TPH: float = 2.64
@@ -1675,7 +2033,7 @@ func _rejoindre_compagnon(p: Vector3) -> bool:
 		if not lg.pret or not lg.is_processing() or lg is Funival or not _pres_des_gares(lg, p):
 			continue
 		if not _quittee.is_empty() and _t - float(_quittee[1]) < REPIT_QUITTEE_S and is_instance_valid(_quittee[0]) \
-				and (_quittee[0] == lg or (_quittee[0] as LigneRemontee).jumelee == lg):
+				and (_quittee[0] == lg or lg in (_quittee[0] as LigneRemontee).voisines()):
 			continue
 		for e in compagnons.call(lg):
 			var i: int = int(e[0])
@@ -1736,10 +2094,10 @@ func _rejoindre_cabine(lg: LigneRemontee, i: int, v: VehiculeRemontee, p: Vector
 		var z: Array = lg.zone(float(lg._vehicules[i][1]))
 		if not lg.embarquement_ouvert(aval) or float(z[1]) < float(z[2]) * 0.5:
 			return false
-	var k: int = _place_libre(_places_prises(lg, i), 5 if not lg.tricable() else 6)
+	var k: int = _place_libre(_places_prises(lg, i), v.places_banquette() if not lg.tricable() else 6)
 	if k < 0:
 		return false
-	_asseoir_cabine(lg, i, k, zn, not aval)
+	_asseoir_cabine(lg, i, k, zn, not lg.monte_en_gare(i, zn))
 	message.emit("Ensemble — %s" % lg.nom_ligne)
 	return true
 
@@ -1770,7 +2128,7 @@ func _places_prises(lg: LigneRemontee, i: int) -> Array:
 		elif lg.vaetvient():
 			out.append(clampi(int(round(float(e[2]) if e.size() > 2 else 0.0)) + 2, 0, 4))
 		elif v.cabine:
-			out.append(clampi(int(round(x / 0.45 + 2.5)), 0, 5) if lg.tricable() else clampi(int(round(x / 0.46)) + 2, 0, 4))
+			out.append(clampi(int(round(x / 0.45 + 2.5)), 0, 5) if lg.tricable() else v.place_cabine(x))
 		else:
 			out.append(clampi(int(floor((x + (0.50 * v.places + 0.20) * 0.5 - 0.10) / 0.50)), 0, v.places - 1))
 	return out
@@ -1789,6 +2147,93 @@ func _prendre_archet(lg: LigneRemontee, i: int) -> void:
 	_perche_vs = 0.0
 	_suivre_perche()
 	message.emit("Ensemble — %s" % lg.nom_ligne)
+
+
+## Touche REJOINDRE (RejoindreJoueur, demande d'utilisateur du 16/12/2026) : à bord de la ligne `lg`, avec le joueur
+## `id` qui y est (ReseauClient.compagnons_a_bord : son véhicule chez nous) — sa place libre, sinon le véhicule suivant ;
+## au téléski, la perche suivante, ou la place libre de son archet biplace. Nom de la ligne, ou "" si impossible.
+var _muet: bool = false                  # (pas de pique pendant un saut de REJOINDRE)
+
+
+func rejoindre_a_bord(lg: LigneRemontee, id: int) -> String:
+	if skieur == null or lg == null or not lg.pret or lg._vehicules.is_empty() or not compagnons.is_valid():
+		return ""
+	var iv: int = -1
+	for e in compagnons.call(lg):
+		if e.size() > 3 and int(e[3]) == id:
+			iv = int(e[0])
+	if iv < 0 or iv >= lg.nombre_vehicules():
+		return ""
+	_muet = true
+	quitter()
+	skieur.support = null
+	skieur.embarque = false
+	_t_depose = _t                       # (comme une dépose depuis la carte : ni fraude ni piéton)
+	var monte: bool = _brin_montant(lg, iv)
+	var j: int = iv
+	if lg.teleski():
+		if VehiculeRemontee.DESCRIPTIONS.get(lg.famille, ["", 1, ""])[1] < 2 or _places_prises(lg, iv).size() >= 2:
+			j = _vehicule_suivant(lg, iv)
+		if j < 0:
+			_muet = false
+			return ""
+		if not skieur.chausse:
+			skieur.basculer_ski(true)
+		_attente_tk = null
+		_prendre_archet(lg, j)
+	else:
+		var v: VehiculeRemontee = lg.vehicule(iv)
+		var cab: bool = v.cabine or lg.vaetvient()
+		var n: int = (5 if lg.vaetvient() else (6 if lg.tricable() else v.places_banquette())) if cab else v.places
+		var k: int = _place_libre(_places_prises(lg, iv), n)
+		if k < 0:
+			# complet : le suivant (un va-et-vient n'en a pas : debout, dans la foule)
+			j = iv if lg.vaetvient() else _vehicule_suivant(lg, iv)
+			k = 0 if j != iv else n / 2
+		if j < 0:
+			_muet = false
+			return ""
+		if cab:
+			var zn: String = lg.zone_vehicule(j)
+			_asseoir_cabine(lg, j, k, zn, not monte)
+			a_bord[3] = monte
+		else:
+			if not skieur.chausse:
+				skieur.basculer_ski(true)
+			_asseoir_siege(lg, j, k, monte)
+	ensemble_id = id if j == iv else -1
+	_muet = false
+	return lg.nom_ligne
+
+
+## Le véhicule i est-il sur le brin montant (de la gare aval à la gare amont) ?
+func _brin_montant(lg: LigneRemontee, i: int) -> bool:
+	var zn: String = lg.zone_vehicule(i)
+	if zn != "ligne":
+		return lg.monte_en_gare(i, zn)
+	if lg is Telepherique:
+		# (_sens : +1, la cabine 0 monte ; la 1 descend alors)
+		return (lg as Telepherique)._sens * (1.0 if i == 0 else -1.0) > 0.0
+	var s: float = fposmod(float(lg._vehicules[i][1]), maxf(lg.longueur_boucle, 1.0))
+	for z in lg._zones:
+		if String(z[2]) == "gare_amont":
+			return s < float(z[0])
+	return true
+
+
+## Véhicule qui suit le véhicule i sur la boucle (juste derrière lui), -1 sans.
+func _vehicule_suivant(lg: LigneRemontee, i: int) -> int:
+	if lg.vaetvient() or lg.longueur_boucle <= 0.0:
+		return -1
+	var si: float = float(lg._vehicules[i][1])
+	var best: int = -1
+	var dmin: float = INF
+	for j in range(lg._vehicules.size()):
+		var d: float = fposmod(si - float(lg._vehicules[j][1]), lg.longueur_boucle)
+		if j != i and d > 0.5 and d < dmin and lg.vehicule_a_jour(j):
+			dmin = d
+			best = j
+	return best
 
 
 ## Le skieur est-il à la place du siège `i` qui arrive ? Si oui, il s'assoit.
@@ -1957,8 +2402,11 @@ func _surveiller_reste_cabine() -> void:
 		_reste_cabine.append(xf.affine_inverse() * skieur.global_position)
 		skieur.embarque = true
 	var loc: Vector3 = _reste_cabine[3]
-	skieur.global_position = xf * loc
+	# (sortie de gare d'abord : à l'intermédiaire, la cabine sortie est déjà reposée sur le brin de retour de son
+	# tronçon — la suivre jetait le skieur à 61 m, banc du 11/12/2026, Jardin Alpin ; le relais le pose dans celle
+	# du tronçon voisin, au même endroit)
 	if lg.zone_vehicule(i) != "ligne":
+		skieur.global_position = xf * loc
 		return
 	var aval: bool = _reste_cabine[2]
 	_reste_cabine = []
@@ -1968,7 +2416,7 @@ func _surveiller_reste_cabine() -> void:
 ## Encore dans la cabine quand elle quitte la gare : assis pour le retour, avec le commentaire de rigueur.
 func _rasseoir_reste(lg: LigneRemontee, i: int, aval: bool, loc: Vector3) -> void:
 	var v: VehiculeRemontee = lg.vehicule(i)
-	var k: int = clampi(int(round(loc.x / 0.40 + 2.5)), 0, 5) if lg.tricable() else clampi(int(round(loc.x / 0.46)) + 2, 0, 4)
+	var k: int = clampi(int(round(loc.x / 0.40 + 2.5)), 0, 5) if lg.tricable() else v.place_cabine(loc.x)
 	if lg.vaetvient():
 		k = clampi(int(round(loc.z / 1.0)) + 2, 0, 4)
 	_sortie_cabine = []
@@ -2017,7 +2465,7 @@ func _entrer_cabine(lg: LigneRemontee, p: Vector3) -> bool:
 	# (avec le noyau : les cabines en gare de sa dernière étape, dans le même ordre — les autres sont en ligne, ou à
 	# plus de 250 m ; zone_vehicule pour chaque cabine, à chaque image : 0,1 ms à Tovière, relevé du 07/11/2026)
 	var ids: Variant = range(lg.nombre_vehicules())
-	if lg._noyau != null and lg._noyau_valide() and lg.jumelee == null:
+	if lg._noyau != null and lg._noyau_valide() and not lg.jumele():
 		ids = lg._noyau.en_gare()
 	for i in ids:
 		var zn: String = lg.zone_vehicule(i)
@@ -2026,10 +2474,23 @@ func _entrer_cabine(lg: LigneRemontee, p: Vector3) -> bool:
 		if (not _sortie_cabine.is_empty() and _sortie_cabine[0] == lg and int(_sortie_cabine[1]) == i) \
 				or (not _reste_cabine.is_empty() and _reste_cabine[0] == lg and int(_reste_cabine[1]) == i):
 			continue          # (la cabine qu'il quitte : rassis seulement quand elle sort de la gare, pas à quai)
+		# (resté immobile à l'intermédiaire : la cabine jumelle du tronçon voisin, qui prendra le relais, arrive au même
+		# endroit avant que la sienne sorte — assis dedans trop tôt, il repartait en descente ; banc du 12/12/2026,
+		# Jardin Alpin, tronçons 2 → 3)
+		if not _reste_cabine.is_empty() and is_instance_valid(_reste_cabine[0]) and _reste_cabine[0] != lg \
+				and lg in (_reste_cabine[0] as LigneRemontee).chaine():
+			continue
+		# (téléphérique portes fermées : on n'y entre pas à travers la paroi — comme _rejoindre_cabine ; relevé au banc
+		# Blauherd–Rothorn du 13/12/2026)
+		if lg.vaetvient() and lg is Telepherique and not (lg as Telepherique).portes_ouvertes():
+			continue
 		var v: VehiculeRemontee = lg.vehicule(i)
 		var loc: Vector3 = v.global_transform.affine_inverse() * p
 		var y_pl: float = v.place_assise(0).y
 		var lim: Vector2 = lg.demi_interieur()
+		# (marche pulsée : on monte dans le train arrêté à quai, pas dans une cabine qui traverse la gare)
+		if lg.pulsee() and lg.vitesse_reelle > 0.0:
+			continue
 		if absf(loc.x) > lim.x or absf(loc.z) > lim.y or loc.y < y_pl - 0.4 or loc.y > y_pl + 1.6:
 			if _guet.is_empty() and Vector2(loc.x, loc.z).length() < maxf(lim.x, lim.y) + 2.5 \
 					and absf(loc.y - y_pl) < 2.0 and lg.regime() > 0.3:
@@ -2037,8 +2498,8 @@ func _entrer_cabine(lg: LigneRemontee, p: Vector3) -> bool:
 			continue
 		# la cabine roule vers son −Z : en montant (gare aval), la banquette
 		# arrière regarde l'amont ; en descendant, la banquette avant
-		var avant: bool = zn == "gare_amont"
-		var k: int = clampi(int(round(loc.x / 0.40 + 2.5)), 0, 5) if lg.tricable() else clampi(int(round(loc.x / 0.46)) + 2, 0, 4)
+		var avant: bool = not lg.monte_en_gare(i, zn)
+		var k: int = clampi(int(round(loc.x / 0.40 + 2.5)), 0, 5) if lg.tricable() else v.place_cabine(loc.x)
 		if lg.vaetvient():
 			k = clampi(int(round(loc.z / 1.0)) + 2, 0, 4)
 		_asseoir_cabine(lg, i, k, zn, avant)
@@ -2054,15 +2515,20 @@ func _asseoir_cabine(lg: LigneRemontee, i: int, k: int, zn: String, avant: bool)
 	var skis: bool = skieur.chausse
 	_guet = []
 	_etat_bord = lg.etat
-	var evt: String = "CHAUSSE" if skis else ("DESCENTE" if zn == "gare_amont" and not lg.vaetvient() else "")
+	# (à l'intermédiaire, le véhicule qui traverse garde son sens : LigneRemontee.monte_en_gare)
+	var monte: bool = lg.monte_en_gare(i, zn)
+	var evt: String = "CHAUSSE" if skis else ("DESCENTE" if not monte and not lg.vaetvient() else "")
 	if not _reste_cabine.is_empty() and _reste_cabine[0] == lg and _reste_cabine[1] == i:
 		evt = "RESTE"
 	_reste_cabine = []
 	if skis:
 		skieur.basculer_ski()
 	v.porte_skis(skis)
-	a_bord = [lg, i, k, zn == "gare_aval", avant]
+	a_bord = [lg, i, k, monte, avant]
+	_inter_embarque = [lg, i] if lg.traverse(i) and lg._lie_zone(zn) else []
 	_bord_cle = ""                     # (à sa place, pas au bout de la cabine du trajet d'avant)
+	_n_pulse = 0
+	_pulse_pique = false
 	skieur.support = null
 	skieur.embarque = true
 	if not lg.vaetvient():
@@ -2076,21 +2542,34 @@ func _asseoir_cabine(lg: LigneRemontee, i: int, k: int, zn: String, avant: bool)
 		_piquer(evt, lg)
 
 
+## Monté dans une cabine à une gare intermédiaire (arrêt réel) : [ligne, véhicule] tant qu'elle y est encore — son quai
+## d'arrivée, qu'elle longe, n'est pas une arrivée pour lui.
+var _inter_embarque: Array = []
+
+
 ## Assis dans un siège de Fresse sur le tronçon de Bollin : à la sortie de la
 ## gare intermédiaire, il continue dans le siège du tronçon haut qui en sort
 ## au même instant, au même endroit (les deux tronçons sont calés).
-func _relais_jumele() -> void:
+## Vrai si le relais attend : le siège du bas est sorti (posé sur sa descente) mais celui du haut pas encore — les deux
+## sorties tombent parfois à une image d'écart ; le skieur reste alors une image sur place (il sautait de 61 m, banc de
+## station du 11/12/2026, Pas du Lac).
+## Dans les deux sens (11/12/2026, Jardin Alpin : on descend aussi d'un bout à l'autre) : en montant (a_bord[3] vrai),
+## de la gare amont du tronçon vers la gare aval de celui du dessus ; en descendant, de sa gare aval vers la gare amont
+## de celui du dessous (les deux sorties de l'intermédiaire sont calées au même instant, `synchroniser`). Avant, le
+## relais ne regardait que la montée : en descendant, on repartait vers le haut sur le tronçon du dessus.
+func _relais_jumele() -> bool:
 	var lg: LigneRemontee = a_bord[0]
 	var i: int = a_bord[1]
-	if lg.role != "bas" or not lg.traverse(i) or lg.jumelee == null:
-		return
+	var monte: bool = bool(a_bord[3])
+	var h: LigneRemontee = lg.lien(not monte)
+	if h == null or not lg.traverse(i) or not h.roule or (not monte and not lg.continu):
+		return false                   # (Bollin–Fresse : inchangé, relais à la montée seulement)
 	var s: float = lg._vehicules[i][1]
-	var fin: float = float(lg._zones[1][1])
+	var fin: float = float(lg._zones[1 if monte else 0][1])
 	var x: float = fposmod(s - fin, lg.longueur_boucle)
 	if x > 6.0:
-		return                         # pas encore sorti de l'intermédiaire
-	var h: LigneRemontee = lg.jumelee
-	var sortie: float = float(h._zones[0][1])
+		return false                   # pas encore sorti de l'intermédiaire
+	var sortie: float = float(h._zones[0 if monte else 1][1])
 	var best: int = -1
 	var dmin: float = 8.0
 	for j in range(h._vehicules.size()):
@@ -2099,22 +2578,50 @@ func _relais_jumele() -> void:
 			dmin = dx
 			best = j
 	if best < 0:
-		return
+		return true
 	a_bord = [h, best, a_bord[2], a_bord[3], a_bord[4]]
+	_inter_embarque = []
 	h._placer(best)
+	return false
 
 
 ## Quitter la remontée (aller à une autre depuis la carte) : on lâche la
 ## perche ou l'on se lève du siège sur place.
-## Lâche la cabine suivie (déposé par la carte, ligne démontée) : sans cela, embarque
-## restait vrai hors de bord, physique coupée et plus aucune remontée ne le prenait
-## (relevé de la session Cimes, 05/12/2026).
+## Le skieur resté immobile dans la cabine arrivée la suit (voir _surveiller_reste_cabine) : s'il part autrement que
+## par un pas (déposé ailleurs par la carte, ligne démontée au loin), il faut le libérer — sinon il restait
+## « embarqué » sans être à bord de rien, et plus aucune remontée ne le prenait (banc de station du 05/12/2026 :
+## dix modèles refusés à la suite après une télécabine).
 func _lacher_reste_cabine() -> void:
-	if _reste_cabine.size() >= 4 and a_bord.is_empty() and skieur != null:
+	if _reste_cabine.size() >= 4 and skieur != null and a_bord.is_empty():
 		skieur.embarque = false
 	_reste_cabine = []
 
+
+## Descente demandée à la prochaine gare intermédiaire d'une ligne continue (Olympe, Saulire Express, Pas du Lac ;
+## demande du 11/12/2026) : sans elle, la cabine traverse l'intermédiaire et l'on reste à bord.
+var descente_inter: bool = false
+
+
+func descente_inter_possible() -> bool:
+	if a_bord.size() != 5 or not is_instance_valid(a_bord[0]):
+		return false
+	var lg: LigneRemontee = a_bord[0]
+	# (gare intermédiaire à arrêt réel : la cabine s'y arrête déjà, rien à demander)
+	return lg.continu and lg.lien(false) != null and not lg.arret_inter("gare_amont") and bool(a_bord[3]) \
+			and lg.vehicule(a_bord[1]).cabine
+
+
+func basculer_descente_inter() -> void:
+	if not descente_inter_possible():
+		descente_inter = false
+		return
+	descente_inter = not descente_inter
+	var lg: LigneRemontee = a_bord[0]
+	message.emit(("Descente à la gare intermédiaire — %s" if descente_inter else "Vous restez à bord — %s") % lg.nom_ligne)
+
+
 func quitter() -> void:
+	descente_inter = false
 	_lacher_reste_cabine()
 	_sortie_cabine = []
 	if _attente_tk != null:
@@ -2679,6 +3186,8 @@ func lacher_perche() -> void:
 ## Pas fait à bord d'une grande cabine, depuis la place (repère du véhicule), et le véhicule où il vaut.
 var _bord_off: Vector3 = Vector3.ZERO
 var _bord_cle: String = ""
+var _pulse_pique: bool = false     # pique déjà tirée pour cet arrêt du train pulsé
+var _n_pulse: int = 0              # arrêts pulsés vécus à bord (la première pique sort à coup sûr)
 
 
 func _suivre_siege() -> void:
@@ -2699,12 +3208,22 @@ func _suivre_siege() -> void:
 				_arret_guet = false
 				_piquer("ARRET", lg0)
 		_etat_bord = lg0.etat
+		# train pulsé à l'arrêt en ligne (marche normale : un autre train est en gare) — piques propres à la ligne
+		if lg0.pulsee() and lg0.etat == "marche" and lg0._pulse_attente > 0.0 and lg0.zone_vehicule(a_bord[1]) == "ligne":
+			if not _pulse_pique:
+				_pulse_pique = true
+				_n_pulse += 1
+				if _n_pulse == 1 or randf() < 0.5:
+					_piquer("PULSE", lg0)
+		elif _pulse_pique and lg0._pulse_attente <= 0.0:
+			_pulse_pique = false
 		if _evacuer_skieur(lg0):
 			return
 	if a_bord.size() > 5:
 		_suivre_perche()
 		return
-	_relais_jumele()
+	if _relais_jumele():
+		return
 	var lg: LigneRemontee = a_bord[0]
 	var i: int = a_bord[1]
 	var v: VehiculeRemontee = lg.vehicule(i)
@@ -2753,6 +3272,14 @@ func _suivre_siege() -> void:
 	# en cabine, seulement portes ouvertes (il était éjecté avant —
 	# retour d'utilisateur, 23/10/2026)
 	var arr: Array = lg.arrivee(i) if not v.cabine else lg.arrivee_cabine(i)
+	if arr.is_empty() and descente_inter and v.cabine and bool(a_bord[3]):
+		arr = lg.arrivee_intermediaire(i)
+	# monté à la gare intermédiaire (arrêt réel) : son quai d'arrivée n'est pas une arrivée pour lui
+	if not _inter_embarque.is_empty():
+		if _inter_embarque[0] != lg or int(_inter_embarque[1]) != i or lg.zone_vehicule(i) == "ligne":
+			_inter_embarque = []
+		else:
+			arr = []
 	if sur_toit and not arr.is_empty() and bool(arr[0]) != bool(a_bord[3]):
 		# arrivé, encore sur le toit : on redescend par la trappe avant de sortir
 		sur_toit = false
@@ -2770,6 +3297,7 @@ func _suivre_siege() -> void:
 			# portes ouvertes : il se lève dans la cabine et sort à pied
 			# (retour d'utilisateur, 23/10/2026) ; skis rendus, à la main
 			v.porte_skis(false)
+			descente_inter = false
 			skieur.embarque = false
 			skieur.lever()
 			if not lg.vaetvient():
@@ -2782,11 +3310,14 @@ func _suivre_siege() -> void:
 			skieur.dernier_sol = pied
 			skieur.support = null
 			skieur._skis.visible = true
-			message.emit("Portes ouvertes — %s" % lg.nom_ligne)
+			# gare intermédiaire à arrêt réel : on sort, ou, resté immobile, on se rassoit dans le MÊME sens quand la
+			# cabine repart (elle passe au tronçon suivant par le relais)
+			var inter: bool = lg.arret_inter(lg.zone_vehicule(i))
+			message.emit(("Gare intermédiaire, portes ouvertes — %s (immobile : on continue)" if inter else "Portes ouvertes — %s") % lg.nom_ligne)
 			_t_loupe = _t          # en sortant, les cabines qui repartent ne sont pas « loupées »
-			if randf() < 0.33:
+			if randf() < 0.33 and not inter:
 				_piquer("ARRIVEE_BAS" if aval_arr else "ARRIVEE", lg)
-			_reste_cabine = [lg, i, aval_arr]
+			_reste_cabine = [lg, i, bool(a_bord[3]) if inter else aval_arr]
 			a_bord = []
 			_repos = 8.0          # le temps de sortir avant d'être rassis
 			return

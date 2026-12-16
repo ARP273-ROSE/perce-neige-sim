@@ -8,8 +8,9 @@
 #   godot --headless --path godot_project -s bench_empreinte_fusion.gd -- [sortie.txt] [--sans-cpp]
 extends SceneTree
 
-const LIGNES: Array = ["tsd6_bollin", "olympique", "tke_legettaz", "tph_fornet", "tcd10_solaise", "tkd_col_du_palet"]
+var LIGNES: Array = ["tsd6_bollin", "olympique", "tke_legettaz", "tph_fornet", "tcd10_solaise", "tkd_col_du_palet", "tph_grande_motte"]
 var _main: Node
+var _toutes: bool = false      # --toutes : toutes les lignes du domaine (garde-fou des reprises de structure)
 var _f: int = 0
 var _etat: int = 0
 var _k: int = 0
@@ -27,7 +28,9 @@ func _initialize() -> void:
 	PortiqueEntree.HEURE_FIGEE = "12:00"
 	VehiculeRemontee.NUMEROS_FIXES = true
 	for a in OS.get_cmdline_user_args():
-		if a == "--sans-cpp":
+		if a == "--toutes":
+			_toutes = true
+		elif a == "--sans-cpp":
 			MeshMerge.cpp_desactive = true
 		elif not a.begins_with("--"):
 			_sortie = a
@@ -49,6 +52,11 @@ func _tick() -> void:
 			if _main.skieur != null and _main.skieur.actif:
 				_etat = 2
 		2:
+			if _toutes:
+				_toutes = false
+				LIGNES = []
+				for e in _main.remontees.lignes:
+					LIGNES.append(String(e[0].name))
 			if _k >= LIGNES.size():
 				_etat = 8
 				_vehicules()
@@ -64,7 +72,9 @@ func _tick() -> void:
 			# construction finie, pas seulement « prête » : sans fil (headless), pret passe à vrai au début de la
 			# fin de construction, le noyau et les véhicules lointains viennent après une pause (présents ou
 			# absents d'une passe à l'autre selon la machine)
-			_construite = (_lg as LigneRemontee).pret
+			# (déjà prête à notre arrivée : la fin de construction se fait en tranches après pret, seul le compteur dit
+			# qu'elle est allée au bout)
+			_construite = (_lg as LigneRemontee).pret and (_lg as LigneRemontee).constructions > 0
 			if not _construite:
 				_lg.construite.connect(func() -> void: _construite = true, CONNECT_ONE_SHOT)
 			_main.aller_a_remontee(_lg)

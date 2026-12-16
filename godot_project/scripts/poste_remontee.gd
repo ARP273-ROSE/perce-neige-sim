@@ -41,14 +41,19 @@ var _descend: bool = false
 var _long_cache: Dictionary = {}     # [ligne, montée] → abscisses et longueurs cumulées le long du câble
 
 
-func _ready() -> void:
+## Fond des postes de commande (celui-ci, et le pupitre des trains d'une station : cimes/poste_train.gd).
+static func fond_poste() -> StyleBoxFlat:
 	var fond: StyleBoxFlat = StyleBoxFlat.new()
 	fond.bg_color = Color(0.06, 0.08, 0.11, 0.88)
 	fond.border_color = Color(0.55, 0.75, 1.0, 0.8)
 	fond.set_border_width_all(2)
 	fond.set_corner_radius_all(14)
 	fond.set_content_margin_all(14)
-	add_theme_stylebox_override("panel", fond)
+	return fond
+
+
+func _ready() -> void:
+	add_theme_stylebox_override("panel", fond_poste())
 	custom_minimum_size = Vector2(430, 0)
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
@@ -202,7 +207,7 @@ static func _fini(x: float) -> float:
 	return clampf(x, -1e7, 1e7) if is_finite(x) else 0.0
 
 
-func _texte(parent: Control, taille: int, couleur: Color, retour: bool = false) -> Label:
+static func _texte(parent: Control, taille: int, couleur: Color, retour: bool = false) -> Label:
 	var l: Label = Label.new()
 	l.add_theme_font_size_override("font_size", taille)
 	l.add_theme_color_override("font_color", couleur)
@@ -212,7 +217,7 @@ func _texte(parent: Control, taille: int, couleur: Color, retour: bool = false) 
 	return l
 
 
-func _bouton(parent: Control, texte: String, couleur: Color) -> Button:
+static func _bouton(parent: Control, texte: String, couleur: Color) -> Button:
 	var b: Button = Button.new()
 	b.text = texte
 	b.focus_mode = Control.FOCUS_NONE

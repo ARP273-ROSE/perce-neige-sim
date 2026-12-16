@@ -316,6 +316,9 @@ static func _materiau(d: Dictionary) -> Material:
 	return m
 
 
+
+const CLASSES_MATIERES: Array = ["StandardMaterial3D", "ORMMaterial3D"]
+
 static func _materiau_verrou(d: Dictionary) -> Material:
 	if d["classe"] == "ShaderMaterial":
 		# (matériau propre à la ligne, pour sa phase ; le shader est commun)
@@ -332,7 +335,12 @@ static func _materiau_verrou(d: Dictionary) -> Material:
 	var cle_m: int = hash(d)
 	if _materiaux_communs.has(cle_m):
 		return _materiaux_communs[cle_m]
-	var m: Material = ClassDB.instantiate(d["classe"])
+	# (seules des matières simples naissent d'un nom lu dans un fichier : jamais une classe quelconque du moteur)
+	var classe: String = String(d.get("classe", ""))
+	if classe not in CLASSES_MATIERES:
+		push_error("LigneCuite : classe de matière refusée (%s)" % classe)
+		classe = "StandardMaterial3D"
+	var m: Material = ClassDB.instantiate(classe)
 	for k in d:
 		if k != "classe":
 			m.set(k, d[k])

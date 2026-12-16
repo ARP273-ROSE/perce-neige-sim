@@ -68,7 +68,9 @@ const NOMS: Array = ["gare_debrayable", "gare_fixe", "lanceur", "ligne_siege", "
 	"tsd_forfait", "tsd_gare", "tsd_portillons", "tsd_embarquement", "tsd_pyl_cc", "tsd_pyl_s", "tsd_ligne", "tsd_arret", "tsd_arrete", "tsd_redemarrage", "tsd_arrivee", "tsd_debarquement", "tsd_gare_haut", "boisses_gare", "boisses_lanceur_acc", "boisses_ligne", "boisses_pyl_s", "boisses_lanceur_dec", "file_huees",
 	"tke_gare", "tke_depart", "tke_ligne", "tke_pyl_s", "tke_pyl_c", "tke_arrivee",
 	"tph_quai", "tph_ligne", "tph_croisement", "tph_arrivee", "tph_gare_marche", "tph_gare_ralenti", "tph_gm_ligne",
-	"skis_teleski", "perche_retour"]
+	"skis_teleski", "perche_retour",
+	# Panoramic Mont-Blanc : prises réelles (cabine en ligne, machinerie de Helbronner, passage du pylône vu de la cabine)
+	"pano_ligne", "pano_gare", "pano_pyl_s"]
 
 
 ## Chargement d'avance, en tâche de fond, dès le démarrage (PC) : à l'entrée en skieur, load() les trouve prêts
@@ -85,7 +87,8 @@ func _ready() -> void:
 		var st: AudioStream = load(DOSSIER + nom + ".wav")
 		if st is AudioStreamWAV and nom in ["gare_debrayable", "gare_fixe", "lanceur", "ligne_siege", "ligne_cabine",
 				"ligne_3s", "teleski", "3s_gare", "3s_ligne", "3s_motrice", "tcd_gare", "tcd_ligne", "tkd_gare", "tkd_ligne", "tsf_motrice", "tsf_arrivee", "tsf_ligne", "tsf_ruisseau",
-				"tsd_gare", "tsd_ligne", "tsd_arrete", "tsd_gare_haut", "boisses_gare", "boisses_ligne", "tke_gare", "tke_ligne", "tph_quai", "tph_ligne", "tph_gare_marche", "tph_gm_ligne", "skis_teleski"]:
+				"tsd_gare", "tsd_ligne", "tsd_arrete", "tsd_gare_haut", "boisses_gare", "boisses_ligne", "tke_gare", "tke_ligne", "tph_quai", "tph_ligne", "tph_gare_marche", "tph_gm_ligne", "skis_teleski",
+				"pano_ligne", "pano_gare"]:
 			var w: AudioStreamWAV = (st as AudioStreamWAV).duplicate()
 			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			w.loop_begin = 0
@@ -328,11 +331,40 @@ func _choisir_gares(sk: Vector3) -> void:
 
 
 ## Régime (0 à 1) : au Funival, la vitesse vraie du véhicule (Telepherique.regime() rend toujours 1 — salle des machines
-## au même son quelle que soit la vitesse, retour d'essai du 03/12/2026).
+## au même son quelle que soit la vitesse, retour d'essai du 03/12/2026) ; de même pour TOUS les téléphériques va-et-vient
+## (demande d'utilisateur du 16/12/2026 : « un son à vitesse fixe au lieu de la vitesse » — leurs gares et leurs cabines
+## sonnaient à pleine vitesse au départ, au freinage et à quai).
 func _regime(lg: LigneRemontee) -> float:
 	if lg is Funival:
 		return clampf(absf((lg as Funival)._v) / Funival.V_FUNI, 0.0, 1.0)
+	if lg is Telepherique:
+		return clampf(absf((lg as Telepherique)._v) / maxf(lg.vitesse, 0.1), 0.0, 1.2)
 	return lg.regime()
+
+
+## Vitesse VRAIE (m/s) du véhicule i, à chaque image : téléphérique, celle de la cabine ; boucle, celle du câble à
+## l'abscisse du véhicule (lanceurs compris) plus l'oscillation du câble élastique là où la pince le tient (pince fixe,
+## débrayable en ligne : dérivée de LigneRemontee.ecart_elastique) — à l'arrêt d'urgence, la cabine continue sur son élan
+## puis revient : le son la suit, pas la poulie motrice.
+func _v_vehicule(lg: LigneRemontee, i: int) -> float:
+	if lg is Telepherique:
+		return absf((lg as Telepherique)._v)
+	var s: float = lg._vehicules[i][1]
+	var v: float = lg.vitesse_en(s) * lg.regime()
+	if lg._el_w > 0.0 and lg.longueur_boucle > 0.0 and (lg.fixe() or lg.pulsee() or String(lg.zone(s)[0]) == "ligne"):
+		v += lg._el[1] * sin(PI * fposmod(s - lg._el_s0, lg.longueur_boucle) / lg.longueur_boucle)
+	return maxf(v, 0.0)
+
+
+## Rapport vitesse vraie / nominale pour les sons : celui du véhicule où l'on est (_a_bord) sur sa ligne, sinon le régime.
+var _lg_bord: LigneRemontee = null
+var _r_bord: float = -1.0
+
+
+func _r_de(lg: LigneRemontee) -> float:
+	if lg == _lg_bord and _r_bord >= 0.0 and not (lg is Funival):
+		return _r_bord
+	return _regime(lg)
 
 
 ## Ventilation de la machinerie : toujours la même, à l'arrêt comme en marche.
@@ -368,7 +400,12 @@ func _maj_gares(delta: float) -> void:
 		# marche en boucle à vitesse constante ; au freinage, la prise du ralentissement, sa fin calée sur l'arrêt prévu
 		if _prises(lg) == "tph" and lg is Telepherique:
 			var t_r: float = _tph_reste(lg as Telepherique)
-			if t_r <= TPH_RALENTI and t_r > 0.0:
+			# (arrêt d'urgence ou arrêt commandé : la prise du ralentissement, calée sur l'arrêt prévu, ne vaut plus — la
+			# marche en boucle, accordée sur la vitesse vraie de la cabine, prend le relais)
+			if p3.stream == _sons["tph_gare_ralenti"] and lg.etat != "marche":
+				p3.stop()
+				p3.stream = _sons["tph_gare_marche"]
+			if t_r <= TPH_RALENTI and t_r > 0.0 and lg.etat == "marche":
 				if p3.stream != _sons["tph_gare_ralenti"]:
 					p3.stream = _sons["tph_gare_ralenti"]
 					p3.volume_db = -8.0 + GAIN_AMBIANCE
@@ -497,6 +534,8 @@ func _a_bord(delta: float) -> void:
 		if _lanceur.volume_db <= -59.0:
 			_lanceur.stop()
 		_d_prec = NAN
+		_lg_bord = null
+		_r_bord = -1.0
 		_zone3s = ""
 		_x3s_prec = -1.0
 		_ruisseau.volume_db = move_toward(_ruisseau.volume_db, -60.0, delta * 40.0)
@@ -509,8 +548,10 @@ func _a_bord(delta: float) -> void:
 		return
 	var s: float = lg._vehicules[i][1]
 	var z: Array = lg.zone(s)
-	var v: float = lg.vitesse_en(s) * lg.regime()
+	var v: float = _v_vehicule(lg, i)
 	var vr: float = clampf(v / maxf(lg.vitesse, 0.1), 0.0, 1.2)
+	_lg_bord = lg
+	_r_bord = vr
 	_maj_ruisseau(delta, lg, s)
 	var pref: String = _prises(lg)
 	if pref != "":
@@ -581,8 +622,8 @@ func _prises(lg: LigneRemontee) -> String:
 		return "3s"
 	if lg.famille == "cabine_funi":
 		return "funi"          # (avant le va-et-vient : le Funival en hérite)
-	if lg.name == "tcd10_boisses":
-		return "boisses"
+	if lg.reglage("groupe_son", "") != "":
+		return String(lg.reglage("groupe_son", ""))      # (prises de son propres à un appareil)
 	if lg.famille.begins_with("siege") and not lg.famille.begins_with("siege_fixe"):
 		return "tsd"
 	if lg.famille == "perche_debrayable":
@@ -604,6 +645,8 @@ func _prises(lg: LigneRemontee) -> String:
 func _prise_pylone(lg: LigneRemontee, k: int, montee: bool, pref: String) -> Array:
 	if pref == "3s":
 		return ["3s_pylone", 1.6]
+	if pref == "pano":
+		return ["pano_pyl_s", 3.0]       # (choc de la pince dans le pylône à 3,0 s de la prise)
 	if pref == "boisses":
 		var pr0: Array = _prise_pylone(lg, k, montee, "tcd")
 		return pr0 if String(pr0[0]) != "tcd_pyl_s" else ["boisses_pyl_s", 1.7]
@@ -694,9 +737,10 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 	# gares des Boisses : la même ambiance qu'aux Brévières (retour d'essai PC/PWA du 01/12/2026 : « aux Boisses
 	# c'est merdique ») — la ligne et ses pylônes gardent leurs prises
 	var pg: String = "tcd" if pref == "boisses" else pref
-	if _zone3s == "ligne" and zone != "ligne":
+	# (Panoramic : pas de lanceur — cabines à pince fixe qui ralentissent avec tout le câble ; gare : sa machinerie)
+	if pref != "pano" and _zone3s == "ligne" and zone != "ligne":
 		_coup(lg, pg + "_lanceur_dec")
-	if x >= 0.0 and _x3s_prec >= 0.0 and _x3s_prec < l - LigneRemontee.L_FREIN - 1.0 and x >= l - LigneRemontee.L_FREIN - 1.0:
+	if pref != "pano" and x >= 0.0 and _x3s_prec >= 0.0 and _x3s_prec < l - LigneRemontee.L_FREIN - 1.0 and x >= l - LigneRemontee.L_FREIN - 1.0:
 		_coup(lg, pg + "_lanceur_acc")
 	_x3s_prec = x
 	_zone3s = zone
@@ -709,8 +753,11 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 	# 25/10/2026) : l'ambiance monte de 5 dB dans les 2 s qui précèdent
 	cible += 5.0 * _approche
 	cible += _accord_vitesse(lg, son)[0]
-	if lg.regime() < 0.02 and zone == "ligne":
-		cible = -24.0 + GAIN_AMBIANCE         # arrêté en ligne : le vent, la cabine qui grince
+	var rv: float = _r_de(lg)
+	# arrêté en ligne : le vent, la cabine qui grince — un plancher, pas un saut : au retour élastique du câble après
+	# un arrêt d'urgence, la cabine repart à 0,5 m/s et le son ne doit pas retomber sous celui de l'arrêt (banc du 16/12)
+	if zone == "ligne":
+		cible = maxf(cible, -24.0 + GAIN_AMBIANCE)
 	if _ligne.stream != _sons[son]:
 		_ligne.volume_db = move_toward(_ligne.volume_db, -50.0, delta * 80.0)
 		if _ligne.volume_db <= -49.0 or not _ligne.playing:
@@ -721,10 +768,11 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 		_ligne.play(randf() * 3.0)
 	else:
 		_ligne.volume_db = move_toward(_ligne.volume_db, cible, delta * 20.0)
-	_ligne.pitch_scale = _accord_vitesse(lg, son)[1] if not (lg.regime() < 0.02 and zone == "ligne") else 1.0
+	_ligne.pitch_scale = _accord_vitesse(lg, son)[1] if zone != "ligne" else lerpf(1.0, _accord_vitesse(lg, son)[1], clampf(rv / 0.1, 0.0, 1.0))
+	_galets_pulse(lg, zone, v, rv, pref)
 	# pylônes : la prise démarre avant le pylône, au temps qu'il faut pour l'atteindre ; dès le lanceur de départ (les
 	# compressions de sortie de gare sont à moins de 30 m du nez)
-	if lg.regime() < 0.05 or v < 0.1:
+	if rv < 0.05 or v < 0.1:
 		return
 	var p: Vector3 = lg.point(s)[0]
 	var d: float = -p.z
@@ -760,11 +808,28 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 			continue
 		# prise enregistrée à pleine vitesse : au ralenti, rejouée plus lentement (chocs des galets espacés comme sur le
 		# câble), son choc d'autant plus tard
-		var hp: float = clampf(lg.regime(), 0.5, 1.0)
+		var hp: float = clampf(rv, 0.5, 1.0)
 		if te < float(pr[1]) / hp:
 			if not _pyl3s.has(cle) or _t - float(_pyl3s[cle]) > 20.0:
 				_pyl3s[cle] = _t
 				_coup(lg, pr[0], hp)
+
+
+## Panoramic en gare (marche pulsée) : le chariot de la cabine roule sur le rail de demi-tour — un claquement de galet à
+## chaque joint, au pas PAS_RAIL_PULSE (ESTIMÉ), d'autant plus serré, fort et aigu que la cabine va vite ; rien à l'arrêt.
+## Joué sur les joueurs des chocs déjà là (_file) : aucune voix de plus.
+const PAS_RAIL_PULSE: float = 3.0
+var _rail_d: float = 0.0
+
+
+func _galets_pulse(_lg: LigneRemontee, zone: String, v: float, rv: float, pref: String) -> void:
+	if pref != "pano" or zone == "ligne" or v < 0.4:
+		_rail_d = 0.0
+		return
+	_rail_d += v * get_process_delta_time()
+	if _rail_d >= PAS_RAIL_PULSE:
+		_rail_d = fmod(_rail_d, PAS_RAIL_PULSE)
+		_file.append([_t, "galet_support", false, Vector3.ZERO, -14.0 + 20.0 * log(maxf(rv, 0.05)) / log(10.0), lerpf(0.8, 1.1, rv)])
 
 
 func _maj_ruisseau(delta: float, lg: LigneRemontee, s: float) -> void:
@@ -813,7 +878,7 @@ func _a_bord_tph(delta: float, lg: LigneRemontee) -> void:
 	var tp: Telepherique = lg as Telepherique
 	var en_route: bool = tp._phase == "route"
 	# (Grande Motte : sa propre prise en ligne, sans voix ; à quai, la marche de la machine, éteinte à l'arrêt)
-	var ligne_tph: String = "tph_gm_ligne" if String(lg.name) == "tph_grande_motte" else "tph_ligne"
+	var ligne_tph: String = String(lg.reglage("son_ligne", "tph_ligne"))
 	_ambiance(delta, lg, ligne_tph if en_route else "tph_gare_marche", -2.0)
 	if not en_route:
 		return
@@ -967,7 +1032,7 @@ func _ambiance(delta: float, lg: LigneRemontee, son: String, base: float) -> voi
 	cible += _accord_vitesse(lg, son)[0]
 	# (boucles de quai du Funival : ce sont les sons de l'arrêt — éteintes à l'arrêt, le quai était muet)
 	var a_l_arret: bool = son.ends_with("_arrete") or son in ["funi_quai_bas", "funi_gare_haut"]
-	if _regime(lg) < 0.02 and not a_l_arret:
+	if _r_de(lg) < 0.02 and not a_l_arret:
 		cible = base - 20.0
 	if _ligne.stream != _sons[son]:
 		_ligne.volume_db = move_toward(_ligne.volume_db, -50.0, delta * 80.0)
@@ -988,9 +1053,21 @@ func _ambiance(delta: float, lg: LigneRemontee, son: String, base: float) -> voi
 ## gares : plus grave (jusqu'à 0,6) et plus faible (20·log du régime) ; en ligne : un peu plus grave, un peu plus
 ## faible (vent, câble). [décalage de volume (dB), hauteur]
 func _accord_vitesse(lg: LigneRemontee, son: String) -> Array:
-	if son.ends_with("_arrete") or son.begins_with("tph") or son in ["funi_quai_bas", "funi_gare_haut"]:
+	return accord(son, clampf(_r_de(lg), 0.0, 1.0))
+
+
+## Courbe pure [décalage de volume (dB), hauteur] d'une prise au rapport r = vitesse vraie / nominale (lue par les bancs).
+## Téléphériques : plus de prise à vitesse fixe (retour du 16/12/2026), la machinerie et la ligne suivent la cabine.
+## Panoramic (pano_*, demande du 16/12/2026 : « le son ne suit pas la vitesse ») : la prise de ligne (roulement des
+## galets, vent) en 20·log r comme le vent relatif (~v²), hauteur 0,55 → 1,05 ; la machinerie de gare 20·log r jusqu'à
+## −26 dB, hauteur 0,5 → 1 (au lieu de 10·log et 0,8 → 1 : 5 m/s sonnait presque comme 10). Pentes ESTIMÉES.
+static func accord(son: String, r: float) -> Array:
+	if son.ends_with("_arrete") or son == "tph_quai" or son in ["funi_quai_bas", "funi_gare_haut"]:
 		return [0.0, 1.0]
-	var r: float = clampf(_regime(lg), 0.0, 1.0)
+	if son == "pano_ligne":
+		return [maxf(20.0 * log(maxf(r, 0.02)) / log(10.0), -26.0), lerpf(0.55, 1.05, r)]
+	if son == "pano_gare":
+		return [maxf(20.0 * log(maxf(r, 0.05)) / log(10.0), -26.0), lerpf(0.5, 1.0, r)]
 	if son.begins_with("funi_"):
 		# (mesuré sur la vidéo, du freinage à l'arrêt : 20·log(v), −5 dB à 7 m/s, −9 à 4,5 m/s)
 		return [maxf(20.0 * log(maxf(r, 0.02)) / log(10.0), -26.0), lerpf(0.8, 1.0, r)]

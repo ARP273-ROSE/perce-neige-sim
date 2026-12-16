@@ -26,21 +26,132 @@ func _draw() -> void:
 	# de la piste ni celui de la station »)
 	var contour: Color = couleur.darkened(0.55)
 	_arc(police, nom.to_upper(), c, r * 0.70, true, blanc, int(t * 0.19), deg_to_rad(170.0), contour)
-	_arc(police, station, c, r * 0.72, false, blanc, int(t * 0.15), deg_to_rad(130.0), contour)
+	# (150° : sur deux lignes, « VALLÉE DE CHAMONIX » / « COURMAYEUR » tient sans abréviation ; le nom du haut s'arrête
+	# à 5° au-dessus de l'horizontale, celui du bas à 15° dessous)
+	_arc(police, station, c, r * 0.72, false, blanc, int(t * 0.15), deg_to_rad(150.0), contour)
 
 
-## Texte en arc : en haut, lettres tête vers l'extérieur ; en bas, tête vers
-## le centre — toujours lisible de gauche à droite.
+## Taille de lettre minimale encore lisible sur la face (px de la texture) : en dessous, le texte passe sur deux lignes
+## ou s'abrège (16/12/2026 : « BABY AUX CHOSALETS » mordait sur le nom de la station).
+func _plancher() -> int:
+	return maxi(9, int(size.x * 0.085))
+
+
+## Largeur du texte telle que _arc_ligne le pose, lettre à lettre (à petite taille, les avances arrondies une à une
+## dépassent la largeur de la chaîne entière : la mesure de la chaîne laissait déborder l'arc).
+func _largeur(police: Font, texte: String, fs: int) -> float:
+	var l: float = 0.0
+	for ch in texte:
+		l += police.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	return l
+
+
+## Plus grande taille ≤ taille dont l'arc tient dans `ouverture_max` au rayon donné (0 si aucune ≥ 6 px).
+func _taille_arc(police: Font, texte: String, rayon: float, taille: int, ouverture_max: float) -> int:
+	var fs: int = taille
+	while fs >= 6:
+		var l: float = _largeur(police, texte, fs)
+		if l / rayon <= ouverture_max:
+			return fs
+		fs = mini(fs - 1, int(fs * ouverture_max * rayon / l))
+	return 0
+
+
+const _SEPARATEURS: String = "-–—/,"
+
+
+## Coupures en deux lignes, une par espace (ou trait d'union dans un mot, gardé en fin de ligne), séparateurs de bord retirés (« ZERMATT – » / « CERVINIA » → sans le tiret).
+static func _coupures(texte: String) -> Array:
+	var out: Array = []
+	for k in range(texte.length()):
+		# (aussi au trait d'union ou à la barre d'un mot composé : « Cieloalto- » / « Bardoney »)
+		var dans_mot: bool = (texte[k] == "-" or texte[k] == "/") and k > 0 and texte[k - 1] != " "
+		if texte[k] != " " and not dans_mot:
+			continue
+		var a: String = texte.left(k + (1 if dans_mot and texte[k] == "-" else 0)).strip_edges()
+		var b: String = texte.substr(k + 1).strip_edges()
+		while not dans_mot and a.length() > 0 and _SEPARATEURS.contains(a[a.length() - 1]):
+			a = a.left(a.length() - 1).strip_edges()
+		while b.length() > 0 and _SEPARATEURS.contains(b[0]):
+			b = b.substr(1).strip_edges()
+		if a != "" and b != "":
+			out.append(PackedStringArray([a, b]))
+	return out
+
+
+## Variantes de plus en plus courtes : telle quelle, sans parenthèses, puis le mot le plus long abrégé (4 lettres et
+## un point), un mot de plus à chaque fois.
+static func _variantes(texte: String) -> PackedStringArray:
+	var v: PackedStringArray = PackedStringArray([texte])
+	var t: String = RegEx.create_from_string("\\s*\\([^)]*\\)").sub(texte, "", true).strip_edges()
+	if t != texte and t != "":
+		v.append(t)
+	for _k in range(6):
+		var mots: PackedStringArray = t.split(" ", false)
+		var m: int = -1
+		for q in range(mots.size()):
+			if mots[q].length() > 5 and not mots[q].ends_with(".") and (m < 0 or mots[q].length() > mots[m].length()):
+				m = q
+		if m < 0:
+			break
+		mots[m] = mots[m].left(4) + "."
+		t = " ".join(mots)
+		v.append(t)
+	return v
+
+
+## Disposition du texte dans son secteur : [lignes, taille]. Une ligne, ou deux (la seconde vers le centre en haut,
+## la première en bas : lecture de haut en bas), à la plus grande taille qui tient ; plus courte seulement si rien ne
+## tient au plancher lisible ; en dernier recours, tronquée.
+func _disposer(police: Font, texte: String, rayon: float, haut: bool, taille: int, ouverture_max: float) -> Array:
+	var plancher: int = _plancher()
+	for t in _variantes(texte):
+		var fs1: int = _taille_arc(police, t, rayon, taille, ouverture_max)
+		var mieux: Array = [PackedStringArray([t]), fs1]
+		if fs1 < taille:
+			for l2 in _coupures(t):
+				# taille au premier ordre (largeurs proportionnelles à la taille), puis ajustée à la mesure exacte
+				# (ligne intérieure : la seconde en haut, la première en bas ; l'autre garde le rayon du secteur)
+				var interieure: String = l2[1] if haut else l2[0]
+				var exterieure: String = l2[0] if haut else l2[1]
+				var u_in: float = _largeur(police, interieure, 100) / 100.0
+				var u_ex: float = _largeur(police, exterieure, 100) / 100.0
+				var fs2: int = mini(taille, mini(int(ouverture_max * rayon / (u_in + ouverture_max * 1.05)),
+						int(ouverture_max * rayon / maxf(u_ex, 0.01))))
+				while fs2 >= plancher and (_largeur(police, interieure, fs2) > ouverture_max * (rayon - fs2 * 1.05)
+						or _largeur(police, exterieure, fs2) > ouverture_max * rayon):
+					fs2 -= 1
+				# (deux lignes seulement si elles gagnent nettement : une ligne se lit mieux)
+				if fs2 > int(mieux[1]) and (int(mieux[1]) < plancher or fs2 * 4 > int(mieux[1]) * 5):
+					mieux = [l2, fs2]
+		if int(mieux[1]) >= plancher:
+			return mieux
+	var court: String = _variantes(texte)[-1]
+	while court.length() > 1 and _largeur(police, court + ".", plancher) / rayon > ouverture_max:
+		court = court.left(court.length() - 1).strip_edges()
+	return [PackedStringArray([court + "."]), plancher]
+
+
+## Texte en arc : en haut, lettres tête vers l'extérieur ; en bas, tête vers le centre — toujours lisible de gauche à
+## droite, dans son secteur (`ouverture_max`) : voir _disposer.
 func _arc(police: Font, texte: String, c: Vector2, rayon: float, haut: bool, col: Color,
 		taille: int, ouverture_max: float, contour: Color = Color(0, 0, 0, 0)) -> void:
 	if texte == "":
 		return
-	var fs: int = taille
-	var larg: float = police.get_string_size(texte, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	if larg / rayon > ouverture_max:
-		fs = maxi(8, int(fs * ouverture_max * rayon / larg))
-		larg = police.get_string_size(texte, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var ouverture: float = larg / rayon
+	var d: Array = _disposer(police, texte, rayon, haut, taille, ouverture_max)
+	var lignes: PackedStringArray = d[0]
+	var fs: int = d[1]
+	if lignes.size() == 1:
+		_arc_ligne(police, lignes[0], c, rayon, haut, col, fs, contour)
+		return
+	var r_int: float = rayon - fs * 1.05
+	_arc_ligne(police, lignes[0], c, rayon if haut else r_int, haut, col, fs, contour)
+	_arc_ligne(police, lignes[1], c, r_int if haut else rayon, haut, col, fs, contour)
+
+
+func _arc_ligne(police: Font, texte: String, c: Vector2, rayon: float, haut: bool, col: Color, fs: int,
+		contour: Color) -> void:
+	var ouverture: float = _largeur(police, texte, fs) / rayon
 	var a: float = (-PI * 0.5 - ouverture * 0.5) if haut else (PI * 0.5 + ouverture * 0.5)
 	var sens: float = 1.0 if haut else -1.0
 	var asc: float = police.get_ascent(fs)

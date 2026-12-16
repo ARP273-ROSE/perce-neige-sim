@@ -6,7 +6,7 @@ extends MeshInstance3D
 ## rochers des pentes raides, forêts des fonds de vallée) avec la lumière du soleil haut ; matière non éclairée,
 ## le brouillard du ciel la voile avec la distance. Un seul maillage, ~150 000 triangles.
 
-const FICHIER: String = "res://data/horizon/horizon.bin"
+const FICHIER: String = "res://data/station/horizon.bin"
 ## Anneau du relief lointain (tools_relief_lointain.py) : centre et demi-côté.
 const CX: float = -470.0
 const CZ: float = 1210.0
@@ -15,11 +15,11 @@ const LUM: Vector3 = Vector3(0.45, 0.75, 0.48)
 
 
 static func disponible() -> bool:
-	return FileAccess.file_exists(FICHIER)
+	return FileAccess.file_exists(DonneesStation.chemin("horizon.bin", FICHIER))
 
 
 func construire() -> void:
-	var f: FileAccess = FileAccess.open(FICHIER, FileAccess.READ)
+	var f: FileAccess = FileAccess.open(DonneesStation.chemin("horizon.bin", FICHIER), FileAccess.READ)
 	if f == null:
 		return
 	var tete: PackedByteArray = f.get_buffer(24)
