@@ -122,6 +122,15 @@ def valider(brut: str | bytes) -> dict:
             o["i"] = int(_nombre(m.get("i"), 0, 2000))
             o["s"] = _nombre(m.get("s"), 0.0, 100000.0)
             o["o"] = _vec3(m.get("o"), -DECALAGE_MAX, DECALAGE_MAX)
+        dam = m.get("dam")
+        if dam is not None:
+            # au poste d'une dameuse (DameusePilote.etat_reseau) : x, y, z, cap, lame, fraise, gyrophare, place garée, phares
+            if not isinstance(dam, list) or len(dam) != 9:
+                raise Refus("dameuse invalide")
+            o["dam"] = [_nombre(dam[0], -BORNE_XZ, BORNE_XZ), _nombre(dam[1], BORNE_Y[0], BORNE_Y[1]),
+                        _nombre(dam[2], -BORNE_XZ, BORNE_XZ), _nombre(dam[3], -10.0, 10.0), _nombre(dam[4], 0.0, 1.0),
+                        _nombre(dam[5], 0.0, 1.0), int(_nombre(dam[6], 0, 1)), int(_nombre(dam[7], -1, 10000)),
+                        int(_nombre(dam[8], 0, 1))]
         return o
     if t == "horloge":
         return {"t": "horloge", "c": _nombre(m.get("c"), 0.0, 1e11)}

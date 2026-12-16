@@ -8,7 +8,9 @@
 ##   autre dameuse, sinon en amont sur la piste, sinon en amont dans la plus grande pente), G gyrophare, H phares,
 ##   V / CAMÉRA : poste de conduite ou vue en orbite (glisser, molette, pincement).
 ##   Fraise baissée en marche : trace damée (velours) derrière elle.
-## Le corps du modèle 3D est découpé ici, à la volée, en caisse, lame et fraise (rien n'est changé au modèle).
+## Le corps du modèle 3D est découpé ici, à la volée, en caisse, lame et fraise (rien n'est changé au modèle) ; avec le
+## modèle articulé (DameuseArticulee, hors dépôt public), toutes ses pièces mobiles bougent : lame posée sur le relief,
+## ailes, fraise, volets, arbre, vérins, roues et crampons à la vitesse vraie de chaque chenille, tambour, portes.
 ## Pas de synchronisation réseau : chez les autres joueurs, seul le personnage se déplace.
 class_name DameusePilote
 extends Node
@@ -37,9 +39,12 @@ const ZONE: float = 2500.0
 const ZONES_MAX: int = 12
 const ECART_PISTE: float = 16.0
 const ENTRE_GAREES: float = 7.5
-## Boîte de heurt du décor (bâtiments, gares, pylônes : CollisionsJeu.COUCHE_DECOR), de 0,8 à 3,0 m au-dessus des
-## chenilles (le relief et les bosses n'arrêtent pas).
-const BOITE := Vector3(5.0, 2.2, 8.4)
+## Boîte de heurt du décor (bâtiments, gares, pylônes : CollisionsJeu.COUCHE_DECOR), de 0,8 m au-dessus des chenilles
+## (le relief et les bosses n'arrêtent pas) jusqu'au haut de l'engin, flèche du treuil comprise (3,56 m mesurés), et une
+## garde de 0,44 m (ESTIMÉ) : sous le carénage d'une gare (3,9 m au Bollin) passent les sièges et le bâti de poulie,
+## la dameuse n'y entre pas (elle le traversait quand la boîte s'arrêtait à 3,0 m).
+const BOITE := Vector3(5.0, 3.2, 8.4)
+const H_CHOC: float = 0.8                   # bas de la boîte au-dessus des chenilles
 
 var main: Node = null
 var a_bord: bool = false
@@ -227,6 +232,7 @@ func _equiper_train(tr: MeshInstance3D) -> void:
 render_mode cull_disabled;
 uniform float avance_g = 0.0;
 uniform float avance_d = 0.0;
+uniform float flou = 0.0;
 varying float av;
 void vertex() {
 	av = VERTEX.x < 0.0 ? avance_g : avance_d;
@@ -234,7 +240,7 @@ void vertex() {
 void fragment() {
 	float k = fract((UV.x - av) / 0.30);
 	float barre = smoothstep(0.0, 0.03, k) * (1.0 - smoothstep(0.42, 0.45, k));
-	barre *= step(0.08, UV.y) * step(UV.y, 0.92);
+	barre = mix(barre, 0.42, flou) * step(0.08, UV.y) * step(UV.y, 0.92);
 	ALBEDO = mix(vec3(0.035, 0.035, 0.04), vec3(0.42, 0.43, 0.45), barre);
 	ROUGHNESS = mix(0.92, 0.45, barre);
 	METALLIC = 0.7 * barre;
@@ -285,6 +291,18 @@ func _equiper(en: Dictionary) -> void:
 	_decouper()
 	var racine: Node3D = en["noeud"]
 	var mi: MeshInstance3D = en["corps"]
+	if DameuseArticulee.disponible():
+		var art: Dictionary = DameuseArticulee.construire(racine, mi)
+		en["art"] = art
+		en["art_etat"] = {}
+		en["lame"] = art["n"]["lame_bati"]
+		en["fraise"] = art["n"]["fraise_bati"]
+		var tr0: MeshInstance3D = racine.get_node_or_null("Train")
+		if tr0 != null:
+			tr0.visible = false                 # chenilles et roues du modèle
+		en["pilote"] = true
+		_poser_outils(en, float(en.get("lame_h", 1.0)), float(en.get("fraise_h", 1.0)))
+		return
 	mi.mesh = _corps_seul
 	for nom in ["lame", "fraise"]:
 		var piv := Node3D.new()
@@ -306,6 +324,13 @@ func _equiper(en: Dictionary) -> void:
 
 
 static func _poser_outils(en: Dictionary, lh: float, fh: float) -> void:
+	if en.has("art"):
+		var et: Dictionary = en["art_etat"]
+		et["lame_h"] = lh
+		et["fraise_h"] = fh
+		DameuseArticulee.animer(en["art"], et)
+		et["dt"] = 0.0
+		return
 	(en["lame"] as Node3D).transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-8.0) * lh),
 		PIVOT_LAME + Vector3(0.0, 0.45 * lh, 0.0))
 	(en["fraise"] as Node3D).transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-13.0) * fh), PIVOT_FRAISE)
@@ -356,6 +381,7 @@ func monter(en: Dictionary = {}) -> bool:
 		e["fraise_h"] = _fraise_h
 	e = en
 	_equiper(e)
+	e["t_porte"] = 0.0
 	_lame_h = float(e.get("lame_h", 1.0))
 	_fraise_h = float(e.get("fraise_h", 1.0))
 	gyro = true
@@ -396,6 +422,7 @@ func descendre() -> void:
 	a_bord = false
 	if not e.is_empty():
 		e["a_bord"] = false
+		e["t_porte"] = 0.0
 	if _lum != null:
 		_lum.visible = false
 	vg = 0.0
@@ -505,23 +532,31 @@ func _appliquer_feux() -> void:
 	# ombrage lui aussi (un dos ombré, collé contre le projecteur du phare, en recevait toute la lumière : blanc encore)
 	var sk: SkieurJoueur = _skieur()
 	if a_bord and sk != null and sk.premiere_personne:
-		var mi: MeshInstance3D = e["corps"]
-		for k in range(mi.mesh.get_surface_count()):
-			if _genre(mi.mesh.surface_get_material(k)) == "phare":
-				mi.set_surface_override_material(k, _mat_dos_phare)
+		for mi in _mis(e):
+			for k in range(mi.mesh.get_surface_count()):
+				if _genre(mi.mesh.surface_get_material(k)) == "phare":
+					mi.set_surface_override_material(k, _mat_dos_phare)
 
 
 static func _feux(en: Dictionary, gyro: bool, phares: bool) -> void:
 	en["phares_off"] = not phares
 	en["gyro"] = gyro
-	var mi: MeshInstance3D = en["corps"]
-	var m: Mesh = mi.mesh
-	for k in range(m.get_surface_count()):
-		var g: String = _genre(m.surface_get_material(k))
-		if g == "gyro":
-			mi.set_surface_override_material(k, null if gyro else _mat_noir)
-		elif g == "phare":
-			mi.set_surface_override_material(k, null if phares else _mat_noir)
+	for mi in _mis(en):
+		var m: Mesh = mi.mesh
+		for k in range(m.get_surface_count()):
+			var g: String = _genre(m.surface_get_material(k))
+			if g == "gyro":
+				mi.set_surface_override_material(k, null if gyro else _mat_noir)
+			elif g == "phare":
+				mi.set_surface_override_material(k, null if phares else _mat_noir)
+
+
+## Maillages de l'engin qui portent ses matières (caisse, et pièces du modèle articulé : portes vitrées…).
+static func _mis(en: Dictionary) -> Array:
+	var l: Array = [en["corps"]]
+	if en.has("art"):
+		l.append_array(en["art"]["mis"])
+	return l
 
 
 ## Vitres transparentes vues du poste ; éclairées (d'origine) de dehors.
@@ -530,11 +565,11 @@ func _regler_vitres() -> void:
 		return
 	var sk: SkieurJoueur = _skieur()
 	var dedans: bool = a_bord and sk != null and sk.premiere_personne
-	var mi: MeshInstance3D = e["corps"]
-	var m: Mesh = mi.mesh
-	for k in range(m.get_surface_count()):
-		if _genre(m.surface_get_material(k)) == "vitre":
-			mi.set_surface_override_material(k, _mat_vitre_int if dedans else null)
+	for mi in _mis(e):
+		var m: Mesh = mi.mesh
+		for k in range(m.get_surface_count()):
+			if _genre(m.surface_get_material(k)) == "vitre":
+				mi.set_surface_override_material(k, _mat_vitre_int if dedans else null)
 	_appliquer_feux()
 
 
@@ -644,7 +679,8 @@ func _process(delta: float) -> void:
 	var dt: float = minf(delta, 0.05)
 	_lame_h = move_toward(_lame_h, 1.0 if lame_levee else 0.0, dt / 1.5)
 	_fraise_h = move_toward(_fraise_h, 1.0 if fraise_levee else 0.0, dt / 1.8)
-	_poser_outils(e, _lame_h, _fraise_h)
+	if not e.has("art"):
+		_poser_outils(e, _lame_h, _fraise_h)
 	e["lame_h"] = _lame_h
 	e["fraise_h"] = _fraise_h
 	_lumiere_cabine()
@@ -667,10 +703,60 @@ func _process(delta: float) -> void:
 			if m != null:
 				m.set_shader_parameter("avance_g", _av_g)
 				m.set_shader_parameter("avance_d", _av_d)
+				m.set_shader_parameter("flou", Dameuses.flou_crampons(maxf(absf(vg), absf(vd)), delta, 0.30))
 	_maj_treuil(dt)
+	if e.has("art"):
+		_animer_art(e, dt)
 	_maj_trace(dt)
 	if a_bord:
 		_camera()
+
+
+## Modèle articulé : état de l'image (avance de chaque chenille, relief sous la lame et la fraise, virage, porte,
+## câble filé), puis pose des pièces.
+var ecart_lame: float = 0.0                # (banc) m : bas de la lame baissée au-dessus du relief (< 0 : dedans)
+var ecart_fraise: float = 0.0
+var _yaw_prec: float = INF
+
+
+func _animer_art(en: Dictionary, dt: float) -> void:
+	var et: Dictionary = en["art_etat"]
+	var racine: Node3D = en["noeud"]
+	var xf: Transform3D = racine.global_transform
+	var dm: Dameuses = _dm()
+	# relief sous les outils, au-dessus du plan des chenilles (repère de la dameuse) : centre et extrémités
+	var sol: Callable = func(q: Vector3) -> float:
+		var w: Vector3 = xf * q
+		return (dm._h(Vector2(w.x, w.z)) - w.y) / maxf(xf.basis.y.normalized().y, 0.3)
+	var lg: float = sol.call(Vector3(-1.3, 0.0, -3.75))
+	var ld: float = sol.call(Vector3(1.3, 0.0, -3.75))
+	var fg: float = sol.call(Vector3(-2.0, 0.0, 3.9))
+	var fd: float = sol.call(Vector3(2.0, 0.0, 3.9))
+	et["lame_sol"] = maxf(sol.call(Vector3(0.0, 0.0, -3.75)), maxf(lg, ld))
+	et["fraise_sol"] = maxf(sol.call(Vector3(0.0, 0.0, 3.9)), maxf(fg, fd))
+	et["lame_devers"] = atan((ld - lg) / 2.6)
+	et["fraise_devers"] = atan((fd - fg) / 4.0)
+	et["lacet"] = 0.0 if _yaw_prec == INF or dt <= 0.0 else wrapf(_yaw - _yaw_prec, -PI, PI) / dt
+	_yaw_prec = _yaw
+	et["en_marche"] = absf(vitesse) > 0.2
+	et["av_g"] = _av_g
+	et["av_d"] = _av_d
+	en["t_porte"] = float(en.get("t_porte", 9.0)) + dt
+	var tp: float = float(en["t_porte"])
+	et["porte"] = clampf(minf(tp / 0.6, (2.4 - tp) / 0.6), 0.0, 1.0)
+	if bool(en.get("treuil", false)) and en.has("ancre"):
+		et["cable"] = (en["fleche"] as Node3D).global_position.distance_to(en["ancre"])
+	et["dt"] = dt
+	_poser_outils(en, _lame_h, _fraise_h)
+	# (banc) bas des outils au-dessus du relief
+	var b: Array = DameuseArticulee.bas_outils(en["art"])
+	for i in range(2):
+		var w2: Vector3 = xf * (b[i] as Vector3)
+		var ec: float = w2.y - dm._h(Vector2(w2.x, w2.z))
+		if i == 0:
+			ecart_lame = ec
+		else:
+			ecart_fraise = ec
 
 
 func _commandes() -> Vector2:
@@ -729,8 +815,17 @@ func _avancer(dt: float) -> void:
 			v = 0.0
 	var yaw2: float = wrapf(_yaw + w * dt, -PI, PI)
 	bloque = false
-	if (p2 != _pos or yaw2 != _yaw) and _heurte(p2, yaw2) and not _heurte(_pos, _yaw):
-		# obstacle du décor : arrêt net, on ne traverse pas (on peut reculer ou braquer pour s'en dégager)
+	heurt_quoi = ""
+	# obstacle du décor : arrêt net, on ne traverse pas (on peut reculer ou braquer pour s'en dégager). Déjà au contact
+	# (la caisse, posée sur le relief, a pu basculer contre l'obstacle) : on ne s'en dégage qu'en sens inverse du heurt.
+	var bute: bool = false
+	if (p2 != _pos or yaw2 != _yaw) and _heurte(p2, yaw2):
+		if not _heurte(_pos, _yaw):
+			bute = true
+			_sens_heurt = signf(v)
+		elif v != 0.0 and signf(v) == _sens_heurt:
+			bute = true
+	if bute:
 		p2 = _pos
 		yaw2 = _yaw
 		v = 0.0
@@ -1009,9 +1104,72 @@ func _heurte(pos: Vector3, yaw: float) -> bool:
 	var b: Basis = Basis(Vector3.UP, yaw - _yaw) * b0
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = _forme
-	q.transform = Transform3D(b, pos + b.y * (0.8 + BOITE.y * 0.5))
+	q.transform = Transform3D(b, pos + b.y * (H_CHOC + BOITE.y * 0.5))
 	q.collision_mask = CollisionsJeu.COUCHE_DECOR
-	return not racine.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+	if not racine.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+		heurt_quoi = "decor"
+		return true
+	return _heurte_arbre(pos, yaw) or _heurte_bati(pos, yaw)
+
+
+const R_TRONC: float = 0.25                 # m, rayon d'un tronc (ESTIMÉ)
+## (banc) dernier obstacle heurté : "decor" (corps physiques), "arbre", "bati" ou ""
+var heurt_quoi: String = ""
+var _sens_heurt: float = 0.0               # sens de marche au dernier heurt (+1 avant, −1 arrière)
+
+
+## Troncs de la forêt du pack HD (MultiMesh, sans collision) : recherche dans la grille de ReliefForet, autour de la
+## seule dameuse pilotée.
+func _heurte_arbre(pos: Vector3, yaw: float) -> bool:
+	var rel: ReliefBuilder = main.get("relief")
+	if rel == null or rel.fin == null or rel.fin.foret == null:
+		return false
+	var hx: float = BOITE.x * 0.5 + R_TRONC
+	var hz: float = BOITE.z * 0.5 + R_TRONC
+	var t: PackedFloat32Array = rel.fin.foret.troncs_pres(Vector2(pos.x, pos.z), Vector2(hx, hz).length())
+	var c: float = cos(yaw)
+	var s: float = sin(yaw)
+	for i in range(0, t.size() - 1, 2):
+		var dx: float = t[i] - pos.x
+		var dz: float = t[i + 1] - pos.z
+		if absf(dx * c - dz * s) < hx and absf(dx * s + dz * c) < hz:
+			heurt_quoi = "arbre"
+			return true
+	return false
+
+
+## Bâtiments du décor du PC (DecorPC, sans collision) : leurs contours, lus dans ses cases de détail.
+func _heurte_bati(pos: Vector3, yaw: float) -> bool:
+	var dc: Node = main.get("decor")
+	if dc == null:
+		return false
+	var cases: Dictionary = dc.get("_cases_det")
+	if cases.is_empty():
+		return false
+	var cd: float = DecorPC.CASE_DET
+	var b: Basis = Basis(Vector3.UP, yaw)
+	var rect: PackedVector2Array = PackedVector2Array()
+	for k in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var w: Vector3 = pos + b * Vector3(k.x * BOITE.x * 0.5, 0.0, k.y * BOITE.z * 0.5)
+		rect.append(Vector2(w.x, w.z))
+	var boite_r: Rect2 = Rect2(rect[0], Vector2.ZERO).expand(rect[1]).expand(rect[2]).expand(rect[3])
+	var k0: Vector2i = Vector2i(floori(pos.x / cd), floori(pos.z / cd))
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			for bt in cases.get(k0 + Vector2i(dx, dz), []):
+				# [contour, style, hauteur des murs, du toit, sol bas, sol haut]
+				if pos.y + H_CHOC > float(bt[5]) + float(bt[2]) + float(bt[3]) or pos.y + H_CHOC + BOITE.y < float(bt[4]):
+					continue
+				var pts: PackedVector2Array = bt[0]
+				var r: Rect2 = Rect2(pts[0], Vector2.ZERO)
+				for p in pts:
+					r = r.expand(p)
+				if not r.intersects(boite_r):
+					continue
+				if not Geometry2D.intersect_polygons(rect, pts).is_empty():
+					heurt_quoi = "bati"
+					return true
+	return false
 
 
 # --- éclairage de la cabine ---------------------------------------------------------------------------------------
@@ -1217,11 +1375,20 @@ func _maj_distantes(delta: float) -> void:
 			_distantes[id2] = en
 		var k: float = 1.0 if neuf else clampf(delta * 8.0, 0.0, 1.0)
 		var cible: Vector3 = Vector3(float(d[0]), float(d[1]), float(d[2]))
-		var p: Vector3 = (en["pos"] as Vector3).lerp(cible, k)
+		var p_prec: Vector3 = en["pos"]
+		var p: Vector3 = p_prec.lerp(cible, k)
 		var y: float = lerp_angle(float(en["yaw"]), float(d[3]), k)
 		en["pos"] = p
 		en["yaw"] = y
 		_pose(en, p, y)
+		if en.has("art") and not neuf:
+			# chenilles et roues de la dameuse d'un autre : avance d'après son déplacement
+			var dl: float = (p - p_prec).dot(Vector3(-sin(y), 0.0, -cos(y)))
+			var et: Dictionary = en["art_etat"]
+			et["av_g"] = float(et.get("av_g", 0.0)) + dl
+			et["av_d"] = float(et.get("av_d", 0.0)) + dl
+			et["en_marche"] = absf(dl) > 0.2 * delta
+			et["dt"] = delta
 		_poser_outils(en, clampf(float(d[4]), 0.0, 1.0), clampf(float(d[5]), 0.0, 1.0))
 		if bool(en.get("gyro", true)) != (int(d[6]) != 0) or bool(en.get("phares_off", false)) != (int(d[8]) == 0):
 			_feux(en, int(d[6]) != 0, int(d[8]) != 0)

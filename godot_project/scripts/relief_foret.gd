@@ -96,11 +96,68 @@ func demarrer(rel: ReliefBuilder, cases: Array, blocs: Array) -> void:
 	_rel = rel
 	for c in cases:
 		nb_arbres += int(c[2])
+		var tc: PackedFloat32Array = c[3]
+		if tc.size() >= 16:
+			var kc: Vector2i = Vector2i(floori(tc[3] / CASE_TRONCS), floori(tc[11] / CASE_TRONCS))
+			if not _cases_tr.has(kc):
+				_cases_tr[kc] = []
+			(_cases_tr[kc] as Array).append(tc)
 		_a_poser.append([1, c[3], c[2], 0.0, _pres_base()])                  # près
 		_a_poser.append([2, c[3], c[2], _pres_base(), _moyen_base()])        # moyen
 	for b in blocs:
 		_a_poser.append([3, b[0], b[1], _moyen_base() - 200.0, PORTEE_LOIN])
 	print("[ReliefForet] %d arbres, %d cases, %d blocs" % [nb_arbres, cases.size(), blocs.size()])
+
+
+## --- troncs, pour les heurts de la dameuse pilotée (16/12/2026) ---
+## Pas un corps physique par arbre : les tampons des cases (déjà en mémoire pour les MultiMesh) rangés par case de
+## 250 m de leur premier arbre, puis, à la demande et autour d'un seul point, indexés en cellules de 16 m (x, z).
+const CASE_TRONCS: float = 250.0
+const CELL_TRONCS: float = 16.0
+const H_TRONC_MIN: float = 2.5          # m : les arbustes plus bas ne l'arrêtent pas (ESTIMÉ)
+const CASES_PAR_APPEL: int = 3          # cases de 250 m indexées au plus par appel (le reste aux images suivantes)
+var _cases_tr: Dictionary = {}          # Vector2i → [PackedFloat32Array] (pas encore indexées)
+var _cell_tr: Dictionary = {}           # Vector2i → PackedFloat32Array [x, z, …]
+
+
+## Troncs (x, z à plat) à moins de `r` (en carré) de `p`. Les cases proches sont indexées au fil des appels, les plus
+## proches d'abord : quelques millisecondes au premier passage dans une forêt, rien ensuite.
+func troncs_pres(p: Vector2, r: float) -> PackedFloat32Array:
+	var kp: Vector2i = Vector2i(floori(p.x / CASE_TRONCS), floori(p.y / CASE_TRONCS))
+	var faites: int = 0
+	for anneau in range(3):
+		for dx in range(-anneau, anneau + 1):
+			for dz in range(-anneau, anneau + 1):
+				if maxi(absi(dx), absi(dz)) != anneau or faites >= CASES_PAR_APPEL:
+					continue
+				var k: Vector2i = kp + Vector2i(dx, dz)
+				if _cases_tr.has(k):
+					for t in _cases_tr[k]:
+						_indexer(t)
+					_cases_tr.erase(k)
+					faites += 1
+	var out: PackedFloat32Array = PackedFloat32Array()
+	for cx in range(floori((p.x - r) / CELL_TRONCS), floori((p.x + r) / CELL_TRONCS) + 1):
+		for cz in range(floori((p.y - r) / CELL_TRONCS), floori((p.y + r) / CELL_TRONCS) + 1):
+			var c: Variant = _cell_tr.get(Vector2i(cx, cz))
+			if c != null:
+				out.append_array(c)
+	return out
+
+
+func _indexer(t: PackedFloat32Array) -> void:
+	var tmp: Dictionary = {}
+	for i in range(0, t.size() - 15, 16):
+		if t[i + 5] < H_TRONC_MIN:
+			continue
+		var k: Vector2i = Vector2i(floori(t[i + 3] / CELL_TRONCS), floori(t[i + 11] / CELL_TRONCS))
+		if not tmp.has(k):
+			tmp[k] = []
+		(tmp[k] as Array).append_array([t[i + 3], t[i + 11]])
+	for k2 in tmp:
+		var pa: PackedFloat32Array = _cell_tr.get(k2, PackedFloat32Array())
+		pa.append_array(PackedFloat32Array(tmp[k2]))
+		_cell_tr[k2] = pa
 
 
 ## Une étape par image : maillages et nuanceur réunis faisaient 90 ms en fin de chargement.

@@ -31,6 +31,15 @@ def test_etat_hors_bornes(champ, val):
         S.valider(_etat(**{champ: val, "i": 0, "s": 0, "o": [0, 0, 0]}) if champ == "l" else _etat(**{champ: val}))
 
 
+def test_etat_dameuse():
+    # au poste d'une dameuse : son état passe le relais (il était retiré : les autres ne la voyaient pas bouger)
+    m = S.valider(_etat(dam=[10.0, 2100.0, -5.0, 1.2, 0.5, 0.0, 1, 3, 1]))
+    assert m["dam"] == [10.0, 2100.0, -5.0, 1.2, 0.5, 0.0, 1, 3, 1]
+    for faux in ([1, 2, 3], [1e9, 0, 0, 0, 0, 0, 0, 0, 0], "x"):
+        with pytest.raises(S.Refus):
+            S.valider(_etat(dam=faux))
+
+
 def test_trop_gros_et_types():
     with pytest.raises(S.Refus):
         S.valider("x" * (S.TAILLE_MAX + 1))

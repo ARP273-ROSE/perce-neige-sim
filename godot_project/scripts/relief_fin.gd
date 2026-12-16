@@ -405,7 +405,9 @@ func _preparer_hd(r: ReliefBuilder, h0: PackedFloat32Array, h_retouche: PackedFl
 		_couches_ortho = n.call("couches", f_ortho, 0 if niveau >= 2 else 1)
 		print("[ReliefHD] orthophoto : %d couches, %d ms" % [maxi(_couches_ortho.size() - 2, 0), (Time.get_ticks_usec() - t3) / 1000])
 	var f_arbres: String = dossier_pack().path_join("arbres.pnhd")
-	if DisplayServer.get_name() != "headless" and FileAccess.file_exists(f_arbres) and not "--sans-foret" in OS.get_cmdline_user_args():
+	# (--foret : aussi sans affichage — banc des heurts de la dameuse contre les troncs)
+	if (DisplayServer.get_name() != "headless" or "--foret" in OS.get_cmdline_user_args()) and FileAccess.file_exists(f_arbres) \
+			and not "--sans-foret" in OS.get_cmdline_user_args():
 		var t4: int = Time.get_ticks_usec()
 		_cases_arbres = n.call("foret", f_arbres, _hn, NJ, NI, X0, Z0, PX, PZ, caps, rects)
 		blocs_arbres = ReliefForet.preparer_blocs(_cases_arbres)
@@ -594,6 +596,12 @@ func _ready() -> void:
 		return
 	if DisplayServer.get_name() == "headless":
 		set_process(false)
+		# (--foret : les troncs seuls, sans MultiMesh — banc des heurts de la dameuse)
+		if hd and "--foret" in OS.get_cmdline_user_args() and not _cases_arbres.is_empty():
+			foret = ReliefForet.new()
+			add_child(foret)
+			foret.set_process(false)
+			foret.demarrer(rel, _cases_arbres, blocs_arbres)
 		return                 # (bancs : le sol suit, sans rien à afficher)
 	name = "ReliefFin"
 	if hd:

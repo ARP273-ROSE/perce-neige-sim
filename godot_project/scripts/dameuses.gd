@@ -60,6 +60,8 @@ static var pivot_fleche: Vector3 = PIVOT_FLECHE
 static var bout_fleche: Vector3 = BOUT_FLECHE
 static var repos_fleche: float = PI
 static var _maillage_fleche: ArrayMesh = null
+## Matières du modèle 3D par nom de surface (posées par modele() ; la dameuse articulée s'en habille aussi).
+static var mats_modele: Dictionary = {}
 static var _maillage_ancre: ArrayMesh = null
 static var _cyl_cable: CylinderMesh = null
 static var _mat_cable: StandardMaterial3D = null
@@ -248,12 +250,14 @@ static func _mat_train(albedo: Color, chenille: bool) -> ShaderMaterial:
 		sh.code = """shader_type spatial;
 render_mode cull_disabled;
 uniform float vitesse = 3.6;
+uniform float flou = 0.0;
 void fragment() {
-	// crampons : barrettes d'acier tous les 0,30 m sur la bande de caoutchouc, qui défilent (UV.x : m le long de la boucle)
+	// crampons : barrettes d'acier tous les 0,30 m sur la bande de caoutchouc, qui défilent (UV.x : m le long de la boucle) ;
+	// flou (posé par l'appelant) : au-delà de la limite d'échantillonnage, barrettes fondues en bande (pas de stroboscope)
 	float k = fract((UV.x - TIME * vitesse) / 0.30);
 	float barre = smoothstep(0.0, 0.03, k) * (1.0 - smoothstep(0.42, 0.45, k));
 	float bord = step(0.08, UV.y) * step(UV.y, 0.92);
-	barre *= bord;
+	barre = mix(barre, 0.42, flou) * bord;
 	ALBEDO = mix(vec3(0.035, 0.035, 0.04), vec3(0.42, 0.43, 0.45), barre);
 	ROUGHNESS = mix(0.92, 0.45, barre);
 	METALLIC = 0.7 * barre;
@@ -445,6 +449,7 @@ void fragment() {
 }
 """
 	(mats["gyro"] as ShaderMaterial).shader = sh
+	mats_modele = mats
 	# Corps et flèche du treuil : modèle 3D (res://modeles/{complet,leger}/dameuse.glb, allégé, sans marque ni logo ; chenilles et galets
 	# à part, animés par _train()). Chaque surface porte le nom d'une matière ci-dessus, remplacée ici par la nôtre
 	# (vitres éclairées, gyrophares clignotants, phares).
@@ -790,6 +795,17 @@ func _process(delta: float) -> void:
 			_poser(e, delta)
 	_phares(pc)
 	_maj_lointaines(delta, pc)
+	if _maillage_train != null:
+		(_maillage_train.surface_get_material(0) as ShaderMaterial).set_shader_parameter("flou", flou_crampons(V, delta, 0.30))
+
+
+## Flou des crampons (0..1) : au-delà d'un tiers de pas par image ou de 15 passages par seconde, le défilement n'est
+## plus échantillonné sans repliement (effet stroboscopique) : on le fond en bande.
+static func flou_crampons(v: float, dt: float, pas: float) -> float:
+	var f: float = smoothstep(15.0, 25.0, absf(v) / pas)
+	if dt > 0.0:
+		f = maxf(f, smoothstep(0.3, 0.5, absf(v) * dt / pas))
+	return f
 
 
 func _poser(e: Dictionary, dt: float) -> void:

@@ -65,6 +65,46 @@ static func maillages(nom: String) -> Dictionary:
 	return res
 
 
+## Pièces articulées du modèle (export à pièces séparées : un nœud par pièce, origine au pivot) :
+## {nom du nœud : [maillage (ou null), Transform3D de repos dans le repère du modèle, extras glTF (Dictionary), nom du parent ("" : racine)]}.
+## Extras (repère du moteur) : sorte (rot, verin, roue, crampon, arbre, tambour…), axe, amplitude, vise, rayon… Partagé, chargé une fois.
+static var _cache_pieces: Dictionary = {}
+
+
+static func pieces(nom: String) -> Dictionary:
+	_verrou.lock()
+	var deja: Dictionary = _cache_pieces.get(nom, {})
+	_verrou.unlock()
+	if not deja.is_empty():
+		return deja
+	var res: Dictionary = {}
+	var ch: String = chemin(nom)
+	var sc: PackedScene = load(ch) if not ch.is_empty() else null
+	if sc != null:
+		var inst: Node = sc.instantiate()
+		var pile: Array = []
+		for c in inst.get_children():
+			pile.append([c, Transform3D.IDENTITY, ""])
+		while not pile.is_empty():
+			var q: Array = pile.pop_back()
+			var n: Node = q[0]
+			var xf: Transform3D = q[1]
+			if n is Node3D:
+				xf = xf * (n as Node3D).transform
+			var ex: Variant = n.get_meta("extras", {})
+			var m: Mesh = (n as MeshInstance3D).mesh if n is MeshInstance3D else null
+			res[String(n.name)] = [m, xf, ex if ex is Dictionary else {}, q[2]]
+			for c2 in n.get_children():
+				pile.append([c2, xf, String(n.name)])
+		inst.free()
+	_verrou.lock()
+	if not _cache_pieces.has(nom):
+		_cache_pieces[nom] = res
+	res = _cache_pieces[nom]
+	_verrou.unlock()
+	return res
+
+
 ## Copie d'un maillage dont chaque surface reçoit la matière `matiere.call(nom_de_surface)` (nom de la matière du GLB).
 static func habiller(m: Mesh, matiere: Callable) -> ArrayMesh:
 	var am: ArrayMesh = (m as ArrayMesh).duplicate() as ArrayMesh
