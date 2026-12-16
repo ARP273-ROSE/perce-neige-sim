@@ -593,6 +593,7 @@ func _construire_corps() -> void:
 		# téléphériques, qui empruntent les gares de la Grande Motte, n'ont pas d'inscription connue (retour d'essai du
 		# 16/12/2026 : le slogan de Tignes s'affichait à Zermatt) — rien plutôt qu'une inscription inventée
 		v.inscription_tph = _modele_gares() == "fornet" or (_modele_gares() == "grande_motte" and String(name).contains("grande_motte"))
+		v.midi_altitudes = LivreeMidi.altitudes(self, v.teinte)
 		v.porteur_unique = porteur_unique()
 		v.nacelle_service = places_cabine() <= 6
 		v.style_chariot = String(reglage("chariot", ""))

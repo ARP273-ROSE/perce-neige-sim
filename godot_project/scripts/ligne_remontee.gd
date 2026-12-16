@@ -5622,6 +5622,19 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 	v.sans_tige = pulsee()
 	v.places_cabine = places_tc()
 	v.pince_a108 = String(name) in DonneesStation.table("LIGNES_A108")
+	# sièges « goutte d'eau » des télésièges fixes Poma anciens (2 ou 3 places), d'après un modèle 3D s'il est là
+	if famille in ["siege_fixe_2", "siege_fixe_3"] and constructeur.to_lower().contains("poma") and annee < 1995:
+		v.modele_siege = "siege_goutte_%d" % (2 if famille == "siege_fixe_2" else 3)
+	# Omega V de la D-Line (Doppelmayr, Garaventa ; D-Line : 2018 et après, seuil ESTIMÉ d'après la première ligne
+	# de série), d'après un modèle 3D s'il est là ; pas les Omega IV des lignes plus anciennes
+	var cons: String = constructeur.to_lower()
+	if famille == "cabine_omega4" and (cons.contains("doppelmayr") or cons.contains("garaventa")) and annee >= 2018 \
+			and places_tc() in [0, 10]:
+		v.modele_cabine = "telecabine_omega5"
+	# télécabines « œuf » 4 places des années 1960-1970 (Poma), d'après un modèle 3D s'il est là
+	if famille == "cabine_ancienne" and constructeur.to_lower().contains("poma") and annee > 0 and annee < 1980 \
+			and places_tc() <= 4:
+		v.modele_cabine = "telecabine_oeuf"
 	_enfant(v)
 	await v.construire_par_tranches(_pause.bind("véhicules : fabrication"))
 	if pulsee():

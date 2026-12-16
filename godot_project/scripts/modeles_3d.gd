@@ -15,7 +15,13 @@ static var _verrou: Mutex = Mutex.new()
 ## Variante à charger : la légère sur la page web et en mode allégé, sinon la complète si elle est là. Modèles achetés :
 ## res://modeles_prives/ (hors dépôt, .gitignore — leur licence interdit de les redistribuer), cherchés d'abord ;
 ## modèles du dépôt : res://modeles/ (variantes complet/ et leger/, ou le fichier seul). "" : aucun (dessin du moteur).
+## Bancs : comme une copie sans les modèles (dessin procédural partout).
+static var sans_modeles: bool = false
+
+
 static func chemin(nom: String) -> String:
+	if sans_modeles:
+		return ""
 	var leger_seul: bool = OS.has_feature("web") or PerfManager.allege
 	for base in ["res://modeles_prives/", "res://modeles/"]:
 		var l: Array = [base + "leger/%s.glb" % nom, base + "%s.glb" % nom]

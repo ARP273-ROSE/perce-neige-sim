@@ -73,6 +73,11 @@ var livree: String = ""
 ## Lieu inscrit sur les cabines hors Tignes et Val d'Isère (secteur de la ligne, LigneRemontee.quartier : « Val Thorens »,
 ## « Méribel »…) ; vide : rien d'écrit. Le nom seul, en lettres, jamais un logo.
 var lieu: String = ""
+## Siège d'après un modèle 3D acheté (Modeles3D, res://modeles_prives/), choisi par la ligne (constructeur, année) :
+## "" : le siège dessiné. Sans le fichier, le siège dessiné aussi.
+var modele_siege: String = ""
+## Caisse de télécabine d'après un modèle 3D acheté (« telecabine_oeuf »), choisie par la ligne ; "" : la dessinée.
+var modele_cabine: String = ""
 var pince_a108: bool = false            # pince A-108 (Tommeuses, Bollin, Fresse)
 var teinte: String = ""                # caisse propre à la ligne : "gris", "noire" (sinon, celle de la famille)
 var _skis_ranges: Array = []
@@ -231,7 +236,10 @@ static func _ranger_modele(cle: String, md: Array) -> void:
 func _type() -> String:
 	return "%s|%s|%s|%s|%s|%s|%s|%s" % [famille, str(miroir), livree, teinte, str(pince_a108), style_tph, str(cote_tph), lieu] \
 		+ ("|pulse" if sans_tige else "") + ("|%d" % places_cabine if places_cabine > 0 else "") \
-		+ ("|sans_inscription" if famille == "cabine_tph" and not inscription_tph else "")
+		+ ("|sans_inscription" if famille == "cabine_tph" and not inscription_tph else "") \
+		+ ("|midi:" + ",".join(midi_altitudes) if not midi_altitudes.is_empty() else "") \
+		+ ("|" + modele_siege if not modele_siege.is_empty() else "") \
+		+ ("|" + modele_cabine if not modele_cabine.is_empty() else "")
 
 
 func construire() -> void:
@@ -1413,8 +1421,8 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 		# touchait la paroi, qui se resserre vers le toit)
 		var zs: float = BANC_Z * echelle_caisse().z + (0.0 if petite_cabine() else 0.04) - 0.42
 		if not _glb_caisse().is_empty():
-			zs = BANC_Z_GLB + 0.04 - 0.42
-			y_banc += DY_ASSISE_GLB
+			zs = float(_cotes_glb().banc_z) + 0.04 - 0.42
+			y_banc += float(_cotes_glb().dy)
 		return Vector3(xi, y_banc - 0.45, -zs if avant else zs)
 	var W: float = _largeur_siege()
 	var k: int = i if i >= 0 else maxi(0, places / 2 - 1)
@@ -1555,9 +1563,10 @@ func formes_collision(cote_ext: float) -> Array:
 		var ech: Vector3 = echelle_caisse()
 		if not _glb_caisse().is_empty():
 			# (caisse du modèle : 2,28 ou 2,71 m en travers, 2,05 m dans le sens du câble, banquettes à ±0,59 m)
-			ech = Vector3(0.97 if _glb_caisse() == "telecabine_8" else 1.16, 1.0, 1.25)
-			f[6][1] = Vector3(0, yb + 0.37 + DY_ASSISE_GLB, BANC_Z_GLB / 1.25)
-			f[7][1] = Vector3(0, yb + 0.37 + DY_ASSISE_GLB, -BANC_Z_GLB / 1.25)
+			var cg: Dictionary = _cotes_glb()
+			ech = cg.ech
+			f[6][1] = Vector3(0, yb + 0.37 + float(cg.dy), float(cg.banc_z) / ech.z)
+			f[7][1] = Vector3(0, yb + 0.37 + float(cg.dy), -float(cg.banc_z) / ech.z)
 		if ech != Vector3.ONE:
 			# (caisse réduite ou agrandie dans le plan : parois et banquettes avec elle)
 			for e in f:
@@ -1587,6 +1596,9 @@ func _siege() -> void:
 	# seules les couleurs, le nombre de places et la bulle changent
 	if famille == "siege_leitner_4" and Modeles3D.existe("siege_4"):
 		_siege_glb("siege_4")
+		return
+	if not modele_siege.is_empty() and Modeles3D.existe(modele_siege):
+		_siege_glb(modele_siege)
 		return
 	if famille.begins_with("siege"):
 		_siege_bmf()
@@ -1629,8 +1641,11 @@ func _siege() -> void:
 ## du moteur. Mêmes cotes que les autres sièges (haut de l'assise, places, garde-corps : place_assise, _garde_corps_bmf).
 func _siege_glb(nom: String) -> void:
 	var hs: float = _haut_suspente()
-	_tige_guidage()
-	pivot = Vector3(A108_PIVOT.x, A108_PIVOT.y, 0)
+	if constructeur() == "fixe":
+		pivot = Vector3(0.17, 0.02, 0)          # (monopince, comme _siege_bmf)
+	else:
+		_tige_guidage()
+		pivot = Vector3(A108_PIVOT.x, A108_PIVOT.y, 0)
 	var siege: Node3D = Node3D.new()
 	siege.name = "Siege"
 	siege.position = Vector3(0.0, -hs - 0.12, 0)
@@ -2205,6 +2220,9 @@ func _cabine() -> void:
 	if not _glb_caisse().is_empty():
 		_caisse_glb(_glb_caisse(), hs)
 		return
+	if not modele_cabine.is_empty() and Modeles3D.existe(modele_cabine):
+		_caisse_oeuf(hs)
+		return
 	var cab: Node3D = Node3D.new()
 	cab.name = "Caisse"
 	cab.position = Vector3(0, -hs - 0.10, 0)
@@ -2316,7 +2334,9 @@ func _cabine() -> void:
 ## plancher au niveau de celui de la caisse dessinée (quais inchangés).
 func _glb_caisse() -> String:
 	var nom: String = ""
-	if famille == "cabine_sigma_diamond" and not petite_cabine() and places_cabine in [8, 10]:
+	if modele_cabine.begins_with("telecabine_omega") and not petite_cabine():
+		nom = modele_cabine                     # (Omega V : choisie par la ligne, constructeur et année)
+	elif famille == "cabine_sigma_diamond" and not petite_cabine() and places_cabine in [8, 10]:
 		nom = "telecabine_%d" % places_cabine
 	elif famille == "cabine_diamond" and not petite_cabine() and places_cabine in [0, 10]:
 		nom = "telecabine_10"                   # (Diamond EVO de 10 places : Vallon de l'Iseran)
@@ -2329,6 +2349,21 @@ const BANC_Z_GLB: float = 0.59
 const DY_ASSISE_GLB: float = 0.07
 ## Hauteur des inscriptions de la station sur la caisse du modèle (bandeau plein du bas, où le modèle portait le logo retiré ; repère de la caisse).
 const Y_INSCRIPTION_GLB: float = -2.13
+
+
+## Cotes de la caisse du modèle (repère de la caisse) : milieu des banquettes, surélévation de l'assise, échelle des
+## formes de collision dessinées, demi-largeurs des faces (numéros, inscriptions), hauteurs du numéro et des
+## inscriptions. Omega V : modèle à la caisse dessinée dans le sens du câble (1,75 m) et à 2,62 m en travers (places du
+## bout des banquettes de 5 au ras du fond arrondi), banquettes à ±0,50 m.
+func _cotes_glb() -> Dictionary:
+	match _glb_caisse():
+		"telecabine_omega5":
+			return {"banc_z": 0.50, "dy": 0.0, "ech": Vector3(1.077, 1.0, 1.0), "ax": 1.31, "az": 0.875, "y_no": -0.16, "y_ins": -1.98}
+		"telecabine_8":
+			return {"banc_z": BANC_Z_GLB, "dy": DY_ASSISE_GLB, "ech": Vector3(0.97, 1.0, 1.25), "ax": 1.16, "az": 1.045,
+				"y_no": -0.04, "y_ins": Y_INSCRIPTION_GLB}
+	return {"banc_z": BANC_Z_GLB, "dy": DY_ASSISE_GLB, "ech": Vector3(1.16, 1.0, 1.25), "ax": 1.375, "az": 1.045,
+		"y_no": -0.04, "y_ins": Y_INSCRIPTION_GLB}
 
 
 func _caisse_glb(nom: String, hs: float) -> void:
@@ -2359,9 +2394,12 @@ func _caisse_glb(nom: String, hs: float) -> void:
 		_portes.append([v, Vector3.ZERO, Vector3(0.06, 0, sz * PORTE_DEMI)])
 	# numéro sur le bandeau du haut, aux quatre faces
 	var no: String = "%02d" % numero
-	var ax: float = 1.16 if nom == "telecabine_8" else 1.375
-	for f in [[Vector3(0, -0.04, 1.045), 0.0], [Vector3(0, -0.04, -1.045), PI], [Vector3(ax, -0.04, 0.0), PI * 0.5],
-			[Vector3(-ax, -0.04, 0.0), -PI * 0.5]]:
+	var cg: Dictionary = _cotes_glb()
+	var ax: float = cg.ax
+	var az: float = cg.az
+	var yn: float = cg.y_no
+	for f in [[Vector3(0, yn, az), 0.0], [Vector3(0, yn, -az), PI], [Vector3(ax, yn, 0.0), PI * 0.5],
+			[Vector3(-ax, yn, 0.0), -PI * 0.5]]:
 		_numero(cab, no, f[0], f[1], 56, 0.0018, Color(1, 1, 1), 0.0, "%02d")
 	# nom de la station (livrée, lieu) : placé pour la caisse dessinée, reporté sur les faces droites du modèle
 	var lg: Node3D = Node3D.new()
@@ -2374,12 +2412,53 @@ func _caisse_glb(nom: String, hs: float) -> void:
 			var p3: Vector3 = n3.position
 			# (réduites à la hauteur du bandeau, 0,2 m)
 			if absf(p3.x) > absf(p3.z):
-				p3 = Vector3(signf(p3.x) * (ax + 0.012), Y_INSCRIPTION_GLB, p3.z * 0.55)
+				p3 = Vector3(signf(p3.x) * (ax + 0.012), float(cg.y_ins), p3.z * 0.55)
 			else:
-				p3 = Vector3(p3.x * 0.55, Y_INSCRIPTION_GLB, signf(p3.z) * 1.040)
+				p3 = Vector3(p3.x * 0.55, float(cg.y_ins), signf(p3.z) * (az - 0.005))
 			n3.position = p3
 			n3.rotation.x = 0.0
 			n3.scale *= 0.55
+
+
+## Télécabine « œuf » 4 places (Poma, années 1960-1970) d'après un modèle 3D (kit fourni, remis à l'échelle réelle :
+## 2,2 m de haut, 1,65 m en travers, 2,0 m dans le sens du câble) : coque en deux demi-coques, vitrage, pare-chocs en
+## anneau ; à l'intérieur, plancher et banquettes du moteur (places, passagers et collisions de la petite cabine).
+## Portes : dans la coque (pas de vantaux animés).
+func _caisse_oeuf(hs: float) -> void:
+	var cab: Node3D = Node3D.new()
+	cab.name = "Caisse"
+	cab.position = Vector3(0, -hs - 0.10, 0)
+	add_child(cab)
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.name = "Coque"
+	mi.mesh = _maillages_glb(modele_cabine, famille, teinte).get("caisse")
+	cab.add_child(mi)
+	for sz in [-1.0, 1.0]:
+		var v: Node3D = Node3D.new()
+		v.name = "Vantail%s" % ("Avant" if sz < 0 else "Arriere")
+		cab.add_child(v)
+		var sk: Node3D = Node3D.new()
+		sk.name = "SkisRanges"
+		sk.visible = false
+		v.add_child(sk)
+		_skis_ranges.append(sk)
+		_portes.append([v, Vector3.ZERO, Vector3.ZERO])
+	var ech: Vector3 = echelle_caisse()
+	var yp: float = -_CAB_H + 0.15
+	# plancher remonté dans le fond arrondi de la coque (0,9 × 1,0 m à 0,26 m du bas)
+	var y_pl: float = -1.95
+	RemonteeKit.boite_en(cab, Vector3(0.90, 0.03, 1.00), Vector3(0, y_pl, 0), "noir_mat")
+	var nb: int = places_banquette()
+	for sz2 in [-1.0, 1.0]:
+		for i in range(nb):
+			var xi: float = (i - (nb - 1) * 0.5) * PAS_PLACE_CABINE
+			RemonteeKit.coussin(cab, Vector3(0.44, 0.09, 0.40), Transform3D(Basis(Vector3.RIGHT, -sz2 * 0.06),
+				Vector3(xi, yp + 0.41, sz2 * BANC_Z * ech.z)), "assise_grise", 0.035)
+		var h_b: float = yp + 0.36 - y_pl
+		# (pied de banquette en retrait : le fond de la coque se resserre)
+		RemonteeKit.boite_en(cab, Vector3(0.70, h_b, 0.18), Vector3(0, y_pl + h_b * 0.5, sz2 * BANC_Z * ech.z * 0.80), "noir_mat")
+	_numero(cab, "%02d" % numero, Vector3(0.835, -0.55, 0.0), PI * 0.5, 56, 0.0016, Color(0.08, 0.08, 0.10), 0.0, "%02d")
+	_numero(cab, "%02d" % numero, Vector3(-0.835, -0.55, 0.0), -PI * 0.5, 56, 0.0016, Color(0.08, 0.08, 0.10), 0.0, "%02d")
 
 
 ## Maillages habillés du modèle (matières du moteur, livrée de la ligne), partagés par modèle, famille et teinte.
@@ -2736,6 +2815,9 @@ var style_tph: String = ""
 ## Inscription sous les vitres : seulement sur les appareils dont la station donne le modèle de gares (les autres
 ## n'ont pas à porter le nom d'un autre lieu).
 var inscription_tph: bool = true
+## Livrée de l'Aiguille du Midi (caisse trapèze) : altitudes affichées à gauche et à droite de « AIGUILLE DU MIDI »
+## (["1030 m", "3842 m"] ; vide : pas de livrée) — LivreeMidi.
+var midi_altitudes: PackedStringArray = PackedStringArray()
 ## Côté (signe de x) du bras de suspente : vers l'extérieur de la ligne, posé par la ligne (retour
 ## d'utilisateur du 11/11/2026 : « support chariot vers cabine du mauvais côté »).
 var cote_tph: float = 1.0
@@ -3104,9 +3186,11 @@ func _cabine_tph() -> void:
 		var mc: MeshInstance3D = MeshInstance3D.new()
 		mc.mesh = mailles[cle]
 		cab.add_child(mc)
+	var vantaux: Dictionary = {}           # sz -> [vantail face X+, vantail face X−] (livrée de l'Aiguille du Midi)
 	for sz in ([] if glb_midi else [-1.0, 1.0]):
 		var v: Node3D = Node3D.new()
 		cab.add_child(v)
+		vantaux[sz] = [v]
 		for cle2 in ["porte_coque", "porte_vitre"]:
 			var m2: MeshInstance3D = MeshInstance3D.new()
 			m2.mesh = mailles[cle2 + ("_p" if sz > 0 else "_m")]
@@ -3122,6 +3206,7 @@ func _cabine_tph() -> void:
 			m3.mesh = mailles[cle3 + ("_p" if sz > 0 else "_m")]
 			vm.add_child(m3)
 		_portes.append([vm, Vector3.ZERO, Vector3(-0.06, 0, sz * (0.40 if ronde else 0.75))])
+		(vantaux[sz] as Array).append(vm)
 	# deux cabines différentes (fiche RM.net) : la n° 1 Swoboda 1993, toit et
 	# liseré bleus, vitrage bleuté ; la n° 2 CWA Varos 2003, liseré gris
 	# argent, vitrage sombre
@@ -3240,6 +3325,8 @@ func _cabine_tph() -> void:
 		l.rotation.y = f[1]
 		if miroir:
 			l.scale = Vector3(-1, 1, 1)
+	if trapeze and midi_altitudes.size() == 2:
+		LivreeMidi.poser(cab, vantaux, midi_altitudes, miroir)
 
 
 ## Caisse d'après les plans CWA de l'Omega V (Wikimedia Commons, CC BY-SA) et
