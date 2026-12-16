@@ -2709,6 +2709,9 @@ func _zeta_caisse() -> void:
 	if ecart_funitel <= 0.0:
 		RemonteeKit.caisson(self, arc_z, 0.22, 0.30, 0.30, gris, Vector3.BACK)
 		RemonteeKit.boite_en(self, Vector3(0.50, 0.12, 0.70), Vector3(0, -hs - 0.02, 0), gris)
+	if ecart_funitel <= 0.0 and Modeles3D.existe(MODELE_CABINE_3S):
+		_caisse_3s_glb(hs)
+		return
 	# caisse
 	var cab: Node3D = Node3D.new()
 	cab.name = "Caisse"
@@ -2752,6 +2755,38 @@ func _zeta_caisse() -> void:
 			[Vector3(-1.465, -1.13, -0.55), -PI * 0.5]]:
 		_numero(cab, no, f[0], f[1], 56, 0.0034, Color(1, 1, 1), 0.0, "%d")
 	_baies_zeta(cab)
+
+
+## Cabine de 3S d'après un modèle 3D acheté (hors dépôt ; absent : la Zeta dessinée), posée sur toutes les lignes 3S
+## (chariot et suspente du moteur). Remise à l'enveloppe de la caisse dessinée (2,93 × 2,83 × 2,30 m, portes côté X+),
+## plancher et assises aux cotes dessinées : mêmes places, passagers et collisions. Livrée de la ligne : matières
+## « caisse » (bandeau bas compris : les inscriptions s'y lisent) et « vitre » (_mat_cabine, teinte de TEINTES_CABINES) ; numéros et inscriptions du moteur.
+const MODELE_CABINE_3S: String = "cabine_3s"
+
+
+func _caisse_3s_glb(hs: float) -> void:
+	var cab: Node3D = Node3D.new()
+	cab.name = "Caisse"
+	cab.position = Vector3(0, -hs - 0.08, 0)
+	add_child(cab)
+	var mm: Dictionary = _maillages_glb(MODELE_CABINE_3S, famille, teinte)
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.name = "Coque"
+	mi.mesh = mm.get("caisse")
+	cab.add_child(mi)
+	_logo_station(cab, 1.0)
+	for sz in [-1.0, 1.0]:
+		var v: Node3D = Node3D.new()
+		v.name = "Vantail%s" % ("Avant" if sz < 0 else "Arriere")
+		cab.add_child(v)
+		var mp: MeshInstance3D = MeshInstance3D.new()
+		mp.mesh = mm.get("porte_m" if sz < 0 else "porte_p")
+		v.add_child(mp)
+		_portes.append([v, Vector3.ZERO, Vector3(0.06, 0, sz * 0.62)])
+	var no: String = "%d" % numero
+	for f in [[Vector3(-0.55, -1.13, 1.435), 0.0], [Vector3(0.55, -1.13, -1.435), PI], [Vector3(1.47, -1.13, -0.95), PI * 0.5],
+			[Vector3(-1.47, -1.13, -0.55), -PI * 0.5]]:
+		_numero(cab, no, f[0], f[1], 56, 0.0034, Color(1, 1, 1), 0.0, "%d")
 
 
 ## Deux grandes baies par face (photo à quai) : montant central, poteaux d'angle,

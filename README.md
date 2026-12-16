@@ -346,7 +346,7 @@ portage PyQt6 et Godot 2026).
   - siège de télésiège 4 places : licence achetée (modèle modifié ; auteur non indiqué dans le fichier) ;
   - maquettes à imprimer de la cabine du téléphérique de l'Aiguille du Midi, de la télécabine « œuf » et du
     siège « goutte d'eau » : Idest Design, fichiers achetés (remis à l'échelle réelle, assemblés, siège adapté en 2 places) ;
-  - cabine Omega V, pylône de 3S (découpé en tête, module de treillis et ancrage), skis et chaussures : licences
+  - cabine Omega V, cabine et pylône de 3S (découpé en tête, module de treillis et ancrage), skis et chaussures : licences
     achetées (modèles modifiés, textures de marque non reprises ; auteurs non indiqués).
 - **Enregistrements sonores de la ligne du Gornergrat** : commande privée, utilisés avec autorisation
   (`godot_project/modeles_prives/sons/`, hors dépôt ; sinon sons synthétisés).
