@@ -1925,8 +1925,10 @@ const PART_CORPS_PENTE: float = 0.3
 
 func poser_skis(n: Vector3, delta: float) -> void:
 	_n_vis = _n_vis.lerp(n, minf(1.0, delta * 8.0)).normalized()
-	var nb: Vector3 = Vector3.UP.slerp(_normale_bornee(), PART_CORPS_PENTE).normalized()
-	_visuel.basis = Basis(Quaternion(Vector3.UP, nb)) * Basis(Vector3.UP, _cap_ski)
+	# (part de l'arc vertical → normale par le quaternion : Vector3.slerp de deux directions presque parallèles — neige
+	# plate — donne un axe mal normalisé en simple précision, « axis must be normalized » à chaque image)
+	var qn: Quaternion = Quaternion.IDENTITY.slerp(Quaternion(Vector3.UP, _normale_bornee()).normalized(), PART_CORPS_PENTE)
+	_visuel.basis = Basis(qn.normalized()) * Basis(Vector3.UP, _cap_ski)
 	_poser_jambes()
 
 

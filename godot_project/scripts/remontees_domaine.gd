@@ -1877,9 +1877,12 @@ func _embarquement() -> void:
 		return
 	if _rejoindre_compagnon(p):
 		return
+	var depose: LigneRemontee = _ligne_deposee(p)
 	for lg0 in _lignes_gares(p):
 		var lg: LigneRemontee = lg0
 		if not lg.pret or not lg.is_processing() or not _pres_des_gares(lg, p):
+			continue
+		if depose != null and lg != depose and not (lg in depose.chaine()):
 			continue
 		# (Funival : on y marche librement, porté par le véhicule comme dans le Perce-Neige — pas de place assignée)
 		if lg is Funival:
@@ -2620,7 +2623,30 @@ func basculer_descente_inter() -> void:
 	message.emit(("Descente à la gare intermédiaire — %s" if descente_inter else "Vous restez à bord — %s") % lg.nom_ligne)
 
 
+## Dépose « Aller à » une remontée (main.aller_a_remontee) : tant que le skieur n'a pas quitté le point où il a été
+## posé, seule cette remontée (et ses tronçons) l'embarque. Derrière la gare d'un 3S, le point de dépose tombait sur le
+## passage des sièges du télésiège voisin, qui l'emportait dès la pose, avant même que la gare demandée soit construite
+## (banc_station, 16/12/2026 : Funitel des 3 Vallées → TSD4 des 3 Vallées, déposé à 409 m de la gare amont visée).
+var _depose: Array = []                # [ligne, point de dépose (monde)]
+const ECART_DEPOSE: float = 2.0       # m, en plan : au-delà, il a bougé de lui-même
+
+
+func deposer_vers(lg: LigneRemontee, p: Vector3) -> void:
+	_depose = [lg, p]
+
+
+func _ligne_deposee(p: Vector3) -> LigneRemontee:
+	if _depose.is_empty():
+		return null
+	var q: Vector3 = _depose[1]
+	if not is_instance_valid(_depose[0]) or Vector2(p.x - q.x, p.z - q.z).length() > ECART_DEPOSE:
+		_depose = []
+		return null
+	return _depose[0]
+
+
 func quitter() -> void:
+	_depose = []
 	descente_inter = false
 	_lacher_reste_cabine()
 	_sortie_cabine = []

@@ -4188,9 +4188,7 @@ func ouverture_pince(x: float, l: float) -> float:
 
 ## Centre de la roue au sommet des ressorts (repère de la pince) pour une ouverture t.
 static func galet_a108(t: float) -> Vector2:
-	var a: float = -VehiculeRemontee.A108_OUVERTURE * t
-	var g: Vector2 = Vector2(VehiculeRemontee.A108_ROUE.x, VehiculeRemontee.A108_ROUE.y)
-	return VehiculeRemontee.A108_ARTICULATION + Vector2(g.x * cos(a) - g.y * sin(a), g.x * sin(a) + g.y * cos(a))
+	return PinceCable.galet(t)
 
 
 ## Rail d'ouverture des pinces : un fer plat au-dessus de la roue, à chaque bout du lanceur
@@ -4206,6 +4204,7 @@ func _rail_ouverture(aval: bool) -> void:
 	var y_toit: float = terrain(0.0 if aval else longueur_h()) + H_CABLE_GARE + Y_CAPOT
 	# seulement aux deux bouts du lanceur, de part et d'autre du point de débrayage
 	var bout: float = L_OUVERTURE + L_REFERMETURE + 0.4
+	var sortie: PackedVector3Array = PackedVector3Array()
 	for tr in [[-0.8, bout], [l - bout, l + 0.8]]:
 		var pts: PackedVector3Array = PackedVector3Array()
 		var x: float = tr[0]
@@ -4218,6 +4217,9 @@ func _rail_ouverture(aval: bool) -> void:
 		RemonteeKit.tube(r_node, pts, 0.022, "acier", 6)
 		for k in [0, pts.size() / 2, pts.size() - 1]:
 			RemonteeKit.barre(r_node, pts[k], Vector3(pts[k].x, y_toit, pts[k].z), 0.018, "galva_pylone", 6)
+		sortie = pts
+	# contrôle de serrage à la sortie (x de l à l + 0,8 : pince refermée, galet au contact)
+	PinceCable.rampe_controle(r_node, sortie.slice(sortie.size() - 5), y_toit)
 	MeshMerge.merge(r_node, [], "Rail")
 
 
@@ -5767,6 +5769,7 @@ func _process_corps(delta: float) -> void:
 		_lever_tracteur_3s()
 	_tourner_pneus(delta)
 	_roues_proches(delta)
+	PinceCable.rouler_en_gare(self, delta)
 	if _mat_cable != null:
 		var pas: float = 0.45 * diametre_cable / 52.0
 		_phase_cable = fposmod(_phase_cable + vitesse_reelle * delta, pas)

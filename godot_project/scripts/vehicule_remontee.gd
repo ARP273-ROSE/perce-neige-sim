@@ -563,10 +563,10 @@ const A108_X_GALET: float = 0.22
 const A108_Y_GALET: float = 0.05
 const A108_R_GALET: float = 0.065
 ## Articulation et roue de came, en position fermée (repère de la pince).
-const A108_ARTICULATION: Vector2 = Vector2(0.10, 0.0)
-const A108_ROUE: Vector3 = Vector3(0.2930, 0.3144, 0)    # 0,43 m le long du bras, depuis l'articulation
-const A108_R_ROUE: float = 0.07
-const A108_OUVERTURE: float = 0.45                        # rad
+const A108_ARTICULATION: Vector2 = PinceCable.ARTICULATION
+const A108_ROUE: Vector3 = Vector3(0.2930, 0.3144, 0)    # 0,43 m le long du bras, depuis l'articulation (PinceCable.ROUE)
+const A108_R_ROUE: float = PinceCable.R_ROUE
+const A108_OUVERTURE: float = PinceCable.ANGLE_MAX       # rad (0,45 avant le 16/12/2026 : mors soulevé de 4,4 cm)
 ## Articulation du bras de suspente : à la hauteur du mors, du côté opposé. Au-dessus du rail de gare, qui
 ## passe entre elle et le corps : le siège et le rail ne bougent pas, seul le centre du balancement descend.
 const A108_PIVOT: Vector3 = Vector3(0.30, 0.03, 0)
@@ -610,31 +610,20 @@ func _pince_debrayable_dans(p: Node3D) -> Node3D:
 	p.add_child(mach)
 	_mors(mach, 1.0, -h, corps_m)
 	RemonteeKit.poutre(mach, Vector3(-0.06, 0.0, 0), Vector3(0.0, 0.0, 0), 0.04, 0.03, corps_m, Vector3.BACK)
-	var dir: Vector3 = Vector3(0.68, 0.73, 0).normalized()
-	var haut_bras: Vector3 = dir * 0.40
-	RemonteeKit.poutre(mach, Vector3.ZERO, haut_bras, 0.04, 0.035, "galva_pylone", Vector3.BACK)
-	# coupelle haute et galet de came Ø 160, sur la pièce articulée
-	RemonteeKit.poutre(mach, haut_bras - Vector3(0, 0, 0.17), haut_bras + Vector3(0, 0, 0.17), 0.06, 0.02, corps_m, Vector3.UP)
-	# au sommet, la roue cylindrique sur laquelle appuie le rail d'ouverture du lanceur ;
-	# elle roule le long du câble (retour d'utilisateur, 02/11/2026)
-	RemonteeKit.cylindre(mach, A108_R_ROUE, A108_R_ROUE, 0.11, Transform3D(travers, A108_ROUE), "polyurethane", 18)
-	# deux ressorts bleus côte à côte, assis sur le dos du corps, parallèles au bras
-	var pied: Vector3 = Vector3(0.175, 0.085, 0)
-	RemonteeKit.poutre(p, pied - Vector3(0, 0, 0.17), pied + Vector3(0, 0, 0.17), 0.09, 0.02, corps_m, Vector3.UP)
-	for sz in [-1.0, 1.0]:
-		var r: Node3D = Node3D.new()
-		r.position = pied + Vector3(0, 0, sz * 0.095)
-		r.basis = Basis(dir.cross(Vector3.BACK).normalized(), dir, Vector3.BACK)
-		p.add_child(r)
-		RemonteeKit.ressort(r, Vector3.ZERO, Vector3.UP, 0.265, 0.062, 0.012, 9, rc)
-		_ressorts.append(r)
+	# pinces Poma / Leitner (hors A-108) : levier, galets et ressorts de la pince du modèle acheté s'il est là
+	var mod: Dictionary = PinceCable.pieces_levier(rc) if constructeur() in ["poma", "leitner"] and not pince_a108 else {}
+	# bras et galet de came ; deux ressorts côte à côte, de la coupelle du bras à une coupelle fixe sur le dos du
+	# corps : ils se compriment le long de leur axe quand le rail pousse le galet (PinceCable, « mécanismes réels »)
+	PinceCable.bras(mach, mod)
+	_ressorts.append_array(PinceCable.mecanisme(p, mach, corps_m, rc, mod))
 	# chape du bras de suspente : du bas du corps à l'articulation, au niveau du mors et au-dessus du rail
 	RemonteeKit.boite_en(p, Vector3(0.20, 0.05, 0.13), Vector3(0.20, A108_PIVOT.y, 0), "acier_noir")
 	RemonteeKit.cylindre(p, 0.028, 0.028, 0.17, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), A108_PIVOT), "acier", 10)
 	# galets de roulement sur le rail de gare, en tête et en queue
 	for sz in [-1.0, 1.0]:
 		RemonteeKit.cylindre(p, 0.016, 0.016, 0.12, Transform3D(travers, Vector3(A108_X_GALET - 0.05, A108_Y_GALET, sz * 0.19)), corps_m, 8)
-		RemonteeKit.cylindre(p, A108_R_GALET, A108_R_GALET, 0.03, Transform3D(travers, Vector3(A108_X_GALET, A108_Y_GALET, sz * 0.19)), "polyurethane", 16)
+		# (pivot à part : ils tournent sur le rail de gare, PinceCable.rouler_en_gare)
+		_galets_roul.append(PinceCable.galet_roulant(p, Vector3(A108_X_GALET, A108_Y_GALET, sz * 0.19), A108_R_GALET, 0.03, "polyurethane", mod))
 	# patin noir au-dessus de la pince, le long du câble : les pneus du lanceur roulent dessus
 	# et font avancer le siège (et non au-dessus des ressorts ; retour d'utilisateur, 02/11/2026)
 	RemonteeKit.boite_en(p, Vector3(0.07, A108_Y_PATIN - 0.09, 0.05), Vector3(A108_X_PATIN, (A108_Y_PATIN + 0.09) * 0.5, 0.0), corps_m)
@@ -969,14 +958,10 @@ func _pince_fixe() -> void:
 	var p: Node3D = Node3D.new()
 	p.name = "Pince"
 	add_child(p)
-	# monopince fixe : un corps serré par boulons, pas de galets de roulement
-	RemonteeKit.boite_en(p, Vector3(0.16, 0.14, 0.32), Vector3(0.07, 0.05, 0), "galva")
-	# gaines comme sur les débrayables : demi-cônes ouverts par-dessous,
-	# grand diamètre contre la pince (retour d'utilisateur, 23/10/2026)
-	for sz in [-1.0, 1.0]:
-		RemonteeKit.demi_cone(p, Vector3(0, 0, sz * 0.16), Vector3(0, 0, sz * (0.16 + 0.26)), 0.05, 0.0245, "noir_mat", 12)
-	for sz in [-0.10, 0.0, 0.10]:
-		RemonteeKit.cylindre(p, 0.018, 0.018, 0.20, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.07, -0.01, sz)), "acier", 6)
+	# monopince fixe : deux demi-coquilles boulonnées, jamais ouvertes, pas de galets de roulement (PinceCable, étape 2) ;
+	# gaines comme sur les débrayables : demi-cônes ouverts par-dessous, grand diamètre contre la pince (retour
+	# d'utilisateur, 23/10/2026)
+	PinceCable.construire_fixe(self, p)
 	_machoire = Node3D.new()
 	p.add_child(_machoire)
 
@@ -987,12 +972,14 @@ func ouvrir_pince(t: float) -> void:
 	if t == _etat_anim[0]:
 		return
 	_etat_anim[0] = t
+	# pièce mobile (mors et bras) tournée autour de l'articulation ; ressorts entre leurs coupelles (PinceCable)
+	var a: float = PinceCable.angle(t) if not _ressorts.is_empty() else 0.0     # (pince fixe : rien ne bouge)
 	if _machoire != null:
-		_machoire.rotation.z = -0.45 * clampf(t, 0.0, 1.0)
+		_machoire.rotation.z = -a
 	for m in _machoires:
-		(m as Node3D).rotation.z = -0.45 * clampf(t, 0.0, 1.0)
+		(m as Node3D).rotation.z = -a
 	for r in _ressorts:
-		(r as Node3D).scale = Vector3(1, 1.0 - 0.22 * clampf(t, 0.0, 1.0), 1)
+		PinceCable.poser_ressort(r as Node3D, t)
 
 
 # --- suspente et siège -------------------------------------------------------------

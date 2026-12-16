@@ -1406,6 +1406,8 @@ func aller_a_remontee(lg: LigneRemontee) -> void:
 	skieur.support = null
 	skieur.refuge = p
 	skieur.dernier_sol = p
+	if remontees != null:
+		remontees.deposer_vers(lg, p)
 	commandes_skieur.message("Au pied de : %s" % lg.nom_ligne, 4.0)
 	# la gare se construit à l'approche : une fois prête, il est posé sur son
 	# quai (le terrassement domine souvent le relief — il était dedans)
@@ -1561,6 +1563,7 @@ func _regard_libre(expiration: bool = false) -> void:
 				skieur.dernier_sol = q
 				# (c'est désormais là qu'il a été déposé : à l'expiration des 10 s, l'écart se compte d'ici)
 				_point_depose = q
+				remontees.deposer_vers(lg0, q)
 				if collisions != null:
 					collisions.assurer_autour(q)
 				r = r2
