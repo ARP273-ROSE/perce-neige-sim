@@ -24,6 +24,17 @@ var matiere_fut: String = "galva_pylone"
 ## ligne de service de l'Aiguille du Midi).
 var portique: bool = false
 var fut_ligne: Vector2 = Vector2(10.0, 9.0)
+## Va-et-vient : tête des pylônes du 1er tronçon de l'Aiguille du Midi (réglage de ligne « tetes_pylones », un par pylône
+## depuis la gare aval ; photos d'utilisateur du 16/12/2026, hors dépôt ; cotes ESTIMÉES) : "console" (grande tête en
+## porte-à-faux, passerelles extérieures à garde-corps, grand écran de guidage en tôle sous la tête), "table" (poutre
+## en travers et plate-forme, contreventement en V au-dessus des sabots, petit écran à mi-hauteur sous la tête),
+## "portique" (pieds très écartés, tête en table à plates-formes des deux côtés, portique au-dessus). "" : Grande Motte.
+var tete_midi: String = ""
+## Boîtes (repère du pylône) des pièces de la tête et des écrans de l'Aiguille du Midi proches du passage des cabines :
+## le banc banc_pylones_midi y mesure la garde des véhicules.
+var gabarits: Array[AABB] = []
+## Pièces de la tête, dans le repère de la tête sans son inclinaison (y + z·tan(pente)) : la tête suit la pente des sabots.
+var gabarits_tete: Array[AABB] = []
 ## Sol sous un point (0, ?, z) du pylône, relatif à sa base (tours accolées
 ## d'un long sabot, sur la crête) ; posé par la ligne.
 var sol_z: Callable = Callable()
@@ -546,16 +557,28 @@ func _construire_vav() -> void:
 	# 0,45 m au moins de la paroi intérieure des cabines (x0 − 1,5) jusqu'à leur bas (yc − 8,6)
 	var bx1: float = 2.6
 	var y_cb: float = yc - 8.6
-	var w_cb: float = 2.0 * (x0 - 1.5 - 0.45)
+	# (Aiguille du Midi : 0,8 m, l'écran de guidage pris dedans)
+	var w_cb: float = 2.0 * (x0 - 1.5 - (0.8 if tete_midi != "" else 0.45))
 	var bx0: float = 9.5
 	if y_cb > 0.5 and y_cb < yt:
 		bx0 = minf(bx0, (w_cb * yt - bx1 * y_cb) / (yt - y_cb))
 	bx0 = maxf(bx0, bx1 + 1.0)
 	var bz0: float = fut_ligne.x
 	var bz1: float = fut_ligne.y
+	# « portique » : jambes très écartées sous un genou pris sous le bas des cabines (le fût au-dessus reste celui du
+	# gabarit) ; pied ESTIMÉ à 0,5 fois la hauteur du fût en travers, 0,4 fois dans le sens de la ligne
+	var y_genou: float = -1.0
+	var pied: Vector2 = Vector2(bx0, bz0)
+	if tete_midi == "portique" and y_cb > 4.0:
+		y_genou = minf(y_cb - 1.0, yt * 0.6)
+		pied = Vector2(maxf(bx0, 0.5 * yt), maxf(bz0, 0.4 * yt))
 	var demi := func(y: float) -> Vector2:
 		var u: float = clampf(y / yt, 0.0, 1.0)
-		return Vector2(lerpf(bx0, bx1, u), lerpf(bz0, bz1, u)) * 0.5
+		var dd: Vector2 = Vector2(lerpf(bx0, bx1, u), lerpf(bz0, bz1, u))
+		if y_genou > 0.0 and y < y_genou:
+			var g: Vector2 = Vector2(lerpf(bx0, bx1, y_genou / yt), lerpf(bz0, bz1, y_genou / yt))
+			dd = pied.lerp(g, clampf(y / y_genou, 0.0, 1.0))
+		return dd * 0.5
 	var coin := func(sx: float, sz: float, y: float) -> Vector3:
 		var h: Vector2 = demi.call(y)
 		return Vector3(sx * h.x, y, sz * h.y)
@@ -565,6 +588,13 @@ func _construire_vav() -> void:
 	var n1: int = maxi(3, int(ceil(yt / 2.8)))
 	for k in range(1, n1 + 1):
 		niv.append(yt * float(k) / n1)
+	if y_genou > 0.0:
+		# ceinture au genou (la membrure y casse)
+		var kg0: int = 1
+		while kg0 < niv.size() and float(niv[kg0]) < y_genou:
+			kg0 += 1
+		if absf(float(niv[kg0 - 1]) - y_genou) > 0.8 and absf(float(niv[mini(kg0, niv.size() - 1)]) - y_genou) > 0.8:
+			niv.insert(kg0, y_genou)
 	# membrures (au pied : massif de béton au terrain)
 	for c in COINS:
 		var pb: Vector3 = coin.call(c[0], c[1], 0.0)
@@ -692,6 +722,9 @@ func _construire_vav() -> void:
 		var yg0: float = yc - 8.0
 		var yg1: float = yc - 5.6
 		var lg2: float = bz1 + 4.0
+		if tete_midi != "":
+			_ecran_midi(sx2, demi, yc, bz1, m)
+			continue
 		var xg0: float = sx2 * (float((demi.call(yg0) as Vector2).x) + 0.25)
 		var xg1: float = sx2 * (float((demi.call(yg1) as Vector2).x) + 0.25)
 		for gg in [[yg0, xg0], [yg1, xg1]]:
@@ -716,6 +749,8 @@ func _construire_vav() -> void:
 		tb_.call(Vector3(-0.9 + se, y_s + 0.3, 1.6), Vector3(-0.9 + se, yc + 2.9, 1.6), 0.018, "rouge_ressort", 4)
 	# plate-forme entre les voies, garde-corps
 	tp_.call(Vector3(0, y_s + 0.25, -(bz1 + 1.0) * 0.5), Vector3(0, y_s + 0.25, (bz1 + 1.0) * 0.5), 2.0 * (x0 - 1.75), 0.04, "caillebotis")
+	if tete_midi != "":
+		_tete_midi(tp_, tb_, th_, x0, y_s, yc, ls, bz1, m)
 	# --- sabots : poutre cintrée de toute la déviation sous chaque paire de porteurs --------------------------
 	var sab: Node3D = Node3D.new()
 	sab.position = Vector3(0, yc, 0)
@@ -766,6 +801,98 @@ func _construire_vav() -> void:
 			# entretoise sous la fente, d'une joue à l'autre, puis la jambe jusqu'à la tête
 			RemonteeKit.boite_en(sab, Vector3(2.0 * e_j + 0.22, 0.14, 0.30), Vector3(x0b, -0.97 - kappa * sz6 * sz6 * 0.5, sz6), m)
 			RemonteeKit.poutre(sab, Vector3(x0b, -0.98 - kappa * sz6 * sz6 * 0.5, sz6), Vector3(x0b, (y_s - yc) * cos(pente), sz6), 0.30, 0.30, m)
+
+
+## Écran de guidage en tôle (Aiguille du Midi, 1er tronçon) le long du passage des cabines côté `sx`, à la hauteur de
+## leur caisse : bande cintrée à 0,15 m des faces du fût, bouts recourbés vers l'axe, consoles jusqu'au fût. « console » :
+## grand écran (2,0 m de haut, 5 m de plus que la tête), juste sous la tête ; sinon petit (1,2 m, 2 m de plus), à
+## mi-hauteur de la caisse. Cotes ESTIMÉES (photos).
+func _ecran_midi(sx: float, demi: Callable, yc: float, bz1: float, m: String) -> void:
+	var grand: bool = tete_midi == "console"
+	var hh: float = 2.0 if grand else 1.2
+	var y_m: float = yc - (6.4 if grand else 7.0)              # milieu de l'écran (caisse : yc − 5,2 à yc − 8,6)
+	var lg: float = bz1 + (5.0 if grand else 2.0)
+	var xe: float = sx * (float((demi.call(y_m - hh * 0.5) as Vector2).x) + 0.15)
+	var pts: Array = []
+	for k in range(17):
+		var w: float = lerpf(-1.0, 1.0, float(k) / 16.0)
+		var bec: float = maxf(absf(w) - 0.72, 0.0) / 0.28
+		pts.append(Vector3(xe - sx * 0.8 * bec * bec, y_m, w * lg * 0.5))
+	for k2 in range(16):
+		RemonteeKit.poutre(self, pts[k2], pts[k2 + 1], 0.04, hh, "peinture_gris")
+		var bo: AABB = AABB(pts[k2] - Vector3(0.02, hh * 0.5, 0), Vector3(0.04, hh, 0)).expand(pts[k2 + 1] + Vector3(0.02, hh * 0.5, 0))
+		gabarits.append(bo.expand(pts[k2 + 1] - Vector3(0.02, hh * 0.5, 0)))
+	# lisses haute et basse au dos de la tôle, consoles jusqu'aux membrures
+	for dy in [-hh * 0.5 + 0.1, hh * 0.5 - 0.1]:
+		for k3 in range(16):
+			RemonteeKit.poutre(self, pts[k3] + Vector3(-sx * 0.06, dy, 0), pts[k3 + 1] + Vector3(-sx * 0.06, dy, 0), 0.08, 0.10, m)
+	for zc in [-lg * 0.3, 0.0, lg * 0.3]:
+		for dy2 in [-hh * 0.5 + 0.1, hh * 0.5 - 0.1]:
+			var hc: Vector2 = demi.call(y_m + dy2)
+			var zf: float = clampf(zc, -hc.y, hc.y)
+			RemonteeKit.poutre(self, Vector3(sx * hc.x, y_m + dy2, zf), Vector3(xe - sx * 0.08, y_m + dy2, zc), 0.10, 0.10, m)
+
+
+## Tête des pylônes de l'Aiguille du Midi (voir `tete_midi`) : `tp_` / `tb_` posent poutres et barres dans le repère
+## incliné de la tête. Rien dans le gabarit du chariot ni du bras (|x| entre x0 − 0,6 et x0 + 1,2 au-dessus de y_s) :
+## passerelles extérieures au-delà de x0 + 1,4, portique sur poteaux à x0 + 1,6.
+func _tete_midi(tp_: Callable, tb_: Callable, th_: Callable, x0: float, y_s: float, yc: float, ls: float, bz1: float, m: String) -> void:
+	var lc: float = ls + 3.0
+	var y_cour: float = yc + 2.3
+	if tete_midi == "table":
+		# contreventement en V au-dessus des sabots : du milieu de la tête aux poteaux de la couronne
+		var xi: float = x0 - 1.9
+		for zm in [-1.6, 1.6]:
+			for sx in [-1.0, 1.0]:
+				tp_.call(Vector3(0, y_s + 0.3, zm), Vector3(sx * xi, y_cour, zm), 0.12, 0.12, m)
+		return
+	# passerelles extérieures, caillebotis et garde-corps, SUSPENDUES aux poutres de levage prolongées au-dessus des
+	# chariots (2,3 m au-dessus des porteurs) : rien en travers sous les porteurs entre x0 − 0,6 et x0 + 1,4, où passent
+	# le chariot, le bras de suspente et la cabine (banc_pylones_midi : une console sous la voie coupait le passage du bras)
+	var xa: float = x0 + 1.9                  # (0,4 m hors de la paroi des cabines, x0 + 1,52)
+	var xb2: float = x0 + 3.0
+	var y_p: float = y_s - 0.6
+	for sx in [-1.0, 1.0]:
+		var xm: float = sx * (xa + xb2) * 0.5
+		tp_.call(Vector3(xm, y_p, -lc * 0.5), Vector3(xm, y_p, lc * 0.5), xb2 - xa, 0.05, "caillebotis")
+		# (gabarits : passerelle, suspentes et garde-corps ; prolongement des poutres de levage)
+		gabarits_tete.append(AABB(Vector3(sx * (xa - 0.08), y_p - 0.4, -lc * 0.5), Vector3.ZERO).expand(
+			Vector3(sx * (xb2 + 0.1), y_cour + 0.2, lc * 0.5)))
+		gabarits_tete.append(AABB(Vector3(sx * (x0 + 0.9), y_cour - 0.2, -1.8), Vector3.ZERO).expand(
+			Vector3(sx * xb2, y_cour + 0.2, 1.8)))
+		for xl in [xa, xb2]:
+			tp_.call(Vector3(sx * xl, y_p - 0.15, -lc * 0.5), Vector3(sx * xl, y_p - 0.15, lc * 0.5), 0.14, 0.24, m)
+			tb_.call(Vector3(sx * xl, y_p + 1.1, -lc * 0.5), Vector3(sx * xl, y_p + 1.1, lc * 0.5), 0.025, "galva", 6)
+		tb_.call(Vector3(sx * xb2, y_p + 0.55, -lc * 0.5), Vector3(sx * xb2, y_p + 0.55, lc * 0.5), 0.018, "galva", 6)
+		for kz in range(7):
+			var zz: float = lerpf(-lc * 0.5, lc * 0.5, float(kz) / 6.0)
+			for xl2 in [xa, xb2]:
+				tb_.call(Vector3(sx * xl2, y_p, zz), Vector3(sx * xl2, y_p + 1.1, zz), 0.022, "galva", 6)
+		for zm in [-1.6, 1.6]:
+			# poutre de levage prolongée, suspentes jusqu'aux deux longerons, traverse sous le caillebotis
+			tp_.call(Vector3(sx * (x0 + 0.9), y_cour, zm), Vector3(sx * xb2, y_cour, zm), 0.18, 0.26, m)
+			for xl3 in [xa, xb2]:
+				tp_.call(Vector3(sx * xl3, y_p - 0.15, zm), Vector3(sx * xl3, y_cour, zm), 0.12, 0.12, m)
+			tp_.call(Vector3(sx * xa, y_p - 0.2, zm), Vector3(sx * xb2, y_p - 0.2, zm), 0.14, 0.18, m)
+		for sz in [-1.0, 1.0]:
+			# contreventement des longerons vers les suspentes
+			tp_.call(Vector3(sx * xb2, y_p - 0.15, sz * lc * 0.5), Vector3(sx * xb2, y_cour, sz * 1.6), 0.08, 0.08, m)
+	if tete_midi == "portique":
+		# portique au-dessus de toute la tête : deux poteaux par côté hors des voies, traverses en haut
+		var y_t: float = yc + 3.2
+		var xp: float = xb2                       # (sur les longerons extérieurs des passerelles)
+		for zm2 in [-1.8, 1.8]:
+			for sx3 in [-1.0, 1.0]:
+				tp_.call(Vector3(sx3 * xp, y_p, zm2), Vector3(sx3 * xp, y_t, zm2), 0.22, 0.22, m)
+				gabarits_tete.append(AABB(Vector3(sx3 * xp - 0.11, y_p, zm2 - 0.11), Vector3(0.22, y_t - y_p, 0.22)))
+			tp_.call(Vector3(-xp - 0.3, y_t, zm2), Vector3(xp + 0.3, y_t, zm2), 0.26, 0.34, m)
+		for sx4 in [-1.0, 1.0]:
+			tp_.call(Vector3(sx4 * xp, y_t, -1.8), Vector3(sx4 * xp, y_t, 1.8), 0.16, 0.16, m)
+			tp_.call(Vector3(sx4 * xp, y_p + 0.5, -1.8), Vector3(sx4 * xp, y_t - 0.3, 1.8), 0.08, 0.08, m)
+	else:
+		# « console » : fanion au sommet de la couronne
+		tb_.call(Vector3(-x0 + 0.5, y_cour, 0.0), Vector3(-x0 + 0.5, y_cour + 2.5, 0.0), 0.025, "galva", 6)
+		RemonteeKit.boite_en(self, Vector3(0.02, 0.35, 0.55), Vector3(-x0 + 0.5, y_cour + 2.3, 0.3), "jaune_securite")
 
 
 ## Portique de la ligne de service de l'Aiguille du Midi (photo d'utilisateur du 16/12/2026, hors dépôt ; toutes les cotes

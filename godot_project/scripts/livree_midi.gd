@@ -70,10 +70,13 @@ static func _texte_flanc(cab: Node3D, vantaux: Dictionary, face: float, texte: S
 	# morceaux : [début, fin (indices), pièce] ; pièce : 0 caisse, ±1 vantail
 	var morceaux: Array = []
 	for i in range(texte.length()):
-		var tm: float = t0 + (float(lg.call(texte.substr(0, i))) + float(lg.call(texte.substr(0, i + 1)))) * 0.5
-		var z: float = dir * tm
+		var ta: float = t0 + float(lg.call(texte.substr(0, i)))
+		var tb: float = t0 + float(lg.call(texte.substr(0, i + 1)))
+		var z: float = dir * (ta + tb) * 0.5
 		var piece: float = 0.0
-		if not vantaux.is_empty() and absf(z) < Z_BAIE:
+		# (au vantail dès que la lettre entre dans la baie : le vantail, 3 cm devant la caisse, cachait la moitié d'une
+		# lettre restée sur la caisse — « AIGU ILLE »)
+		if not vantaux.is_empty() and minf(absf(ta), absf(tb)) < Z_BAIE:
 			piece = 1.0 if z > 0.0 else -1.0
 		if not morceaux.is_empty() and float(morceaux[-1][2]) == piece:
 			morceaux[-1][1] = i + 1

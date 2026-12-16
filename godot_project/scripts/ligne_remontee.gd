@@ -7955,6 +7955,9 @@ func _poser_pylones_treillis() -> void:
 			py.l_sabot = SABOT_TPH
 			if String(reglage("pylones", "")) == "sombres":
 				py.matiere_fut = "peinture_anthracite"
+			var tm: Variant = reglage("tetes_pylones", null)
+			if tm is Array and i < (tm as Array).size():
+				py.tete_midi = String(tm[i])
 			elif String(reglage("pylones", "")) == "portiques":
 				# portiques bas de la ligne de service de l'Aiguille du Midi (PyloneTreillis._construire_portique)
 				py.portique = true

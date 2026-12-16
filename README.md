@@ -352,3 +352,5 @@ portage PyQt6 et Godot 2026).
   (`godot_project/modeles_prives/sons/`, hors dépôt ; sinon sons synthétisés).
 - **Police des textes 3D** : Liberation Sans (© Red Hat, Google, SIL Open
   Font License 1.1), dans `godot_project/fonts/` avec sa licence.
+- **Police des panneaux de piste** : Nunito (© The Nunito Project Authors, SIL Open Font License 1.1),
+  dans `godot_project/fonts/` avec sa licence (`LICENCE_Nunito.txt`).
