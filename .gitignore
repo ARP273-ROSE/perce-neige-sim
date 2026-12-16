@@ -110,3 +110,8 @@ _shots_tmp/
 /pack_hd/
 /pack_hd.tmp/
 /pack_hd.zip.part
+
+# Modèles 3D sous licence (copiés depuis le dépôt privé Cimes-modeles par tools_synchro_moteur.py) : jamais dans ce dépôt
+godot_project/modeles_prives/
+# sons du moteur commun (sous-dossiers compris)
+!godot_project/sounds/**/*.wav

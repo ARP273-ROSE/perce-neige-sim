@@ -339,5 +339,16 @@ portage PyQt6 et Godot 2026).
 - **Sifflements de marmotte** (`godot_project/sounds/marmotte_sifflement_*.wav`) : extraits de
   « [Alpine marmot call](https://commons.wikimedia.org/w/index.php?search=Alpine+marmot+call) », TanguyLoïs, Wikimedia Commons,
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (découpés, filtrés, normalisés ; mêmes conditions).
+- **Modèles 3D** (communs avec Cimes ; `godot_project/modeles/` dans le dépôt, les autres dans
+  `godot_project/modeles_prives/`, hors dépôt, utilisés s'ils sont présents, sinon dessin du moteur) :
+  - dameuse : auteur cgjoe (2020), commande privée, utilisé avec autorisation ;
+  - cabine de télécabine (8 et 10 places) : HOSP Creative Design, licence achetée (modèle modifié, logo retiré) ;
+  - siège de télésiège 4 places : licence achetée (modèle modifié ; auteur non indiqué dans le fichier) ;
+  - maquettes à imprimer de la cabine du téléphérique de l'Aiguille du Midi, de la télécabine « œuf » et du
+    siège « goutte d'eau » : Idest Design, fichiers achetés (remis à l'échelle réelle, assemblés, siège adapté en 2 places) ;
+  - cabine Omega V, pylône de 3S (découpé en tête, module de treillis et ancrage), skis et chaussures : licences
+    achetées (modèles modifiés, textures de marque non reprises ; auteurs non indiqués).
+- **Enregistrements sonores de la ligne du Gornergrat** : commande privée, utilisés avec autorisation
+  (`godot_project/modeles_prives/sons/`, hors dépôt ; sinon sons synthétisés).
 - **Police des textes 3D** : Liberation Sans (© Red Hat, Google, SIL Open
   Font License 1.1), dans `godot_project/fonts/` avec sa licence.

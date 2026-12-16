@@ -8254,10 +8254,14 @@ func ecart_guides_tkd(d: float, montee: bool) -> float:
 	return clampf(asin(clampf(gx / rr, -1.0, 1.0)) - atan2(x0, h), 0.0, 1.2)
 
 
+var _gare_rail: TeleskiGare = null      # rail du magasin des TKD (_placer)
+
+
 func _placer(i: int) -> void:
 	var v: VehiculeRemontee = _vehicules[i][0]
 	# câble élastique : le véhicule pincé sur le câble suit son écart (s_pose)
 	var s: float = s_pose(i)
+	var signe_montee: float = signf(_x_brin(true))
 	var pt: Array = point(s)
 	var z: Array = zone(s)
 	if jumele():
@@ -8271,7 +8275,7 @@ func _placer(i: int) -> void:
 			var zb: float = VehiculeRemontee.Z_BALANCIER_3S
 			pt[1] = (point_porteur(s + zb) - point_porteur(s - zb)).normalized()
 		else:
-			pt[0] = p0 - Vector3(0, _fleche_affichee(-p0.z, _cote(p0) == signf(_x_brin(true))), 0)
+			pt[0] = p0 - Vector3(0, _fleche_affichee(-p0.z, _cote(p0) == signe_montee), 0)
 	# cap : corde de 3 m centrée sur le véhicule — sur l'arc de la poulie
 	# c'est la tangente exacte, et elle tourne continûment ; la direction du
 	# segment de la boucle (polygone de 24 côtés autour de la poulie) faisait
@@ -8294,14 +8298,19 @@ func _placer(i: int) -> void:
 		bv = b * Basis.from_scale(Vector3(-1, 1, 1))
 	var au_rail: bool = not _au_magasin.is_empty() and _au_magasin[i] >= 0.0
 	if au_rail:
-		pt[0] = vers_ligne_aval(TeleskiGare.new(self).rail_local(s)) + Vector3(0, 0.10, 0)
+		# (une gare de calcul par ligne, pas une par perche et par image)
+		if _gare_rail == null:
+			_gare_rail = TeleskiGare.new(self)
+		pt[0] = vers_ligne_aval(_gare_rail.rail_local(s)) + Vector3(0, 0.10, 0)
 	v.transform = Transform3D(bv, pt[0])
+	# (brin de montée : la place du véhicule ne change plus d'ici la fin)
+	var montee_v: bool = _cote((pt[0] as Vector3)) == signe_montee
 	if famille == "perche_debrayable":
-		v.ecarter_tkd(ecart_guides_tkd(-(pt[0] as Vector3).z, _cote((pt[0] as Vector3)) == signf(_x_brin(true))) \
+		v.ecarter_tkd(ecart_guides_tkd(-(pt[0] as Vector3).z, montee_v) \
 			if z[0] == "ligne" and not au_rail else 0.0)
 		# perche sans skieur (retour, demi-tours) : pendule — menée par les guides, poussée dehors par la centrifuge
 		# dans le demi-tour, libre ensuite (VehiculeRemontee.balancer_perche)
-		var en_montee: bool = _cote((pt[0] as Vector3)) == signf(_x_brin(true)) and z[0] == "ligne"
+		var en_montee: bool = montee_v and z[0] == "ligne"
 		if _dt > 0.0 and not au_rail and not en_montee and i != perche_joueur and not _tires_tendues.has(i):
 			var a_lat: float = 0.0
 			if z[0] != "ligne":
@@ -8321,7 +8330,6 @@ func _placer(i: int) -> void:
 	# la pince suit la pente du câble ; la partie suspendue balance
 	var d3: Vector3 = pt[1]
 	v.inclinaison(atan2(d3.y, Vector2(d3.x, d3.z).length()))
-	var montee_v: bool = _cote((pt[0] as Vector3)) == signf(_x_brin(true))
 	if tricable() and _dt > 0.0 and _corps_proche:
 		v.rouler(vitesse_en(s) * regime() * _dt)
 	if tricable():

@@ -107,6 +107,25 @@ jobs:
           path: godot_project/bin
           merge-multiple: true
 
+      # Modèles 3D et sons sous licence (dépôt privé commun avec Cimes) : dans
+      # godot_project/modeles_prives/, jamais dans ce dépôt. Sans la clé (secret
+      # MODELES_CLE_SSH), le jeu garde le dessin et les sons du moteur.
+      - name: Modèles privés
+        shell: bash
+        env:
+          MODELES_CLE: ${{ secrets.MODELES_CLE_SSH }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MODELES_CLE}" ]; then echo "pas de clé : modèles privés absents"; exit 0; fi
+          k="$RUNNER_TEMP/cle_modeles"; umask 077; printf '%s\n' "$MODELES_CLE" > "$k"
+          GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git clone --depth 1 -q git@github.com:ARP273-ROSE/Cimes-modeles.git cimes_modeles
+          rm -f "$k"
+          mkdir -p godot_project/modeles_prives
+          cp -r cimes_modeles/complet cimes_modeles/leger cimes_modeles/sons godot_project/modeles_prives/
+          rm -rf cimes_modeles
+          find godot_project/modeles_prives -name '*.glb' | wc -l
+
       # Garde-fou : les bibliothèques des paquets de bureau doivent être là.
       # Linux et Windows sont exigées ; macOS et web (le paquet web se
       # construit ailleurs) ne font qu'avertir.
@@ -167,6 +186,8 @@ jobs:
       # liste, le jeu exporté ne charge pas le module, même présent.
       - name: Import du projet et contrôle de extension_list.cfg
         run: |
+          ~/godot/godot --headless --path godot_project --import || true
+          # second passage : les modèles .glb ajoutés ne sont importés qu'au deuxième
           ~/godot/godot --headless --path godot_project --import || true
           test -f godot_project/.godot/extension_list.cfg || (echo "::error::extension_list.cfg absent après l'import"; exit 1)
           cat godot_project/.godot/extension_list.cfg

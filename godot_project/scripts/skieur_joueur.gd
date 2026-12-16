@@ -1266,7 +1266,10 @@ func _marcher_pas(delta: float, dir: Vector3, vite: bool) -> void:
 	elif vh0.dot(v_cible) < -0.3 * s0 * s1:
 		vh = vh0.move_toward(Vector3.ZERO, DECEL * delta)
 	else:
-		var u: Vector3 = (vh0 / s0).slerp(v_cible / s1, minf(1.0, 10.0 * delta))
+		# rotation dans le plan horizontal par l'angle (Vector3.slerp de deux directions presque parallèles
+		# donne un axe mal normalisé en simple précision : « axis must be normalized »)
+		var a: float = lerp_angle(atan2(vh0.x, vh0.z), atan2(v_cible.x, v_cible.z), minf(1.0, 10.0 * delta))
+		var u: Vector3 = Vector3(sin(a), 0.0, cos(a))
 		vh = u * move_toward(s0, s1, (ACCEL if s1 > s0 else DECEL) * delta)
 	velocity.x = vh.x
 	velocity.z = vh.z

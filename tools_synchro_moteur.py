@@ -4,11 +4,15 @@ Le moteur 3D (godot_project/) est le même que celui de Cimes (dossier moteur/ d
 pour que la scène Tignes – Val d'Isère reste identique dans les deux programmes. Restent propres au simulateur :
   - export_presets.cfg (préréglages d'export du simulateur, page web iOS comprise) ;
   - la porte des stations de Cimes (moteur/cimes/, autoload CimesPorte) : le simulateur n'ouvre que Tignes ;
-  - les modèles 3D sous licence (modeles/, modeles_prives/) : jamais dans ce dépôt public ;
+  - les modèles 3D sous licence (modeles_prives/) : jamais dans ce dépôt public. Ils viennent du dépôt privé
+    Cimes-modeles (dernier commit, dossiers complet/, leger/, sons/) et sont recopiés dans godot_project/modeles_prives/
+    (hors git, comme dans Cimes) ; sans eux, le moteur garde son dessin. Les modèles publics de Cimes (moteur/modeles/,
+    la dameuse) sont recopiés comme le reste du moteur ;
   - les scripts propres au simulateur absents de Cimes (écran de chargement…), laissés en place.
 Le module C++ (gdextension/src) suit moteur_cpp/src du même dépôt.
 
-Usage : python tools_synchro_moteur.py CHEMIN_DU_DEPOT_CIMES [révision, défaut main]
+Usage : python tools_synchro_moteur.py CHEMIN_DU_DEPOT_CIMES [révision, défaut main] [--modeles CHEMIN_DE_CIMES-MODELES]
+(défaut : Cimes-modeles à côté du dépôt Cimes ; s'il manque, modeles_prives/ n'est pas touché)
 """
 import io
 import shutil
@@ -22,7 +26,9 @@ PROJET = RACINE / "godot_project"
 CPP = RACINE / "gdextension" / "src"
 
 # chemins de moteur/ jamais recopiés (relatifs à moteur/)
-EXCLUS_DOSSIERS = ("cimes/", "modeles/", "modeles_prives/")
+EXCLUS_DOSSIERS = ("cimes/", "modeles_prives/")
+PRIVES = PROJET / "modeles_prives"
+DOSSIERS_PRIVES = ("complet/", "leger/", "sons/")
 EXCLUS_FICHIERS = {"ORIGINE", "cimes.gdextension", "export_presets.cfg"}
 
 
@@ -46,12 +52,50 @@ def _projet_godot(texte: str) -> str:
     return "\n".join(sortie).rstrip("\n") + "\n"
 
 
+def _modeles_prives(depot_modeles: Path) -> str:
+    """Recopie le dernier commit de Cimes-modeles dans godot_project/modeles_prives/ (hors git) ; retire ce qui n'y est plus."""
+    if not (depot_modeles / ".git").exists():
+        return f"modèles privés : {depot_modeles} absent, modeles_prives/ laissé tel quel"
+    sha = subprocess.run(["git", "-C", str(depot_modeles), "rev-parse", "HEAD"], capture_output=True, text=True,
+                         check=True).stdout.strip()
+    archive = subprocess.run(["git", "-C", str(depot_modeles), "archive", sha, *DOSSIERS_PRIVES],
+                             capture_output=True, check=True).stdout
+    gardes = set()
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        for m in tar.getmembers():
+            if not m.isfile():
+                continue
+            donnees = tar.extractfile(m).read()
+            cible = PRIVES / m.name
+            gardes.add(cible)
+            cible.parent.mkdir(parents=True, exist_ok=True)
+            if not cible.exists() or cible.read_bytes() != donnees:
+                cible.write_bytes(donnees)
+    retires = 0
+    if PRIVES.exists():
+        for f in PRIVES.rglob("*"):
+            # les .import et .uid sont écrits par Godot à côté des modèles : gardés tant que leur modèle l'est
+            base = f.with_suffix("") if f.suffix in (".import", ".uid") else f
+            if f.is_file() and base not in gardes:
+                f.unlink()
+                retires += 1
+    return f"modèles privés {sha[:10]} : {len(gardes)} fichiers dans modeles_prives/ (hors git), {retires} retirés"
+
+
 def main() -> int:
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    depot_modeles = None
+    if "--modeles" in args:
+        i = args.index("--modeles")
+        depot_modeles = Path(args[i + 1])
+        del args[i:i + 2]
+    if not args:
         print(__doc__)
         return 2
-    depot = Path(sys.argv[1])
-    rev = sys.argv[2] if len(sys.argv) > 2 else "main"
+    depot = Path(args[0])
+    rev = args[1] if len(args) > 1 else "main"
+    if depot_modeles is None:
+        depot_modeles = depot.resolve().parent / "Cimes-modeles"
     sha = subprocess.run(["git", "-C", str(depot), "rev-parse", rev], capture_output=True, text=True,
                          check=True).stdout.strip()
     archive = subprocess.run(["git", "-C", str(depot), "archive", sha, "moteur", "moteur_cpp/src"],
@@ -81,6 +125,7 @@ def main() -> int:
                      if not subprocess.run(["git", "-C", str(depot), "cat-file", "-e", f"{sha}:moteur/scripts/{p.name}"],
                                            capture_output=True).returncode == 0)
     print(f"moteur {sha[:10]} : {copies} fichiers du moteur, {cpp} du module C++")
+    print(_modeles_prives(depot_modeles))
     print("scripts propres au simulateur (absents de Cimes) : " + (", ".join(propres) or "aucun"))
     return 0
 

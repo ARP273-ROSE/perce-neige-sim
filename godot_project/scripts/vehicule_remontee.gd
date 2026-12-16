@@ -1099,16 +1099,28 @@ func balancer(dt: float, en_gare: bool, libre: bool = false) -> void:
 		_rx_prec = _pince.rotation.x
 	else:
 		_rx_prec = NAN
+	# (mêmes opérations, dans le même ordre : facteurs constants du pas sortis de la boucle, état en variables locales)
+	var g_l: float = g2 / L
+	var az_l: float = -la.z / L
+	var ax_l: float = la.x / L
+	var c_z: float = 2.0 * zeta * w0
+	var c_a: float = 2.0 * k_axe * w0
+	var p0: float = psi0
+	var ph: float = phi
+	var ps: float = psi
+	var dph: float = _dphi
+	var dps: float = _dpsi
 	for k in range(n):
-		var ddphi: float = -(g2 / L) * sin(phi) - (-la.z / L) * cos(phi) - 2.0 * zeta * w0 * _dphi \
-			- 2.0 * k_axe * w0 * (_dphi - dth)
-		var ddpsi: float = -(g2 / L) * sin(psi - psi0) - (la.x / L) * cos(psi) - 2.0 * zeta * w0 * _dpsi
-		_dphi += ddphi * h
-		_dpsi += ddpsi * h
-		phi += _dphi * h
-		psi += _dpsi * h
-	phi = clampf(phi, -0.6, 0.6)
-	psi = clampf(psi, -0.6, 0.6)
+		var ddphi: float = -g_l * sin(ph) - az_l * cos(ph) - c_z * dph - c_a * (dph - dth)
+		var ddpsi: float = -g_l * sin(ps - p0) - ax_l * cos(ps) - c_z * dps
+		dph += ddphi * h
+		dps += ddpsi * h
+		ph += dph * h
+		ps += dps * h
+	_dphi = dph
+	_dpsi = dps
+	phi = clampf(ph, -0.6, 0.6)
+	psi = clampf(ps, -0.6, 0.6)
 	# le roulement touche le guide : il garde sa place, et sa vitesse tombe
 	if absf(psi) > limite_psi:
 		psi = clampf(psi, -limite_psi, limite_psi)
