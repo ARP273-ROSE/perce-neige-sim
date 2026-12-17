@@ -254,7 +254,8 @@ func _nouvel_agent(c: Vector2, r0: float) -> Dictionary:
 	if pistes_fermees.has(i):
 		return {}
 	var s: float = e[1]
-	var coul: int = int(PistesDonnees.PISTES[i][1])
+	# (itinéraire non damé : skié comme une noire)
+	var coul: int = mini(int(PistesDonnees.PISTES[i][1]), 3)
 	# vitesse selon la piste (verte à noire) et le skieur ; virages : amplitude et période
 	var v: float = _rng.randf_range(5.0, 9.0) + 1.5 * float(maxi(coul, 0))
 	_n_ids += 1

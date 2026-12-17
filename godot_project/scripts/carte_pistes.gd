@@ -416,6 +416,36 @@ func _ajouter_disque(v: PackedVector2Array, cols: PackedColorArray, c: Vector2, 
 			cols.append(col)
 
 
+## Itinéraire (balisé, non damé) : ses deux bords en tirets sombres, comme sur les plans des pistes suisses. Tirets de
+## longueur fixe à l'écran, suivis d'un segment à l'autre sans repartir à zéro aux coudes.
+const TIRET_PX: float = 4.0
+const VIDE_PX: float = 5.0
+
+
+func _ajouter_bords_tirets(v: PackedVector2Array, cols: PackedColorArray, pts: PackedVector2Array, l: float) -> void:
+	var col: Color = Color(0.10, 0.08, 0.04, 0.95)
+	var ep: float = maxf(1.5, l * 0.35)
+	for cote in [-0.5, 0.5]:
+		var phase: float = 0.0
+		for i in range(1, pts.size()):
+			var a: Vector2 = pts[i - 1] * echelle
+			var b: Vector2 = pts[i] * echelle
+			var long: float = a.distance_to(b)
+			if long < 0.01:
+				continue
+			var t: Vector2 = (b - a) / long
+			var o: Vector2 = t.orthogonal() * (l * float(cote))
+			var u: float = 0.0
+			while u < long:
+				var dans_tiret: bool = phase < TIRET_PX
+				var reste: float = (TIRET_PX - phase) if dans_tiret else (TIRET_PX + VIDE_PX - phase)
+				var pas: float = minf(reste, long - u)
+				if dans_tiret and pas > 0.05:
+					_ajouter_trait(v, cols, a + o + t * u, a + o + t * (u + pas), ep, col)
+				u += pas
+				phase = fmod(phase + pas, TIRET_PX + VIDE_PX)
+
+
 ## Sommets en pixels de carte, l'origine du monde en (0, 0).
 func _refaire_fond(remontees: Array) -> void:
 	var v: PackedVector2Array = PackedVector2Array()
@@ -431,6 +461,8 @@ func _refaire_fond(remontees: Array) -> void:
 		for i in range(1, pts.size()):
 			_ajouter_trait(v, cols, pts[i - 1] * echelle, pts[i] * echelle, l_piste, col)
 			long_px += pts[i].distance_to(pts[i - 1]) * echelle
+		if coul == PistesDonnees.ITINERAIRE:
+			_ajouter_bords_tirets(v, cols, pts, l_piste)
 		var nom: String = PistesDonnees.PISTES[k][0]
 		if nom != "" and long_px > NOM_MIN_PX and pts.size() >= 2:
 			_noms_pistes.append([domaine._cadres[k], nom, pts[pts.size() / 2], col])

@@ -7,8 +7,9 @@ extends RefCounted
 const FICHIER: String = "res://data/station/pistes.bin"
 ## Largeur damée d'une piste donnée par son axe (valeur du simulateur).
 const LARGEUR: float = 30.0
-## Couleur : 0 verte, 1 bleue, 2 rouge, 3 noire, −1 inconnue.
-const NOMS_COULEURS: Array = ["verte", "bleue", "rouge", "noire"]
+## Couleur : 0 verte, 1 bleue, 2 rouge, 3 noire, 4 itinéraire (balisé et sécurisé, non damé), −1 inconnue.
+const NOMS_COULEURS: Array = ["verte", "bleue", "rouge", "noire", "itinéraire"]
+const ITINERAIRE: int = 4
 const JSON_MAX: int = 8 * 1024 * 1024
 static var _pistes: Array = []
 static var _lues: bool = false
@@ -26,6 +27,7 @@ static func _lire() -> Array:
 	var pistes: Array = []
 	# Station relevée par la méthode (outils/releve_station.py) : mêmes pistes en texte, `pistes.json`. Un nombre
 	# entier y arrive en flottant : la couleur est ramenée à un entier, le reste est contrôlé comme ci-dessous.
+	# (un moteur d'avant l'itinéraire ramène son 4 à 3 : il le dessine en noire)
 	if not (lu is Array) and DonneesStation.fichiers != null:
 		var brut: PackedByteArray = DonneesStation.octets("pistes.json", "")
 		if not brut.is_empty() and brut.size() <= JSON_MAX:
@@ -33,7 +35,7 @@ static func _lire() -> Array:
 			if lu is Array:
 				for q in (lu as Array):
 					if q is Array and (q as Array).size() == 3 and (q[1] is float or q[1] is int) and is_finite(float(q[1])):
-						q[1] = clampi(int(q[1]), -1, 3)
+						q[1] = clampi(int(q[1]), -1, ITINERAIRE)
 						if q[0] is String:
 							q[0] = (q[0] as String).left(80)
 	if lu is Array:
