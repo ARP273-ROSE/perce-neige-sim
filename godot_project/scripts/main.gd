@@ -1377,7 +1377,18 @@ func aller_a_remontee(lg: LigneRemontee) -> void:
 	# l'écran du 05/12/2026 ; 0,55 m par place)
 	if lg.famille.begins_with("siege"):
 		ecart += 0.275 * float(VehiculeRemontee.DESCRIPTIONS.get(lg.famille, ["", 6, ""])[1])
-	var p: Vector3 = xf * Vector3(cote * (lg.voie * 0.5 + ecart), 0.0, 6.0)
+	# (hors des gares des AUTRES lignes : à côté du quai, sinon plus loin le long de la gare, puis dans l'axe derrière la
+	# poulie, puis de l'autre côté s'il n'y a pas de chalet — Plan Checrouit, 17/12/2026 : sous le quai de la gare voisine)
+	var x_dep: float = cote * (lg.voie * 0.5 + ecart)
+	var z_fond: float = lg.z_poulie(true) + lg.voie * 0.5
+	var essais: Array = [Vector3(x_dep, 0.0, 6.0), Vector3(x_dep, 0.0, z_fond + 3.0), Vector3(0.0, 0.0, z_fond + 5.0)]
+	if not (lg.famille.begins_with("cabine") and lg.style_gare() != "bmf" and not lg.vaetvient()):
+		essais.append(Vector3(-x_dep, 0.0, 6.0))
+	# (puis de plus en plus loin du premier, en couronnes de 4 m)
+	for r in [4.0, 8.0, 12.0, 16.0, 20.0, 24.0]:
+		for k in range(8):
+			essais.append(essais[0] + Vector3(cos(k * TAU / 8.0), 0.0, sin(k * TAU / 8.0)) * r)
+	var p: Vector3 = _depose_hors_gares(lg, xf, essais)
 	# 3S : la gare (machinerie, fosse du contrepoids) s'étend jusqu'à FOND_GARE derrière le demi-tour ; à 6 m,
 	# à côté de la voie, le skieur tombait dans le bâtiment, sous son plancher (essai à l'écran du 09/12/2026,
 	# départ des Grands Montets) : déposé derrière la gare, dans l'axe
@@ -1417,6 +1428,25 @@ func aller_a_remontee(lg: LigneRemontee) -> void:
 
 
 var _depose_remontee: LigneRemontee = null
+
+
+## Premier des points `essais` (repère de la ligne `lg`, xf) qui ne tombe sur la gare d'aucune autre ligne ; à défaut le premier.
+func _depose_hors_gares(lg: LigneRemontee, xf: Transform3D, essais: Array) -> Vector3:
+	for e in essais:
+		var w: Vector3 = xf * (e as Vector3)
+		w.y = relief.hauteur_sol(w.x, w.z) + 0.1
+		var libre: bool = true
+		if remontees != null:
+			for l in remontees.lignes:
+				var autre: LigneRemontee = l[0]
+				if autre != lg and is_instance_valid(autre) and autre.sous_terrassement(w):
+					libre = false
+					break
+		if libre:
+			if e != essais[0]:
+				print("[Dépose] %s : point de dépose hors de la gare voisine (essai %d)" % [lg.name, essais.find(e) + 1])
+			return xf * (e as Vector3)
+	return xf * (essais[0] as Vector3)
 
 
 ## Carte : un clic sur une gare du funiculaire y dépose le skieur, à pied (devant la gare aval, sur la terrasse de la

@@ -3364,6 +3364,40 @@ func _cabine_conducteur(g: Node3D, znez: float, dz: float, aval: bool) -> void:
 	RemonteeKit.boite_en(g, Vector3(0.9, 2.0, 0.05), c + Vector3(0, 1.0, sg * -1.82), "bois_fonce")
 
 
+## Le point `p` (monde), posé sur le relief, est-il sous le terrassement d'une des deux gares (dessus du quai, puis
+## talus tant qu'il est plus haut que `p`), à `marge` m près ? Téléskis : jamais (pas de terrassement). Mêmes cotes que
+## _terrassement, sans le calculer (la ligne voisine n'est souvent pas encore construite). Sert à la dépose « Aller
+## à » : la gare aval du TCD de Checrouit, avancée de 11 m sur son axe (gares calées sur leur bâtiment, 17/12/2026),
+## déposait le skieur sous le quai de la gare voisine de Maison Vieille, la tête dans sa dalle.
+func sous_terrassement(p: Vector3, marge: float = 1.0) -> bool:
+	if teleski():
+		return false
+	var q: Vector3 = global_transform.affine_inverse() * p
+	var L: float = longueur_h()
+	for aval in [true, false]:
+		var y0: float = terrain(0.0 if aval else L)
+		if q.y > y0 + 0.5 or q.y < y0 - 30.0:
+			continue
+		var talus: float = PENTE_TALUS * (y0 - q.y) + marge
+		var znez: float = 0.0 if aval else -L
+		var dz: float = z_poulie(aval) - znez
+		var sgr: float = signf(dz)
+		var long_g: float = absf(dz) + voie * 0.5 + 8.5
+		var zm: float = (z_poulie(aval) + znez) * 0.5 + sgr * 4.0
+		if tricable():
+			var plus: float = Machinerie3S.FOND_GARE - (voie * 0.5 + 3.0)
+			long_g += plus
+			zm += sgr * plus * 0.5
+		long_g += float(rampes[0 if aval else 1]) if rampes.size() == 2 else 0.0
+		var za: float = zm - sgr * long_g * 0.5
+		var zb: float = za + sgr * long_g
+		var bq: Array = _bords_quai(aval)
+		if q.x > -float(bq[0]) - talus and q.x < float(bq[1]) + talus \
+				and q.z > minf(za, zb) - talus and q.z < maxf(za, zb) + talus:
+			return true
+	return false
+
+
 func _pos_cabine_conducteur(aval: bool) -> Vector3:
 	var L: float = longueur_h()
 	var znez: float = 0.0 if aval else -L

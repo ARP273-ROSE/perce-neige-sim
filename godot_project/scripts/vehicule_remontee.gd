@@ -2828,10 +2828,12 @@ func _caisse_oeuf(hs: float) -> void:
 ## m27_suspente_omega.py) : palonnier du toit tel quel (repère de la caisse) et bras du modèle (cintre, commande des
 ## portes) ramené du toit (y0) à l'attache de pince_c (pivot) : hauteur mise à l'échelle, haut décalé en x par un
 ## cisaillement nul au toit (le bras des modèles pend de 2,2 m (Diamond) ou 1,4 m (Omega) ; la caisse du moteur, 1,5 m
-## sous le câble, H_SUSP_CABINE). Cotes (repère de la caisse) : [modèle, y0 bas du bras, y1 haut du bras, x du haut].
+## sous le câble, H_SUSP_CABINE). Cotes (repère de la caisse) : [modèle, y0 bas du bras, y1 haut du bras, x du haut] ;
+## (y1, x) = milieu de la face du bout du bras, posé sur l'attache (Diamond : bout biseauté de (0,216 ; 2,684) à
+## (0,318 ; 2,77), lu dans le .glb ; avant, x d'un coin et y de l'autre laissaient un jour sous la pince).
 ## false : suspente dessinée.
 const SUSP_MODELES: Dictionary = {
-	"telecabine_10": ["suspente_diamond", 0.55, 2.77, 0.216],
+	"telecabine_10": ["suspente_diamond", 0.55, 2.727, 0.267],
 	"telecabine_omega5": ["suspente_omega", 0.22, 1.63, 0.555],
 }
 
