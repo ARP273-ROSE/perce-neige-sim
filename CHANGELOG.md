@@ -5,6 +5,29 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.92.0 — 17 décembre 2026
+
+- **Même moteur que Cimes** : le simulateur tourne désormais sur le moteur commun de Cimes (0.2.20), recopié à
+  l'identique. La station de Tignes / Val d'Isère est la même dans les deux programmes.
+- **Véhicules et remontées en vrais modèles 3D** : cabines du 3S, du Midi, Omega V, œuf et 8/10 places, sièges goutte
+  2 et 3 places et 4 places avec leurs garde-corps, suspentes, pinces débrayables et fixes pièce par pièce, chariots du
+  3S et du Midi, pylônes de télésiège et de télécabine, dameuse articulée. Tous à leurs vraies dimensions (porte
+  de 1,50 m pour le 3S, de 0,90 m pour l'Omega V). La version PC prend les modèles complets, la PWA les légers.
+- **Câbles et balancement** : câble élastique sur toutes les remontées, onde le long du câble, freinage selon la
+  charge, balancement amorti avec la résistance de l'air, secousse de la pince débrayable à l'entrée et à la sortie
+  des gares.
+- **Gares** : portes, garde-corps et bulles commandés depuis la gare ; « Aller à » vous dépose sur le quai, à côté du
+  terrassement des gares voisines.
+- **Téléskis** : perches qui pendent selon la vraie verticale, prise progressive et rail de lâcher en gare amont.
+- **Funival** : on ne peut plus sortir de la caisse en marchant pendant le trajet ; la rame ne dépend plus de la
+  charge de la machine (attente de correspondance comptée en temps de jeu).
+- **Pistes** : itinéraires balisés (jaune à bords en tirets) et voies de haute montagne (flèche orange), sans
+  dameuses ni skieurs simulés.
+- **Chargement plus rapide sur PC** : relief fin et décor construits sur plusieurs cœurs.
+- **Sons** : enregistrements de la ligne du Gornergrat (commande privée, utilisés avec autorisation).
+- **Vérifié** : 116 bancs 3D (dont galets du 3S à 8 mm du câble porteur, roues des pylônes, Funival sous charge),
+  150 scripts et 28 modèles chargés, tests Python, test de confidentialité.
+
 ## 1.91.0 — 15 décembre 2026
 
 - **Plantages possibles au chargement, sur PC** (repris de l'audit de Cimes, même moteur) : la construction des
