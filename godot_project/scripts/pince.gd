@@ -40,45 +40,148 @@ static func _tourne(v: Vector2, a: float) -> Vector2:
 	return Vector2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a))
 
 
-## Rotation de la pièce mobile (rad, sens horaire vu de z+) pour une consigne t.
-static func angle(t: float) -> float:
-	return ANGLE_MAX * clampf(t, 0.0, 1.0)
+## Rotation de la pièce mobile (rad, sens horaire vu de z+) pour une consigne t ; `g` : gabarit de la famille (geo), {} :
+## celui du moteur.
+static func angle(t: float, g: Dictionary = {}) -> float:
+	return float(g.get("angle_max", ANGLE_MAX)) * clampf(t, 0.0, 1.0)
+
+
+## Point `q` du levier (repère de la pince, pince fermée) pour une consigne t, d'après le gabarit `g` (pivot de la famille).
+static func sur_levier(q: Vector2, t: float, g: Dictionary) -> Vector2:
+	var pv: Vector2 = _v2(g["pivot"])
+	return pv + _tourne(q - pv, -angle(t, g))
+
+
+static func _v2(a: Variant) -> Vector2:
+	return Vector2(float(a[0]), float(a[1]))
 
 
 ## Centre du galet de came pour une consigne t (repère de la pince).
-static func galet(t: float) -> Vector2:
+static func galet(t: float, g: Dictionary = {}) -> Vector2:
+	if g.has("pivot"):
+		return sur_levier(_v2(g["roue"]), t, g)
 	return ARTICULATION + _tourne(ROUE, -angle(t))
 
 
 ## Coupelle haute (sur le bras) pour une consigne t.
-static func coupelle(t: float) -> Vector2:
+static func coupelle(t: float, g: Dictionary = {}) -> Vector2:
+	if g.has("coupelle"):
+		return sur_levier(_v2(g["coupelle"]), t, g)
 	return ARTICULATION + _tourne(DIR_BRAS * L_COUPELLE, -angle(t))
 
 
 ## Coupelle basse (fixe) : sur l'axe à ~35° du bras, à L_RESSORT de la coupelle haute pince fermée.
-static func pied() -> Vector2:
+static func pied(g: Dictionary = {}) -> Vector2:
+	if g.has("pied"):
+		return _v2(g["pied"])
 	var tg: Vector2 = Vector2(DIR_BRAS.y, -DIR_BRAS.x)            # sens où la coupelle haute descend
 	var u: Vector2 = (DIR_BRAS * cos(0.61) - tg * sin(0.61)).normalized()
 	return coupelle(0.0) - u * L_RESSORT
 
 
-## Longueur des ressorts entre leurs coupelles.
-static func longueur_ressort(t: float) -> float:
-	return (coupelle(t) - pied()).length()
+## Longueur des ressorts entre leurs coupelles (paquet à tige : longueur de repos moins la course de la tige).
+static func longueur_ressort(t: float, g: Dictionary = {}) -> float:
+	if g.has("tige"):
+		return float(g["l_ressort"]) - course_tige(t, g)
+	return (coupelle(t, g) - pied(g)).length()
 
 
-## Soulèvement du mors mobile au droit du câble (m).
-static func ouverture_mors(t: float) -> float:
+## Course de la tige d'un paquet de ressorts logé dans le corps (pince b) : déplacement de son attache sur le levier, le
+## long de la tige (positif : le paquet se comprime).
+static func course_tige(t: float, g: Dictionary) -> float:
+	var at: Vector2 = _v2(g["tige"]["attache"])
+	return -(sur_levier(at, t, g) - at).dot(_v2(g["tige"]["axe"]))
+
+
+## Écart du mors mobile au droit du câble (m) : soulèvement (dessin du moteur), déplacement du mors (gabarit `g`).
+static func ouverture_mors(t: float, g: Dictionary = {}) -> float:
+	if g.has("mors"):
+		return (sur_levier(_v2(g["mors"]), t, g) - _v2(g["mors"])).length()
 	return ARTICULATION.x * sin(angle(t))
 
 
 ## Pose d'un ressort (nœud à la coupelle basse, ressort dessiné le long de son y local sur L_RESSORT) : son axe
-## vise la coupelle haute, sa longueur suit l'écart des coupelles.
+## vise la coupelle haute, sa longueur suit l'écart des coupelles. Gabarit pris sur le nœud (meta « geo ») s'il y est ;
+## tige d'un paquet logé dans le corps : elle coulisse le long de son axe.
 static func poser_ressort(r: Node3D, t: float) -> void:
-	var v: Vector2 = coupelle(t) - pied()
+	var g: Dictionary = r.get_meta("geo", {})
+	if g.has("tige"):
+		var at: Vector2 = _v2(g["tige"]["attache"])
+		var d: Vector2 = -_v2(g["tige"]["axe"]) * course_tige(t, g)
+		r.position = Vector3(at.x + d.x, at.y + d.y, r.position.z)
+		return
+	var v: Vector2 = coupelle(t, g) - pied(g)
 	var l: float = v.length()
 	var y: Vector2 = v / l
-	r.basis = Basis(Vector3(y.y, -y.x, 0), Vector3(y.x, y.y, 0) * (l / L_RESSORT), Vector3.BACK)
+	var l0: float = float(g.get("l_ressort", L_RESSORT))
+	r.basis = Basis(Vector3(y.y, -y.x, 0), Vector3(y.x, y.y, 0) * (l / l0), Vector3.BACK)
+
+
+## Physique du ressort : effort au mors = effort des ressorts × rapport de levier (distance du pivot à l'axe des ressorts
+## / distance du pivot au mors) ; pince fermée, ressorts écrasés de PRECHARGE × leur longueur (précharge réglée par
+## écrou — US4297951 ; serrage contrôlé à la sortie de gare par une rampe instrumentée — EP0582528A1). Serrage visé
+## ESTIMÉ : tenue au glissement d'au moins 3 fois l'effort le long du câble (règle américaine citée par US4441430) pour
+## une cabine de 10 places chargée (1 900 kg) sur 100 % de pente en arrêt d'urgence, frottement 0,25 sur deux mors.
+## Raideur déduite pour SERRAGE_N pince fermée.
+const SERRAGE_N: float = 100000.0
+const PRECHARGE: float = 0.25
+
+
+## Rapport de levier ressorts → mors (gabarit `g` ; dessin du moteur : bras de la coupelle / bras du mors).
+static func rapport_levier(g: Dictionary = {}) -> float:
+	var pv: Vector2 = _v2(g["pivot"]) if g.has("pivot") else ARTICULATION
+	var mors: Vector2 = _v2(g["mors"]) if g.has("mors") else Vector2.ZERO
+	var d_r: float
+	if g.has("tige"):
+		var at: Vector2 = _v2(g["tige"]["attache"]) - pv
+		var ax: Vector2 = _v2(g["tige"]["axe"])
+		d_r = absf(at.x * ax.y - at.y * ax.x)
+	else:
+		var a: Vector2 = pied(g) - pv
+		var u: Vector2 = (coupelle(0.0, g) - pied(g)).normalized()
+		d_r = absf(a.x * u.y - a.y * u.x)
+	return d_r / maxf((mors - pv).length(), 0.01)
+
+
+## Raideur totale des ressorts (N/m) qui donne SERRAGE_N au mors pince fermée.
+static func raideur(g: Dictionary = {}) -> float:
+	return SERRAGE_N / rapport_levier(g) / (PRECHARGE * longueur_ressort(0.0, g))
+
+
+## Effort des ressorts (N) pour une consigne t : raideur × écrasement (précharge + course d'ouverture).
+static func effort_ressorts(t: float, g: Dictionary = {}) -> float:
+	var l0: float = longueur_ressort(0.0, g)
+	return raideur(g) * (PRECHARGE * l0 + l0 - longueur_ressort(t, g))
+
+
+## Gabarit de la famille (extras « geo » du nœud corps de la pince du modèle privé) ; {} : pince du dépôt ou dessin du
+## moteur (gabarit du moteur, constantes ci-dessus).
+static var _geo: Dictionary = {}
+
+
+static func geo(constructeur: String) -> Dictionary:
+	var nom: String = nom_glb(constructeur)
+	_mod_verrou.lock()
+	var deja: Variant = _geo.get(nom)
+	_mod_verrou.unlock()
+	if deja != null:
+		return deja
+	var g: Dictionary = {}
+	if Modeles3D.existe(nom):
+		var pc: Dictionary = Modeles3D.pieces(nom)
+		if pc.has("corps") and (pc["corps"][2] as Dictionary).has("geo"):
+			var j: Variant = JSON.parse_string(String(pc["corps"][2]["geo"]))
+			if j is Dictionary:
+				g = j
+	_mod_verrou.lock()
+	_geo[nom] = g
+	_mod_verrou.unlock()
+	return g
+
+
+## Gabarit des pinces d'une ligne (famille de ses véhicules).
+static func geo_ligne(l: LigneRemontee) -> Dictionary:
+	return geo(String(VehiculeRemontee.DESCRIPTIONS.get(l.famille, ["", 6, "doppelmayr"])[2]))
 
 
 ## Pièces de la pince à levier du modèle acheté (hors dépôt, Cimes-modeles : pince_levier.glb, tirée d'une cabine
@@ -158,13 +261,63 @@ static func pieces_glb(nom: String, rc: String) -> Dictionary:
 	return res
 
 
+## Corps de près, silhouette au-delà de PORTEE_DETAIL seulement (elle était dessinée aussi de près, par-dessus le
+## détail : doublon visible, retiré le 17/12/2026).
 static func _corps_glb(p: Node3D, g: Dictionary) -> void:
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	mi.mesh = g["corps"]
 	mi.visibility_range_end = PORTEE_DETAIL
 	p.add_child(mi)
 	if g.has("corps_loin"):
-		_piece(p, g["corps_loin"], Transform3D.IDENTITY)
+		var ml: MeshInstance3D = MeshInstance3D.new()
+		ml.mesh = g["corps_loin"]
+		ml.visibility_range_begin = PORTEE_DETAIL
+		p.add_child(ml)
+
+
+## Pince débrayable du modèle privé (gabarit « geo » de la famille : pièces à leurs vraies cotes, pivot, galets) : corps,
+## levier portant le mors mobile et le galet de came, ressorts (ou tige du paquet logé dans le corps), galets de
+## roulement. Rien du dessin du moteur par-dessus. Rend [pièce mobile, ressorts, galets de roulement].
+static func _debrayable_reel(p: Node3D, g: Dictionary, geo_f: Dictionary) -> Array:
+	_corps_glb(p, g)
+	var pv: Vector2 = _v2(geo_f["pivot"])
+	var mach: Node3D = Node3D.new()
+	mach.name = "MachoireMobile"
+	mach.position = Vector3(pv.x, pv.y, 0)
+	mach.set_meta("geo", geo_f)
+	p.add_child(mach)
+	_piece(mach, g["levier"], Transform3D.IDENTITY)
+	var ro: Vector2 = _v2(geo_f["roue"]) - pv
+	if g.has("galet_came"):
+		_piece(mach, g["galet_came"], Transform3D(Basis.IDENTITY, Vector3(ro.x, ro.y, 0)))
+	var ressorts: Array = []
+	if geo_f.has("tige"):
+		var at: Vector2 = _v2(geo_f["tige"]["attache"])
+		var r0: Node3D = Node3D.new()
+		r0.position = Vector3(at.x, at.y, 0)
+		r0.set_meta("geo", geo_f)
+		p.add_child(r0)
+		_piece(r0, g["ressort"], Transform3D.IDENTITY)
+		ressorts.append(r0)
+	else:
+		var pd: Vector2 = pied(geo_f)
+		for z in geo_f["z_ressorts"]:
+			var r: Node3D = Node3D.new()
+			r.position = Vector3(pd.x, pd.y, float(z))
+			r.set_meta("geo", geo_f)
+			p.add_child(r)
+			_piece(r, g["ressort"], Transform3D.IDENTITY)      # (pièce canonique : base au pied, axe +y, centrée en z)
+			poser_ressort(r, 0.0)
+			ressorts.append(r)
+	var galets: Array = []
+	for c in geo_f["galets"]:
+		var gr: Node3D = Node3D.new()
+		gr.position = Vector3(float(c[0]), float(c[1]), float(c[2]))
+		gr.set_meta("r", float(geo_f["r_galet"]))
+		p.add_child(gr)
+		_piece(gr, g["galet_roulement"], Transform3D.IDENTITY)
+		galets.append(gr)
+	return [mach, ressorts, galets]
 
 
 ## Pince débrayable d'après le modèle à pièces : rend [pièce mobile, ressorts, galets de roulement], ou [] sans le
@@ -173,6 +326,9 @@ static func debrayable_glb(v: VehiculeRemontee, p: Node3D, corps_m: String, rc: 
 	var g: Dictionary = pieces_glb(nom_glb(v.constructeur()), rc)
 	if not (g.has("corps") and g.has("levier") and g.has("ressort") and g.has("galet_roulement")):
 		return []
+	var geo_f: Dictionary = geo(v.constructeur())
+	if geo_f.has("pivot"):
+		return _debrayable_reel(p, g, geo_f)
 	var L: float = 0.30
 	_corps_glb(p, g)
 	v._mors(p, -1.0, Vector3.ZERO, corps_m)
@@ -211,7 +367,7 @@ static func debrayable_glb(v: VehiculeRemontee, p: Node3D, corps_m: String, rc: 
 ## suspendue, repère de la pince) ; false sans le modèle.
 static func epaule(v: VehiculeRemontee, t: Node3D) -> bool:
 	var g: Dictionary = pieces_glb(nom_glb(v.constructeur()), "")
-	if not g.has("epaule"):
+	if not g.has("epaule") or geo(v.constructeur()).has("pivot"):
 		return false
 	_piece(t, g["epaule"], Transform3D.IDENTITY)
 	return true
@@ -223,6 +379,8 @@ static func fixe_glb(v: VehiculeRemontee, p: Node3D) -> bool:
 	if not g.has("corps"):
 		return false
 	_corps_glb(p, g)
+	if geo("fixe").has("r_cable"):
+		return true            # (modèle privé : collier serré sur le câble et attache, à ses cotes ; rien du moteur)
 	for sz in [-0.5, 0.5]:
 		v._mors(p, -1.0, Vector3(0, 0, sz * 0.13), "galva")
 		v._mors(p, 1.0, Vector3(0, 0, sz * 0.13), "galva")

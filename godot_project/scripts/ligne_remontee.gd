@@ -1531,7 +1531,9 @@ func _convoyeur(n: Node3D, chemin: PackedVector3Array, dehors: Array) -> void:
 func _aiguillage(n: Node3D, p: Vector3, t: Vector3, o: Vector3, jonction: bool) -> void:
 	t.y = 0.0
 	t = t.normalized()
-	var r: Vector3 = p + o * VehiculeRemontee.A108_X_GALET + Vector3(0, VehiculeRemontee.A108_Y_GALET - VehiculeRemontee.A108_R_GALET - 0.047, 0)
+	var gp: Dictionary = PinceCable.geo_ligne(self)
+	var r: Vector3 = p + o * float(gp.get("x_galet", VehiculeRemontee.A108_X_GALET)) + Vector3(0, float(gp.get("y_galet",
+		VehiculeRemontee.A108_Y_GALET)) - float(gp.get("r_galet", VehiculeRemontee.A108_R_GALET)) - 0.047, 0)
 	var sens: float = -1.0 if jonction else 1.0
 	var bout_droit: Vector3 = r + t * 3.0 * sens
 	var bout_devie: Vector3 = r + t * 3.0 * sens + o * 0.35
@@ -4206,6 +4208,7 @@ func _rail_ouverture(aval: bool) -> void:
 	var y_toit: float = terrain(0.0 if aval else longueur_h()) + H_CABLE_GARE + Y_CAPOT
 	# seulement aux deux bouts du lanceur, de part et d'autre du point de débrayage
 	var bout: float = L_OUVERTURE + L_REFERMETURE + 0.4
+	var gp: Dictionary = PinceCable.geo_ligne(self)      # (gabarit des pinces de la famille)
 	var sortie: PackedVector3Array = PackedVector3Array()
 	for tr in [[-0.8, bout], [l - bout, l + 0.8]]:
 		var pts: PackedVector3Array = PackedVector3Array()
@@ -4213,8 +4216,8 @@ func _rail_ouverture(aval: bool) -> void:
 		while x <= float(tr[1]) + 0.001:
 			var p: Vector3 = point(s0 + x)[0]
 			var o: Vector3 = _dehors(s0 + x)
-			var gl: Vector2 = galet_a108(ouverture_pince(clampf(x, 0.0, l), l))
-			pts.append(p + o * gl.x + Vector3(0, gl.y + VehiculeRemontee.A108_R_ROUE + 0.024, 0))
+			var gl: Vector2 = PinceCable.galet(ouverture_pince(clampf(x, 0.0, l), l), gp)
+			pts.append(p + o * gl.x + Vector3(0, gl.y + float(gp.get("r_roue", VehiculeRemontee.A108_R_ROUE)) + 0.024, 0))
 			x += 0.2
 		RemonteeKit.tube(r_node, pts, 0.022, "acier", 6)
 		for k in [0, pts.size() / 2, pts.size() - 1]:
@@ -4240,8 +4243,11 @@ func _rail_ouverture_3s(aval: bool) -> void:
 	# dessus des galets (rayon 0,09) et demi-épaisseur du fer
 	var gx: float = -0.915
 	var gy: float = 0.155 + 0.09 + 0.022
+	var modele: bool = true          # (rail de Chariot3S, chariot du modèle ou dessiné : mêmes leviers)
 	for tr in [[-0.8, bout], [l - bout, l + 0.8]]:
 		var pts: PackedVector3Array = PackedVector3Array()
+		var haut: Array = []
+		var dehors: Array = []
 		var x: float = tr[0]
 		while x <= float(tr[1]) + 0.001:
 			var p: Vector3 = point(s0 + x)[0]
@@ -4253,11 +4259,27 @@ func _rail_ouverture_3s(aval: bool) -> void:
 			if not sens_droite:
 				b = b * Basis.from_scale(Vector3(-1, 1, 1))
 			var ouv: float = ouverture_pince(clampf(x, 0.0, l), l)
-			pts.append(p + b * Vector3(gx, gy + 0.06 * (1.0 - ouv), 0))
+			if modele:
+				# (chariot du modèle : lame entre le galet haut et le galet bas des leviers, Chariot3S.rail)
+				var rl: Array = Chariot3S.rail(ouv)
+				pts.append(p + b * Vector3(rl[0], rl[1], 0))
+				haut.append(rl[2])
+				dehors.append(b * Vector3(-1, 0, 0))
+			else:
+				pts.append(p + b * Vector3(gx, gy + 0.06 * (1.0 - ouv), 0))
 			x += 0.2
-		RemonteeKit.tube(r_node, pts, 0.022, "acier", 6)
-		for k in [0, pts.size() / 2, pts.size() - 1]:
-			RemonteeKit.barre(r_node, pts[k], pts[k] + Vector3(0, 0.9, 0), 0.018, "galva_pylone", 6)
+		if modele:
+			for k in range(pts.size() - 1):
+				RemonteeKit.poutre(r_node, pts[k], pts[k + 1], Chariot3S.L_RAIL, (float(haut[k]) + float(haut[k + 1])) * 0.5, "acier")
+			# consoles : de la lame vers le dehors, entre les galets, puis montant
+			for k in [0, pts.size() / 2, pts.size() - 1]:
+				var c: Vector3 = pts[k] + (dehors[k] as Vector3) * 0.22
+				RemonteeKit.barre(r_node, pts[k], c, 0.018, "galva_pylone", 6)
+				RemonteeKit.barre(r_node, c, c + Vector3(0, 0.9, 0), 0.018, "galva_pylone", 6)
+		else:
+			RemonteeKit.tube(r_node, pts, 0.022, "acier", 6)
+			for k in [0, pts.size() / 2, pts.size() - 1]:
+				RemonteeKit.barre(r_node, pts[k], pts[k] + Vector3(0, 0.9, 0), 0.018, "galva_pylone", 6)
 	MeshMerge.merge(r_node, [], "Rail")
 
 
@@ -4359,19 +4381,24 @@ func _guide_entonnoir(parent: Node3D, s_bord: float, sens: float) -> void:
 ## Appui des pneus du lanceur (repère du véhicule : dehors, haut) : la
 ## plaque de friction de la pince ; au 3S, le dessus du chariot.
 func _x_plaque() -> float:
-	return 0.0 if tricable() else VehiculeRemontee.A108_X_PATIN
+	if tricable():
+		return Chariot3S.CREMAILLERE_M.x * Chariot3S.S if Chariot3S.existe() else 0.0      # (crémaillère extérieure du modèle)
+	return float(PinceCable.geo_ligne(self).get("x_plaque", VehiculeRemontee.A108_X_PATIN))
 
 
 func _y_plaque() -> float:
-	return 0.46 if tricable() else VehiculeRemontee.A108_Y_PATIN
+	if tricable():
+		return Chariot3S.y_galet() + Chariot3S.CREMAILLERE_M.y * Chariot3S.S if Chariot3S.existe() else 0.46
+	return float(PinceCable.geo_ligne(self).get("y_plaque", VehiculeRemontee.A108_Y_PATIN))
 
 
 func _lanceurs() -> void:
 	_pneus.clear()
 	if famille.begins_with("perche") or fixe():
 		return
-	var y_rail: float = VehiculeRemontee.A108_Y_GALET - VehiculeRemontee.A108_R_GALET - 0.047
-	var x_rail: float = VehiculeRemontee.A108_X_GALET
+	var gp: Dictionary = PinceCable.geo_ligne(self)
+	var y_rail: float = float(gp.get("y_galet", VehiculeRemontee.A108_Y_GALET)) - float(gp.get("r_galet", VehiculeRemontee.A108_R_GALET)) - 0.047
+	var x_rail: float = float(gp.get("x_galet", VehiculeRemontee.A108_X_GALET))
 	if tricable():
 		# les galets du chariot quittent les porteurs pour un rail de même voie, à la même hauteur
 		y_rail = 0.0
@@ -5943,6 +5970,8 @@ func _etape_noyau(delta: float) -> void:
 		_onde_amp, _onde_t, _a_montee, actives)
 	for i in range(mini(ss.size(), _vehicules.size())):
 		_vehicules[i][1] = ss[i]
+	if teleski():
+		PercheMeca.etape_noyau(self)      # (perches : pendule et rappel, sur les véhicules posés par le noyau)
 	if tricable() and _corps_proche:
 		for i3 in range(mini(ss.size(), _vehicules.size())):
 			_articuler_chariot_3s(i3)
@@ -8331,28 +8360,9 @@ func _placer(i: int) -> void:
 	v.transform = Transform3D(bv, pt[0])
 	# (brin de montée : la place du véhicule ne change plus d'ici la fin)
 	var montee_v: bool = _cote((pt[0] as Vector3)) == signe_montee
-	if famille == "perche_debrayable":
-		v.ecarter_tkd(ecart_guides_tkd(-(pt[0] as Vector3).z, montee_v) \
-			if z[0] == "ligne" and not au_rail else 0.0)
-		# perche sans skieur (retour, demi-tours) : pendule — menée par les guides, poussée dehors par la centrifuge
-		# dans le demi-tour, libre ensuite (VehiculeRemontee.balancer_perche)
-		var en_montee: bool = montee_v and z[0] == "ligne"
-		if _dt > 0.0 and not au_rail and not en_montee and i != perche_joueur and not _tires_tendues.has(i):
-			var a_lat: float = 0.0
-			if z[0] != "ligne":
-				# courbure du chemin en plan (demi-tour : 1/R ; parties droites de la gare : 0)
-				var t0: Vector3 = _point_cable(s - 0.5)[1]
-				var t1: Vector3 = _point_cable(s + 0.5)[1]
-				t0.y = 0.0
-				t1.y = 0.0
-				var kappa: float = t0.normalized().angle_to(t1.normalized()) if t0.length() > 1e-4 and t1.length() > 1e-4 else 0.0
-				var vv: float = vitesse_en(s) * regime()
-				a_lat = vv * vv * kappa
-			# gare motrice (aval) : les guides en U sous la roue (TeleskiGare._guides_tkd, tube du bas à 1,4 m sous
-			# le câble, 0,22 m dehors de l'articulation) retiennent la perche que la centrifuge pousse dehors (retour
-			# d'essai PC du 29/11/2026 : « le guide du demi-tour ne marche pas, les perches dépassent »)
-			var plafond: float = PLAFOND_GUIDE_TKD if z[0] == "gare_aval" else 1.2
-			v.balancer_perche(_dt, v.ecart_tkd, a_lat, plafond)
+	if teleski():
+		# perches : guides des pylônes (TKD), pendule sans skieur, rappel amorti au lâcher (PercheMeca)
+		PercheMeca.placer(self, v, i, String(z[0]), s, pt[0], montee_v, au_rail, _corps_proche)
 	# la pince suit la pente du câble ; la partie suspendue balance
 	var d3: Vector3 = pt[1]
 	v.inclinaison(atan2(d3.y, Vector2(d3.x, d3.z).length()))

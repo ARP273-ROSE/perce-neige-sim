@@ -28,6 +28,8 @@ var _machoires: Array = []
 var _galets_roul: Array = []      # galets du chariot du 3S (axe local X)
 var _demi_chariots: Array = []    # 3S : demi-chariots avant et arrière (balanciers et galets), articulés en gare
 var _chariot_articule: bool = false
+## 3S d'après le modèle acheté (Chariot3S) : pièces animées des deux pinces, [levier, ressort, porte-galets, mors] × 2.
+var _pieces_3s: Array = []
 
 
 ## 3S : pose des deux demi-chariots dans le repère du chariot (« Pince ») : [Transform3D, Transform3D] dans
@@ -50,9 +52,10 @@ func articuler_chariot(poses: Array) -> void:
 ## Abscisse nominale (repère du chariot) du demi-chariot k.
 func z_demi_chariot(k: int) -> float:
 	return -Z_BALANCIER_3S if k == 0 else Z_BALANCIER_3S
-## Rayon de roulement du galet, au fond de la gorge ; flasques à R_FLASQUE_CHARIOT (estimés sur photo).
-const R_GALET_CHARIOT: float = 0.19
-const R_FLASQUE_CHARIOT: float = 0.22
+## Rayon de roulement du galet du 3S, au fond de la gorge ; flasques à R_FLASQUE_CHARIOT : galets du modèle de la
+## cabine 3S à l'échelle du chariot (Chariot3S.S, ESTIMÉE ; 0,19 et 0,22 estimés sur photo avant).
+const R_GALET_CHARIOT: float = Chariot3S.R_GORGE_M * Chariot3S.S
+const R_FLASQUE_CHARIOT: float = Chariot3S.R_FLASQUE_M * Chariot3S.S
 
 
 ## Le chariot a avancé de `ds` m sur les porteurs : ses galets tournent.
@@ -213,7 +216,7 @@ static var _caches_verrou: Mutex = Mutex.new()
 const REFS: Array = ["_machoire", "_gc", "_bulle", "_susp", "_pince", "_corde", "_perche_tige", "_bras", "_assiette",
 	"_ressort_tkd", "_bas_tkd", "_attache_tkd", "_caisse_tph"]
 const LISTES: Array = ["_ressorts", "_galets_roul", "_skis_ranges", "_coulisses", "_demi_chariots", "_paires_tph", "_machoires",
-	"_commandes"]
+	"_commandes", "_pieces_3s"]
 const VALEURS: Array = ["ecart_tkd", "places", "cabine", "pivot", "masse", "longueur_pendule", "_gc_releve", "_ressort_l0", "_etat_anim",
 	"commande"]
 
@@ -409,6 +412,7 @@ func _fabriquer_pince() -> void:
 	_portes.clear()
 	_skis_ranges.clear()
 	_commandes.clear()
+	_pieces_3s.clear()
 	commande = {}
 	_etat_anim = PackedFloat32Array([-1.0, -1.0, -1.0, -1.0])
 	places = DESCRIPTIONS.get(famille, ["", 6, ""])[1]
@@ -486,7 +490,7 @@ func _a_garder() -> Array:
 		garder.append(pt)
 	for p in _portes:
 		garder.append(p[0])
-	for c in _commandes:
+	for c in _commandes + _pieces_3s:
 		garder.append(c)
 	# (caisse ronde : elle tourne d'un bloc, portes comprises ; fusionnée dans les pièces fixes, seules les portes tournaient)
 	if _caisse_tph != null and is_instance_valid(_caisse_tph):
@@ -707,6 +711,8 @@ static func _maille_mors(cote: float) -> ArrayMesh:
 ## Sur la partie suspendue : épaule du bras, tige galvanisée vers l'extérieur, peigne noir et roulement.
 ## Fusionnée avec le reste du véhicule : aucun objet à dessiner de plus.
 func _tige_guidage() -> void:
+	if PinceCable.geo(constructeur()).has("pivot"):
+		return          # (pince du modèle privé : son bras va jusqu'à la tête de suspente, rien du dessin du moteur par-dessus)
 	var t: Node3D = Node3D.new()
 	t.name = "Tige"
 	add_child(t)
@@ -991,13 +997,17 @@ func ouvrir_pince(t: float) -> void:
 		return
 	_etat_anim[0] = t
 	# pièce mobile (mors et bras) tournée autour de l'articulation ; ressorts entre leurs coupelles (PinceCable)
-	var a: float = PinceCable.angle(t) if not _ressorts.is_empty() else 0.0     # (pince fixe : rien ne bouge)
+	# (pince fixe : rien ne bouge ; gabarit de la famille sur la pièce mobile, PinceCable.geo)
+	var mm: Node3D = _machoire if _machoire != null or _machoires.is_empty() else _machoires[0]
+	var a: float = PinceCable.angle(t, mm.get_meta("geo", {}) if mm != null else {}) if not _ressorts.is_empty() else 0.0
 	if _machoire != null:
 		_machoire.rotation.z = -a
 	for m in _machoires:
 		(m as Node3D).rotation.z = -a
 	for r in _ressorts:
 		PinceCable.poser_ressort(r as Node3D, t)
+	if not _pieces_3s.is_empty():
+		Chariot3S.poser(_pieces_3s, t)
 
 
 # --- suspente et siège -------------------------------------------------------------
@@ -2511,29 +2521,40 @@ static func _maillages_glb(nom: String, fam: String, teinte_: String) -> Diction
 ## Écart des deux câbles porteurs d'une voie du 3S (axe à axe) et hauteur
 ## du tracteur sous eux, dans le repère du chariot (origine : milieu des
 ## porteurs).
-## Chariot du 3S : cotes estimées sur photo, d'après le Ø connu des porteurs (57 mm), incertitude ±15 %.
-const E_PORTEURS_3S: float = 0.80
+## Chariot du 3S : cotes du chariot du modèle de la cabine 3S, à l'échelle Chariot3S.S (ESTIMÉE ; voie 0,96 m, galets
+## de gorge 0,104 m ; avant : 0,80 m et 0,19 m estimés sur photo) — mêmes cotes pour le chariot dessiné (sans modèle).
+const E_PORTEURS_3S: float = 2.0 * Chariot3S.DEMI_VOIE_M * Chariot3S.S
 ## Téléphériques va-et-vient (Fornet, Grande Motte) : deux porteurs par voie (fiches RM.net) ; écart estimé
 ## sur les photos du chariot (deux rangées de galets, une poutre entre elles).
 const E_PORTEURS_TPH: float = 0.70
 ## Caisse du Fornet (CWA, photos) : bouts à trois pans, coins coupés (rayon de la Grande Motte + 0,60 m, estimé sur photo).
 const PANS_FORNET: String = "pans_fornet"
 const R_PANS_FORNET: float = 0.60
-const ENTRAXE_GALETS_3S: float = 0.62
-const Z_BALANCIER_3S: float = 0.80        # du milieu du chariot au milieu d'un balancier
+const ENTRAXE_GALETS_3S: float = Chariot3S.ENTRAXE_M * Chariot3S.S
+const Z_BALANCIER_3S: float = Chariot3S.Z_BALANCIER_M * Chariot3S.S        # du milieu du chariot au milieu d'un balancier
 const Y_POUTRES_3S: float = 0.40
-const X_PIVOT_3S: float = 0.68
+const X_PIVOT_3S: float = Chariot3S.ARTIC_M.x * Chariot3S.S
 ## Articulation de la suspente au niveau des axes des galets du chariot, entre les balanciers avant et arrière
 ## (retour d'utilisateur du 11/11/2026 : « le bras qui porte la cabine s'accroche au niveau des galets entre les deux
 ## de devant et les deux de derrière, et pas en dessous » ; elle était à 0,22 m sous le plan des porteurs).
-const Y_PIVOT_3S: float = 0.19 + 0.0285
+const Y_PIVOT_3S: float = R_GALET_CHARIOT + 0.0285 + Chariot3S.ARTIC_M.y * Chariot3S.S
+## Levier des portes sur le chariot (CommandesGare.levier_portes) : à sa place d'avant le chariot du modèle (came des
+## gares inchangée).
+const LEVIER_PORTES_3S: Vector3 = Vector3(0.98, 0.0185, 0.45)
 ## Pince du tracteur, remontée (retour d'utilisateur du 11/11/2026 : « diminue la longueur des bras du V de 2/5 pour
 ## remonter la pince d'accroche du tracteur, ça ira mieux pour passer au-dessus des galets ») : le V des poutres au
 ## corps, de Y_POUTRES_3S au corps, raccourci de 2/5 ; la pince soulève le tracteur d'autant au-dessus des galets.
-const Y_TRACTEUR_3S: float = -0.42         # tracteur posé sur les galets (cavaliers, pylônes, gares)
-const Y_PINCE_3S: float = Y_TRACTEUR_3S + 0.4 * (0.40 - (Y_TRACTEUR_3S + 0.13))
+## Tracteur posé sur ses galets (cavaliers, pylônes, gares) : 6 cm sous la pince (ESTIMÉ ; -0,42 avant le chariot du
+## modèle, pince à -0,14).
+const Y_TRACTEUR_3S: float = Y_PINCE_3S - 0.06
+## Tracteur serré sous l'auge du chariot du modèle (pris par en dessous, comme sur les 3S réels ; avant : soulevé
+## dans une pince au milieu du chariot) : il ne se lève que de quelques centimètres au-dessus de ses galets.
+const Y_PINCE_3S: float = R_GALET_CHARIOT + 0.0285 + Chariot3S.Y_AUGE_M * Chariot3S.S - Chariot3S.R_TRACTEUR
 const Y_CORPS_3S: float = 0.13          # corps de la pince, au-dessus du tracteur
-const H_SUSP_3S: float = 2.63        # du chariot au toit de la cabine (mesuré en vidéo : 2,6-2,7 ; 2,63 depuis que l'articulation est au niveau des galets, 11/11/2026 : le pendule plus long descendait le coin de la cabine de 1 cm au pire balancement)
+## Du chariot (axe des porteurs) au toit de la cabine : suspente du modèle intacte, de l'articulation au toit
+## (Chariot3S.SUSP_TOIT_M à l'échelle Chariot3S.S), moins le jeu de 0,08 m du toit (2,63 avant, mesuré en vidéo 2,6-2,7
+## avec le chariot dessiné).
+const H_SUSP_3S: float = Chariot3S.SUSP_TOIT_M * Chariot3S.S - Y_PIVOT_3S - 0.08
 
 
 ## Galet du chariot, axe X : deux flasques d'aluminium, bandage clair entre elles, moyeu, et de quoi le voir tourner.
@@ -2631,6 +2652,13 @@ func _zeta_chariot() -> void:
 		ch.add_child(dc)
 		_demi_chariots.append(dc)
 		demis[bz0] = dc
+	if Chariot3S.existe():
+		# chariot, balanciers, galets, pinces et articulation du modèle acheté ; poutres des pneus du lanceur et bras
+		# de l'articulation : dessin du moteur (gabarit des gares inchangé)
+		var r3: Array = Chariot3S.construire(ch, demis)
+		_galets_roul.append_array(r3[0])
+		_pieces_3s.append_array(r3[1])
+		return
 	# quatre balanciers bleus de deux galets : un à chaque bout de chaque porteur
 	for sx in [-1.0, 1.0]:
 		var x: float = sx * e
@@ -2669,12 +2697,7 @@ func _zeta_chariot() -> void:
 			RemonteeKit.poutre(ch, Vector3(sx * 0.15, Y_PINCE_3S + Y_CORPS_3S, sz * 0.50), Vector3(sx * 0.15, Y_POUTRES_3S, sz * 0.50), 0.09, 0.20, gris, Vector3.BACK)
 			# cale claire en bout de poutre
 			RemonteeKit.boite_en(ch, Vector3(0.13, 0.10, 0.10), Vector3(sx * 0.15, Y_POUTRES_3S + 0.03, sz * 0.92), "polyurethane")
-	# deux poutres carrées à semelle noire crantée : les pneus du lanceur roulent dessus
-	for sx in [-1.0, 1.0]:
-		RemonteeKit.boite_en(ch, Vector3(0.11, 0.09, 1.80), Vector3(sx * 0.15, Y_POUTRES_3S + 0.03, 0), "alu_pince")
-		RemonteeKit.boite_en(ch, Vector3(0.11, 0.02, 1.10), Vector3(sx * 0.15, 0.45, 0), "noir_mat")
-		for k in range(7):
-			RemonteeKit.boite_en(ch, Vector3(0.11, 0.012, 0.05), Vector3(sx * 0.15, 0.462, -0.48 + k * 0.16), "noir_mat")
+	_poutres_pneus_3s(ch, gris)
 	# mâchoires empilées autour du tracteur, entre les deux porteurs
 	for k in range(3):
 		var zm: float = (k - 1.0) * 0.27
@@ -2690,26 +2713,21 @@ func _zeta_chariot() -> void:
 		# petit amortisseur rouge
 		RemonteeKit.boite_en(ch, Vector3(0.05, 0.22, 0.05), Vector3(0.21, 0.10, sz * 0.36), "cabine_rouge")
 		RemonteeKit.cylindre(ch, 0.03, 0.03, 0.15, Transform3D(Basis.IDENTITY, Vector3(0.21, 0.10, sz * 0.36)), "noir_mat", 8)
-		# ouverture de la pince, côté intérieur de la boucle : bras sous le porteur, ressort incliné à disques,
-		# paire de galets clairs en bout (ils portent sur le rail courbe de la gare)
-		var zp: float = sz * 0.17
-		var pied: Vector3 = Vector3(-0.60, -0.10, zp)
-		RemonteeKit.poutre(ch, Vector3(-0.12, Y_PINCE_3S + 0.05, zp), pied, 0.05, 0.11, "alu_pince", Vector3.BACK)
-		var d_r: Vector3 = Vector3(-0.72, 0.69, 0).normalized()
-		var r: Node3D = Node3D.new()
-		r.position = pied
-		r.basis = Basis(d_r.cross(Vector3.BACK).normalized(), d_r, Vector3.BACK)
-		ch.add_child(r)
-		RemonteeKit.ressort(r, Vector3.ZERO, Vector3.UP, 0.30, 0.085, 0.016, 9, "ressort_gris")
-		_ressorts.append(r)
-		var bout: Vector3 = pied + d_r * 0.34
-		RemonteeKit.boite_en(ch, Vector3(0.07, 0.07, 0.24), bout, "alu_pince")
-		for dz in [-0.11, 0.11]:
-			RemonteeKit.cylindre(ch, 0.09, 0.09, 0.07, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), bout + Vector3(-0.07, 0.02, dz)), "polyurethane", 16)
+	# leviers d'ouverture à galets blancs et ressorts : ceux du modèle, dessinés (même rail de gare)
+	_pieces_3s.append_array(Chariot3S.pince_dessin(ch))
 	# grosse articulation ronde, sur le flanc du corps, sous le plan du porteur
 	RemonteeKit.poutre(ch, Vector3(0.10, Y_PINCE_3S + Y_CORPS_3S, 0), Vector3(X_PIVOT_3S, Y_PIVOT_3S, 0), 0.40, 0.14, gris, Vector3.BACK)
 	RemonteeKit.cylindre(ch, 0.17, 0.17, 0.26, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(X_PIVOT_3S, Y_PIVOT_3S, 0)), gris, 18)
 	RemonteeKit.cylindre(ch, 0.07, 0.07, 0.28, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(X_PIVOT_3S, Y_PIVOT_3S, 0)), "acier_noir", 12)
+
+
+## Deux poutres carrées à semelle noire crantée : les pneus du lanceur roulent dessus.
+func _poutres_pneus_3s(ch: Node3D, _gris: String) -> void:
+	for sx in [-1.0, 1.0]:
+		RemonteeKit.boite_en(ch, Vector3(0.11, 0.09, 1.80), Vector3(sx * 0.15, Y_POUTRES_3S + 0.03, 0), "alu_pince")
+		RemonteeKit.boite_en(ch, Vector3(0.11, 0.02, 1.10), Vector3(sx * 0.15, 0.45, 0), "noir_mat")
+		for k in range(7):
+			RemonteeKit.boite_en(ch, Vector3(0.11, 0.012, 0.05), Vector3(sx * 0.15, 0.462, -0.48 + k * 0.16), "noir_mat")
 
 
 ## Suspente, caisse, intérieur et baies de la Zeta (après le chariot).
@@ -2728,12 +2746,15 @@ func _zeta_caisse() -> void:
 		var w: float = 1.0 - t
 		arc_z.append(q0 * w * w * w + q1 * 3.0 * w * w * t + q2 * 3.0 * w * t * t + q3 * t * t * t)
 	if ecart_funitel <= 0.0:
-		RemonteeKit.caisson(self, arc_z, 0.22, 0.30, 0.30, gris, Vector3.BACK)
-		RemonteeKit.boite_en(self, Vector3(0.50, 0.12, 0.70), Vector3(0, -hs - 0.02, 0), gris)
+		if Chariot3S.existe():
+			Chariot3S.suspente(self, Vector3(X_PIVOT_3S, Y_PIVOT_3S, 0), -hs - 0.08)
+		else:
+			RemonteeKit.caisson(self, arc_z, 0.22, 0.30, 0.30, gris, Vector3.BACK)
+			RemonteeKit.boite_en(self, Vector3(0.50, 0.12, 0.70), Vector3(0, -hs - 0.02, 0), gris)
 		# levier de commande des portes sur la suspente, côté portes, 0,57 m sous l'articulation du balancement (la
 		# cabine balance en travers dans la gare : plus bas, le galet quittait la came de 3 cm), tige jusqu'au toit
 		# (CommandesGare)
-		commande.merge(CommandesGare.levier_portes(self, get_node("Pince"), Vector3(X_PIVOT_3S + 0.30, Y_PIVOT_3S - 0.20, 0.45), 1.10, -hs - 0.08, _commandes))
+		commande.merge(CommandesGare.levier_portes(self, get_node("Pince"), LEVIER_PORTES_3S, 1.10, -hs - 0.08, _commandes))
 	if ecart_funitel <= 0.0 and Modeles3D.existe(MODELE_CABINE_3S):
 		_caisse_3s_glb(hs)
 		return
@@ -4098,12 +4119,35 @@ func _suspente_tkd() -> void:
 func longueur_perche(d: float) -> void:
 	if _perche_tige == null:
 		return
+	if d <= 0.0 and meca_perche != null and meca_perche.anime():
+		return              # lâchée près de la caméra : rappel amorti et balancement (PercheMeca), pas de repli d'un coup
 	if d <= 0.0 and _bras != null:
 		_bras.rotation = Vector3.ZERO
 	if famille == "perche_debrayable":
 		_telescoper(d if d > 0.0 else TKD_REPOS)
 		return
 	deroule(0.0 if d <= 0.0 else (d - 0.45 - 1.12 - 0.25) / (3.6 - 0.25))
+
+
+var meca_perche: PercheMeca = null       # pendule et rappel de la perche (chantier « mécanismes réels », étape 6)
+
+
+## Perche au repos d'un coup (PercheMeca.repos : au loin, au magasin).
+func _poser_repos() -> void:
+	if _bras != null:
+		_bras.rotation = Vector3.ZERO
+	if famille == "perche_debrayable":
+		_telescoper(TKD_REPOS)
+	else:
+		deroule(0.0)
+
+
+## Enrouleur : corde de longueur l (m) sous le bras, perche au bout (PercheMeca).
+func deroule_longueur(l: float) -> void:
+	if _corde == null:
+		return
+	_corde.scale = Vector3(1, l, 1)
+	_perche_tige.position = Vector3(0, -l, 0)
 
 
 func deroule(t: float) -> void:

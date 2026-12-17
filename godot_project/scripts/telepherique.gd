@@ -344,7 +344,8 @@ const T_CORRESP_MAX: float = 900.0
 const R_CORRESP: float = 150.0             # m (à plat) entre deux gares pour qu'elles se répondent
 var _corresp: Array = []                   # [[autre ligne, sa gare aval ?, notre gare aval ?], …]
 var _corresp_pret: bool = false
-var _corresp_jusqua: int = 0                # Time.get_ticks_msec() jusqu'où l'on attend
+var _corresp_jusqua: int = 0                # horloge de jeu (_horloge_s, en ms) jusqu'où l'on attend
+var _horloge_s: float = 0.0                  # temps de jeu cumulé (delta), indépendant de la charge machine
 
 
 func _point_gare(aval: bool) -> Vector3:
@@ -389,7 +390,7 @@ func _correspondance_attend() -> bool:
 	var rd: Node = get_parent()
 	var ab: Array = rd.get("a_bord") if rd != null and rd.get("a_bord") != null else []
 	var autres: Array = RemonteesDomaine.autres_joueurs.call() if RemonteesDomaine.autres_joueurs.is_valid() else []
-	var now: int = Time.get_ticks_msec()
+	var now: int = int(_horloge_s * 1000.0)
 	for c in _corresp:
 		var l1: Telepherique = c[0]
 		if not is_instance_valid(l1) or not l1.pret or l1._vehicules.size() < 2:
@@ -663,6 +664,7 @@ func _etape_gdscript_cache_loin() -> bool:
 func _process_corps(delta: float) -> void:
 	if not pret:
 		return
+	_horloge_s += delta
 	if not _caches_loin.is_empty():
 		remontrer_caches_loin()
 		_caches_loin.clear()

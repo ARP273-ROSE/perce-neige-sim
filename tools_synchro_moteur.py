@@ -11,7 +11,7 @@ pour que la scène Tignes – Val d'Isère reste identique dans les deux program
   - les scripts propres au simulateur absents de Cimes (écran de chargement…), laissés en place.
 Le module C++ (gdextension/src) suit moteur_cpp/src du même dépôt.
 
-Usage : python tools_synchro_moteur.py CHEMIN_DU_DEPOT_CIMES [révision, défaut main] [--modeles CHEMIN_DE_CIMES-MODELES]
+Usage : python tools_synchro_moteur.py CHEMIN_DU_DEPOT_CIMES [révision, défaut main] [--modeles CHEMIN_DE_CIMES-MODELES] [--modeles-rev RÉVISION, défaut HEAD]
 (défaut : Cimes-modeles à côté du dépôt Cimes ; s'il manque, modeles_prives/ n'est pas touché)
 """
 import io
@@ -52,11 +52,11 @@ def _projet_godot(texte: str) -> str:
     return "\n".join(sortie).rstrip("\n") + "\n"
 
 
-def _modeles_prives(depot_modeles: Path) -> str:
-    """Recopie le dernier commit de Cimes-modeles dans godot_project/modeles_prives/ (hors git) ; retire ce qui n'y est plus."""
+def _modeles_prives(depot_modeles: Path, rev: str = "HEAD") -> str:
+    """Recopie le commit rev (défaut : le dernier) de Cimes-modeles dans godot_project/modeles_prives/ (hors git) ; retire ce qui n'y est plus."""
     if not (depot_modeles / ".git").exists():
         return f"modèles privés : {depot_modeles} absent, modeles_prives/ laissé tel quel"
-    sha = subprocess.run(["git", "-C", str(depot_modeles), "rev-parse", "HEAD"], capture_output=True, text=True,
+    sha = subprocess.run(["git", "-C", str(depot_modeles), "rev-parse", rev], capture_output=True, text=True,
                          check=True).stdout.strip()
     archive = subprocess.run(["git", "-C", str(depot_modeles), "archive", sha, *DOSSIERS_PRIVES],
                              capture_output=True, check=True).stdout
@@ -85,6 +85,11 @@ def _modeles_prives(depot_modeles: Path) -> str:
 def main() -> int:
     args = sys.argv[1:]
     depot_modeles = None
+    rev_modeles = "HEAD"
+    if "--modeles-rev" in args:
+        i = args.index("--modeles-rev")
+        rev_modeles = args[i + 1]
+        del args[i:i + 2]
     if "--modeles" in args:
         i = args.index("--modeles")
         depot_modeles = Path(args[i + 1])
@@ -125,7 +130,7 @@ def main() -> int:
                      if not subprocess.run(["git", "-C", str(depot), "cat-file", "-e", f"{sha}:moteur/scripts/{p.name}"],
                                            capture_output=True).returncode == 0)
     print(f"moteur {sha[:10]} : {copies} fichiers du moteur, {cpp} du module C++")
-    print(_modeles_prives(depot_modeles))
+    print(_modeles_prives(depot_modeles, rev_modeles))
     print("scripts propres au simulateur (absents de Cimes) : " + (", ".join(propres) or "aucun"))
     return 0
 
