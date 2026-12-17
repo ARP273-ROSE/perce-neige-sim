@@ -515,36 +515,30 @@ func _train_galets(montee: bool) -> Array:
 			piv.rotation.x = base_rot
 			tete.add_child(piv)
 			# même écartement, même sens : même maillage, partagé (MeshMerge.poser_partage)
-			if not MeshMerge.poser_partage(piv, "paire|%.1f|%.3f|%d|%.0f|%d" % [s, zb - za, int(modele_2026), ext, int(_tsd)]):
-				if _tsd:
-					_paire_tsd(piv, s, ext, za - zp, zb - zp)
+			if not MeshMerge.poser_partage(piv, "paire|%.1f|%.3f|%d|%.0f" % [s, zb - za, int(modele_2026), ext]):
+				RemonteeKit.galet(piv, Vector3(0, -s * 0.11, za - zp), R_GALET, 0.10, "moyeu", "garniture", modele_2026)
+				if zb != za:
+					RemonteeKit.galet(piv, Vector3(0, -s * 0.11, zb - zp), R_GALET, 0.10, "moyeu", "garniture", modele_2026)
+				if modele_2026:
+					_flasques_2026(piv, s, za - zp, zb - zp, "galva_sombre")
 				else:
-					RemonteeKit.galet(piv, Vector3(0, -s * 0.11, za - zp), R_GALET, 0.10, "moyeu", "garniture", modele_2026)
-					if zb != za:
-						RemonteeKit.galet(piv, Vector3(0, -s * 0.11, zb - zp), R_GALET, 0.10, "moyeu", "garniture", modele_2026)
-					if modele_2026:
-						_flasques_2026(piv, s, za - zp, zb - zp, "galva_sombre")
-					else:
-						# flasques de part et d'autre des joues (comme les fourches du funiculaire)
-						var fy: float = RollerMesh.FLASQUE_Y * R_GALET / RollerMesh.R_BANDE
-						for sx in [-fy, fy]:
-							RemonteeKit.poutre(piv, Vector3(sx, -s * 0.11, za - zp + 0.14), Vector3(sx, -s * 0.11, zb - zp - 0.14), 0.016, 0.13, "galva_patine")
-					# ramasse-câbles : plaque échancrée à l'extérieur, entre les galets, portée par la paire, son sommet SOUS le
-					# bord du galet (posée sur la tête, qui ne suit pas le câble, elle dépassait et la pince l'aurait arrachée —
-					# retour d'essai du 03/12/2026)
-					if zb != za:
-						RemonteeKit.boite_en(piv, Vector3(0.012, 0.26, 0.10), Vector3(ext * 0.15, -s * 0.11 + s * 0.06, 0.0), "galva_patine")
-						RemonteeKit.boite_en(piv, Vector3(0.10, 0.012, 0.10), Vector3(ext * 0.20, -s * 0.11 - s * 0.07, 0.0), "galva_patine")
-					RemonteeKit.cylindre(piv, 0.035, 0.035, 0.26, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3.ZERO), "acier_noir", 8)
+					# flasques de part et d'autre des joues (comme les fourches du funiculaire)
+					var fy: float = RollerMesh.FLASQUE_Y * R_GALET / RollerMesh.R_BANDE
+					for sx in [-fy, fy]:
+						RemonteeKit.poutre(piv, Vector3(sx, -s * 0.11, za - zp + 0.14), Vector3(sx, -s * 0.11, zb - zp - 0.14), 0.016, 0.13, "galva_patine")
+				# ramasse-câbles : plaque échancrée à l'extérieur, entre les galets, portée par la paire, son sommet SOUS le
+				# bord du galet (posée sur la tête, qui ne suit pas le câble, elle dépassait et la pince l'aurait arrachée —
+				# retour d'essai du 03/12/2026)
+				if zb != za:
+					RemonteeKit.boite_en(piv, Vector3(0.012, 0.26, 0.10), Vector3(ext * 0.15, -s * 0.11 + s * 0.06, 0.0), "galva_patine")
+					RemonteeKit.boite_en(piv, Vector3(0.10, 0.012, 0.10), Vector3(ext * 0.20, -s * 0.11 - s * 0.07, 0.0), "galva_patine")
+				RemonteeKit.cylindre(piv, 0.035, 0.035, 0.26, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3.ZERO), "acier_noir", 8)
 			mobiles.append(piv)
 			(_paires[montee] as Array).append([piv, base_pos, base_rot, za, zb, s])
 			pivots.append(zp)
 			k2 += 2
-		if _tsd:
-			_balanciers_tsd(montee, tete, s, ext, (_paires[montee] as Array).slice(-pivots.size()))
-		else:
-			_palonniers(tete, pivots, y_axe, s)
-		if modele_2026 and s > 0.0 and not _tsd:
+		_palonniers(tete, pivots, y_axe, s)
+		if modele_2026 and s > 0.0:
 			_details_compression(tete, zs, y_axe, s, ext, (_paires[montee] as Array).slice(-pivots.size()))
 	return [x, tete, dessous, dessus, dy, ext, L]
 
@@ -729,11 +723,17 @@ func _train_structure(c: Array) -> void:
 	var L: float = c[6]
 	# console : de la traverse au pivot de la poutre maîtresse (support)
 	var y_trav: float = hauteur - hauteur_cable()           # dessus de traverse, repère de la tête
+	var x_cons: float = -ext * (RETRAIT_TRAVERSE - 0.11)
+	if _tsd:
+		# (tête du modèle : consoles jusqu'au pivot du bout de sa traverse)
+		var P: Vector3 = tete.transform.affine_inverse() * (_xf_tete * _tsd_bras(tete, _y_h_tsd))
+		y_trav = P.y
+		x_cons = P.x
 	if not dessous.is_empty():
 		# console en équerre : montant au bout de la traverse (côté intérieur),
 		# bras jusqu'au pivot sous le câble
 		var y_piv: float = -dy - 0.36
-		var xc: float = -ext * (RETRAIT_TRAVERSE - 0.11)
+		var xc: float = x_cons
 		RemonteeKit.boite_en(tete, Vector3(0.22, absf(y_trav - y_piv) + 0.10, 0.30), Vector3(xc, (y_trav + y_piv) * 0.5, 0), "galva_pylone")
 		RemonteeKit.poutre(tete, Vector3(xc, y_piv, 0), Vector3(ext * 0.05, y_piv, 0), 0.24, 0.30, "galva_pylone", Vector3.UP)
 		RemonteeKit.poutre(tete, Vector3(xc, y_trav + 0.05, 0), Vector3(-ext * 0.05, y_piv - 0.10, 0), 0.10, 0.20, "galva_pylone")
@@ -748,12 +748,12 @@ func _train_structure(c: Array) -> void:
 		# toi tu les accroches depuis le haut de la potence alors que non, ils sont accrochés depuis le même endroit
 		# que les galets porteurs » — avant, suspente depuis le portique de levage)
 		var y_pc: float = dy + 0.36
-		var xc2: float = -ext * (RETRAIT_TRAVERSE - 0.11)
+		var xc2: float = x_cons
 		RemonteeKit.boite_en(tete, Vector3(0.22, absf(y_pc - y_trav) + 0.10, 0.30), Vector3(xc2, (y_trav + y_pc) * 0.5, 0), "galva_pylone")
 		RemonteeKit.poutre(tete, Vector3(xc2, y_pc, 0), Vector3(ext * 0.05, y_pc, 0), 0.24, 0.30, "galva_pylone", Vector3.UP)
 		RemonteeKit.poutre(tete, Vector3(xc2, y_trav - 0.05, 0), Vector3(-ext * 0.05, y_pc + 0.10, 0), 0.10, 0.20, "galva_pylone")
 		RemonteeKit.cylindre(tete, 0.07, 0.07, 0.36, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, y_pc, 0)), "acier_noir", 12)
-	if style == "gare":
+	if style == "gare" or _tsd:
 		return
 	# caillebotis autour du train (côté intérieur), garde-corps côté fût
 	var lc: float = 2.0 * demi + 0.6
@@ -853,7 +853,6 @@ static func surepaisseur(u: float) -> float:
 ## surépaisseur sous ses deux galets.
 func passage(montee: bool, u: float) -> void:
 	_hors_repos[montee] = true
-	var bouge: bool = false
 	for e in _paires[montee]:
 		var sgn: float = e[5]
 		# (support : le câble et la pince passent DESSUS, rien ne pousse les galets — retour d'essai du 03/12/2026 ;
@@ -876,9 +875,6 @@ func passage(montee: bool, u: float) -> void:
 		n.position = (b[0] as Vector3) + Vector3(0, sgn * (da + db) * 0.5, 0)
 		var dz: float = float(e[3]) - float(e[4])
 		n.rotation.x = float(b[1]) - (sgn * (da - db) / dz if dz > 0.01 else 0.0)
-		bouge = true
-	if bouge and _tsd:
-		_suivre_tsd(montee)
 
 
 ## Plus de pince sur le brin : les paires reviennent au repos.
@@ -895,8 +891,6 @@ func repos(montee: bool) -> void:
 		if e.size() < 7:
 			e.append(null)
 		e[6] = Vector2.ZERO
-	if _tsd:
-		_suivre_tsd(montee)
 
 
 ## Paires d'un brin pas (ou plus) à leur position de repos : un passage, ou
@@ -976,21 +970,6 @@ func roues_tournantes(actif: bool) -> void:
 			n.name = "Roues"
 			piv.add_child(n)
 			# le cadre de la paire, sans ses roues
-			if _tsd:
-				# modèle : flasques de la paire et galets du modèle (axe x)
-				var ext: float = signf((get_node_or_null("TeteMontee" if montee else "TeteDescente") as Node3D).position.x)
-				var mt: String = "galva_sombre" if modele_2026 else "galva_pylone"
-				_tsd_mi(n, _tsd_maille("paire", mt), Transform3D(_tsd_base(s, ext) * Basis.from_scale(Vector3(1.0, 1.0, maxf(absf(demi), 0.05) / TSD_DEMI_PAIRE)), Vector3(0, -s * 0.11, 0)))
-				var g: Array = tsd_galet()
-				var kg: float = R_GALET / float(g[0])
-				for dz2 in ([-demi, demi] if absf(demi) > 0.001 else [0.0]):
-					var ng: Node3D = Node3D.new()
-					ng.position = Vector3(0, -s * 0.11, dz2)
-					n.add_child(ng)
-					var mg: MeshInstance3D = _tsd_mi(ng, _tsd_maille("galet", mt), Transform3D(Basis.from_scale(Vector3(kg, kg, kg)), -(g[1] as Vector3) * kg))
-					mg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					_roues.append([ng, s if montee else -s, Vector3.RIGHT])
-				continue
 			var cadre: Node3D = Node3D.new()
 			n.add_child(cadre)
 			if not MeshMerge.poser_partage(cadre, "cadre|%.1f|%.3f|%d" % [s, demi, int(modele_2026)]):
@@ -1018,7 +997,7 @@ func roues_tournantes(actif: bool) -> void:
 ## Le câble a parcouru R·dphi.
 func tourner_roues(dphi: float) -> void:
 	for r in _roues:
-		(r[0] as Node3D).rotate_object_local(r[2] if r.size() > 2 else Vector3.UP, float(r[1]) * dphi)
+		(r[0] as Node3D).rotate_object_local(Vector3.UP, float(r[1]) * dphi)
 	# poulies des TKD (retour d'utilisateur du 26/11/2026 : « les roues des pylônes des TKD ne tournent pas »)
 	for p in _poulies_tkd:
 		if is_instance_valid(p[0]):
@@ -1611,19 +1590,17 @@ func _construire_teleski() -> void:
 
 ## Pylône monotube d'après un modèle 3D acheté (Modeles3D « pylone_tsd », res://modeles_prives/, hors dépôt ; sans lui,
 ## ou avec --sans-pylone-modele, le dessin ci-dessus) : télésièges et télécabines monocâbles, débrayables ou fixes.
-## Pièces (script m24_pylone_tsd.py du dépôt des modèles, échelle unique du galet) : tête (traverse, portique, chaise,
-## passerelles, garde-corps), fût en tronçons cylindriques étirés en long seulement (tronçon haut, tronçons bas, brides
-## boulonnées entre eux), pied et massif, échelle (montants, échelons), et pour les trains : galet, paire, balancier
-## (deux paires), poutre (second rang) et poutre maîtresse en U pendue au bout de la traverse.
-## Les paires restent posées par le moteur sur le câble (_pose_paire, calage) : leurs galets sont ceux du modèle, mis au
-## rayon R_GALET ; les balanciers et poutres suivent les axes des paires (_suivre_tsd) ; la poutre en U relie les deux
-## branches du train au pivot de la traverse, ses jambes allongées si la tête est plus haute. Tête à l'échelle de la
-## voie (voie du modèle 6,30 m, de 0,7 à 1,4 fois), posée sur les pivots des trains.
+## Du modèle (script m24_pylone_tsd.py du dépôt des modèles) : tête (traverse, portique, chaise, passerelles,
+## garde-corps, échelle de tête), fût en tronçons cylindriques étirés en long seulement (tronçon haut, tronçons bas,
+## brides boulonnées entre eux), pied et massif, échelle (montants, échelons). Les trains de galets restent ceux du
+## moteur (galets, paires, palonniers, poutre maîtresse, roues tournantes ; retour d'utilisateur du 17/12/2026 :
+## « garde nos galets »), posés sur le câble comme avant ; leurs consoles montent au pivot du bout de la traverse.
+## Tête à l'échelle de la voie (voie du modèle 6,30 m, de 0,7 à 1,4 fois), juste au-dessus des trains.
 const MODELE_TSD: String = "pylone_tsd"
 static var sans_modele: bool = "--sans-pylone-modele" in OS.get_cmdline_user_args()
 ## Cotes du modèle (m, après mise à l'échelle ; sorties de m24_pylone_tsd.py).
 const TSD_VOIE: float = 6.2951              # entraxe des plans des galets
-const TSD_PIVOT_X: float = 2.7922           # pivots des poutres en U (repère de la tête)
+const TSD_PIVOT_X: float = 2.7922           # pivots des trains au bout de la traverse (repère de la tête)
 const TSD_HAUT_FUT: float = -0.0226         # haut du fût sous l'origine de la tête
 const TSD_H_TUBE_HAUT: float = 6.3150
 const TSD_H_TUBE_BAS: float = 5.6026
@@ -1631,17 +1608,6 @@ const TSD_R_TUBE_BAS: float = 0.5417         # rayon au pied du tronçon bas
 const TSD_R_TUBE_HAUT: float = 0.4226
 const TSD_JOINT: float = 0.0904              # du haut d'un tronçon bas au bas du suivant (bride)
 const TSD_PIED: float = 0.0452               # du dessus du massif au bas du fût
-const TSD_DEMI_PAIRE: float = 0.3106        # demi-entraxe des galets d'une paire
-const TSD_AXE_PAIRE: float = 0.1806         # axe de la paire au-dessus des centres des galets (côté câble)
-const TSD_BAL_Z: float = 0.7060             # axes des paires sur le balancier (± z)
-const TSD_BAL_Y: float = 0.0179             # … au-dessus du moyeu
-const TSD_POUTRE_ZA: float = 1.4207         # bout long de la poutre (vers la branche la plus courte)
-const TSD_POUTRE_ZB: float = -0.7159
-const TSD_POUTRE_Y: float = 0.0137
-const TSD_U_ZA: float = 1.4023              # jambes de la poutre en U, du pivot
-const TSD_U_ZB: float = -2.1434
-const TSD_U_Y: float = -0.6368
-const TSD_U_X: float = -0.3553              # plan de la poutre en U (côté fût)
 const TSD_ECH_PAS: float = 0.3409
 const TSD_ECH_X: float = 0.1972
 const TSD_ECH_JEU: float = 0.0825            # du fût (au pied) au bord des montants
@@ -1649,11 +1615,10 @@ const TSD_ECH_PROF: float = 0.2013
 const TSD_ECH_ECHELON: float = 0.0431
 var _tsd: bool = false
 var _k_tsd: float = 1.0
-## Par brin : [nœud, enfant A, enfant B, za, zb, y, base de retournement] du bas vers le haut ; un enfant est
-## [0, entrée de _paires] (on suit l'axe de la paire) ou [1, entrée de _bal_tsd] (on suit son pivot).
-var _bal_tsd: Dictionary = {true: [], false: []}
-## Poutres en U à poser avec la tête : [brin, tête, enfant A, enfant B, s, ext].
-var _racines_tsd: Array = []
+var _y_h_tsd: float = 0.0        # origine de la tête du modèle (pivots des trains), repère du mât
+## Pivot du bout de traverse au-dessus de l'axe du câble : train porteur ; train de compression (au-dessus des galets).
+const TSD_PIVOT_SUPPORT: float = 0.45
+const TSD_PIVOT_COMPRESSION: float = 0.35
 
 static var _tsd_mailles: Dictionary = {}
 static var _tsd_verrou: Mutex = Mutex.new()
@@ -1686,26 +1651,6 @@ static func _tsd_maille(nom: String, m: String) -> ArrayMesh:
 	return r
 
 
-## Copie d'une pièce, chaque sommet passé par f (normales : par la partie linéaire nf) ; une seule matière m.
-static func _tsd_deforme(nom: String, m: String, f: Callable, ext: float = 1.0) -> ArrayMesh:
-	var src: ArrayMesh = _tsd_maille(nom, m)
-	var r: ArrayMesh = ArrayMesh.new()
-	for si in range(src.get_surface_count()):
-		var a: Array = MeshMerge.tableaux(src, si).duplicate()
-		var v: PackedVector3Array = (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
-		for i in range(v.size()):
-			v[i] = f.call(v[i])
-		a[Mesh.ARRAY_VERTEX] = v
-		if ext < 0.0 and a[Mesh.ARRAY_NORMAL] != null:
-			var nn: PackedVector3Array = (a[Mesh.ARRAY_NORMAL] as PackedVector3Array).duplicate()
-			for i in range(nn.size()):
-				nn[i] = Vector3(-nn[i].x, nn[i].y, -nn[i].z)
-			a[Mesh.ARRAY_NORMAL] = nn
-		a[Mesh.ARRAY_TANGENT] = null
-		r.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-		r.surface_set_material(si, src.surface_get_material(si))
-		MeshMerge.retenir(r, si, a)
-	return r
 
 
 func _tsd_mi(parent: Node3D, mesh: Mesh, xf: Transform3D, nom: String = "") -> MeshInstance3D:
@@ -1718,125 +1663,9 @@ func _tsd_mi(parent: Node3D, mesh: Mesh, xf: Transform3D, nom: String = "") -> M
 	return mi
 
 
-## Rayon de la gorge (au milieu de la jante, là où roule le câble ; les joues dépassent de ~3 cm) et centre du galet
-## du modèle : la gorge est mise au rayon R_GALET exactement.
-static var _tsd_galet: Array = []
 
-
-static func tsd_galet() -> Array:
-	if not _tsd_galet.is_empty():
-		return _tsd_galet
-	var g: ArrayMesh = _tsd_maille("galet", "moyeu")
-	var c: Vector3 = g.get_aabb().get_center()
-	var r: float = 0.0
-	for si in range(g.get_surface_count()):
-		for v in (MeshMerge.tableaux(g, si)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
-			if absf(v.x - c.x) < 0.012:
-				r = maxf(r, Vector2(v.y - c.y, v.z - c.z).length())
-	if r < 0.05:
-		r = g.get_aabb().size.y * 0.5
-	_tsd_galet = [r, c]
-	return _tsd_galet
-
-
-## Retournement d'une pièce de train : compression (câble dessous) et brin dont l'extérieur est vers −x.
-static func _tsd_base(s: float, ext: float) -> Basis:
-	var b: Basis = Basis.IDENTITY
-	if s > 0.0:
-		b = Basis(Vector3.RIGHT, PI)
-	if ext < 0.0:
-		b = Basis(Vector3.UP, PI) * b
-	return b
-
-
-## Contenu d'une paire (repère de la paire : galets à (0, −s·0,11, z0) et (0, −s·0,11, z1)).
-func _paire_tsd(piv: Node3D, s: float, ext: float, z0: float, z1: float) -> void:
-	var m: String = "galva_sombre" if modele_2026 else "galva_pylone"
-	var demi: float = absf(z1 - z0) * 0.5
-	var zc: float = (z0 + z1) * 0.5
-	var b: Basis = _tsd_base(s, ext) * Basis.from_scale(Vector3(1.0, 1.0, maxf(demi, 0.05) / TSD_DEMI_PAIRE))
-	_tsd_mi(piv, _tsd_maille("paire", m), Transform3D(b, Vector3(0, -s * 0.11, zc)))
-	var g: Array = tsd_galet()
-	var k: float = R_GALET / float(g[0])
-	for z in ([z0, z1] if demi > 0.001 else [z0]):
-		_tsd_mi(piv, _tsd_maille("galet", m), Transform3D(Basis.from_scale(Vector3(k, k, k)), Vector3(0, -s * 0.11, z) - (g[1] as Vector3) * k))
-
-
-## Axe d'une paire dans le repère de la tête (là où la tient son balancier).
-func _tsd_axe(e: Array) -> Vector3:
-	var s: float = e[5]
-	return (e[0] as Node3D).transform * Vector3(0, -s * (0.11 + TSD_AXE_PAIRE), 0)
-
-
-func _tsd_point(c: Array) -> Vector3:
-	return _tsd_axe(c[1]) if int(c[0]) == 0 else ((c[1] as Array)[0] as Node3D).position
-
-
-func _tsd_n_paires(c: Array) -> int:
-	return 1 if int(c[0]) == 0 else int((c[1] as Array)[7])
-
-
-## Balanciers et poutres d'un train, du bas vers le haut ; les deux derniers enfants vont à la poutre en U.
-func _balanciers_tsd(montee: bool, tete: Node3D, s: float, ext: float, paires: Array) -> void:
-	var m: String = "galva_sombre" if modele_2026 else "galva_pylone"
-	var niveaux: Array = []
-	for e in paires:
-		niveaux.append([0, e])
-	var F: Basis = _tsd_base(s, ext)
-	while niveaux.size() > 2:
-		var suivants: Array = []
-		var j: int = 0
-		while j < niveaux.size():
-			if j + 1 >= niveaux.size():
-				suivants.append(niveaux[j])
-				break
-			var a: Array = niveaux[j]
-			var b: Array = niveaux[j + 1]
-			var bal: bool = int(a[0]) == 0 and int(b[0]) == 0
-			var n: Node3D = Node3D.new()
-			n.name = "Balancier%d" % (_bal_tsd[montee] as Array).size() if bal else "Poutre%d" % (_bal_tsd[montee] as Array).size()
-			tete.add_child(n)
-			_tsd_mi(n, _tsd_maille("balancier" if bal else "poutre", m), Transform3D.IDENTITY)
-			var e2: Array
-			if bal:
-				e2 = [n, a, b, TSD_BAL_Z, -TSD_BAL_Z, TSD_BAL_Y, F, 2]
-			else:
-				# bout long vers la branche la plus courte (comme le modèle : une paire seule d'un côté, un balancier de l'autre)
-				var court_a: bool = _tsd_n_paires(a) <= _tsd_n_paires(b)
-				e2 = [n, a if court_a else b, b if court_a else a, TSD_POUTRE_ZA, TSD_POUTRE_ZB, TSD_POUTRE_Y, F,
-					_tsd_n_paires(a) + _tsd_n_paires(b)]
-			(_bal_tsd[montee] as Array).append(e2)
-			mobiles.append(n)
-			suivants.append([1, e2])
-			j += 2
-		niveaux = suivants
-	_racines_tsd.append([montee, tete, niveaux[0], niveaux[niveaux.size() - 1], s, ext])
-	_suivre_tsd(montee)
-
-
-## Balanciers et poutres posés sur les axes de leurs enfants (paires calées sur le câble).
-func _suivre_tsd(montee: bool) -> void:
-	for e in _bal_tsd[montee]:
-		var A: Vector3 = _tsd_point(e[1])
-		var B: Vector3 = _tsd_point(e[2])
-		var za: float = e[3]
-		var zb: float = e[4]
-		var F: Basis = e[6]
-		var d: float = Vector2(A.y - B.y, A.z - B.z).length()
-		var sig: float = d / absf(za - zb) if d > 0.001 else 1.0
-		var a2: Vector3 = F * Vector3(0, e[5], za * sig)
-		var b2: Vector3 = F * Vector3(0, e[5], zb * sig)
-		var th: float = atan2(a2.y - b2.y, a2.z - b2.z) - atan2(A.y - B.y, A.z - B.z)
-		var R: Basis = Basis(Vector3.RIGHT, th)
-		var o: Vector3 = A - R * a2
-		(e[0] as Node3D).transform = Transform3D(R * F * Basis.from_scale(Vector3(1, 1, sig)), Vector3(0, o.y, o.z))
-
-
-## Phases du pylône d'après le modèle : trains (paires, balanciers), puis tête posée sur leurs pivots, fût jusqu'à elle,
-## échelle, poutres en U.
+## Phases du pylône d'après le modèle : trains (galets du moteur), tête posée au-dessus, fût jusqu'à elle, consoles.
 func _phases_tsd() -> Array:
-	_bal_tsd = {true: [], false: []}
-	_racines_tsd.clear()
 	_k_tsd = clampf(voie / TSD_VOIE, 0.7, 1.4)
 	var base: Basis = Basis(Vector3.RIGHT, inclinaison)
 	var haut: Vector3 = Vector3(0, hauteur, 0)
@@ -1849,12 +1678,18 @@ func _phases_tsd() -> Array:
 	return [
 		func() -> void:
 			_n = self
-			_train_galets(true),
+			_trains.append(_train_galets(true)),
 		func() -> void:
 			_n = self
-			_train_galets(false),
+			_trains.append(_train_galets(false)),
 		func() -> void:
 			_tete_tsd(mat),
+		func() -> void:
+			for t in _trains:
+				_n = self
+				_train_structure(t)
+			_trains.clear()
+			_n = self,
 	]
 
 
@@ -1863,48 +1698,25 @@ func _tsd_bras(tete: Node3D, y_h: float) -> Vector3:
 	return Vector3(signf(tete.position.x) * TSD_PIVOT_X * _k_tsd, y_h, 0.0)
 
 
+## Tête du modèle à la hauteur où chaque pivot de bout de traverse est au moins à TSD_PIVOT_SUPPORT au-dessus du câble
+## (au-dessus des galets et de la console d'un train de compression), puis le fût.
 func _tete_tsd(mat: Node3D) -> void:
 	var k: float = _k_tsd
-	var m: String = "galva_pylone"
-	# hauteur de la tête : la plus basse où chaque poutre en U a au moins ses jambes du modèle
-	var y_h: float = hauteur_cable() + 0.4
+	var y_h: float = hauteur_cable() + 0.5
 	for _it in range(5):
 		var manque: float = -INF
-		for r in _racines_tsd:
-			var tete: Node3D = r[1]
+		for t in _trains:
+			var tete: Node3D = t[1]
 			var P: Vector3 = tete.transform.affine_inverse() * (_xf_tete * _tsd_bras(tete, y_h))
-			var ya: float = maxf(_tsd_point(r[2]).y, _tsd_point(r[3]).y)
-			manque = maxf(manque, ya - TSD_U_Y - P.y)
+			var besoin: float = TSD_PIVOT_SUPPORT
+			if not (t[3] as Array).is_empty():
+				besoin = float(t[4]) + 0.36 + TSD_PIVOT_COMPRESSION
+			manque = maxf(manque, besoin - P.y)
 		if manque == -INF:
 			break
 		y_h += manque
-	var th: MeshInstance3D = _tsd_mi(mat, _tsd_maille("tete", m), Transform3D(Basis.from_scale(Vector3(k, k, k)), Vector3(0, y_h, 0)), "TeteModele")
-	th.set_meta("tsd", true)
-	# poutres en U : pivot au bout de la traverse, jambes jusqu'aux deux branches du train
-	for r in _racines_tsd:
-		var tete: Node3D = r[1]
-		var ext: float = r[5]
-		var P: Vector3 = tete.transform.affine_inverse() * (_xf_tete * _tsd_bras(tete, y_h))
-		var A: Vector3 = _tsd_point(r[2])
-		var B: Vector3 = _tsd_point(r[3])
-		if A.z < B.z:
-			var t: Vector3 = A
-			A = B
-			B = t
-		var zp: float = TSD_U_ZA if ext > 0.0 else -TSD_U_ZB          # jambe vers +z, une fois retournée
-		var zn: float = TSD_U_ZB if ext > 0.0 else -TSD_U_ZA
-		var kp: float = maxf(A.z - P.z, 0.2) / zp
-		var kn: float = minf(B.z - P.z, -0.2) / zn
-		var dp: float = maxf(P.y - A.y + TSD_U_Y, 0.0)
-		var dn: float = maxf(P.y - B.y + TSD_U_Y, 0.0)
-		var dx: float = P.x - ext * TSD_U_X           # pivot de la poutre (x = ext × TSD_U_X) sur celui de la traverse
-		var f := func(v: Vector3) -> Vector3:
-			var w: Vector3 = Vector3(v.x * ext, v.y, v.z * ext)
-			var l: float = clampf((-0.12 - w.y) / 0.25, 0.0, 1.0)      # bas des jambes
-			if w.z >= 0.0:
-				return Vector3(w.x + dx, w.y - dp * l, w.z * kp)
-			return Vector3(w.x + dx, w.y - dn * l, w.z * kn)
-		_tsd_mi(tete, _tsd_deforme("cadre_u", m, f, ext), Transform3D(Basis.IDENTITY, Vector3(0, P.y, P.z)), "PoutreU")
+	_y_h_tsd = y_h
+	_tsd_mi(mat, _tsd_maille("tete", "galva_pylone"), Transform3D(Basis.from_scale(Vector3(k, k, k)), Vector3(0, y_h, 0)), "TeteModele")
 	_fut_tsd(mat, y_h + TSD_HAUT_FUT * k)
 
 

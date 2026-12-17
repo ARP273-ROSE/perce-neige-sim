@@ -1235,11 +1235,37 @@ func _calculer_places() -> void:
 		var tg2: Vector2 = bt[2]
 		var nrm: Vector2 = Vector2(-tg2.y, tg2.x)
 		var yaw: float = atan2(-tg2.x, -tg2.y)        # nez vers l'amont
-		for k in range(2):
-			_places.append([q + nrm * (ECART_PISTE + ENTRE_GAREES * k), yaw])
+		# (deux places à côté de la piste, hors des troncs de la forêt : retour d'essai du 17/12/2026, vallée de
+		# Chamonix, dameuse garée au milieu des arbres, qui butait dès le départ)
+		var n_pl: int = 0
+		for o in [0, 1, 2, 3, 4, 5, -1, -2, -3, -4, -5]:
+			var dk: float = signf(float(o) + 0.5) * (ECART_PISTE + ENTRE_GAREES * (absi(o) if o >= 0 else absi(o) - 1))
+			var pq: Vector2 = q + nrm * dk
+			if _place_dans_arbres(pq):
+				continue
+			_places.append([pq, yaw])
+			n_pl += 1
+			if n_pl >= 2:
+				break
 		if zones.size() >= ZONES_MAX:
 			break
 	_places_faites = true
+
+
+## Un tronc de la forêt à moins de la demi-diagonale de la caisse (plus 0,5 m) de la place q ?
+func _place_dans_arbres(q: Vector2) -> bool:
+	var fo: ReliefForet = _dm().foret()
+	if fo == null:
+		return false
+	var r: float = Vector2(BOITE.x, BOITE.z).length() * 0.5 + 0.5
+	return _tronc_pres(fo.troncs_pres(q, r), q, r)
+
+
+static func _tronc_pres(t: PackedFloat32Array, q: Vector2, r: float) -> bool:
+	for k in range(0, t.size() - 1, 2):
+		if Vector2(t[k], t[k + 1]).distance_to(q) < r:
+			return true
+	return false
 
 
 func n_places() -> int:

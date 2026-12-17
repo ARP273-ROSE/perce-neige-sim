@@ -54,7 +54,10 @@ class NoyauRemontee : public RefCounted {
 	double l_ouverture = 2.5;
 	bool fixe = false;
 	bool sabots_impairs = false;
-	double amort = 90.0;            // ζ = amort / masse (sièges 40, cabines 90)
+	double amort = 90.0;            // ζ = amort / masse (téléphériques et 3S : cabines 90)
+	double dv_pince = 0.0;          // secousse de la pince débrayable (m/s), LigneRemontee.dv_pince
+	double zeta_propre = -1.0;
+	double zeta_marche = -1.0;      // ζ des télécabines en marche (VehiculeRemontee.zeta_en_marche) ; < 0 : sans objet      // ζ de l'articulation, fixe (télécabines, sièges) ; < 0 : amort / masse
 	Vector3 vent;
 	double k_aire = 0.0;   // appuis aux bouts des sabots (3S, téléphériques)
 	bool sens_droite = true;
@@ -88,6 +91,7 @@ class NoyauRemontee : public RefCounted {
 	std::vector<double> t_veh;
 	std::vector<double> s_repere;
 	std::vector<double> phi, psi, dphi, dpsi;
+	std::vector<int8_t> gare_prec;      // en gare à l'image précédente (-1 : inconnu), secousse de la pince
 	// équilibre du balancement latéral : passagers tirés au sort, joueur à bord, guide d'entrée de gare
 	std::vector<double> psi0_tire;
 	int i_joueur = -1;

@@ -164,6 +164,23 @@ func poids_cabine(i: int = 0) -> float:
 	return masse_cabine(i) * 9.81
 
 
+## Freinage d'urgence d'un va-et-vient (m/s², chantier « mécanismes réels », étape 8) : le frein donne A_URGENCE aux
+## deux cabines vides ; la pesanteur de la cabine qui monte aide le frein, celle de la cabine qui descend s'y oppose
+## (pente moyenne de la ligne) ; plus de masse, moins de décélération. Régulé comme celui des boucles, à la borne des
+## va-et-vient (a_regulee : au plus A_DECEL_MAX_VV), au moins A_URGENCE / 2.
+func a_urgence() -> float:
+	var L: float = longueur_h()
+	var dh: float = terrain(L) - terrain(0.0)
+	var sin_p: float = dh / maxf(sqrt(L * L + dh * dh), 1.0)
+	var m0: float = masse_cabine(0)
+	var m1: float = masse_cabine(1)
+	var mc: float = masse_cable_entraine()
+	var m_monte: float = m0 if _sens > 0.0 else m1
+	var m_desc: float = m1 if _sens > 0.0 else m0
+	var a: float = (A_URGENCE * (2.0 * masse_vehicule() + mc) + (m_monte - m_desc) * 9.81 * sin_p) / maxf(m0 + m1 + mc, 1.0)
+	return a_regulee(maxf(a, 0.5 * A_URGENCE), A_DECEL_MAX_VV)
+
+
 ## Chaînette à vide d'une voie (retour d'utilisateur, 11/11/2026 : « physique pas bonne ») : ce sont les
 ## DEUX porteurs clos qui portent la cabine (Fornet 44 mm, Grande Motte 50 mm ; ~0,0056·d² kg/m chacun),
 ## pas un câble de 47 mm chargé de véhicules répartis. Le poids de la cabine est une charge ponctuelle
@@ -743,7 +760,7 @@ func _process_corps(delta: float) -> void:
 			v_max = minf(v_max, _v_pylones(pr, a_f))
 		if etat != "marche":
 			v_max = 0.0
-		var a_frein: float = A_URGENCE if etat == "urgence" else maxf(a_f, A_ROUTE)
+		var a_frein: float = a_urgence() if etat == "urgence" else maxf(a_f, A_ROUTE)
 		var va: float = absf(_v)
 		va = move_toward(va, v_max, (float(pr["a_dem"]) if v_max > va else a_frein) * delta)
 		_v = va * _sens

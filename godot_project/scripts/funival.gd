@@ -2845,6 +2845,12 @@ func _skieur_marche_en_gare() -> bool:
 ## À bord (on y marche librement, porté comme dans le Perce-Neige) : dans la caisse d'un véhicule, le skieur a toujours
 ## ce véhicule pour support dès qu'il roule, et n'en traverse jamais le plancher (à 12 m/s, un à-coup d'images sur iPad
 ## suffisait — essai du 08/11/2026).
+## Bornes du piéton dans la caisse (repère du véhicule, pieds) : face intérieure des parois de bout (formes_funi) et des
+## flancs, moins le rayon du skieur (0,14 m), avec quelques centimètres de jeu.
+const Z_PIETON: float = VehiculeFunival.DEMI_L - VehiculeFunival.NEZ_RECUL - 0.15 - 0.10
+const X_PIETON: float = VehiculeFunival.DEMI_LARGEUR - 0.05 - 0.10
+
+
 func _garde_plancher(cb: CharacterBody3D) -> void:
 	if not collisions_actives or not cb.get("actif"):
 		return
@@ -2853,13 +2859,31 @@ func _garde_plancher(cb: CharacterBody3D) -> void:
 			continue
 		var v: VehiculeFunival = _vehicules[i][0]
 		var loc: Vector3 = v.global_transform.affine_inverse() * cb.global_position
-		if absf(loc.x) > VehiculeFunival.DEMI_LARGEUR - 0.02 or absf(loc.z) > VehiculeFunival.DEMI_L - 0.2:
+		# (en route : jusqu'au nez, pour rattraper celui qu'une paroi de bout, déplacée de 0,2 m par image à 12 m/s,
+		# aurait traversé — bench_funival_3d du 17/12/2026 : sorti par le bout dans le tunnel, la ligne gelée)
+		var roule: bool = absf(_v) > 0.01
+		var z_max: float = VehiculeFunival.DEMI_L if roule else VehiculeFunival.DEMI_L - 0.2
+		if absf(loc.x) > VehiculeFunival.DEMI_LARGEUR - 0.02 or absf(loc.z) > z_max:
 			continue
-		var y_pl: float = VehiculeFunival.y_plancher(loc.z)
+		var y_pl: float = VehiculeFunival.y_plancher(clampf(loc.z, -Z_PIETON, Z_PIETON))
 		if loc.y < y_pl - 1.5 or loc.y > y_pl + 3.0:
 			continue
+		# en route, le piéton reste dans la caisse : entre les parois de bout et les flancs (portes closes), quoi qu'il
+		# arrive à la physique d'une image
+		var borne: bool = false
+		if roule and absf(loc.z) > Z_PIETON:
+			loc.z = signf(loc.z) * Z_PIETON
+			borne = true
+		# (et dès que les portes se ferment à quai : celui qui s'est arrêté contre un flanc, dans la caisse, est ramené
+		# dedans au lieu de bloquer le départ — voir _skieur_dans_porte)
+		if ((roule and _phase == "route") or _portes_se_ferment()) and absf(loc.x) > X_PIETON:
+			loc.x = signf(loc.x) * X_PIETON
+			borne = true
 		if loc.y < y_pl - 0.25:
 			loc.y = y_pl + 0.03
+			borne = true
+		if borne:
+			loc.y = maxf(loc.y, y_pl + 0.03)
 			cb.global_position = v.global_transform * loc
 			cb.velocity = Vector3.ZERO
 		var corps: Node3D = _corps[i][0]
@@ -2867,6 +2891,35 @@ func _garde_plancher(cb: CharacterBody3D) -> void:
 			cb.set("support", corps)
 			cb.set("_support_xf", corps.global_transform)
 		return
+
+
+## Portes en train de se fermer (ou fermées) à quai, avant le départ.
+func _portes_se_ferment() -> bool:
+	if _phase != "quai":
+		return false
+	if portes_manu:
+		return _porte_cible <= 0.0 and _porte_anim < 1.0
+	return _t_quai < T_FERMETURE + T_PORTES
+
+
+## Skieur dans l'embrasure d'une porte (Telepherique._skieur_dans_porte) : pour le Funival, caisse étroite (2,15 m)
+## à vantaux extérieurs, seulement celui dont le centre est au droit du flanc ou au-delà. Plus loin dedans, il est à bord :
+## _garde_plancher le ramène dans la caisse quand les portes se ferment. Avant (bande de 0,55 m en dedans du flanc, faite
+## pour les téléphériques), un piéton arrêté contre le flanc, à bord, retenait la rame à quai jusqu'à T_QUAI_MAX
+## (bench_attente_vaetvient_3d du 17/12/2026 : à 0,98 m de l'axe, pas reparti en 60 s).
+func _skieur_dans_porte() -> bool:
+	if not is_inside_tree():
+		return false
+	var mn: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root.get_node_or_null("Main")
+	var sk: Node = mn.get("skieur") if mn != null else null
+	if sk == null or not (sk is CharacterBody3D) or not sk.get("actif"):
+		return false
+	for e in _vehicules:
+		var loc: Vector3 = (e[0] as Node3D).global_transform.affine_inverse() * (sk as Node3D).global_position
+		if absf(loc.z) < VehiculeFunival.DEMI_L and absf(loc.x) > VehiculeFunival.DEMI_LARGEUR - 0.02 \
+				and absf(loc.x) < VehiculeFunival.DEMI_LARGEUR + 0.75 and loc.y > -10.0 and loc.y < 4.0:
+			return true
+	return false
 
 
 ## Caméra dans le souterrain : le relief y est masqué (main._skieur_en_tunnel), pas les gares des lignes voisines : celle
@@ -3066,8 +3119,10 @@ func _process_corps(delta: float) -> void:
 		var va: float = absf(_v)
 		var arrive: bool = false
 		if etat == "urgence":
-			va = move_toward(va, 0.0, A_URGENCE * delta)
-			_a = -A_URGENCE if va > 0.0 else 0.0
+			# (frein d'urgence selon la charge des deux voitures, Telepherique.a_urgence)
+			var a_u: float = a_urgence()
+			va = move_toward(va, 0.0, a_u * delta)
+			_a = -a_u if va > 0.0 else 0.0
 			sr += _sens * va * delta
 		elif etat == "marche" and reste <= _r_arret() and va >= _v_arret(_tau_arret(reste)) - 0.02:
 			# arrêt final, dans le temps : la loi d'arrêt est suivie exactement jusqu'à v = 0 et a = 0

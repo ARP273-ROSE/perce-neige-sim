@@ -137,6 +137,16 @@ var psi0_tire: float = 0.0
 var psi0_joueur: float = NAN
 var psi0: float = 0.0
 var limite_psi: float = INF
+## Air sur la ligne : vent dans le repère de la ligne (m/s) et ½·ρ·Cx·S du véhicule (kg/m), posés par la ligne avant
+## balancer() (k_aire nul en gare : abrité). La traînée de l'air relatif (vent − vitesse du véhicule − vitesse du
+## balancement) entre dans le pendule : penche sous le vent de travers ET de face, rafales, amortissement
+## aérodynamique (quadratique, d'autant plus fort que le balancement est grand).
+var vent_ligne: Vector3 = Vector3.ZERO
+var k_aire: float = 0.0
+## Secousse de la pince débrayable (m/s, écart de vitesse câble / pneus du lanceur ou du ralentisseur quand la pince se
+## ferme ou s'ouvre) ; 0 : pince fixe, pulsée. Posée par la ligne (DV_PINCE).
+var dv_pince: float = 0.0
+var _gare_prec: int = -1
 var _dphi: float = 0.0
 ## Téléphérique : la suspente est articulée sur un axe en travers au flanc du chariot (retour d'essai du 15/12/2026 :
 ## « rigide, elle arrache tout ; elle doit pivoter sur un axe ») ; le frottement de l'axe l'entraîne un peu quand le
@@ -1090,6 +1100,7 @@ func pendule_repos() -> void:
 	_dphi = 0.0
 	_dpsi = 0.0
 	_n_mes = 0
+	_gare_prec = -1
 	_rx_prec = NAN
 	if _susp != null:
 		_susp.rotation = Vector3.ZERO
@@ -1123,12 +1134,21 @@ func balancer(dt: float, en_gare: bool, libre: bool = false) -> void:
 	# chaque sommet de l'arc de la poulie donnait une secousse au balancier
 	_a_f = _a_f.lerp(a, minf(1.0, dt * (3.0 if en_gare else 15.0)))
 	var la: Vector3 = transform.basis.inverse() * _a_f
+	# air relatif au point d'attache, dans le repère du véhicule (vent − vitesse du véhicule) ; borné comme
+	# l'accélération : la vitesse mesurée saute quand la ligne n'a pas posé le véhicule à chaque image
+	var air: Vector3 = (transform.basis.inverse() * (vent_ligne - v)).limit_length(AIR_MAX) if k_aire > 0.0 else Vector3.ZERO
 	var g2: float = 9.81 + _a_f.y
 	var L: float = longueur_pendule
 	var w0: float = sqrt(9.81 / L)
-	# sans amortisseur, un siège oscille 5 à 10 périodes (ζ ≈ 0,02-0,05) : 40 / masse au lieu de 90 ; les
-	# cabines gardent 90 / masse (ζ ≈ 0,1 pour une télécabine, 0,03 pour les lourdes : jugé juste par l'audit)
-	var zeta: float = 0.7 if en_gare and not libre else clampf(amortissement() / masse, 0.02, 0.30)
+	# amortissement propre (articulation) ; l'air s'y ajoute plus bas (zeta_propre)
+	var zeta: float = 0.7 if en_gare and not libre else zeta_en_marche(v.length())
+	# pince qui s'ouvre (arrivée : les pneus du ralentisseur reprennent le véhicule un peu moins vite que le câble) ou
+	# se ferme (départ : le câble, un peu plus rapide que le lanceur, l'emporte) : échelon de vitesse dv_pince au point
+	# d'attache, soit dphi = ± dv / L ; le lissage de l'accélération (3 /s en gare) l'effaçait
+	var g_now: int = 1 if en_gare else 0
+	if _gare_prec >= 0 and g_now != _gare_prec and dv_pince > 0.0 and not libre:
+		_dphi += (dv_pince if en_gare else -dv_pince) / longueur_pendule
+	_gare_prec = g_now
 	var n: int = maxi(1, int(ceil(dt / 0.008)))
 	var h: float = dt / n
 	# (téléphérique : vitesse de bascule du chariot, qui entraîne la suspente par le frottement de son axe)
@@ -1147,6 +1167,7 @@ func balancer(dt: float, en_gare: bool, libre: bool = false) -> void:
 	var ax_l: float = la.x / L
 	var c_z: float = 2.0 * zeta * w0
 	var c_a: float = 2.0 * k_axe * w0
+	var k_ml: float = k_aire / (masse * L)
 	var p0: float = psi0
 	var ph: float = phi
 	var ps: float = psi
@@ -1155,6 +1176,12 @@ func balancer(dt: float, en_gare: bool, libre: bool = false) -> void:
 	for k in range(n):
 		var ddphi: float = -g_l * sin(ph) - az_l * cos(ph) - c_z * dph - c_a * (dph - dth)
 		var ddpsi: float = -g_l * sin(ps - p0) - ax_l * cos(ps) - c_z * dps
+		if k_ml > 0.0:
+			# traînée de l'air relatif à la caisse (phi > 0 : caisse vers −z ; psi > 0 : vers +x)
+			var ux: float = air.x - L * dps * cos(ps)
+			var uz: float = air.z + L * dph * cos(ph)
+			ddpsi += k_ml * ux * absf(ux) * cos(ps)
+			ddphi -= k_ml * uz * absf(uz) * cos(ph)
 		dph += ddphi * h
 		dps += ddpsi * h
 		ph += dph * h
@@ -1170,9 +1197,69 @@ func balancer(dt: float, en_gare: bool, libre: bool = false) -> void:
 	_susp.rotation = Vector3(phi, 0.0, psi)
 
 
-## Numérateur de ζ = k / masse : sièges 40, cabines (télécabines, 3S, téléphériques) 90.
+## Numérateur de ζ = k / masse : sièges 40, cabines (télécabines, 3S, téléphériques) 90 — gardé pour les cabines de
+## téléphérique et de 3S (zeta_propre).
 func amortissement() -> float:
 	return 90.0 if cabine or famille.begins_with("cabine") else 40.0
+
+
+## Amortissement propre du balancement (articulation de la suspente), sans l'air (traînée calculée à part dans
+## balancer) :
+##  - télécabine : 0,0035, mesuré au lâcher sur une cabine de 10 places de 650 kg pendue à un point fixe, à
+##    0,262 Hz (Matsuhisa et Yasuda, « Dynamic absorber for ropeway gondola using Coriolis force », Vietnam Journal of
+##    Mechanics 30-4, 2008, § 4 ; leur figure 13 : de 19° à 10° en 100 s sans amortisseur). Avant : 90 / masse, 0,06
+##    à 0,14 — une télécabine se calmait en 2 ou 3 balancements au lieu d'une vingtaine ;
+##  - siège : 0,01 (ESTIMÉ : articulation de suspente à rotule, pas de mesure publiée trouvée ; les passagers
+##    exposés à l'air ajoutent la plus grosse part, par la traînée) ;
+##  - cabines de téléphérique et de 3S : inchangé, clamp(90 / masse, 0,02, 0,30) (pas de mesure trouvée ; chariots
+##    à plusieurs galets et freins de balancement selon les installations).
+const ZETA_TELECABINE: float = 0.0035
+## Télécabine en marche (câble qui défile, pince sur ses galets, air) : 0,03. La mesure de 0,0035 est faite pendue à un
+## point fixe ; en marche, aucune mesure publiée trouvée. 0,03 : la plus petite valeur, par pas de 0,005, qui
+## garde l'amortissement demandé par le retour d'utilisateur du 22/10/2026 (« se balance et s'amortit selon sa
+## masse », bench_remontee_dynamique_3d : −30 % en 20 s pour la TCD10 de 850 kg, malgré les pylônes). Avec 0,0035 en
+## marche, la cabine gardait 7,8° 20 s après le lanceur (6,8° à la sortie). Le passage de l'un à l'autre suit la
+## vitesse du véhicule (V_ZETA_MARCHE) : à l'arrêt d'urgence et au lâcher, câble arrêté, on retrouve la mesure.
+const ZETA_TELECABINE_MARCHE: float = 0.03
+const V_ZETA_MARCHE: float = 3.0     # m/s : en dessous, ζ passe linéairement de la valeur en marche à celle au repos
+const AIR_MAX: float = 30.0          # m/s, air relatif pris en compte au plus
+const ZETA_SIEGE: float = 0.01
+
+
+func zeta_propre() -> float:
+	var z: float = zeta_fixe()
+	return z if z >= 0.0 else clampf(amortissement() / masse, 0.02, 0.30)
+
+
+## ζ en marche pour un véhicule qui va à `vitesse` m/s (télécabines : de ZETA_TELECABINE à l'arrêt à
+## ZETA_TELECABINE_MARCHE dès V_ZETA_MARCHE ; les autres : zeta_propre). Même calcul dans le noyau C++.
+func zeta_en_marche(vitesse: float) -> float:
+	var z: float = zeta_propre()
+	var zm: float = zeta_marche()
+	if zm < 0.0:
+		return z
+	return lerpf(z, zm, clampf(vitesse / V_ZETA_MARCHE, 0.0, 1.0))
+
+
+## ζ des télécabines en marche ; -1 : sans objet (passé au noyau C++).
+func zeta_marche() -> float:
+	if zeta_fixe() == ZETA_TELECABINE:
+		return ZETA_TELECABINE_MARCHE
+	return -1.0
+
+
+## ζ propre indépendant de la masse ; -1 : selon la masse (téléphérique, 3S). Passé tel quel au noyau C++.
+func zeta_fixe() -> float:
+	if famille == "cabine_tph" or famille.begins_with("cabine_3s"):
+		return -1.0
+	# perches de téléski : selon la masse comme avant (ζ 0,30 pour 25 kg) — à 0,01, la perche du TKD, pendue au
+	# balancier, oscillait jusqu'à 0,13 rad et l'assiette quittait le skieur tiré de 0,6 m (bench_charge_remontees_3d,
+	# 17/12/2026)
+	if famille.begins_with("perche"):
+		return -1.0
+	if cabine or famille.begins_with("cabine"):
+		return ZETA_TELECABINE
+	return ZETA_SIEGE
 
 
 ## Inclinaison d'équilibre pour `n` passagers de 80 kg dont la somme des abscisses vaut `somme_x` :

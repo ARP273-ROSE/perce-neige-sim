@@ -23,6 +23,18 @@ const PAS_ECH: float = 40.0
 const CASE_ECH: float = 250.0
 const DEMI_LONG: float = 4.35              # demi-longueur hors tout, lame et fraise comprises (modèle 3D)
 const DEMI_LARG: float = 2.75
+## Arbres sur le trajet (retour d'essai du 17/12/2026, vallée de Chamonix : des pistes en forêt, dont l'axe passe entre
+## les troncs ; les dameuses les traversaient) : les troncs de la forêt du pack HD (ReliefForet.troncs_pres) sont
+## cherchés devant la dameuse, sur sa voie, toutes les T_ARBRES s ; voie encombrée : elle se décale sur la voie libre
+## la plus proche de la piste (pas de PAS_VOIE m, jusqu'à ±DEC_MAX), ou fait demi-tour s'il n'y en a pas. Sans forêt
+## (pas de pack, page web), rien ne change.
+const T_ARBRES: float = 0.25
+const DEVANT_ARBRES: float = 9.0           # m devant le centre (lame à 4,35 m, un peu plus de 1 s de marche)
+const MARGE_TRONC: float = 0.45            # m autour de la caisse : rayon du tronc (0,25 m, DameusePilote) et jeu
+const PAS_VOIE: float = 1.0
+const DEC_MAX: float = 0.32 * PistesDonnees.LARGEUR
+const VIT_VOIE: float = 2.5                # m/s de côté pour changer de voie (ESTIMÉ)
+const ARBRES_RETRAIT: float = 300.0
 
 var relief: ReliefBuilder = null
 ## Heure de damage (posé par main) ; faux : plus aucune dameuse.
@@ -722,9 +734,36 @@ func _creer(i: int, s: float, sens: float) -> Dictionary:
 		"i": i, "s": s, "sens": sens, "dec": _rng.randf_range(-0.30, 0.30) * PistesDonnees.LARGEUR,
 		"treuil": false, "ancre": Vector3.ZERO, "pts": PackedVector3Array(), "t_cable": 0.0, "lache": 0.0,
 		"pose": false, "phares": []}
+	_depart_hors_arbres(e)
 	engins.append(e)
 	_poser(e, 0.0)
 	return e
+
+
+## Départ dans les arbres (forêt du pack HD) : la voie libre la plus proche de la piste, à cet endroit ; aucune :
+## bloquée d'emblée (elle attend, retirée hors de vue).
+func _depart_hors_arbres(e: Dictionary) -> void:
+	var fo: ReliefForet = foret()
+	if fo == null:
+		return
+	var i: int = e["i"]
+	var s: float = e["s"]
+	var q: Vector2 = _point(i, s)
+	var q2: Vector2 = _point(i, clampf(s + float(e["sens"]) * 3.0, 0.0, _long(i)))
+	var tg: Vector2 = (q2 - q).normalized() if q2.distance_to(q) > 1e-3 else Vector2(0, -1)
+	var nrm: Vector2 = Vector2(-tg.y, tg.x)
+	var t: PackedFloat32Array = fo.troncs_pres(q, DEC_MAX + DEMI_LARG + DEMI_LONG + 2.0)
+	var dec: float = float(e["dec"])
+	if t.is_empty() or crabe_libre(t, q, tg, nrm, dec, dec):
+		return
+	for k in range(1, int(2.0 * DEC_MAX / PAS_VOIE) + 1):
+		for sg in [1.0, -1.0]:
+			var d2: float = dec + sg * k * PAS_VOIE
+			if absf(d2) <= DEC_MAX and crabe_libre(t, q, tg, nrm, d2, d2):
+				e["dec"] = d2
+				e["dec_vise"] = d2
+				return
+	e["bloquee"] = true
 
 
 func _retirer(k: int) -> void:
@@ -784,7 +823,9 @@ func _process(delta: float) -> void:
 			# (dameuse pilotée par le joueur, DameusePilote : jamais retirée sous lui)
 			if bool(engins[k].get("a_bord", false)):
 				continue
-			if k >= n_voulu or Vector2(pk.x, pk.z).distance_to(Vector2(pc.x, pc.z)) > RETRAIT:
+			var loin: float = Vector2(pk.x, pk.z).distance_to(Vector2(pc.x, pc.z))
+			# (bloquée entre les arbres, ARBRES_RETRAIT m hors de vue : retirée, une autre apparaîtra ailleurs)
+			if k >= n_voulu or loin > RETRAIT or (bool(engins[k].get("bloquee", false)) and loin > ARBRES_RETRAIT):
 				_retirer(k)
 		if actives and engins.size() < n_voulu:
 			var ech: Array = _echantillons(Vector2(pc.x, pc.z), APPARITION_MIN, APPARITION_MAX)
@@ -812,7 +853,13 @@ static func flou_crampons(v: float, dt: float, pas: float) -> float:
 func _poser(e: Dictionary, dt: float) -> void:
 	var i: int = e["i"]
 	var lmax: float = _long(i)
-	var s: float = float(e["s"]) + float(e["sens"]) * V * dt
+	# (en crabe devant des arbres : arrêtée le temps de gagner sa voie, sinon elle avançait dans les troncs pendant
+	# qu'elle se décalait)
+	var crabe: bool = bool(e.get("crabe", false)) and absf(float(e["dec"]) - float(e.get("dec_vise", e["dec"]))) > 0.02
+	e["crabe"] = crabe
+	# (bloquée par les arbres des deux côtés : elle attend sur place, retirée hors de vue — _process)
+	var arret: bool = crabe or bool(e.get("bloquee", false))
+	var s: float = float(e["s"]) + (0.0 if arret else float(e["sens"]) * V * dt)
 	if s <= 2.0 or s >= lmax - 2.0:
 		# au bout : demi-tour, passe suivante décalée (on dame la piste en bandes)
 		e["sens"] = -float(e["sens"])
@@ -820,6 +867,7 @@ func _poser(e: Dictionary, dt: float) -> void:
 		if dec > PistesDonnees.LARGEUR * 0.32:
 			dec = -PistesDonnees.LARGEUR * 0.32
 		e["dec"] = dec
+		e["dec_vise"] = dec
 		s = clampf(s, 2.0, lmax - 2.0)
 		_lacher(e)
 	e["s"] = s
@@ -828,6 +876,18 @@ func _poser(e: Dictionary, dt: float) -> void:
 	var q2: Vector2 = _point(i, clampf(s + sg * 3.0, 0.0, lmax))
 	var tg: Vector2 = (q2 - q).normalized() if q2.distance_to(q) > 1e-3 else Vector2(0, -1)
 	var nrm: Vector2 = Vector2(-tg.y, tg.x)
+	e["t_arbres"] = float(e.get("t_arbres", 0.0)) - dt
+	if float(e["t_arbres"]) <= 0.0 and not bool(e.get("bloquee", false)):
+		e["t_arbres"] = T_ARBRES
+		_eviter_troncs(e, q, tg, nrm)
+		if float(e["sens"]) != sg:
+			# (demi-tour devant les arbres : la passe repart dans l'autre sens, à la même abscisse)
+			sg = float(e["sens"])
+			q2 = _point(i, clampf(s + sg * 3.0, 0.0, lmax))
+			tg = (q2 - q).normalized() if q2.distance_to(q) > 1e-3 else Vector2(0, -1)
+			nrm = Vector2(-tg.y, tg.x)
+	# (changement de voie devant les arbres : en crabe, à VIT_VOIE m/s de côté)
+	e["dec"] = move_toward(float(e["dec"]), float(e.get("dec_vise", e["dec"])), VIT_VOIE * dt)
 	var c2: Vector2 = q + nrm * float(e["dec"])
 	var f2: Vector2 = tg
 	var hf: float = _h(c2 + f2 * 2.2)
@@ -873,6 +933,82 @@ func _poser(e: Dictionary, dt: float) -> void:
 	# moteur : plus aigu en montée
 	var monte: float = p_ax * sg
 	(e["son"] as AudioStreamPlayer3D).pitch_scale = clampf(1.0 + monte * 0.35, 0.85, 1.25)
+
+
+## Forêt du pack HD (troncs), ou null.
+func foret() -> ReliefForet:
+	if relief == null or relief.fin == null:
+		return null
+	return relief.fin.foret
+
+
+## Troncs (x, z à plat) sur la voie décalée de `dec` : rectangle de la caisse (plus MARGE_TRONC) du centre jusqu'à
+## DEVANT_ARBRES m devant, dans le sens de marche `tg` (normale `nrm`) ; `t` : troncs à la ronde déjà cherchés.
+static func voie_encombree(t: PackedFloat32Array, q: Vector2, tg: Vector2, nrm: Vector2, dec: float) -> bool:
+	var hx: float = DEMI_LARG + MARGE_TRONC
+	for k in range(0, t.size() - 1, 2):
+		var d: Vector2 = Vector2(t[k], t[k + 1]) - q
+		var av: float = d.dot(tg)
+		if av < -DEMI_LONG - MARGE_TRONC or av > DEVANT_ARBRES:
+			continue
+		if absf(d.dot(nrm) - dec) < hx:
+			return true
+	return false
+
+
+## Décalage de côté de `de` à `a` sur place (en crabe) sans toucher de tronc : bande balayée par la caisse (plus
+## MARGE_TRONC), sur sa longueur.
+static func crabe_libre(t: PackedFloat32Array, q: Vector2, tg: Vector2, nrm: Vector2, de: float, a: float) -> bool:
+	var hx: float = DEMI_LARG + MARGE_TRONC
+	var lo: float = minf(de, a) - hx
+	var hi: float = maxf(de, a) + hx
+	for k in range(0, t.size() - 1, 2):
+		var d: Vector2 = Vector2(t[k], t[k + 1]) - q
+		if absf(d.dot(tg)) > DEMI_LONG + MARGE_TRONC:
+			continue
+		var lat: float = d.dot(nrm)
+		if lat > lo and lat < hi:
+			return false
+	return true
+
+
+## Voie encombrée par des troncs devant la dameuse e : décalage vers la voie libre la plus proche, que la caisse peut
+## gagner de côté sans toucher de tronc (elle s'arrête pour cela, « crabe »), ou demi-tour.
+func _eviter_troncs(e: Dictionary, q: Vector2, tg: Vector2, nrm: Vector2) -> void:
+	var fo: ReliefForet = foret()
+	if fo == null:
+		return
+	var t: PackedFloat32Array = fo.troncs_pres(q, DEC_MAX + DEMI_LARG + DEVANT_ARBRES + 2.0)
+	if t.is_empty():
+		return
+	var dec: float = float(e.get("dec_vise", e["dec"]))
+	var ici: float = float(e["dec"])
+	if not voie_encombree(t, q, tg, nrm, dec) and crabe_libre(t, q, tg, nrm, ici, dec):
+		return                                   # (voie visée libre : la dameuse y va, ou y est)
+	for k in range(1, int(2.0 * DEC_MAX / PAS_VOIE) + 1):
+		for sg in [1.0, -1.0]:
+			var d2: float = ici + sg * k * PAS_VOIE
+			if absf(d2) <= DEC_MAX and not voie_encombree(t, q, tg, nrm, d2) and crabe_libre(t, q, tg, nrm, ici, d2):
+				e["dec_vise"] = d2
+				e["crabe"] = true
+				return
+	# (aucune voie libre devant : demi-tour sur place, comme au bout de la piste — s'il y a la place de pivoter et qu'elle
+	# n'a pas déjà fait demi-tour ici ; sinon, entre deux rangées d'arbres, elle s'arrête : « bloquee »)
+	e["dec_vise"] = ici
+	var r_piv: float = Vector2(DEMI_LONG, DEMI_LARG).length() + MARGE_TRONC
+	var c: Vector2 = q + nrm * ici
+	var place: bool = true
+	for k in range(0, t.size() - 1, 2):
+		if Vector2(t[k], t[k + 1]).distance_to(c) < r_piv:
+			place = false
+			break
+	if not place or absf(float(e["s"]) - float(e.get("s_demi", -1e9))) < 5.0:
+		e["bloquee"] = true
+		return
+	e["s_demi"] = float(e["s"])
+	e["sens"] = -float(e["sens"])
+	e["n_demi_arbres"] = int(e.get("n_demi_arbres", 0)) + 1
+	_lacher(e)
 
 
 func _accrocher(e: Dictionary, p_ax: float) -> void:

@@ -31,6 +31,11 @@ var _roule_vu: bool = false
 var _t_marche: float = 0.0
 var _y_sortie: float = 0.0
 var _t_pose: float = 0.0          # temps de jeu passé posé au sol (phase 5)
+var _marche10: bool = "--marche10" in OS.get_cmdline_user_args()   # variante : 10 s de marche vers le bout amont en roulant
+var _sans_support: int = 0        # images en route où le skieur n'a pas le véhicule pour support
+var _hors_caisse: int = 0         # images en route où le skieur n'est plus dans la caisse
+var _z_min4: float = INF
+var _z_max4: float = -INF
 
 
 func _initialize() -> void:
@@ -62,6 +67,13 @@ func _fin() -> void:
 			"en route %.1f cm, à quai %.1f cm, rebond %.1f cm" % [_lg.ecart_max_route * 100.0, _lg.ecart_max_quai * 100.0, _lg.rebond_max_quai * 100.0])
 	print("BENCH_FUNIVAL " + ("OK" if _ok else "ECHEC"))
 	FinBanc.quitter(self, get("_main"), 0 if _ok else 1)
+
+
+func _journal4(rm: RemonteesDomaine, sk: SkieurJoueur, loc: Vector3) -> void:
+	print("[Funival4] t %.0f s : phase %s, etat %s, s %.0f m, v %.1f m/s, t_quai %.1f (tot %.1f), portes %.2f, refus «%s», actif %s, sous terre %s, dedans %s, skieur local (%.2f, %.2f, %.2f)" % [
+		_t, _lg._phase, _lg.etat, _lg._s, _lg._v, _lg._t_quai, _lg._t_quai_tot, _lg.ouverture_portes(),
+		_lg._exploit.refus_depart() if _lg._exploit != null else "", str(_lg.is_processing()), str(rm._sous_terre),
+		str(_lg.skieur_dedans(sk.global_position)), loc.x, loc.y, loc.z])
 
 
 func _tick() -> void:
@@ -210,6 +222,9 @@ func _tick() -> void:
 			# à bord, on marche librement (porté par le véhicule, comme dans le Perce-Neige)
 			var v4: VehiculeFunival = _lg.vehicule(_i_veh)
 			var loc4: Vector3 = v4.global_transform.affine_inverse() * sk.global_position
+			# journal toutes les 20 s de jeu (et à l'échec) : de quoi voir où la rame s'attarde quand la machine est chargée
+			if fmod(_t, 20.0) < 1.0 / 60.0 or _t > 700.0:
+				_journal4(rm, sk, loc4)
 			if _t > 1.0 and _t < 1.0 + 1.0 / 60.0:
 				_z_bord = loc4.z
 				var av4: Vector3 = v4.global_transform.basis.z * -1.0
@@ -225,14 +240,35 @@ func _tick() -> void:
 				_roule_vu = true
 				_z_bord = loc4.z
 				_verif("Funival : porté par le véhicule qui roule", sk.support == _lg._corps[_i_veh][0], "support %s" % str(sk.support))
-			if _roule_vu and _t_marche < 3.0 and _lg._phase == "route":
+			if _roule_vu and _lg._phase == "route":
+				_sans_support += 0 if sk.support == _lg._corps[_i_veh][0] else 1
+				_hors_caisse += 0 if _lg.skieur_dedans(sk.global_position) else 1
+				_z_min4 = minf(_z_min4, loc4.z)
+				_z_max4 = maxf(_z_max4, loc4.z)
+			var duree_marche: float = 10.0 if _marche10 else 3.0
+			if _roule_vu and _t_marche < duree_marche and _lg._phase == "route":
 				_t_marche += 1.0 / 60.0
-				sk.touches_ext = 2
+				if "--trace4" in OS.get_cmdline_user_args():
+					var bi: Basis = v4.global_transform.basis.inverse()
+					print("[Trace4] %.3f z %.2f y %.2f x %.2f vloc %s sol %s n %s up %s" % [_t_marche, loc4.z, loc4.y, loc4.x, str(bi * sk.velocity), str(sk.is_on_floor()), str(bi * sk.get_floor_normal()), str(bi * sk.up_direction)])
+				# (variante : vers l'avant, le bout amont, à 3 m ; sinon à reculons, comme avant)
+				sk.touches_ext = 1 if _marche10 else 2
 				sk.cam_yaw = _yaw_bord
-				if _t_marche >= 3.0:
+				if _t_marche >= duree_marche:
 					sk.touches_ext = 0
-					_verif("Funival : on marche dans le véhicule en roulant", absf(loc4.z - _z_bord) > 1.5, "%.1f m en 3 s à %.1f m/s" % [absf(loc4.z - _z_bord), absf(_lg._v)])
+					var dz4: float = absf(loc4.z - _z_bord)
+					# au pas : 1,5 m au moins, jamais plus que l'allure bornée à bord (1,25 × V_MARCHE, SkieurJoueur.
+					# _borner_pas_bord) — le véhicule ne doit pas filer sous les pieds (19 à 26 m en 3 s avant le 17/12/2026)
+					_verif("Funival : on marche dans le véhicule en roulant", dz4 > 1.5 and dz4 < 1.25 * SkieurJoueur.V_MARCHE * duree_marche + 0.3,
+						"%.1f m en %.0f s à %.1f m/s (z %.2f → %.2f)" % [dz4, duree_marche, absf(_lg._v), _z_bord, loc4.z])
+					if _marche10:
+						_verif("Funival : buté sur la paroi de bout, dans la caisse", absf(loc4.z) <= Funival.Z_PIETON + 0.05 \
+							and absf(loc4.z) > Funival.Z_PIETON - 0.6 and _lg.skieur_dedans(sk.global_position),
+							"z local %.2f (borne %.2f)" % [loc4.z, Funival.Z_PIETON])
 			if _roule_vu and _lg._phase == "quai" and _lg.portes_ouvertes():
+				_verif("Funival : en route, toujours porté et dans la caisse", _sans_support == 0 and _hors_caisse == 0
+					and maxf(absf(_z_min4), absf(_z_max4)) <= Funival.Z_PIETON + 0.05,
+					"%d images sans support, %d hors caisse, z local %.2f à %.2f" % [_sans_support, _hors_caisse, _z_min4, _z_max4])
 				var dy: float = loc4.y - VehiculeFunival.y_plancher(loc4.z)
 				_verif("Funival : emporté jusqu'en haut, sur le plancher", sk.global_position.y > _y0 + 800.0 and absf(dy) < 0.4,
 					"%.0f s, +%.0f m, %.2f m au-dessus du plancher" % [_t, sk.global_position.y - _y0, dy])
@@ -242,7 +278,7 @@ func _tick() -> void:
 				_phase = 5
 				_t = 0.0
 			elif _t > 700.0:
-				_verif("Funival : arrivé en haut", false, "phase %s" % _lg._phase)
+				_verif("Funival : arrivé en haut", false, "phase %s ; %d images sans support, %d hors caisse, z local %.2f à %.2f" % [_lg._phase, _sans_support, _hors_caisse, _z_min4, _z_max4])
 				_fin()
 		5:
 			# sortie à pied, côté +x du véhicule : vers le quai, sans chute

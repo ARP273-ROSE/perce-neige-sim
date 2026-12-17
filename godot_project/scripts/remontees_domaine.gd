@@ -104,11 +104,11 @@ var _file_visibilite: Array = []
 const BUDGET_VISIBILITE_US: int = 1500
 
 
-func _montrer_lignes(oui: bool, p: Vector3) -> void:
+func _montrer_lignes(oui: bool, p: Vector3, garde: Node = null) -> void:
 	_lignes_montrees = oui
 	_file_visibilite.clear()
 	for c in get_children():
-		if c is Node3D and (c as Node3D).visible != oui:
+		if c is Node3D and c != garde and (c as Node3D).visible != oui:
 			_file_visibilite.append(c)
 	# (file lue par la fin : la plus lointaine au début)
 	_file_visibilite.sort_custom(func(a, b): return (a as Node3D).global_position.distance_squared_to(p) > (b as Node3D).global_position.distance_squared_to(p))
@@ -1584,10 +1584,21 @@ func _process_corps(delta: float) -> void:
 	_sous_terre = relief != null and p.y < relief.hauteur_sol(p.x, p.z) - 6.0 and a_bord.is_empty() \
 		and not (Funival.actif != null and is_instance_valid(Funival.actif) and Funival.actif.skieur_dedans(skieur.global_position))
 	if _sous_terre:
+		# (sauf le funiculaire dont on est dans le souterrain — tunnel, salle, quais : il continue de tourner et reste
+		# dessiné ; gelé lui aussi, un piéton sorti de la caisse dans le tunnel arrêtait la rame pour toujours,
+		# bench_funival_3d du 17/12/2026 : « arrivé en haut » jamais atteint)
+		var garde: Node = null
+		for e in lignes:
+			if e[0] is Funival and (e[0] as Funival).souterrain(p):
+				garde = e[0]
 		if _lignes_montrees:
-			_montrer_lignes(false, p)
+			_montrer_lignes(false, p, garde)
 			for e in lignes:
-				(e[0] as LigneRemontee).set_process(false)
+				if e[0] != garde:
+					(e[0] as LigneRemontee).set_process(false)
+		if garde != null and (garde as LigneRemontee).roule and not garde.is_processing():
+			garde.set_process(true)
+			(garde as Node3D).visible = true
 		return
 	if not _lignes_montrees:
 		_montrer_lignes(true, p)

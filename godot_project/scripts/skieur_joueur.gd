@@ -982,6 +982,9 @@ func _process_corps(delta: float) -> void:
 	if not chemin.is_empty():
 		dir = _suivre_chemin()
 		vite = course_auto
+	# à bord du Funival : le pas de l'image, mesuré dans la caisse, borné à l'allure de la marche
+	var sup_f: Node3D = support if support != null and support.has_meta("funival") else null
+	var loc_f0: Vector3 = sup_f.global_transform.affine_inverse() * global_position if sup_f != null else Vector3.ZERO
 	_marcher(delta, dir, vite)
 	# Espace : se hisser sur l'obstacle devant soi (demande du 02/12/2026 : « remonter sur le quai du 3S »)
 	var esp: bool = Input.is_physical_key_pressed(KEY_SPACE) or (touches_ext & 32) != 0
@@ -989,6 +992,8 @@ func _process_corps(delta: float) -> void:
 		hisser()
 	_espace_prec = esp
 	_anti_piege(delta, dir.length() > 0.05)
+	if sup_f != null and support == sup_f:
+		_borner_pas_bord(sup_f, loc_f0, delta)
 	_trouver_support()
 	_animer(delta, dir)
 	_camera()
@@ -1236,11 +1241,31 @@ func _lire_sol() -> void:
 		return
 
 
+## Pas d'une image dans un véhicule du Funival qui roule, borné dans le plan de la caisse (x, z) à 1,25 × V_MARCHE : les
+## « marches montées » (_monter_marche, +0,2 m par sous-pas) et les contournements, sur une caisse penchée et déplacée à
+## chaque image, le faisaient filer de 4 à 5 m/s vers le bas de la caisse, par bonds de 0,6 m (bench_funival_3d,
+## 17/12/2026). La hauteur (marches) n'est pas bornée.
+func _borner_pas_bord(sup: Node3D, loc0: Vector3, delta: float) -> void:
+	var xf: Transform3D = sup.global_transform
+	var loc1: Vector3 = xf.affine_inverse() * global_position
+	var pas: Vector2 = Vector2(loc1.x - loc0.x, loc1.z - loc0.z)
+	var maxi: float = V_MARCHE * 1.25 * delta
+	if pas.length() <= maxi:
+		return
+	pas = pas.normalized() * maxi
+	global_position = xf * Vector3(loc0.x + pas.x, loc1.y, loc0.z + pas.y)
+
+
+var _vh_bord: Vector3 = Vector3.ZERO      # pas à bord du Funival : vitesse horizontale voulue (sans le plaquage)
+var _vn_bord: float = 0.0                 # et vitesse le long de la normale du plancher
+
+
 func _marcher_pas(delta: float, dir: Vector3, vite: bool) -> void:
 	# (immobile sur le plancher du Funival, porté par son véhicule : pas de pas de physique — le sol en gradins, vu de la
 	# capsule inclinée, le faisait glisser vers les portes ouvertes et il restait sur le quai — 09/11/2026)
 	if support != null and support.has_meta("funival") and dir.length() < 0.05 and is_on_floor():
 		velocity = Vector3.ZERO
+		_vh_bord = Vector3.ZERO
 		return
 	# (immobile dans une voiture de train : pas de pas de physique non plus, et sa place dans la voiture est tenue — sur
 	# une voie en pente, chaque pas le remontait d'une fraction de millimètre vers le haut de la pente : 0,2 à 0,4 m par
@@ -1253,9 +1278,12 @@ func _marcher_pas(delta: float, dir: Vector3, vite: bool) -> void:
 			_ancre_monde = global_position
 		return
 	_ancre_support = null
+	# (dans un véhicule du Funival, au pas : on ne court pas dans une caisse en gradins qui roule)
 	var v_cible: Vector3 = dir * ((V_COURSE if sol_terrain and support == null and not approche_bati else V_COURSE_BATI)
-		if vite else V_MARCHE)
+		if vite and not (support != null and support.has_meta("funival")) else V_MARCHE)
 	var vh0: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
+	if support != null and support.has_meta("funival"):
+		vh0 = _vh_bord
 	# la vitesse (norme) monte à ACCEL et descend à DECEL ; la direction suit la commande vite (un piéton tourne sur
 	# place, il ne dérape pas) ; demi-tour : il freine d'abord
 	var s0: float = vh0.length()
@@ -1277,6 +1305,22 @@ func _marcher_pas(delta: float, dir: Vector3, vite: bool) -> void:
 		velocity.y = minf(velocity.y, 0.0) - G * delta * 0.1
 	else:
 		velocity.y -= G * delta
+	# dans un véhicule du Funival (incliné de 15 à 25° en ligne) : le pas se fait dans le plan du plancher, plaqué contre
+	# lui ; la pesanteur du monde, glissée le long des paliers penchés, le faisait filer vers le bas de la caisse
+	# (15 m en 3 s au lieu de 4 à reculons) ou le retenait au pied d'une volée en montant (bench_funival_3d, 17/12/2026)
+	if support != null and support.has_meta("funival"):
+		var up_v: Vector3 = up_direction.normalized()
+		# (plan du sol sous les pieds — palier penché ou volée — et non celui de la caisse : dans le plan de la caisse, le
+		# piéton butait au bord d'un palier en descendant)
+		var n_sol: Vector3 = get_floor_normal() if is_on_floor() else up_v
+		var vp: Vector3 = vh - n_sol * vh.dot(n_sol)
+		if vp.length() > 1e-4:
+			vp = vp.normalized() * vh.length()
+		velocity = vp + (n_sol * -0.3 if is_on_floor() else up_v * (minf(_vn_bord, 0.0) - G * delta))
+		_vn_bord = velocity.dot(up_v)
+	else:
+		_vn_bord = 0.0
+	_vh_bord = vh
 	var avant: Vector3 = global_position
 	velocity *= _frac_pas
 	move_and_slide()
@@ -1716,6 +1760,15 @@ func _trouver_support() -> void:
 	if trouve == null and support != null and is_instance_valid(support) and support.has_meta("rame_de_train"):
 		var loc_t: Vector3 = support.global_transform.affine_inverse() * p
 		if absf(loc_t.x) < 1.70 and loc_t.y > -0.5 and loc_t.y < 3.0:
+			trouve = support
+	# de même dans la caisse d'un véhicule du Funival : en marchant au départ de la gare aval, le rayon touchait
+	# parfois autre chose que la caisse, le support tombait, Funival._garde_plancher le remettait APRÈS le déplacement
+	# de l'image — perdu à chaque image : le piéton restait sur place dans le monde, filait vers le bout de la caisse à
+	# la vitesse du véhicule (19 à 26 m en 3 s au lieu de 10) et en sortait dans le tunnel (bench_funival_3d, 17/12/2026)
+	if trouve == null and support != null and is_instance_valid(support) and support.has_meta("funival"):
+		var loc_f: Vector3 = support.global_transform.affine_inverse() * p
+		if absf(loc_f.x) < VehiculeFunival.DEMI_LARGEUR + 0.1 and absf(loc_f.z) < VehiculeFunival.DEMI_L \
+				and loc_f.y > -0.5 and loc_f.y < VehiculeFunival.H_TOIT:
 			trouve = support
 	if trouve != support:
 		support = trouve

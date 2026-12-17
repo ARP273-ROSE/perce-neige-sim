@@ -1098,17 +1098,50 @@ func _masse_base() -> float:
 
 ## Freinage d'urgence (m/s²) : le frein donne A_URGENCE à la charge de référence (OCCUPATION en montée, vide en
 ## descente) ; plus chargée en montée, la ligne s'arrête plus court (la pesanteur aide), plus lourde, plus long.
+## Au-dessus de A_GENOU_FREIN, frein régulé : jamais plus de A_DECEL_MAX (il allait jusqu'à 2 × A_URGENCE, 3 m/s²).
 func a_urgence() -> float:
 	if teleski() or _vehicules.is_empty():
 		return A_URGENCE
+	var fr: Array = _forces_freinage()
+	var f_frein: float = A_URGENCE * float(fr[0]) - float(fr[1])
+	return a_regulee(maxf((f_frein + float(fr[2])) / masse_en_mouvement(), 0.5 * A_URGENCE))
+
+
+## [masse en mouvement de référence (kg), force de la pesanteur sur la charge de référence qui pousse le câble en
+## avant (N), force de la pesanteur sur la charge du moment qui le retient (N)] — brin montant plein à OCCUPATION,
+## brin descendant vide pour la référence.
+func _forces_freinage() -> Array:
 	var L: float = longueur_h()
 	var dh: float = terrain(L) - terrain(0.0)
 	var sin_p: float = dh / maxf(sqrt(L * L + dh * dh), 1.0)
 	var pax_brin: float = OccupationRemontees.PAX_KG * places_vehicule() * _n_par_brin()      # kg, brin plein
-	var m_ref: float = _masse_base() + pax_brin * OCCUPATION
-	var f_frein: float = A_URGENCE * m_ref - pax_brin * OCCUPATION * 9.81 * sin_p
-	var f_g: float = pax_brin * (occupation(true) - occupation(false)) * 9.81 * sin_p
-	return clampf((f_frein + f_g) / masse_en_mouvement(), 0.5 * A_URGENCE, 2.0 * A_URGENCE)
+	return [_masse_base() + pax_brin * OCCUPATION, pax_brin * OCCUPATION * 9.81 * sin_p,
+		pax_brin * (occupation(true) - occupation(false)) * 9.81 * sin_p]
+
+
+## Décélération régulée : telle quelle jusqu'à a_max − (A_DECEL_MAX − A_GENOU_FREIN), puis rapprochée de a_max sans
+## l'atteindre (croissante : plus de charge en montée freine toujours un peu plus).
+static func a_regulee(a: float, a_max: float = A_DECEL_MAX) -> float:
+	var b: float = A_DECEL_MAX - A_GENOU_FREIN
+	var genou: float = a_max - b
+	if a <= genou:
+		return a
+	return genou + b * tanh((a - genou) / b)
+
+
+## Arrêt normal (m/s²) : rampe A_ARRET du variateur, tenue tant que la force de freinage qu'elle demande reste sous
+## CAPACITE_ARRET fois celle de la référence ; sinon (charge lourde en descente : la pesanteur pousse le câble) la
+## décélération que donne la pleine capacité, au moins 0,15 m/s². En montée chargée, le variateur retient : A_ARRET.
+func a_arret() -> float:
+	if teleski() or _vehicules.is_empty():
+		return A_ARRET
+	var fr: Array = _forces_freinage()
+	var m: float = masse_en_mouvement()
+	var f_cap: float = CAPACITE_ARRET * maxf(A_ARRET * float(fr[0]) - float(fr[1]), A_ARRET * float(fr[0]) * 0.5)
+	var f_voulue: float = A_ARRET * m - float(fr[2])
+	if f_voulue <= f_cap:
+		return A_ARRET
+	return clampf((f_cap + float(fr[2])) / m, 0.15, A_ARRET)
 
 
 ## Vent (audit du 14/11/2026 : seules les accélérations faisaient pencher les véhicules) : un vent de
@@ -5969,7 +6002,8 @@ func _preparer_noyau() -> void:
 		"w_montee": float(_w_veh[0]), "w_descente": float(_w_veh[1]),
 		"zone_locale": zone_locale(), "w_ref_montee": float(_w_ref[0]), "w_ref_descente": float(_w_ref[1]),
 		"sabots_impairs": tricable() or sabots_tph(),
-		"amort": v0.amortissement(),
+		"amort": v0.amortissement(), "zeta_propre": v0.zeta_fixe(), "dv_pince": dv_pince(),
+		"zeta_marche": v0.zeta_marche(),
 	})
 	_noyau_vehicules(n)
 	if n.has_method("set_charges"):
@@ -7483,6 +7517,19 @@ const NOMS_CRANS: Array = ["PETITE", "MOYENNE", "GRANDE"]
 const T_DEMARRAGE: float = 50.0
 const A_ARRET: float = 0.4                     # frein de service
 const A_URGENCE: float = 1.5                   # frein de poulie
+## Décélération du câble bornée (chantier « mécanismes réels », étape 8) : 5 ft/s² = 1,52 m/s² au plus (ANSI B77.1,
+## repris par la réglementation des remontées du Colorado, 3 CCR 718-1, section des débrayables) — au-delà, les
+## véhicules balancent trop et les pinces glissent. Le frein d'urgence est régulé au-dessus de A_GENOU_FREIN (il
+## relâche quand la décélération monte) : la décélération croît encore avec la charge, sans jamais dépasser la borne.
+const A_DECEL_MAX: float = 1.52
+const A_GENOU_FREIN: float = 1.2               # ESTIMÉ
+## Va-et-vient (téléphériques, Funival) : le frein de la poulie ne doit pas décélérer au-delà de 8 ft/s² = 2,44 m/s²
+## sous toutes les charges prévues (ANSI B77.1-2011, téléphériques à va-et-vient).
+const A_DECEL_MAX_VV: float = 2.44
+## Arrêt normal : rampe du variateur à A_ARRET, tenue quelle que soit la charge tant que la force de freinage voulue
+## reste sous la capacité de la motorisation — CAPACITE_ARRET fois celle de la rampe à la charge de référence (ESTIMÉ) ;
+## au-delà (ligne lourde en descente), le câble ralentit moins vite.
+const CAPACITE_ARRET: float = 1.5
 var etat: String = "marche"                    # marche, arret_normal, arret, urgence
 var cran: int = 2
 var vitesse_reelle: float = -1.0               # m/s au câble (-1 : pas encore réglée)
@@ -7506,7 +7553,11 @@ func regime() -> float:
 ## diamètre du câble (4,8e4 N/mm², câble d'acier à torons) et ζ par famille — valeurs ESTIMÉES, aucune mesure.
 const EA_PAR_MM2: float = 4.8e4                 # N/mm² de diamètre au carré — ESTIMÉ
 const KG_PAR_M_MM2: float = 0.0038              # masse linéique du câble (kg/m par mm²) — ESTIMÉ
-const ZETA_BOUCLE: float = 0.15                 # ESTIMÉ (télésièges, télécabines, 3S, funitels ; comme le funiculaire)
+## ζ des boucles : 0,15 avant le chantier « mécanismes réels » (0014b). Avec l'amortissement mesuré des cabines
+## (ζ 0,0035), le premier mode de la boucle (période ~3,3 s à Lognan) résonnait avec le pendule (3,47 s) : la cabine
+## montait à la butée de calcul (0,6 rad) à chaque arrêt d'urgence ; sans mode élastique, 21°. 0,5 : un seul petit
+## rebond du câble (16 %), 31° au pire — toujours ESTIMÉ (tendeur hydraulique, galets, pendules des véhicules).
+const ZETA_BOUCLE: float = 0.5                  # ESTIMÉ (télésièges, télécabines, 3S, funitels)
 const ZETA_TELESKI: float = 0.20                # ESTIMÉ (perches traînées dans la neige : plus amorti)
 const ECART_BOUCLE_MAX: float = 3.0             # m, borne de rendu
 var _el: PackedFloat64Array = PackedFloat64Array([0.0, 0.0])   # [q (m), q' (m/s)]
@@ -7624,7 +7675,7 @@ func _regler_vitesse(delta: float) -> void:
 		return
 	for jm in _voisines_couplees():
 		cible = minf(cible, vitesse * (jm as LigneRemontee)._cible_regime())
-	var a: float = (_a_demarrage_teleski(delta) if teleski() else vitesse / T_DEMARRAGE) if cible > vitesse_reelle else (a_urgence() if etat == "urgence" else A_ARRET)
+	var a: float = (_a_demarrage_teleski(delta) if teleski() else vitesse / T_DEMARRAGE) if cible > vitesse_reelle else (a_urgence() if etat == "urgence" else a_arret())
 	vitesse_reelle = move_toward(vitesse_reelle, cible, a * delta)
 	if etat == "arret_normal" and vitesse_reelle <= 0.0:
 		etat = "arret"
@@ -8008,13 +8059,13 @@ func arreter() -> void:
 	sonnerie_t = -1.0
 	if etat == "marche":
 		etat = "arret_normal"
-		_exciter_onde(0.06 * vitesse_reelle)
+		_exciter_onde(amplitude_onde(a_arret()))
 
 
 func arret_urgence() -> void:
 	sonnerie_t = -1.0
 	if etat != "urgence":
-		_exciter_onde(0.25 * vitesse_reelle)
+		_exciter_onde(amplitude_onde(a_urgence()))
 	etat = "urgence"
 
 
@@ -8025,7 +8076,16 @@ func arret_urgence() -> void:
 ## poulie lance une onde dans chaque portée : mode fondamental, de pulsation
 ## ω = π·c / l avec c = √(g·a) (a = H / w, paramètre de chaînette), amorti en
 ## quelques secondes. Même formule ici (véhicules) et dans cable_shader.
-const TAU_ONDE: float = 5.0          # s, amortissement (e⁻¹)
+## Amplitude (amplitude_onde, chantier « mécanismes réels », 0014c ; avant : 0,25 × la vitesse à l'urgence, 0,06 × à
+## l'arrêt normal, sans la charge ni la ligne) : la décélération du câble change sa tension de la force d'inertie
+## des brins, ΔT = (w / g)·L·a (w : poids linéique câble + véhicules + passagers du moment, L : longueur de la
+## ligne) ; la flèche d'une portée, f = w·l² / (8·H), varie d'autant (f ∝ 1 / H) : l'onde part avec
+## f·ΔT / H, au milieu de la portée moyenne. Plus la ligne est chargée, longue ou freinée fort, plus le câble
+## rebondit ; une rampe d'arrêt normal (0,4 m/s²) le fait 3 à 4 fois moins qu'un arrêt d'urgence. La force vient
+## d'un coup (échelon) : la portée, peu amortie, dépasse son nouvel équilibre d'autant (facteur 2, AMPLI_ECHELON).
+const TAU_ONDE: float = 5.0          # s, amortissement (e⁻¹) — ESTIMÉ, inchangé
+const ONDE_MAX: float = 2.0          # m, borne de rendu
+const AMPLI_ECHELON: float = 2.0     # réponse d'un oscillateur peu amorti à un échelon : 2 × l'écart statique
 var _onde_a0: float = 0.0             # m, amplitude initiale au milieu des portées
 var _onde_t: float = 0.0
 var _onde_amp: float = 0.0
@@ -8034,8 +8094,39 @@ var _onde_amp: float = 0.0
 func _exciter_onde(a: float) -> void:
 	if tricable() or vaetvient() or pulsee():
 		return
-	_onde_a0 = clampf(a, 0.0, 1.3)
+	_onde_a0 = clampf(a, 0.0, ONDE_MAX)
 	_onde_t = 0.0
+
+
+## Secousse à l'accrochage et au décrochage des pinces débrayables (chantier « mécanismes réels », 0014d) : le lanceur
+## amène le véhicule à la vitesse du câble à quelques pour cent près, la pince se ferme sur cet écart ; à l'arrivée, le
+## ralentisseur le reprend de même. Échelon de vitesse DV_PINCE au point d'attache — ESTIMÉ (2,5 % de 6 m/s ; aucune
+## tolérance publiée trouvée) : balancement de dv / √(g·L), 1,6° pour une cabine de 3 m. Pinces fixes, pulsées,
+## téléskis, va-et-vient : rien (pas de pince qui s'ouvre en marche).
+const DV_PINCE: float = 0.15
+
+
+func dv_pince() -> float:
+	return 0.0 if fixe() or pulsee() or teleski() or vaetvient() else DV_PINCE
+
+
+## Amplitude initiale de l'onde (m) pour une décélération `a_frein` du câble (voir TAU_ONDE).
+func amplitude_onde(a_frein: float) -> float:
+	var H: float = tension_h()
+	var e: float = maxf(espacement, 8.0)
+	var d_c: float = 16.0 if teleski() and diametre_cable >= 30.0 else diametre_cable
+	var w_d: float = 0.0039 * d_c * d_c * 9.81 + masse_vehicule() * 9.81 / e
+	# (téléskis : le skieur glisse sur la neige, son poids ne charge pas le câble)
+	var pax: float = 0.0 if teleski() else OccupationRemontees.PAX_KG * places_vehicule() * 9.81 / e
+	var w_m: float = w_d + pax * occupation(true)
+	w_d += pax * occupation(false)
+	# portée moyenne entre pylônes (et gares)
+	if H <= 0.0 or longueur_h() <= 0.0:
+		return 0.0
+	var l: float = longueur_h() / float(pylones.size() + 1)
+	var f: float = w_m * l * l / (8.0 * H)
+	var dT: float = 0.5 * (w_m + w_d) / 9.81 * longueur_h() * maxf(a_frein, 0.0)
+	return AMPLI_ECHELON * f * dT / H
 
 
 func _maj_onde(delta: float) -> void:
@@ -8508,9 +8599,10 @@ func _placer(i: int) -> void:
 		v.psi0 = 0.0
 		if z[0] == "ligne" or not guide_psi():
 			v.psi0 = v.psi0_joueur if not is_nan(v.psi0_joueur) else (v.psi0_tire if montee_v else 0.0)
-		if z[0] == "ligne" and _k_aire > 0.0:
-			var vx: float = (v.transform.basis.inverse() * _vent_local).x
-			v.psi0 += atan(_k_aire * vx * absf(vx) / (v.masse * 9.81))
+		# (air : traînée dans le pendule, en ligne seulement — en gare, abrité)
+		v.vent_ligne = _vent_local
+		v.k_aire = _k_aire if z[0] == "ligne" else 0.0
+		v.dv_pince = dv_pince()
 		v.limite_psi = limite_guide(s)
 		# siège à pince fixe : pas de guide en gare, il balance librement autour de la poulie
 		v.balancer(_dt, z[0] != "ligne", fixe())
