@@ -393,6 +393,7 @@ const ECHELLE_NOMS_ARRETS: float = 0.25  # px par mètre : noms des arrêts de t
 var _fond: ArrayMesh = null
 var _cle_fond: String = ""
 var _noms_pistes: Array = []            # [cadre, nom, milieu (monde), couleur]
+var _cadres_hm: Array = []              # cadres (monde) des tracés de haute montagne : légende quand l'un est en vue
 
 
 func _ajouter_trait(v: PackedVector2Array, cols: PackedColorArray, a: Vector2, b: Vector2, l: float, col: Color) -> void:
@@ -418,12 +419,15 @@ func _ajouter_disque(v: PackedVector2Array, cols: PackedColorArray, c: Vector2, 
 
 ## Itinéraire (balisé, non damé) : ses deux bords en tirets sombres, comme sur les plans des pistes suisses. Tirets de
 ## longueur fixe à l'écran, suivis d'un segment à l'autre sans repartir à zéro aux coudes.
+## Haute montagne (ni balisée ni sécurisée) : tracé noir, bords en pointillés orange (TIRET 2, VIDE 3), et une légende.
 const TIRET_PX: float = 4.0
 const VIDE_PX: float = 5.0
+const ORANGE_HM: Color = Color(1.0, 0.55, 0.10, 0.95)
+const LEGENDE_HM: String = "haute montagne : non balisé, non sécurisé"
 
 
-func _ajouter_bords_tirets(v: PackedVector2Array, cols: PackedColorArray, pts: PackedVector2Array, l: float) -> void:
-	var col: Color = Color(0.10, 0.08, 0.04, 0.95)
+func _ajouter_bords_tirets(v: PackedVector2Array, cols: PackedColorArray, pts: PackedVector2Array, l: float,
+		col: Color = Color(0.10, 0.08, 0.04, 0.95), tiret: float = TIRET_PX, vide: float = VIDE_PX) -> void:
 	var ep: float = maxf(1.5, l * 0.35)
 	for cote in [-0.5, 0.5]:
 		var phase: float = 0.0
@@ -437,13 +441,13 @@ func _ajouter_bords_tirets(v: PackedVector2Array, cols: PackedColorArray, pts: P
 			var o: Vector2 = t.orthogonal() * (l * float(cote))
 			var u: float = 0.0
 			while u < long:
-				var dans_tiret: bool = phase < TIRET_PX
-				var reste: float = (TIRET_PX - phase) if dans_tiret else (TIRET_PX + VIDE_PX - phase)
+				var dans_tiret: bool = phase < tiret
+				var reste: float = (tiret - phase) if dans_tiret else (tiret + vide - phase)
 				var pas: float = minf(reste, long - u)
 				if dans_tiret and pas > 0.05:
 					_ajouter_trait(v, cols, a + o + t * u, a + o + t * (u + pas), ep, col)
 				u += pas
-				phase = fmod(phase + pas, TIRET_PX + VIDE_PX)
+				phase = fmod(phase + pas, tiret + vide)
 
 
 ## Sommets en pixels de carte, l'origine du monde en (0, 0).
@@ -451,6 +455,7 @@ func _refaire_fond(remontees: Array) -> void:
 	var v: PackedVector2Array = PackedVector2Array()
 	var cols: PackedColorArray = PackedColorArray()
 	_noms_pistes.clear()
+	_cadres_hm.clear()
 	var l_piste: float = clampf(PistesDonnees.LARGEUR * echelle * 0.35, 2.0, 7.0)
 	for k in range(domaine._axes.size()):
 		var coul: int = PistesDonnees.PISTES[k][1]
@@ -463,6 +468,9 @@ func _refaire_fond(remontees: Array) -> void:
 			long_px += pts[i].distance_to(pts[i - 1]) * echelle
 		if coul == PistesDonnees.ITINERAIRE:
 			_ajouter_bords_tirets(v, cols, pts, l_piste)
+		elif coul == PistesDonnees.HAUTE_MONTAGNE:
+			_ajouter_bords_tirets(v, cols, pts, l_piste, ORANGE_HM, 2.0, 3.0)
+			_cadres_hm.append(domaine._cadres[k])
 		var nom: String = PistesDonnees.PISTES[k][0]
 		if nom != "" and long_px > NOM_MIN_PX and pts.size() >= 2:
 			_noms_pistes.append([domaine._cadres[k], nom, pts[pts.size() / 2], col])
@@ -686,6 +694,15 @@ func _draw() -> void:
 	draw_string(_police, Vector2(10, y - 5), ("%d m" % m) if m < 1000.0 else ("%d km" % int(m / 1000.0)),
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.9))
 	draw_string(_police, Vector2(TAILLE.x * 0.5 - 4, 16), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.9))
+	# légende de la haute montagne, quand l'un de ses tracés est dans la vue
+	for k in range(mini(_cadres_hm.size(), 4096)):
+		if (_cadres_hm[k] as Rect2).intersects(vue):
+			draw_rect(Rect2(8, 26, 14, 6), Color(0.13, 0.12, 0.12, 0.95))
+			draw_dashed_line(Vector2(8, 26), Vector2(22, 26), ORANGE_HM, 1.5, 2.0)
+			draw_dashed_line(Vector2(8, 32), Vector2(22, 32), ORANGE_HM, 1.5, 2.0)
+			draw_string_outline(_police, Vector2(26, 33), LEGENDE_HM, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, 0.9))
+			draw_string(_police, Vector2(26, 33), LEGENDE_HM, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ORANGE_HM)
+			break
 
 
 func _dessiner_joueurs(c: Vector2, o: Vector2) -> void:

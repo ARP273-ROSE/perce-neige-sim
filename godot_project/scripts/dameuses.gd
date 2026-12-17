@@ -87,7 +87,8 @@ func preparer(r: ReliefBuilder) -> void:
 			l.append(l[k - 1] + a[k - 1].distance_to(a[k]))
 		_axes.append(a)
 		_longs.append(l)
-		if a.size() < 2 or l[l.size() - 1] < 250.0:
+		# (itinéraire, haute montagne : jamais damés, aucune dameuse n'y passe)
+		if a.size() < 2 or l[l.size() - 1] < 250.0 or int(PistesDonnees.PISTES[i][1]) >= PistesDonnees.ITINERAIRE:
 			continue
 		var s: float = 60.0
 		while s < l[l.size() - 1] - 60.0:
@@ -100,7 +101,7 @@ func preparer(r: ReliefBuilder) -> void:
 	# dameuses lointaines : les pistes les plus longues, une ou deux chacune, réparties sur tout le domaine
 	var longues: Array = []
 	for i2 in range(_axes.size()):
-		if _long(i2) > 450.0:
+		if _long(i2) > 450.0 and int(PistesDonnees.PISTES[i2][1]) < PistesDonnees.ITINERAIRE:
 			longues.append([_long(i2), i2])
 	longues.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
 	var rl := RandomNumberGenerator.new()

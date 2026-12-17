@@ -14,7 +14,7 @@ const PAS_JALON: float = 40.0
 const H_JALON: float = 1.6
 const CASE: float = 1000.0
 const COULEURS: Array = [Color(0.10, 0.58, 0.22), Color(0.10, 0.33, 0.85),
-	Color(0.85, 0.12, 0.10), Color(0.06, 0.06, 0.07), Color(0.96, 0.80, 0.12)]
+	Color(0.85, 0.12, 0.10), Color(0.06, 0.06, 0.07), Color(0.96, 0.80, 0.12), Color(0.13, 0.12, 0.12)]
 ## Un fantôme part quand le skieur chaussé bouge à moins de R_DEPART de son
 ## départ ; arrivée : à moins de R_ARRIVEE de la gare de Val Claret.
 ## Panneaux ronds des bords de piste (retour d'utilisateur, 07/10/2026 : « rajoute les
@@ -147,7 +147,7 @@ func construire(r: ReliefBuilder) -> void:
 	_indexer_axes()
 	for ip in range(PistesDonnees.PISTES.size()):
 		var c: int = PistesDonnees.PISTES[ip][1]
-		if c < 0:
+		if c < 0 or c == PistesDonnees.HAUTE_MONTAGNE:      # (haute montagne : non balisée, pas de jalons)
 			continue
 		var pts: PackedVector2Array = _axes[ip]
 		var reste: float = PAS_JALON * 0.5

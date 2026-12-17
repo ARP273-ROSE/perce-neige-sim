@@ -135,7 +135,8 @@ func preparer(r: ReliefBuilder) -> void:
 		for k in range(1, a.size()):
 			l.append(l[k - 1] + a[k - 1].distance_to(a[k]))
 		_longs.append(l)
-		if a.size() < 2 or l[l.size() - 1] < 60.0:
+		# (haute montagne : glacier, couloirs, non sécurisés — aucun skieur automatique n'y part)
+		if a.size() < 2 or l[l.size() - 1] < 60.0 or int(PistesDonnees.PISTES[i][1]) == PistesDonnees.HAUTE_MONTAGNE:
 			continue
 		var s: float = PAS_ECH * 0.5
 		while s < l[l.size() - 1] - 20.0:

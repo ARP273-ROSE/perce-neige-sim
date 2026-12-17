@@ -73,6 +73,17 @@ func _draw() -> void:
 	draw_circle(c, r, Color(0.94, 0.94, 0.92))
 	draw_circle(c, r * _LISERE, couleur)
 	var contour: Color = couleur.darkened(0.55)      # (lisible de loin, retour d'utilisateur du 23/10/2026)
+	# (fond clair — itinéraire jaune : texte noir à liseré clair, comme sur les panneaux d'itinéraire suisses)
+	var encre: Color = blanc
+	if couleur.get_luminance() > 0.6:
+		encre = Color(0.06, 0.06, 0.07)
+		contour = couleur.lightened(0.45)
+	# (haute montagne : « NON SÉCURISÉ » en orange à la place du domaine)
+	var bas: String = station
+	var encre_bas: Color = encre
+	if couleur.is_equal_approx(DomaineSkiable.COULEURS[PistesDonnees.HAUTE_MONTAGNE]):
+		bas = "NON SÉCURISÉ"
+		encre_bas = Color(1.0, 0.58, 0.12)
 	if numero != "":
 		var grasse: Font = police_arrondie(800)
 		var fs: int = int(t * 0.53)
@@ -84,16 +95,16 @@ func _draw() -> void:
 			l = grasse.get_string_size(numero, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x * SERRE
 		# (milieu des chiffres : 0,10 r sous le centre ; hauteur des chiffres ≈ 0,72 de la taille)
 		draw_set_transform(Vector2(c.x - l * 0.5, c.y + 0.10 * r + fs * 0.36), 0.0, Vector2(SERRE, 1.0))
-		draw_string(grasse, Vector2.ZERO, numero, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, blanc)
+		draw_string(grasse, Vector2.ZERO, numero, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, encre)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# nom : ligne du haut à 0,74 r au-dessus du centre (0,50 r sans numéro), cintrée (rayon 1,25 r) ; son secteur
 	# s'arrête où l'arc sort du cercle de 0,90 r
 	var y_nom: float = -r * (0.74 if numero != "" else 0.50)
 	var r_nom: float = r * 1.25
 	var phi: float = _demi_ouverture(y_nom, r_nom, r * 0.90)
-	_arc(police_arrondie(700), nom, Vector2(c.x, c.y + y_nom + r_nom), r_nom, true, blanc, int(t * 0.15), 2.0 * phi,
+	_arc(police_arrondie(700), nom, Vector2(c.x, c.y + y_nom + r_nom), r_nom, true, encre, int(t * 0.15), 2.0 * phi,
 			contour, 0.88, true)
-	_arc(police_arrondie(700), station, c, r * 0.84, false, blanc, int(t * 0.092), deg_to_rad(140.0), contour)
+	_arc(police_arrondie(700), bas, c, r * 0.84, false, encre_bas, int(t * 0.092), deg_to_rad(140.0), contour)
 
 
 ## Demi-angle d'un arc de rayon ra dont le sommet est à y_haut du centre du disque (centre de l'arc dessous), jusqu'où
