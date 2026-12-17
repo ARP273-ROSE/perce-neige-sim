@@ -48,6 +48,10 @@ const COULEURS: Dictionary = {
 	"ressort_gris": [Color(0.62, 0.64, 0.67), 0.45, 0.55],
 	"polyurethane": [Color(0.93, 0.91, 0.84), 0.55, 0.0],
 	"noir_mat": [Color(0.05, 0.05, 0.06), 0.80, 0.10],
+	# modèles achetés du 3S (Cimes-modeles m16, m20) : teintes de leurs rendus d'origine, plus claires que noir_mat
+	# et peinture_anthracite (le « noir » de leurs atlas est un gris 0,12 ; la suspente, rendue ≈ 0,27)
+	"gris_noir": [Color(0.15, 0.15, 0.16), 0.60, 0.10],
+	"anthracite_modele": [Color(0.27, 0.28, 0.28), 0.55, 0.10],
 	"bleu_logo": [Color(0.10, 0.30, 0.65), 0.5, 0.0],        # vague du logo STGM (bulles des Lanches)
 	"pierre": [Color(0.52, 0.50, 0.46), 0.95, 0.0],            # moellons des cabines de conducteur
 	"neige_damee": [Color(0.96, 0.97, 0.99), 0.92, 0.0],       # talus et rampes des gares

@@ -708,6 +708,20 @@ static func _maille_mors(cote: float) -> ArrayMesh:
 	return st.commit()
 
 
+## Attache de la suspente sous une pince débrayable : au bout du bras de la pince du modèle (PinceCable.tete), comme
+## sur le modèle (elle partait de A108_PIVOT, sous le milieu du corps : retour d'essai du 17/12/2026) ; sans le modèle,
+## A108_PIVOT. C'est aussi le centre du balancement (pivot).
+func _attache_debrayable() -> Vector3:
+	var t: Vector3 = PinceCable.tete(constructeur())
+	return t if t.is_finite() else A108_PIVOT
+
+
+## Haut d'une suspente qui part du bout du bras de la pince `a` : elle descend en s'écartant un peu, puis tombe jusqu'à
+## y_bas (au-dessus du coude), 5 cm plus loin du câble que l'attache.
+static func _haut_suspente_tete(a: Vector3, y_bas: float) -> PackedVector3Array:
+	return PackedVector3Array([a, a + Vector3(0.05, -0.12, 0), Vector3(a.x + 0.07, -0.35, 0), Vector3(a.x + 0.05, y_bas, 0)])
+
+
 ## Sur la partie suspendue : épaule du bras, tige galvanisée vers l'extérieur, peigne noir et roulement.
 ## Fusionnée avec le reste du véhicule : aucun objet à dessiner de plus.
 func _tige_guidage() -> void:
@@ -1423,7 +1437,7 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 		# banquettes de 6 places face à face (z = ±0,95), plancher 0,20 m
 		# au-dessus du bas de la caisse
 		var yp: float = -_hs3() - 0.08 - _h_cab("cabine_3s") + 0.22
-		# (caisse du modèle, à l'échelle 0,70 du chariot : places de 0,43 m, assise à 0,36 m du plancher, banquettes à
+		# (caisse du modèle, à l'échelle 0,70 du chariot : places de 0,43 m, assise à 0,45 m du plancher, banquettes à
 		# 1,10 m du milieu, mesurés dans le modèle)
 		var g3: bool = _caisse_3s_modele()
 		var xi: float = (clampf(float(i if i >= 0 else 2), 0.0, 5.0) - 2.5) * (0.43 if g3 else 0.45)
@@ -1570,9 +1584,9 @@ func formes_collision(cote_ext: float) -> Array:
 		var yb: float = -_hs3() - 0.08 - _h_cab("cabine_3s") + 0.22
 		f.append([Vector3(2.9, 0.15, 2.8), Vector3(0, yb - 0.075, 0), false])           # plancher
 		f.append([Vector3(2.8, 0.10, 2.7), Vector3(0, -_hs3() - 0.10, 0), false])    # toit
-		# (caisse du modèle : 3,02 × 2,93 m, banquettes de 0,36 m de haut ; caisse dessinée : 2,93 × 2,83 m)
+		# (caisse du modèle : 3,02 × 2,93 m, banquettes de 0,45 m de haut ; caisse dessinée : 2,93 × 2,83 m)
 		var k3: float = 1.033 if _caisse_3s_modele() else 1.0
-		var hb3: float = 0.36 if _caisse_3s_modele() else 0.42
+		var hb3: float = 0.45 if _caisse_3s_modele() else 0.42
 		f.append([Vector3(2.9, 2.45, 0.06), Vector3(0, yb + 1.22, -1.44 * k3), false])
 		f.append([Vector3(2.9, 2.45, 0.06), Vector3(0, yb + 1.22, 1.44 * k3), false])
 		f.append([Vector3(0.06, 2.45, 2.8), Vector3(-cote_ext * 1.50 * k3, yb + 1.22, 0), false])
@@ -1686,7 +1700,7 @@ func _siege() -> void:
 
 
 ## Siège 4 places d'après un modèle 3D acheté, s'il est là (Modeles3D « siege_4 », res://modeles_prives/) : assise, dossier, cadre en C et
-## suspente, étirée par l'export de son coude jusqu'au pivot de la pince ; pince, tige de guidage et garde-corps animé
+## suspente, refaite à l'export jusqu'au bout du bras de la pince pince_b (Cimes-modeles, m22_suspente_siege_4.py) ; pince, tige de guidage et garde-corps animé
 ## du moteur. Mêmes cotes que les autres sièges (haut de l'assise, places, garde-corps : place_assise, _garde_corps_bmf).
 func _siege_glb(nom: String) -> void:
 	var hs: float = _haut_suspente()
@@ -1694,7 +1708,7 @@ func _siege_glb(nom: String) -> void:
 		pivot = Vector3(0.17, 0.02, 0)          # (monopince, comme _siege_bmf)
 	else:
 		_tige_guidage()
-		pivot = Vector3(A108_PIVOT.x, A108_PIVOT.y, 0)
+		pivot = _attache_debrayable()
 	var siege: Node3D = Node3D.new()
 	siege.name = "Siege"
 	siege.position = Vector3(0.0, -hs - 0.12, 0)
@@ -1722,8 +1736,9 @@ func _siege_bmf() -> void:
 	var hs: float = _haut_suspente()
 	var m_alu: String = "alu_pince"
 	var fixe: bool = constructeur() == "fixe"
-	var x_att: float = A108_PIVOT.x if not fixe else 0.17      # bras de la pince, ou monopince
-	var y_att: float = A108_PIVOT.y if not fixe else 0.02
+	var att: Vector3 = _attache_debrayable() if not fixe else Vector3(0.17, 0.02, 0)      # bras de la pince, ou monopince
+	var x_att: float = att.x
+	var y_att: float = att.y
 	if not fixe:
 		_tige_guidage()
 	pivot = Vector3(x_att, y_att, 0)
@@ -1731,13 +1746,20 @@ func _siege_bmf() -> void:
 	# de la ligne), la bulle ouverte se loge dessous → poutre remontée
 	var dp: float = 0.55 if famille.ends_with("_bulle") else 0.0
 	var pts: PackedVector3Array = PackedVector3Array()
-	pts.append(Vector3(x_att, y_att, 0))
-	pts.append(Vector3(0.44, y_att - 0.06, 0))
-	pts.append(Vector3(0.50, -0.30, 0))
-	pts.append(Vector3(0.50, -hs + 0.75 + dp, 0))
+	# rayon (en x) du coude du bas : jusqu'à la tige qui descend du bras de la pince
+	var rx: float = 0.38
+	if not fixe and not att.is_equal_approx(A108_PIVOT):
+		# (pince du modèle : la suspente part du bout de son bras, retour d'essai du 17/12/2026)
+		pts = _haut_suspente_tete(att, -hs + 0.75 + dp)
+		rx = att.x + 0.05 - 0.12
+	else:
+		pts.append(Vector3(x_att, y_att, 0))
+		pts.append(Vector3(0.44, y_att - 0.06, 0))
+		pts.append(Vector3(0.50, -0.30, 0))
+		pts.append(Vector3(0.50, -hs + 0.75 + dp, 0))
 	# (le bas revient vers l'arrière, jusque dans l'attache de la poutre de tête, posée à z = 0,18 derrière le
 	# câble : tombé tout droit, le bras s'arrêtait 8 cm devant elle, sans la toucher)
-	var arc_bas: PackedVector3Array = RemonteeKit.arc(Vector3(0.12, -hs + 0.75 + dp, 0), Vector3.RIGHT, Vector3.DOWN, 0.38, 0.0, PI * 0.5, 8)
+	var arc_bas: PackedVector3Array = RemonteeKit.arc(Vector3(0.12, -hs + 0.75 + dp, 0), Vector3.RIGHT * (rx / 0.38), Vector3.DOWN, 0.38, 0.0, PI * 0.5, 8)
 	var z_att: float = 0.18
 	for i in range(arc_bas.size()):
 		var q: Vector3 = arc_bas[i]
@@ -2238,7 +2260,7 @@ func bulle(t: float) -> void:
 # --- cabines -------------------------------------------------------------------------
 
 func _cabine() -> void:
-	pivot = A108_PIVOT
+	pivot = _attache_debrayable() if not sans_tige else A108_PIVOT
 	if not sans_tige:
 		_tige_guidage()
 	var sus_m: String = "acier_noir" if famille != "cabine_omega4" else "galva"
@@ -2262,9 +2284,10 @@ func _cabine() -> void:
 		RemonteeKit.tube(self, arc_c, 0.06, "peinture_gris", 12)
 	else:
 		var arc: PackedVector3Array = PackedVector3Array()
-		var p0: Vector3 = A108_PIVOT
-		var p1: Vector3 = Vector3(0.66, -0.10, 0)
-		var p2: Vector3 = Vector3(0.70, -hs + 0.05, 0)
+		# (du bout du bras de la pince du modèle s'il est là : PinceCable.tete ; sinon de A108_PIVOT)
+		var p0: Vector3 = pivot
+		var p1: Vector3 = Vector3(maxf(0.66, p0.x + 0.06), p0.y - 0.13, 0)
+		var p2: Vector3 = Vector3(maxf(0.70, p0.x + 0.10), -hs + 0.05, 0)
 		var p3: Vector3 = Vector3(0.22, -hs + 0.10, 0)
 		for k in range(17):
 			var t: float = float(k) / 16.0
@@ -2848,8 +2871,9 @@ const MODELE_CABINE_3S: String = "cabine_3s"
 ## Caisse du modèle (cabine_3s.glb, Cimes-modeles/outils/m20_cabine_3s.py) à UNE échelle, 0,70, celle du chariot
 ## (Chariot3S.S) : porte de 1,50 m (brochure CWA cabins 2023, Atria), caisse 3,02 × 2,93 × 2,20 m, plancher à 2,08 m
 ## sous le toit (comme la caisse dessinée : quais et gares inchangés), plafond 2,01 m au-dessus ; assises du modèle à
-## 0,36 m du plancher (0,48 m pour la caisse dessinée).
-const DY_ASSISE_3S: float = -0.12
+## 0,45 m du plancher (0,36 m à l'échelle 0,70, remontées de 0,09 m par m20_cabine_3s.py ; 0,48 m pour la caisse
+## dessinée).
+const DY_ASSISE_3S: float = -0.03
 
 
 func _caisse_3s_modele() -> bool:
@@ -4280,6 +4304,14 @@ func assiette_monde() -> Vector3:
 ## Perche tendue vers `cible` (repère du véhicule) : la rondelle ou l'archet
 ## y arrive, corde et perche dans l'axe pince → cible.
 var _bras: Node3D = null
+
+
+## Bout de la perche au repos (rondelle, archet ou assiette ; repère du véhicule) : corde rentrée, ou canne télescopique
+## rentrée, pendue sous son articulation.
+func bout_perche_repos() -> Vector3:
+	if _bras == null:
+		return Vector3.ZERO
+	return _bras.position + Vector3.DOWN * (TKD_REPOS if famille == "perche_debrayable" else 0.25 + 1.15)
 
 
 func tendre_perche(cible: Vector3) -> void:

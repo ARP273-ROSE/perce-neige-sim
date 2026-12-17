@@ -87,8 +87,11 @@ const PIVOTS: Dictionary = {
 const R_GALET_BLANC_M: float = 0.1114
 ## Rail de commande : jeu total entre le rail et les deux galets blancs (m).
 const JEU_RAIL: float = 0.004
-## Largeur de la lame du rail de commande (m) : les axes des deux galets d'un levier, décalés de 5 cm en travers, y passent.
-const L_RAIL: float = 0.07
+## Épaisseur de la lame du rail de commande (m ; fer plat sur chant, ESTIMÉE ; 0,07 avant le 17/12/2026, trop épaisse) :
+## les deux galets d'un levier, décalés de 5 cm en travers, la chevauchent chacun par sa bande de roulement.
+const L_RAIL: float = 0.03
+## Largeur de la bande de roulement des galets blancs du modèle (m, échelle 1 ; mesurée dans chariot_3s.glb).
+const BANDE_GALET_BLANC_M: float = 0.08
 
 static var _mailles: Dictionary = {}
 static var _verrou: Mutex = Mutex.new()
@@ -303,7 +306,7 @@ static func ecart_rail(a: Array, t: float) -> float:
 		var g: Vector3 = lev.transform * (((PIVOTS[nom] as Vector3) - o) * S)
 		var bord: float = float(rl[1]) + (-1.0 if nom.begins_with("galet_bas") else 1.0) * float(rl[2]) * 0.5
 		e = maxf(e, absf(absf(g.y - bord) - r) - JEU_RAIL * 0.5)
-		e = maxf(e, absf(g.x - float(rl[0])) - L_RAIL * 0.5)      # (axe du galet au droit de la lame)
+		e = maxf(e, absf(g.x - float(rl[0])) - (L_RAIL + BANDE_GALET_BLANC_M * S) * 0.5)   # (galet à cheval sur la lame)
 	return e
 
 

@@ -179,6 +179,15 @@ static func geo(constructeur: String) -> Dictionary:
 	return g
 
 
+## Bout du bras de la pince du modèle privé (gabarit « tete », repère de la pince) : la suspente s'y attache, comme sur
+## le modèle ; Vector3.INF sans gabarit (dessin du moteur : attache en VehiculeRemontee.A108_PIVOT).
+static func tete(constructeur: String) -> Vector3:
+	var g: Dictionary = geo(constructeur)
+	if not g.has("tete"):
+		return Vector3.INF
+	return Vector3(float(g["tete"][0]), float(g["tete"][1]), 0)
+
+
 ## Gabarit des pinces d'une ligne (famille de ses véhicules).
 static func geo_ligne(l: LigneRemontee) -> Dictionary:
 	return geo(String(VehiculeRemontee.DESCRIPTIONS.get(l.famille, ["", 6, "doppelmayr"])[2]))

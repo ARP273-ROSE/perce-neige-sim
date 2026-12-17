@@ -649,6 +649,70 @@ func _preparer_tires() -> void:
 		_tires_mmi.append(mi)
 
 
+## Prise de la perche par un skieur tiré : la rondelle est amenée aux hanches sur PRISE_TIRE × recul de course de la
+## pince ; l'écart pince − skieur atteint le recul après 2 × recul (ESTIMÉ : ~1,5 s à 3 m/s).
+const PRISE_TIRE: float = 0.8
+
+
+## Course de la pince depuis le nez de la gare aval (début du brin montant), m.
+func course_prise(s: float) -> float:
+	if _zones.is_empty():
+		return INF
+	return fposmod(s - float(_zones[0][1]), longueur_boucle)
+
+
+## Écart horizontal pince − skieur après une course u de la pince depuis la prise (skieur à l'arrêt, puis accéléré
+## uniformément jusqu'à la vitesse du câble) : u − u²/4R, puis R au-delà de 2R.
+static func ecart_prise(u: float, recul: float) -> float:
+	if u >= 2.0 * recul:
+		return recul
+	u = maxf(u, 0.0)
+	return u - u * u / (4.0 * recul)
+
+
+## Rail de décrochage des téléskis à enrouleurs (TKE, archets), en gare amont (retour d'essai du 17/12/2026 : la perche
+## était lâchée sans rail) : barre qui part des hanches du skieur au point de lâcher (le nez de la gare, la pince au-dessus
+## de lui) et monte jusqu'à la place de la rondelle (de l'archet) au repos, sous la pince, avant la poulie. Lâchée, la
+## perche y glisse pendant que l'enrouleur rappelle la corde ; libre au bout du rail. Cotes ESTIMÉES.
+const L_RAIL_LACHER: float = 4.0
+
+
+func rail_lacher() -> bool:
+	return teleski() and famille != "perche_debrayable" and _zones.size() > 1
+
+
+## Course de la pince sur le rail (m), du nez de la gare amont à la fin du rail (avant la poulie).
+func l_rail_lacher() -> float:
+	return clampf(l_gare - 1.5, 2.0, L_RAIL_LACHER)
+
+
+## Course de la pince depuis le nez de la gare amont (m ; négative avant).
+func course_amont(s: float) -> float:
+	var d: float = fposmod(s - float(_zones[1][0]), longueur_boucle)
+	return d - longueur_boucle if d > longueur_boucle * 0.5 else d
+
+
+## Point du rail de décrochage (repère de la ligne) à la fraction k : 0, aux hanches du skieur tiré au nez de la gare
+## (RECUL_PERCHE derrière la pince) ; 1, rondelle au repos sous la pince en fin de rail (articulation 0,45 m sous la
+## pince, corde rentrée 0,25 m, perche 1,15 m).
+func point_rail_lacher(k: float) -> Vector3:
+	var L: float = longueur_h()
+	var xm: float = _x_brin(true)
+	var lr: float = l_rail_lacher()
+	var za: float = -L + RemonteesDomaine.RECUL_PERCHE
+	var a: Vector3 = Vector3(xm, _sol(xm, za) + 0.02 + (0.62 if famille == "perche_tbar" else 0.72), za)
+	var b: Vector3 = Vector3(xm, terrain(L) + H_CABLE_GARE + pente_arrivee_tkd() * lr - 0.45 - 0.25 - 1.15, -L - lr)
+	return a.lerp(b, clampf(k, 0.0, 1.0))
+
+
+## Fraction du rail parcourue par la rondelle après une course w de la pince : elle rattrape la pince (écart R → 0),
+## à la vitesse de la pince au début et à la fin du rail.
+func k_rail_lacher(w: float) -> float:
+	var lr: float = l_rail_lacher()
+	var r: float = RemonteesDomaine.RECUL_PERCHE
+	return clampf((w + r * smoothstep(0.0, lr, w)) / (lr + r), 0.0, 1.0)
+
+
 func _maj_skieurs_perches() -> void:
 	if not is_inside_tree():
 		return
@@ -679,7 +743,15 @@ func _maj_skieurs_perches() -> void:
 		if v == null or not v.visible or v.global_position.distance_to(p_cam) > portee:
 			continue
 		var s: float = _vehicules[i][1]
-		if String(zone(s)[0]) != "ligne":
+		var z_s: String = String(zone(s)[0])
+		if z_s != "ligne":
+			# rail de décrochage de la gare amont : la perche lâchée par son skieur y glisse, la corde se ré-enroule,
+			# jusqu'à sa place au repos sous la pince ; libre au bout du rail (PercheMeca)
+			if z_s == "gare_amont" and _tires_tendues.has(i) and rail_lacher():
+				var w: float = course_amont(s)
+				if w >= 0.0 and w < l_rail_lacher():
+					v.tendre_perche(v.to_local(global_transform * point_rail_lacher(k_rail_lacher(w))))
+					vues[i] = true
 			continue
 		# brin MONTANT seulement (retour d'utilisateur, 23/11/2026 : « des skieurs auto en descente de TKE et TKD,
 		# pas possible de descendre avec ça ») : par le sens de la boucle (vers −Z, l'amont), pas par le signe de
@@ -707,11 +779,20 @@ func _maj_skieurs_perches() -> void:
 		# (TKD sous un câble haut : perche redressée, skieur plus près sous la pince ; sous un câble bas, plus loin — la
 		# perche ne rentre pas sous sa longueur au repos, 3,65 m depuis le 01/12/2026)
 		var recul: float = recul_perche(v.global_position.y, pos.y)
-		if absf(recul - RemonteesDomaine.RECUL_PERCHE) > 0.01:
-			pos = v.global_position + arriere * recul
+		# prise (retour d'essai du 17/12/2026 : la perche apparaissait déjà tendue, le skieur déjà à son recul) : au
+		# départ de la ligne, le skieur attend sous la pince, tire la perche à lui (la corde se déroule), puis
+		# l'enrouleur le met en marche : écart pince − skieur u − u²/4R sur 2R de course de la pince (accélération
+		# constante, de l'arrêt à la vitesse du câble), R = son recul
+		var u: float = course_prise(s)
+		var ecart: float = ecart_prise(u, recul)
+		if absf(ecart - RemonteesDomaine.RECUL_PERCHE) > 0.01:
+			pos = v.global_position + arriere * ecart
 			pos.y = relief.hauteur_sol(pos.x, pos.z) if relief != null else pos.y
 		pos.y += 0.02
-		v.tendre_perche(v.to_local(pos + Vector3.UP * (0.62 if tbar else 0.72)))
+		var cible: Vector3 = v.to_local(pos + Vector3.UP * (0.62 if tbar else 0.72))
+		# la rondelle (archet, assiette) part de sa place au repos : tirée jusqu'aux hanches sur les premiers mètres
+		cible = v.bout_perche_repos().lerp(cible, smoothstep(0.0, PRISE_TIRE * recul, u))
+		v.tendre_perche(cible)
 		vues[i] = true
 		var cap: float = atan2(arriere.x, arriere.z)
 		var lat: Vector3 = Vector3(cos(cap), 0.0, -sin(cap))

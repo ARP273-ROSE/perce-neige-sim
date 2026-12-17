@@ -838,6 +838,34 @@ func _arrivee(g: Node3D, zc: float) -> void:
 	plaque(g, "LÂCHEZ\nLA PERCHE", 48, Color(0.65, 0.06, 0.08), Vector3(xl, _gy(g, xl, z + 6.0) + 2.2, z + 6.0 + 0.1),
 			_gy(g, xl, z + 6.0) - 0.2)
 	_cabane(g, Vector3(-signf(xb) * (lg.voie * 0.5 + 3.0), 0, zc + 3.0), -signf(xb))
+	_rail_lacher(g)
+
+
+## Rail de décrochage (LigneRemontee.point_rail_lacher) : tube galvanisé sous le chemin de la rondelle, du point de
+## lâcher (hanches du skieur) à la place de la rondelle au repos, bout d'entrée relevé vers le haut ; deux consoles
+## jusqu'à deux poteaux plantés à l'extérieur du couloir (le skieur qui lâche passe sous le câble, pas à côté).
+func _rail_lacher(g: Node3D) -> void:
+	if not lg.rail_lacher():
+		return
+	var y0: Vector3 = Vector3(0, g.position.y, 0)
+	var r_tube: float = 0.035
+	var dessous: Vector3 = Vector3(0, 0.05 + r_tube, 0)          # (la rondelle, Ø ~0,1 m, posée dessus)
+	var pts: PackedVector3Array = PackedVector3Array()
+	var a: Vector3 = lg.point_rail_lacher(0.0) - y0 - dessous
+	var b: Vector3 = lg.point_rail_lacher(1.0) - y0 - dessous
+	var dir: Vector3 = (b - a).normalized()
+	pts.append(a - dir * 0.25 + Vector3(0, 0.10, 0))      # (bout d'entrée relevé : rien ne s'y accroche)
+	for k in range(9):
+		pts.append(a.lerp(b, k / 8.0))
+	pts.append(b + dir * 0.20)
+	RemonteeKit.tube(g, pts, r_tube, "galva_pylone", 8)
+	var sx: float = signf(lg._x_brin(true))
+	for k2 in [0.45, 1.0]:
+		var q: Vector3 = a.lerp(b, k2)
+		var xp: float = q.x + sx * 0.75
+		var yp: float = _gy(g, xp, q.z)
+		RemonteeKit.barre(g, q, Vector3(xp, q.y, q.z), 0.025, "galva_pylone", 6)
+		RemonteeKit.barre(g, Vector3(xp, yp - 0.3, q.z), Vector3(xp, q.y + 0.05, q.z), 0.04, "galva_pylone", 8)
 
 
 ## Panneau : plaque blanche opaque cernée de rouge, texte des deux côtés (lisible de face comme de dos), face vers
