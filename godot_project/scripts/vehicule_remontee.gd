@@ -1423,15 +1423,18 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 		# banquettes de 6 places face à face (z = ±0,95), plancher 0,20 m
 		# au-dessus du bas de la caisse
 		var yp: float = -_hs3() - 0.08 - _h_cab("cabine_3s") + 0.22
-		var xi: float = (clampf(float(i if i >= 0 else 2), 0.0, 5.0) - 2.5) * 0.45
-		var zs: float = 1.06 - 0.42
-		return Vector3(xi, yp + 0.44 + 0.045 - 0.45, -zs if avant else zs)
+		# (caisse du modèle, à l'échelle 0,70 du chariot : places de 0,43 m, assise à 0,36 m du plancher, banquettes à
+		# 1,10 m du milieu, mesurés dans le modèle)
+		var g3: bool = _caisse_3s_modele()
+		var xi: float = (clampf(float(i if i >= 0 else 2), 0.0, 5.0) - 2.5) * (0.43 if g3 else 0.45)
+		var zs: float = (1.10 if g3 else 1.06) - 0.42
+		return Vector3(xi, yp + 0.44 + 0.045 - 0.45 + (DY_ASSISE_3S if g3 else 0.0), -zs if avant else zs)
 	if cabine:
 		# (petite cabine du pulsé : 2 places par banquette, banquettes rapprochées avec la caisse réduite)
 		var hs: float = H_SUSP_CABINE
 		var y_banc: float = -hs - 0.10 - 2.25 + 0.15 + 0.46
 		var nb: int = places_banquette()
-		var xi: float = (clampf(float(i if i >= 0 else nb / 2), 0.0, float(nb - 1)) - (nb - 1) * 0.5) * PAS_PLACE_CABINE
+		var xi: float = (clampf(float(i if i >= 0 else nb / 2), 0.0, float(nb - 1)) - (nb - 1) * 0.5) * pas_place() + _x0_places()
 		# (bassin au-dessus de l'assise : 4 cm au-delà de son milieu ; dans la petite cabine, au milieu — la tête
 		# touchait la paroi, qui se resserre vers le toit)
 		var zs: float = BANC_Z * echelle_caisse().z + (0.0 if petite_cabine() else 0.04) - 0.42
@@ -1441,7 +1444,7 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 		return Vector3(xi, y_banc - 0.45, -zs if avant else zs)
 	var W: float = _largeur_siege()
 	var k: int = i if i >= 0 else maxi(0, places / 2 - 1)
-	var cx: float = -W * 0.5 + 0.10 + 0.50 * (k + 0.5)
+	var cx: float = -W * 0.5 + (0.10 + 0.50 * (k + 0.5)) * _ech_siege()
 	var y_assise: float = -_haut_suspente() - 0.12 - 0.98 + 0.045
 	return Vector3(cx, y_assise - 0.45, -0.42)
 
@@ -1520,9 +1523,19 @@ static func _demi_coque(fam: String, d: float) -> Vector2:
 ## télécabine : places de PAS_PLACE_CABINE centrées sur l'axe (rang impair : une place au milieu).
 func place_cabine(x: float) -> int:
 	var nb: int = places_banquette()
+	var u: float = (x - _x0_places()) / pas_place()
 	if nb % 2 == 1:
-		return clampi(int(round(x / PAS_PLACE_CABINE)) + nb / 2, 0, nb - 1)
-	return clampi(int(floor(x / PAS_PLACE_CABINE)) + nb / 2, 0, nb - 1)
+		return clampi(int(round(u)) + nb / 2, 0, nb - 1)
+	return clampi(int(floor(u)) + nb / 2, 0, nb - 1)
+
+
+## Pas des places d'une banquette de télécabine (m) : celui des banquettes du modèle 3D de la caisse s'il est là.
+func pas_place() -> float:
+	return float(_cotes_glb().get("pas", PAS_PLACE_CABINE)) if not _glb_caisse().is_empty() else PAS_PLACE_CABINE
+
+
+func _x0_places() -> float:
+	return float(_cotes_glb().get("x0", 0.0)) if not _glb_caisse().is_empty() else 0.0
 
 
 ## Formes de collision (repère NON MIROIR du véhicule, extérieur de la
@@ -1557,12 +1570,15 @@ func formes_collision(cote_ext: float) -> Array:
 		var yb: float = -_hs3() - 0.08 - _h_cab("cabine_3s") + 0.22
 		f.append([Vector3(2.9, 0.15, 2.8), Vector3(0, yb - 0.075, 0), false])           # plancher
 		f.append([Vector3(2.8, 0.10, 2.7), Vector3(0, -_hs3() - 0.10, 0), false])    # toit
-		f.append([Vector3(2.9, 2.45, 0.06), Vector3(0, yb + 1.22, -1.44), false])
-		f.append([Vector3(2.9, 2.45, 0.06), Vector3(0, yb + 1.22, 1.44), false])
-		f.append([Vector3(0.06, 2.45, 2.8), Vector3(-cote_ext * 1.50, yb + 1.22, 0), false])
-		f.append([Vector3(0.06, 2.45, 2.8), Vector3(cote_ext * 1.50, yb + 1.22, 0), true])     # côté portes
-		f.append([Vector3(2.7, 0.42, 0.40), Vector3(0, yb + 0.21, 1.09), false])
-		f.append([Vector3(2.7, 0.42, 0.40), Vector3(0, yb + 0.21, -1.09), false])
+		# (caisse du modèle : 3,02 × 2,93 m, banquettes de 0,36 m de haut ; caisse dessinée : 2,93 × 2,83 m)
+		var k3: float = 1.033 if _caisse_3s_modele() else 1.0
+		var hb3: float = 0.36 if _caisse_3s_modele() else 0.42
+		f.append([Vector3(2.9, 2.45, 0.06), Vector3(0, yb + 1.22, -1.44 * k3), false])
+		f.append([Vector3(2.9, 2.45, 0.06), Vector3(0, yb + 1.22, 1.44 * k3), false])
+		f.append([Vector3(0.06, 2.45, 2.8), Vector3(-cote_ext * 1.50 * k3, yb + 1.22, 0), false])
+		f.append([Vector3(0.06, 2.45, 2.8), Vector3(cote_ext * 1.50 * k3, yb + 1.22, 0), true])     # côté portes
+		f.append([Vector3(2.7, hb3, 0.40), Vector3(0, yb + hb3 * 0.5, 1.09 * k3), false])
+		f.append([Vector3(2.7, hb3, 0.40), Vector3(0, yb + hb3 * 0.5, -1.09 * k3), false])
 		return f
 	if cabine:
 		var hs: float = H_SUSP_CABINE
@@ -1596,11 +1612,29 @@ func formes_collision(cote_ext: float) -> Array:
 
 
 func _largeur_siege() -> float:
-	return 0.50 * places + 0.20
+	return (0.50 * places + 0.20) * _ech_siege()
+
+
+## Siège « goutte d'eau » d'après le modèle 3D (kit à l'échelle G, 1/22,5, posé à cette seule échelle) : pince → haut
+## de l'assise (136 − 8,5) mm × 22,5 = 2,87 m, soit une suspente HS_GOUTTE (0,235 m de moins que les sièges dessinés
+## de 2 à 4 places : câble en gare abaissé d'autant, LigneRemontee._reglages_trace) ; places de 0,462 m (banquette de
+## 3 places : 1,54 m).
+const HS_GOUTTE: float = 1.815
+const ECH_GOUTTE: float = 22.5 / 24.35
+
+
+func est_goutte() -> bool:
+	return modele_siege.begins_with("siege_goutte") and Modeles3D.existe(modele_siege)
+
+
+func _ech_siege() -> float:
+	return ECH_GOUTTE if est_goutte() else 1.0
 
 
 func _haut_suspente() -> float:
 	# pince → assise mesuré en vidéo : TSD4 3,1 m, TSD6 3,2 m, TSD8 3,9 m (±0,4)
+	if est_goutte():
+		return HS_GOUTTE
 	return 2.85 if places >= 8 else (2.35 if places >= 6 else 2.05)
 
 
@@ -2384,12 +2418,15 @@ const Y_INSCRIPTION_GLB: float = -2.13
 
 ## Cotes de la caisse du modèle (repère de la caisse) : milieu des banquettes, surélévation de l'assise, échelle des
 ## formes de collision dessinées, demi-largeurs des faces (numéros, inscriptions), hauteurs du numéro et des
-## inscriptions. Omega V : modèle à la caisse dessinée dans le sens du câble (1,75 m) et à 2,62 m en travers (places du
-## bout des banquettes de 5 au ras du fond arrondi), banquettes à ±0,50 m.
+## inscriptions ; pas des places et milieu des banquettes en travers (pas, x0). Omega V : modèle à UNE échelle, 0,89
+## (porte de 0,90 m de la brochure CWA ; caisse 2,40 × 1,70 × 2,27 m, plans CWA 2,46 × 1,68 × 2,25) : intérieur de
+## 2,04 m en travers (paroi du fond à −1,12, vantaux à +0,92), banquettes de 1,90 m (x de −1,00 à +0,90), cinq places
+## de 0,38 m, assise à 0,42 m du plancher, banquettes à ±0,49 m.
 func _cotes_glb() -> Dictionary:
 	match _glb_caisse():
 		"telecabine_omega5":
-			return {"banc_z": 0.50, "dy": 0.0, "ech": Vector3(1.077, 1.0, 1.0), "ax": 1.31, "az": 0.875, "y_no": -0.16, "y_ins": -1.98}
+			return {"banc_z": 0.49, "dy": -0.03, "ech": Vector3(0.957, 1.0, 0.978), "ax": 1.20, "az": 0.856, "y_no": -0.20,
+				"y_ins": -1.98, "pas": 0.38, "x0": -0.05}
 		"telecabine_8":
 			return {"banc_z": BANC_Z_GLB, "dy": DY_ASSISE_GLB, "ech": Vector3(0.97, 1.0, 1.25), "ax": 1.16, "az": 1.045,
 				"y_no": -0.04, "y_ins": Y_INSCRIPTION_GLB}
@@ -2808,6 +2845,15 @@ func _zeta_caisse() -> void:
 ## plancher et assises aux cotes dessinées : mêmes places, passagers et collisions. Livrée de la ligne : matières
 ## « caisse » (bandeau bas compris : les inscriptions s'y lisent) et « vitre » (_mat_cabine, teinte de TEINTES_CABINES) ; numéros et inscriptions du moteur.
 const MODELE_CABINE_3S: String = "cabine_3s"
+## Caisse du modèle (cabine_3s.glb, Cimes-modeles/outils/m20_cabine_3s.py) à UNE échelle, 0,70, celle du chariot
+## (Chariot3S.S) : porte de 1,50 m (brochure CWA cabins 2023, Atria), caisse 3,02 × 2,93 × 2,20 m, plancher à 2,08 m
+## sous le toit (comme la caisse dessinée : quais et gares inchangés), plafond 2,01 m au-dessus ; assises du modèle à
+## 0,36 m du plancher (0,48 m pour la caisse dessinée).
+const DY_ASSISE_3S: float = -0.12
+
+
+func _caisse_3s_modele() -> bool:
+	return famille == "cabine_3s" and ecart_funitel <= 0.0 and Modeles3D.existe(MODELE_CABINE_3S)
 
 
 func _caisse_3s_glb(hs: float) -> void:
@@ -2828,10 +2874,10 @@ func _caisse_3s_glb(hs: float) -> void:
 		var mp: MeshInstance3D = MeshInstance3D.new()
 		mp.mesh = mm.get("porte_m" if sz < 0 else "porte_p")
 		v.add_child(mp)
-		_portes.append([v, Vector3.ZERO, Vector3(0.06, 0, sz * 0.62)])
+		_portes.append([v, Vector3.ZERO, Vector3(0.06, 0, sz * 0.64)])
 	var no: String = "%d" % numero
-	for f in [[Vector3(-0.55, -1.13, 1.435), 0.0], [Vector3(0.55, -1.13, -1.435), PI], [Vector3(1.47, -1.13, -0.95), PI * 0.5],
-			[Vector3(-1.47, -1.13, -0.55), -PI * 0.5]]:
+	for f in [[Vector3(-0.57, -1.08, 1.485), 0.0], [Vector3(0.57, -1.08, -1.485), PI], [Vector3(1.53, -1.08, -0.98), PI * 0.5],
+			[Vector3(-1.53, -1.08, -0.57), -PI * 0.5]]:
 		_numero(cab, no, f[0], f[1], 56, 0.0034, Color(1, 1, 1), 0.0, "%d")
 
 

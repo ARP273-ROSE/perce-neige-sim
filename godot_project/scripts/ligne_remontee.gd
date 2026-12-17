@@ -352,9 +352,18 @@ func _fil_fini() -> void:
 	fil_pire_fin_ms = maxf(fil_pire_fin_ms, (Time.get_ticks_usec() - t1) / 1000.0)
 
 
+## Siège « goutte d'eau » des télésièges fixes Poma anciens (2 ou 3 places), d'après un modèle 3D s'il est là ; "".
+func _modele_siege() -> String:
+	if famille in ["siege_fixe_2", "siege_fixe_3"] and constructeur.to_lower().contains("poma") and annee < 1995:
+		return "siege_goutte_%d" % (2 if famille == "siege_fixe_2" else 3)
+	return ""
+
+
 ## Câble en gare et longueur des gares : ce dont dépend le tracé du câble (construire, cable_calcule).
 func _reglages_trace() -> void:
 	H_CABLE_GARE = VehiculeRemontee.hauteur_cable_gare(famille)
+	if Modeles3D.existe(_modele_siege()):
+		H_CABLE_GARE += VehiculeRemontee.HS_GOUTTE - 2.05      # (siège goutte : suspente du modèle, plus courte)
 	l_gare = l_gare_pour(famille)
 	if jumelee != null and role == "bas" and not continu:
 		l_gare += ALLONGE_BAS            # double embarquement, puis le lanceur plus loin
@@ -5654,8 +5663,7 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 	v.places_cabine = places_tc()
 	v.pince_a108 = String(name) in DonneesStation.table("LIGNES_A108")
 	# sièges « goutte d'eau » des télésièges fixes Poma anciens (2 ou 3 places), d'après un modèle 3D s'il est là
-	if famille in ["siege_fixe_2", "siege_fixe_3"] and constructeur.to_lower().contains("poma") and annee < 1995:
-		v.modele_siege = "siege_goutte_%d" % (2 if famille == "siege_fixe_2" else 3)
+	v.modele_siege = _modele_siege()
 	# Omega V de la D-Line (Doppelmayr, Garaventa ; D-Line : 2018 et après, seuil ESTIMÉ d'après la première ligne
 	# de série), d'après un modèle 3D s'il est là ; pas les Omega IV des lignes plus anciennes
 	var cons: String = constructeur.to_lower()
@@ -5962,6 +5970,9 @@ var _paquets_prec: PackedFloat32Array = PackedFloat32Array()
 
 
 func _etape_noyau(delta: float) -> void:
+	if _lointains_a_poser:
+		_lointains_a_poser = false
+		_noyau.set_lointains(_rids_loin, _rels_loin, LOINTAINS_DES, _vehicules_jusqua)
 	_noyau.set_vitesse(vitesse)
 	if _noyau.has_method("set_vent"):
 		_noyau.set_vent(_vent_local, _k_aire)
@@ -6312,8 +6323,17 @@ func regler_portee_vehicules(d: float) -> void:
 		return
 	_vehicules_jusqua = d
 	if _noyau != null and not _rids_loin.is_empty():
+		# (ligne qui tourne : posée juste avant sa prochaine étape — set_lointains remontre les nœuds lointains à leur
+		# dernière place, celle d'avant leur passage au MultiMesh ; appelée du domaine après l'étape, une image les
+		# montrait figés jusqu'à 28 m en arrière, sous ou au-dessus du câble — régulateur au dernier cran, banc_accroche)
+		if is_inside_tree() and is_processing():
+			_lointains_a_poser = true
+			return
 		_noyau.set_lointains(_rids_loin, _rels_loin, LOINTAINS_DES, d)
 		_repos_apres_lointains()
+
+
+var _lointains_a_poser: bool = false
 
 
 ## set_lointains remontre tous les nœuds que le noyau avait cachés au loin : sur une ligne au repos (plus avancée),
