@@ -50,6 +50,8 @@ var _info: Label = null                 # vitesse et piste, à ski
 var _msg: Label = null                  # message passager (refus, chrono)
 var _pique: Label = null                # pique sarcastique : sa propre ligne, jamais écrasée
 var _t_pique: float = 0.0
+var pique_coupee: bool = false          # (banc_capture : aucune pique sur les captures)
+var _pique_masquee: bool = false        # à bord d'un train : ni pique ni ligne par-dessus les écrans voyageurs
 var _t_msg: float = 0.0
 var carte: CartePistes = null           # carte des pistes (à ski)
 var _carte_masquee: bool = false
@@ -473,16 +475,24 @@ func message(t: String, duree: float = 3.0) -> void:
 
 
 ## Pique sarcastique, sur sa propre ligne.
-## `info` : annonce de course (chrono…), toujours affichée. Rend vrai si elle est affichée (une pique toutes les 15 s).
+## `info` : annonce de course (chrono…), affichée sans attendre (jamais à bord d'un train ni en banc_capture).Rend vrai si elle est affichée (une pique toutes les 15 s).
 func pique(t: String, duree: float = 6.0, info: bool = false) -> bool:
-	if _pique == null or t == "" or not (PNQuips.libre() or info):
+	if _pique == null or t == "" or _pique_masquee or pique_coupee or not (PNQuips.libre() or info):
 		return false
 	_pique.text = t
 	_t_pique = duree
 	return true
 
 
+## Piques masquées pendant les vues train (à bord d'une rame) : la ligne des piques, au milieu de l'écran, recouvrait
+## les écrans d'information voyageurs (retour d'utilisateur du 17/12/2026 : « Trou noir… » par-dessus la vue TMB).
+func masquer_pique(m: bool) -> void:
+	_pique_masquee = m
+
+
 func _process(delta: float) -> void:
+	if _pique != null and _pique.visible == (_pique_masquee or pique_coupee):
+		_pique.visible = not _pique.visible
 	if Prof.actif:
 		var t0_prof: int = Time.get_ticks_usec()
 		_process_corps(delta)

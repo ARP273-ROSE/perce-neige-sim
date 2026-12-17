@@ -2659,6 +2659,7 @@ func _maj_skieur() -> void:
 			if skieur.chausse and domaine.chrono >= 0.0:
 				info += " · %s" % DomaineSkiable._mmss(domaine.chrono)
 			commandes_skieur.set_info(info)
+			commandes_skieur.masquer_pique(nom_train != "")
 		if domaine.resultat != "":
 			commandes_skieur.message(domaine.resultat, 8.0)
 			domaine.resultat = ""

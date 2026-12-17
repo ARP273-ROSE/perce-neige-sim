@@ -360,6 +360,10 @@ static func gare_amont(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable, y
 	var zt: float = zf - 16.0                     # tambours d'ancrage
 	var y_massif: float = minf(float(sol.call(-xv, zt)), float(sol.call(xv, zt))) + 0.4
 	var r_t: float = 2.6
+	# tambours couchés à l'air libre : la Grande Motte seulement (photos). Les autres téléphériques, qui empruntent ces
+	# gares, les avaient aussi : deux grandes roues noires sur une dalle beige derrière la gare, sans rien autour
+	# (retour d'essai du 17/12/2026, Saulire) ; chez eux, massif d'ancrage fermé, tambours dedans.
+	var tambours_vus: bool = String(lg.name).contains("grande_motte")
 	for s4 in [-1.0, 1.0]:
 		var x0: float = s4 * xv
 		# tour : quatre montants, croix, échelle, plate-forme sous le sabot
@@ -406,7 +410,9 @@ static func gare_amont(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable, y
 			var pa: Vector3 = cr + (R["axe"] as Vector3) * sa * 0.35
 			RemonteeKit.poutre(g, pa, Vector3(pa.x, y_pied, pa.z), 0.25, 0.4, M)
 			RemonteeKit.boite_en(g, Vector3(0.9, 0.4, 0.9), Vector3(pa.x, y_pied, pa.z), "beton")
-		# tambour couché à plat sur le massif, câble enroulé
+		# tambour couché à plat sur le massif, câble enroulé (Grande Motte seulement : ailleurs, dans le massif fermé)
+		if not tambours_vus:
+			continue
 		var ct: Vector3 = Vector3(x0, y_massif + 0.5, zt)
 		RemonteeKit.cylindre(g, r_t, r_t, 0.9, Transform3D(Basis(), ct), "peinture_anthracite", 40)
 		for k3 in range(6):
@@ -415,7 +421,20 @@ static func gare_amont(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable, y
 			var a4: float = TAU * k4 / 6.0
 			RemonteeKit.poutre(g, ct + Vector3(0, 0.5, 0), ct + Vector3(cos(a4), 0, sin(a4)) * r_t + Vector3(0, 0.5, 0), 0.12, 0.12, "acier_noir")
 	# massif des tambours
-	RemonteeKit.boite_en(g, Vector3(2.0 * xv + 8.0, maxf(y_massif - y_sol + 1.0, 1.0), 9.0), Vector3(0, (y_massif + y_sol - 1.0) * 0.5, zt), "beton")
+	if tambours_vus:
+		RemonteeKit.boite_en(g, Vector3(2.0 * xv + 8.0, maxf(y_massif - y_sol + 1.0, 1.0), 9.0), Vector3(0, (y_massif + y_sol - 1.0) * 0.5, zt), "beton")
+	else:
+		# massif d'ancrage fermé (cotes ESTIMÉES) : du sol le plus bas de son emprise à 1,3 m au-dessus des tambours
+		# couverts, les porteurs entrent par sa face avant ; chape grise en couronnement
+		var lx: float = 2.0 * xv + 8.0
+		var y_pied_m: float = INF
+		for cx in [-0.5 * lx, 0.0, 0.5 * lx]:
+			for cz in [zt - 4.5, zt, zt + 4.5]:
+				y_pied_m = minf(y_pied_m, float(sol.call(cx, cz)))
+		y_pied_m -= 0.5
+		var y_tete: float = y_massif + 1.3
+		RemonteeKit.boite_en(g, Vector3(lx, y_tete - y_pied_m, 9.0), Vector3(0, (y_tete + y_pied_m) * 0.5, zt), "beton")
+		RemonteeKit.boite_en(g, Vector3(lx + 0.3, 0.2, 9.3), Vector3(0, y_tete + 0.1, zt), "peinture_gris")
 	# poste de vigie à côté du massif
 	var pv: Vector3 = Vector3(xv + 5.5, float(sol.call(xv + 5.5, zt + 3.5)), zt + 3.5)
 	RemonteeKit.boite_en(g, Vector3(3.2, 2.6, 2.8), pv + Vector3(0, 1.3, 0), "blanc_plaque")

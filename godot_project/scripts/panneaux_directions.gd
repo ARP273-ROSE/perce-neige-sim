@@ -18,6 +18,7 @@ const ENFONCE: float = 1.5
 const PORTEE: float = 450.0           # distance d'affichage (m) ; les noms à 120 m
 const COULEURS: Array = [Color(0.12, 0.55, 0.22), Color(0.10, 0.36, 0.82), Color(0.82, 0.12, 0.10), Color(0.10, 0.10, 0.10)]
 const JAUNE: Color = Color(0.96, 0.80, 0.12)
+const ORANGE: Color = Color(1.0, 0.55, 0.10)  # haute montagne (couleur 5), l'orange de la carte des pistes ; nom en noir
 
 var dom: DomaineSkiable
 var n_panneaux: int = 0
@@ -131,7 +132,7 @@ func _poteau(racine: Node3D, p: Vector3, fleches: Array) -> void:
 		var y: float = Y_BAS + PAS_FLECHE * (fleches.size() - 1 - i) + H_FLECHE * 0.5
 		var o: Vector3 = Vector3(0, y, 0) + ex * (L_FLECHE * 0.5 - 0.15)
 		var coul: int = f[1]
-		var fond: Color = COULEURS[coul] if coul >= 0 and coul < 4 else JAUNE
+		var fond: Color = COULEURS[coul] if coul >= 0 and coul < 4 else (ORANGE if coul == PistesDonnees.HAUTE_MONTAGNE else JAUNE)
 		# planche de bois à bord sombre, pointe en biais au bout (côté destination), fond coloré des deux côtés
 		RemonteeKit.boite(n, Vector3(L_FLECHE - 0.12, H_FLECHE, 0.045), Transform3D(bas, o - ex * 0.06), "bois_fonce")
 		RemonteeKit.boite(n, Vector3(0.19, 0.19, 0.045), Transform3D(bas * Basis(Vector3.BACK, PI * 0.25), o + ex * (L_FLECHE * 0.5 - 0.12)), "bois_fonce")

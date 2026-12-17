@@ -315,6 +315,14 @@ func _exit_tree() -> void:
 		if _chantier != null:
 			_chantier.free()
 			_chantier = null
+	if _chantier != null:
+		# rattachement par paquets en cours (_fil_fini, fil déjà fini) : le reste du chantier, hors de la scène, n'était
+		# jamais libéré — corps, maillages, MultiMesh et instances fuyaient à la fermeture, scripts compris, et la sortie
+		# plantait sous Windows (0xC0000005 à la sortie de captures et bancs avec écran, 16-17/12/2026).
+		# On le libère, puis on relance la chaîne suspendue pour qu'elle s'arrête au lieu de rester en plan.
+		_chantier.free()
+		_chantier = null
+		_tranche.emit()
 
 
 func _fil_fini() -> void:
@@ -338,9 +346,9 @@ func _fil_fini() -> void:
 		rattaches_image += 1
 		if Time.get_ticks_usec() - t0 > 2000:
 			fil_pire_ms = maxf(fil_pire_ms, (Time.get_ticks_usec() - t0) / 1000.0)
-			await get_tree().process_frame
+			await _image_suivante()     # (relais de la ligne : _exit_tree le déclenche, la chaîne ne reste pas en plan)
 			t0 = Time.get_ticks_usec()
-			if not is_inside_tree():
+			if _chantier == null or not is_inside_tree():
 				return
 	_chantier.free()
 	_chantier = null
