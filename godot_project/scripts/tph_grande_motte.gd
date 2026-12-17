@@ -106,10 +106,11 @@ const DEMI_PORTE: float = 0.85          # portillon devant la porte (vantaux de 
 ##  dalles : Rect2 (x, z) pleins ; garde_corps : [Vector2 a, Vector2 b] (bords du quai et des paliers, sauf
 ##  les départs d'escalier) ; barrieres : [a, b] le long des baies ; portillons : [x, z0, z1, voie] (devant
 ##  la porte, côté +x de la cabine) ; escaliers : [x, z_haut, sens (−1 : vers −z)].
-static func plan_quai(aval: bool, xs: Array, z_cab: float) -> Dictionary:
+## `db` : demi-largeur des baies (DEMI_BAIE ; caisse plus étroite : Telepherique.demi_baie).
+static func plan_quai(aval: bool, xs: Array, z_cab: float, db: float = DEMI_BAIE) -> Dictionary:
 	var xv: float = absf(float(xs[0]))
-	var bi: float = xv - DEMI_BAIE
-	var be: float = xv + DEMI_BAIE
+	var bi: float = xv - db
+	var be: float = xv + db
 	var W: float = be + (1.6 if aval else 1.4)
 	var z_nez: float = -Z_NEZ if aval else 0.0
 	var z_fond: float = (0.0 if aval else -L_BAIE - 3.4)       # fond du quai (façade, ou bout amont)
@@ -176,14 +177,14 @@ static func plan_quai(aval: bool, xs: Array, z_cab: float) -> Dictionary:
 	for i in range(2):
 		var x0: float = float(xs[i])
 		for sb in [-1.0, 1.0]:
-			var xb: float = x0 + sb * (DEMI_BAIE + RETRAIT_BARRIERE)
+			var xb: float = x0 + sb * (db + RETRAIT_BARRIERE)
 			# (portes des deux côtés de la cabine, 16/11/2026 : un portillon de chaque côté de la baie)
 			bar.append([Vector2(xb, zlo), Vector2(xb, minf(z_cab - DEMI_PORTE, zhi))])
 			bar.append([Vector2(xb, z_cab + DEMI_PORTE), Vector2(xb, zhi)])
 			port.append([xb, z_cab - DEMI_PORTE, z_cab + DEMI_PORTE, i])
 		# fond de baie, derrière la cabine
 		var zr: float = z_ar + (RETRAIT_BARRIERE if aval else -RETRAIT_BARRIERE)
-		bar.append([Vector2(x0 - DEMI_BAIE - RETRAIT_BARRIERE, zr), Vector2(x0 + DEMI_BAIE + RETRAIT_BARRIERE, zr)])
+		bar.append([Vector2(x0 - db - RETRAIT_BARRIERE, zr), Vector2(x0 + db + RETRAIT_BARRIERE, zr)])
 	return {"dalles": dalles, "garde_corps": gc, "barrieres": bar, "portillons": port, "escaliers": esc,
 		"W": W, "bi": bi, "be": be, "z_nez": z_nez, "z_fond": z_fond}
 
@@ -219,7 +220,7 @@ static func _quai_dessin(g: Node3D, P: Dictionary, sol: Callable) -> void:
 static func tete_aval(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable) -> void:
 	var xv: float = lg.voie * 0.5
 	var zf: float = -2.2 - L_BAIE       # avant du quai
-	var P: Dictionary = plan_quai(true, [-xv, xv], -Z_NEZ + Telepherique.D_QUAI)
+	var P: Dictionary = plan_quai(true, [-xv, xv], -Z_NEZ + Telepherique.D_QUAI, lg.call("demi_baie") if lg.has_method("demi_baie") else DEMI_BAIE)
 	_quai_dessin(g, P, sol)
 	# porteurs en gare : rails-sabots sur consoles latérales, posés par la ligne (Telepherique._sabots_tph ;
 	# retour d'utilisateur du 11/11/2026 : l'ancienne charpente en treillis SOUS le câble et le portique en Λ
@@ -350,7 +351,7 @@ static func gare_amont(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable, y
 	var xv: float = lg.voie * 0.5
 	var zf: float = -lq                   # bout des supports (fond des baies)
 	var y_sol: float = float(sol.call(0.0, -10.0))
-	var P: Dictionary = plan_quai(false, [-xv, xv], -Telepherique.D_QUAI)
+	var P: Dictionary = plan_quai(false, [-xv, xv], -Telepherique.D_QUAI, lg.call("demi_baie") if lg.has_method("demi_baie") else DEMI_BAIE)
 	_quai_dessin(g, P, sol)
 	# porteurs en gare : rails-sabots posés par la ligne (Telepherique._sabots_tph)
 	var e2: float = VehiculeRemontee.E_PORTEURS_TPH * 0.5

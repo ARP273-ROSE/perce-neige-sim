@@ -384,10 +384,14 @@ func _process(delta: float) -> void:
 			_voulu = false
 			var pourquoi: String = raison.trim_prefix("salon").trim_prefix(":").strip_edges()
 			_statut("Refusé : " + (pourquoi if pourquoi != "" else "salon introuvable, plein ou d'une autre station"))
-		if _voulu and code != "" and _reconnexions < RECONNEXIONS_MAX:
+		# (aussi une création coupée avant « bienvenue » : sans code, elle n'était jamais retentée et l'on restait
+		# hors salon pour de bon)
+		var creation: bool = code == "" and String(_entree.get("t", "")) == "creer"
+		if _voulu and (code != "" or creation) and _reconnexions < RECONNEXIONS_MAX:
 			_reconnexions += 1
 			_t_reconnexion = 2.0 * pow(2.0, _reconnexions - 1)
-			_entree = entree_rejoindre(code)
+			if not creation:
+				_entree = entree_rejoindre(code)
 			if jeton != "":
 				_entree["jeton"] = jeton
 			_statut("Coupé (%s) — reconnexion…" % raison)

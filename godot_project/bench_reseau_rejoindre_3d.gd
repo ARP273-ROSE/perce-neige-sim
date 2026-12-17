@@ -15,23 +15,54 @@ var _pids: Array = []
 var _t0: int = 0
 var _etape: int = 0
 var _url: String = ""
+var _tube: FileAccess = null
 
 
 func _initialize() -> void:
 	_port = 19900 + (Time.get_ticks_usec() % 300)
 	var relais: String = ProjectSettings.globalize_path("res://").path_join("../reseau/relais/relais.py").simplify_path()
 	_url = "ws://127.0.0.1:%d" % _port
-	_pids.append(OS.create_process("python3", [relais, "--hote", "127.0.0.1", "--port", str(_port)]))
-	print("RESEAU relais pid %d port %d" % [_pids[0], _port])
-	_dos = "/tmp/reseau_rejoindre_%d" % _port
+	# (dossier d'échange et Python pris où ils sont : « /tmp » et « python3 » n'existent pas sous Windows — le banc lancé
+	# sur la file du PC n'allait jamais plus loin que le lancement de A, 17/12/2026)
+	_dos = OS.get_temp_dir().path_join("reseau_rejoindre_%d" % _port)
 	DirAccess.make_dir_recursive_absolute(_dos)
+	var py: String = _python() if FileAccess.file_exists(relais) else ""
+	if py == "":
+		# (pas de relais local — la file du PC ne recopie que moteur/ : seulement sur demande explicite
+		# (-- --relais-public), le relais réglé du jeu, dans un salon à part ; son adresse n'est pas écrite)
+		if not "--relais-public" in OS.get_cmdline_user_args():
+			_fin(false, ["pas de relais local (%s, Python + websockets) ; -- --relais-public pour le relais réglé" % relais])
+			return
+		_url = Serveurs.adresse("relais")
+		if _url == "":
+			_fin(false, ["--relais-public : aucun relais réglé (serveurs.cfg)"])
+			return
+		_pids.append(-1)
+		print("RESEAU relais réglé du jeu (--relais-public), dossier %s" % _dos)
+	else:
+		# (sortie du relais lue par un tube : sous Windows elle n'arrive pas dans celle du banc)
+		var rel: Dictionary = OS.execute_with_pipe(py, ["-u", relais, "--hote", "127.0.0.1", "--port", str(_port)], false)
+		_tube = rel.get("stdio")
+		_pids.append(int(rel.get("pid", -1)))
+		print("RESEAU relais pid %d port %d, dossier %s" % [_pids[0], _port, _dos])
 	_t0 = Time.get_ticks_msec()
 	process_frame.connect(_tick)
 
 
+static func _python() -> String:
+	for exe in ["python3", "python", "py"]:
+		var sortie: Array = []
+		var r: int = OS.execute(exe, ["-c", "import websockets, sys; print(sys.version)"], sortie, true)
+		print("RESEAU essai de %s : code %d %s" % [exe, r, " ".join(sortie).strip_edges().left(200)])
+		if r == 0:
+			return exe
+	return ""
+
+
 func _lancer(role: String, extra: Array) -> void:
-	var a: Array = ["--headless", "--path", ProjectSettings.globalize_path("res://"), "-s", "reseau_banc_rejoindre.gd",
-		"--", "--role=" + role, "--url=" + _url, "--sortie=" + _dos]
+	# (journal de chaque joueur dans le dossier d'échange : sous Windows leur sortie n'arrive pas dans celle du banc)
+	var a: Array = ["--headless", "--log-file", _dos.path_join(role + ".log"), "--path",
+		ProjectSettings.globalize_path("res://"), "-s", "reseau_banc_rejoindre.gd", "--", "--role=" + role, "--url=" + _url, "--sortie=" + _dos]
 	a.append_array(extra)
 	var pid: int = OS.create_process(OS.get_executable_path(), a)
 	_pids.append(pid)
@@ -47,6 +78,13 @@ func _fin(ok: bool, lignes: Array) -> void:
 	for pid in _pids:
 		if pid > 0:
 			OS.kill(pid)
+	if not ok:
+		for role in ["A", "B"]:
+			var j: String = _dos.path_join(role + ".log")
+			if FileAccess.file_exists(j):
+				for l in FileAccess.get_file_as_string(j).split("\n"):
+					if l.begins_with("REJOINDRE") or l.begins_with("RESEAU") or "SCRIPT ERROR" in l:
+						print("JOURNAL %s | %s" % [role, l])
 	for l in lignes:
 		print("RESEAU " + l)
 	print(("BANC OK " if ok else "BANC ECHEC ") + "rejoindre en réseau : " + " ; ".join(lignes))
@@ -62,6 +100,11 @@ static func _med(v: Array) -> float:
 
 
 func _tick() -> void:
+	if _tube != null and _tube.is_open():
+		var l: String = _tube.get_line()
+		while l != "":
+			print("RELAIS | " + l)
+			l = _tube.get_line()
 	var t: float = float(Time.get_ticks_msec() - _t0) / 1000.0
 	if t > 1500.0:
 		_fin(false, ["délai dépassé (étape %d)" % _etape])

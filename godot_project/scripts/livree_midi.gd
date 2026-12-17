@@ -40,7 +40,15 @@ static func altitudes(lg: Node, teinte_: String) -> PackedStringArray:
 	return PackedStringArray([bas, ALT_SOMMET])
 
 
-static func poser(cab: Node3D, vantaux: Dictionary, alt: PackedStringArray, miroir: bool) -> void:
+## `kx` : largeur de la caisse rapportée à celle du dessin (caisse du modèle, plus étroite : VehiculeRemontee.demi_largeur_tph
+## / 1,52) — inscriptions et décor posés dans un nœud resserré d'autant en travers, lettres des bouts à leur largeur.
+static func poser(cab: Node3D, vantaux: Dictionary, alt: PackedStringArray, miroir: bool, kx: float = 1.0) -> void:
+	if not is_equal_approx(kx, 1.0):
+		var n: Node3D = Node3D.new()
+		n.name = "Livree"
+		n.scale = Vector3(kx, 1.0, 1.0)
+		cab.add_child(n)
+		cab = n
 	var police: Font = PolicesJeu.grasse()
 	var w_ref: float = police.get_string_size("AIGUILLE DU MIDI", HORIZONTAL_ALIGNMENT_LEFT, -1, 80).x
 	var px: float = minf(0.0042, 3.5 / maxf(w_ref, 1.0))
@@ -53,8 +61,7 @@ static func poser(cab: Node3D, vantaux: Dictionary, alt: PackedStringArray, miro
 		l.visibility_range_end = 120.0
 		l.position = Vector3(0, Y_TEXTE, sz * Z_BOUT)
 		l.rotation.y = 0.0 if sz > 0.0 else PI
-		if miroir:
-			l.scale = Vector3(-1, 1, 1)
+		l.scale = Vector3((-1.0 if miroir else 1.0) / kx, 1, 1)
 	_decor(cab, vantaux)
 
 
@@ -283,3 +290,40 @@ static func _texture_roche() -> ImageTexture:
 		t = _tex_roche
 	_verrou.unlock()
 	return t
+
+
+# --- intérieur de la caisse du modèle -------------------------------------------------------------
+
+## Intérieur de la caisse du modèle 3D (le modèle n'a que la coque et le plancher, à 2,58 m sous le toit) : main
+## courante le long des parois et des bouts à 1,05 m du plancher, deux barres de maintien sous le plafond dans le sens
+## de la cabine, pupitre du cabinier dans un angle d'un bout (cabines photographiées : main courante sous les vitres,
+## pupitre contre le bout). Cotes ESTIMÉES ; hors des places des passagers (VehiculeRemontee._places_passagers).
+const Y_PLANCHER: float = -2.58
+
+
+static func interieur(cab: Node3D, demi_l: float) -> void:
+	var n: Node3D = Node3D.new()
+	n.name = "Interieur"
+	cab.add_child(n)
+	var xi: float = demi_l - 0.13                # main courante : 7 cm devant la paroi intérieure
+	var y_mc: float = Y_PLANCHER + 1.05
+	var zi: float = 2.42
+	for sx in [-1.0, 1.0]:
+		RemonteeKit.barre(n, Vector3(sx * xi, y_mc, -zi), Vector3(sx * xi, y_mc, zi), 0.02, "acier", 8)
+		for z in [-zi, -0.8, 0.8, zi]:
+			RemonteeKit.barre(n, Vector3(sx * xi, y_mc, z), Vector3(sx * (xi + 0.07), y_mc, z), 0.012, "acier", 6)
+	for sz in [-1.0, 1.0]:
+		RemonteeKit.barre(n, Vector3(-xi, y_mc, sz * zi), Vector3(xi, y_mc, sz * zi), 0.02, "acier", 8)
+	# barres sous le plafond (y à 2,25 m du plancher), tenues par des pendards
+	for sx2 in [-0.45, 0.45]:
+		var y_b: float = Y_PLANCHER + 2.25
+		RemonteeKit.barre(n, Vector3(sx2, y_b, -2.1), Vector3(sx2, y_b, 2.1), 0.016, "acier", 8)
+		for z2 in [-2.0, 0.0, 2.0]:
+			RemonteeKit.barre(n, Vector3(sx2, y_b, z2), Vector3(sx2, -0.28, z2), 0.01, "acier", 6)
+	# pupitre du cabinier : angle x−, bout z+ (contre le bout, hors des rangées de passagers)
+	var xp: float = -(demi_l - 0.21)
+	RemonteeKit.boite_en(n, Vector3(0.26, 1.00, 0.24), Vector3(xp, Y_PLANCHER + 0.50, 2.47), "peinture_anthracite")
+	var pan: MeshInstance3D = RemonteeKit.boite_en(n, Vector3(0.30, 0.03, 0.30), Vector3(xp, Y_PLANCHER + 1.03, 2.42), "noir_mat")
+	pan.rotation.x = -0.45
+	for k in range(3):
+		RemonteeKit.boite_en(n, Vector3(0.04, 0.02, 0.04), Vector3(xp - 0.08 + 0.08 * k, Y_PLANCHER + 1.06, 2.40), ["feu_vert", "cabine_rouge", "jaune_poulie"][k])

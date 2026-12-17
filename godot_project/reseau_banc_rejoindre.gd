@@ -50,16 +50,18 @@ func _initialize() -> void:
 
 
 func _ecrire(nom: String, contenu: String) -> void:
-	var f := FileAccess.open(_sortie.path_join(nom), FileAccess.WRITE)
+	# (écrit à côté puis renommé : le banc lisait parfois un fichier à moitié écrit — « Parse JSON failed »)
+	var f := FileAccess.open(_sortie.path_join(nom + ".part"), FileAccess.WRITE)
 	if f != null:
 		f.store_string(contenu)
 		f.close()
+		DirAccess.rename_absolute(_sortie.path_join(nom + ".part"), _sortie.path_join(nom))
 
 
 func _fin(ok: bool) -> void:
 	_ecrire("%s.json" % _role, JSON.stringify({"ok": ok, "mesures": _mesures, "evts": _evts,
 		"id": _rc.mon_id if _rc != null else -1}))
-	print("REJOINDRE_JOUEUR %s fini (%d étapes mesurées)" % [_role, _mesures.size()])
+	print("REJOINDRE_JOUEUR %s fini (%d étapes mesurées) %s" % [_role, _mesures.size(), "; ".join(_evts)])
 	if _rc != null:
 		_rc.quitter()
 	quit(0)
@@ -70,6 +72,7 @@ func _tick() -> void:
 	var dt: float = get_root().get_process_delta_time() if get_root() != null else 0.016
 	_t_total += dt
 	if _t_total > 900.0:
+		_evts.append("délai total dépassé (phase %s, étape %d)" % [_phase, _etape])
 		_fin(false)
 		return
 	var relief = _main.get("relief")
@@ -96,6 +99,7 @@ func _tick() -> void:
 			_rc = _main.reseau_client()
 			_rc.url = _url
 			_rc.nom = "Banc" + _role
+			_rc.change.connect(func(st: String) -> void: print("REJOINDRE_JOUEUR %s statut : %s" % [_role, st]))
 			if _role == "A":
 				_main.aller_a_remontee(l1)
 				_rc.creer()
@@ -127,6 +131,7 @@ func _noter_chute() -> void:
 ## quand B a fini de mesurer la précédente (etape_N.txt).
 func _jouer_a(sk: SkieurJoueur, rd: RemonteesDomaine, l1: LigneRemontee, l2: LigneRemontee) -> void:
 	if _t > 400.0:
+		_evts.append("A : délai de jeu dépassé (étape %d)" % _etape)
 		_fin(false)
 		return
 	if FileAccess.file_exists(_sortie.path_join("etape_%d.txt" % _etape)):
@@ -174,6 +179,7 @@ static func _premier_en_ligne(lg: LigneRemontee) -> int:
 ## pose 1,5 s puis mesure 8 s.
 func _jouer_b(sk: SkieurJoueur, rd: RemonteesDomaine) -> void:
 	if _t > 600.0:
+		_evts.append("B : délai de jeu dépassé (étape %d)" % _etape)
 		_fin(false)
 		return
 	if _id_a < 0:

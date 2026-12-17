@@ -30,6 +30,7 @@ var _yaw_bord: float = 0.0
 var _roule_vu: bool = false
 var _t_marche: float = 0.0
 var _y_sortie: float = 0.0
+var _t_pose: float = 0.0          # temps de jeu passé posé au sol (phase 5)
 
 
 func _initialize() -> void:
@@ -248,7 +249,10 @@ func _tick() -> void:
 			var v5: VehiculeFunival = _lg.vehicule(_i_veh)
 			sk.touches_ext = 1 if _t < 4.0 else 0
 			sk.cam_yaw = _yaw_bord
-			if _t > 5.0:
+			# mesure une fois le piéton posé (au sol depuis ≥ 0,5 s de jeu, vitesse verticale ≈ 0) : à instant fixe, la
+			# mesure tombait parfois en plein pas et variait de −1,7 à +1,0 m sous la sortie quand la machine est chargée
+			_t_pose = _t_pose + 1.0 / 60.0 if (sk.is_on_floor() and absf(sk.velocity.y) < 0.2) else 0.0
+			if _t > 5.0 and (_t_pose >= 0.5 or _t > 12.0):
 				var loc5: Vector3 = v5.global_transform.affine_inverse() * sk.global_position
 				_verif("Funival : sorti à pied sur le quai amont, sans chute", absf(loc5.x) > VehiculeFunival.DEMI_LARGEUR and sk.global_position.y > _y_sortie - 1.0,
 					"x local %.2f, %.2f m sous la sortie" % [loc5.x, _y_sortie - sk.global_position.y])

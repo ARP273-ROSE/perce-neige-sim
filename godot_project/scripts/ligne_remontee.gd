@@ -7770,10 +7770,20 @@ func _pinces_tracteur() -> void:
 
 
 ## Marche pulsée, pour le joueur : secondes avant la reprise (trains à l'arrêt) ; 0 en marche, −1 hors marche pulsée.
+## Joueur à pied sur le quai : le vrai temps restant, jusqu'à ARRET_PULSE_MAX (l'arrêt est reconduit pour lui par
+## quarts de seconde, _pulse_attente restait sous 0,25 s et l'on affichait « départ dans 1 s » pendant 40 s).
 func pulse_reprise() -> float:
 	if not pulsee() or etat != "marche":
 		return -1.0
+	if pulse_attend_joueur():
+		return maxf(_pulse_attente, ARRET_PULSE_MAX - _pulse_t_arret)
 	return maxf(0.0, _pulse_attente)
+
+
+## Marche pulsée : train à l'arrêt qu'un joueur, à pied sur le quai, fait attendre (l'arrêt sera prolongé pour lui : il
+## part dès qu'il est monté, ou à ARRET_PULSE_MAX).
+func pulse_attend_joueur() -> bool:
+	return pulsee() and etat == "marche" and _pulse_attente > 0.0 and _pulse_t_arret < ARRET_PULSE_MAX and _joueur_quai_pulse()
 
 
 ## Marche pulsée, pour le joueur : secondes avant le prochain arrêt (trains à quai dans les deux gares), d'après la
@@ -8086,6 +8096,11 @@ func puissance_kw() -> float:
 
 ## Galets mobiles : la pince qui passe sur un train de galets fait descendre
 ## (support) ou monter (compression) chaque paire selon sa surépaisseur.
+## Va-et-vient : porteur en dedans de l'axe des cabines (Telepherique) ; 0 ici.
+func dx_porteur_tph() -> float:
+	return 0.0
+
+
 func _poser_pylones_treillis() -> void:
 	for i in range(pylones.size()):
 		var p: Dictionary = pylones[i]
@@ -8100,6 +8115,7 @@ func _poser_pylones_treillis() -> void:
 			py.porteurs_par_voie = 1 if int(reglage("porteurs", 2)) == 1 else 2
 			py.ecart_porteurs = VehiculeRemontee.E_PORTEURS_TPH
 			py.va_et_vient = true
+			py.dx_porteur = dx_porteur_tph()
 			py.l_sabot = SABOT_TPH
 			if String(reglage("pylones", "")) == "sombres":
 				py.matiere_fut = "peinture_anthracite"

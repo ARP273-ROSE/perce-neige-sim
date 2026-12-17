@@ -30,6 +30,9 @@ var fut_ligne: Vector2 = Vector2(10.0, 9.0)
 ## en travers et plate-forme, contreventement en V au-dessus des sabots, petit écran à mi-hauteur sous la tête),
 ## "portique" (pieds très écartés, tête en table à plates-formes des deux côtés, portique au-dessus). "" : Grande Motte.
 var tete_midi: String = ""
+## Va-et-vient : porteurs (sabots, galets du tracteur, poutre sous le sabot) à x0 − dx_porteur de l'axe, en dedans de
+## l'axe des cabines (Aiguille du Midi, chariot du modèle : Telepherique.dx_porteur_tph).
+var dx_porteur: float = 0.0
 ## Boîtes (repère du pylône) des pièces de la tête et des écrans de l'Aiguille du Midi proches du passage des cabines :
 ## le banc banc_pylones_midi y mesure la garde des véhicules.
 var gabarits: Array[AABB] = []
@@ -677,7 +680,7 @@ func _construire_vav() -> void:
 			tp_.call(Vector3(sx * bx1 * 0.5, yt, z), Vector3(sx * bx1 * 0.5, y_s, z), 0.16, 0.16, m)
 		tp_.call(Vector3(-bx1 * 0.5, yt, z), Vector3(bx1 * 0.5, y_s, z), 0.12, 0.12, m)
 	for sx2 in [-1.0, 1.0]:
-		var xv: float = sx2 * x0
+		var xv: float = sx2 * (x0 - dx_porteur)
 		# poutre longitudinale sous le sabot, et porte-à-faux le long de la ligne (membrure basse et diagonales)
 		tp_.call(Vector3(xv, y_s, -lt * 0.5), Vector3(xv, y_s, lt * 0.5), 0.40, 0.55, m)
 		for sz2 in [-1.0, 1.0]:
@@ -758,7 +761,7 @@ func _construire_vav() -> void:
 	add_child(sab)
 	var kappa: float = maxf(deviation, 0.004) / maxf(ls, 1.0)
 	for sx in [-1.0, 1.0]:
-		var x0b: float = sx * x0
+		var x0b: float = sx * (x0 - dx_porteur)
 		for kp in range(porteurs_par_voie):
 			var xp: float = x0b + (kp - (porteurs_par_voie - 1) * 0.5) * ecart_porteurs
 			var pts2: PackedVector3Array = PackedVector3Array()

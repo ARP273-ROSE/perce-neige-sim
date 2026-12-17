@@ -21,9 +21,9 @@ extends RefCounted
 ## Sièges sans bulle : rampe de relevage seulement, les passagers baissent le garde-corps (comportement du jeu
 ## inchangé). Pinces fixes : rien en gare.
 ##
-## Les leviers sont sur la pince (ou le chariot de la 3S), qui ne balance pas : à l'arrêt d'urgence comme en marche, le
-## galet reste sur la came quel que soit le balancement de la cabine ou du siège (posés sur la suspente, ils quittaient
-## la came de 1 à 3 cm, banc_commandes). ESTIMÉ : longueurs, angles, place des leviers, transmission par câble sous
+## Les leviers des télécabines et des télésièges débrayables sont AU MILIEU DE LA SUSPENTE, entre la pince et le toit de
+## la cabine ou la poutre de tête du siège (retour d'utilisateur, 17/12/2026) : ils balancent avec elle, les cames de
+## gare sont à leur hauteur. Ceux de la 3S restent sur le chariot. ESTIMÉ : longueurs, angles, place des leviers, transmission par câble sous
 ## gaine (ordres de grandeur du plan, § 2).
 
 ## --- portes ---
@@ -86,10 +86,13 @@ static func galet_gc(cmd: Dictionary, gc: float) -> Vector3:
 ## pas : le galet garde sa place sur la came quel que soit le balancement de la cabine ou du siège ; la commande
 ## passe l'articulation de la suspente par un câble sous gaine, ESTIMÉ). `p` : axe du levier (repère du véhicule, axe
 ## le long du câble). Ajoute le levier à `mobiles`.
-static func _levier(pince: Node3D, nom: String, p: Vector3, l: float, cmd: String, mobiles: Array) -> void:
+static func _levier(pince: Node3D, nom: String, p: Vector3, l: float, cmd: String, mobiles: Array,
+		ancre: Vector3 = Vector3.INF) -> void:
 	var m: String = "acier_noir"
-	# console boulonnée à la chape de la suspente (dehors du rail des galets de roulement), axe du levier
-	RemonteeKit.poutre(pince, Vector3(p.x - 0.14, p.y + 0.15, p.z * 0.3), p + Vector3(-0.04, 0, 0), 0.05, 0.04, m, Vector3.UP)
+	# console boulonnée à la chape de la suspente (dehors du rail des galets de roulement), ou collier sur la suspente
+	# (`ancre` : axe de la suspente à la hauteur du levier), axe du levier
+	var a: Vector3 = Vector3(p.x - 0.14, p.y + 0.15, p.z * 0.3) if not ancre.is_finite() else ancre
+	RemonteeKit.poutre(pince, a, p + Vector3(-0.04, 0, 0), 0.05, 0.04, m, Vector3.UP)
 	RemonteeKit.cylindre(pince, 0.016, 0.016, 0.09, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), p), "acier", 8)
 	var lev: Node3D = Node3D.new()
 	lev.name = nom
@@ -104,8 +107,9 @@ static func _levier(pince: Node3D, nom: String, p: Vector3, l: float, cmd: Strin
 
 ## Levier des portes (télécabines débrayables, 3S) et boîtier de commande du toit (ouverture, verrou). Rend la consigne
 ## (VehiculeRemontee.commande).
-static func levier_portes(v: Node3D, pince: Node3D, p: Vector3, x_toit: float, y_toit: float, mobiles: Array) -> Dictionary:
-	_levier(pince, "LevierPortes", p, PORTE_L, "portes_rz", mobiles)
+static func levier_portes(v: Node3D, pince: Node3D, p: Vector3, x_toit: float, y_toit: float, mobiles: Array,
+		ancre: Vector3 = Vector3.INF) -> Dictionary:
+	_levier(pince, "LevierPortes", p, PORTE_L, "portes_rz", mobiles, ancre)
 	RemonteeKit.boite_en(v, Vector3(0.18, 0.14, 0.42), Vector3(x_toit, y_toit + 0.07, 0), "peinture_gris")
 	RemonteeKit.boite_en(v, Vector3(0.05, 0.05, 0.10), Vector3(x_toit + 0.10, y_toit + 0.10, 0.12), "jaune_securite")
 	return {"portes": [p, PORTE_L, PORTE_A]}
@@ -141,10 +145,11 @@ static func glissieres(cab: Node3D, vantaux: Array, course: float) -> void:
 
 
 ## Levier du garde-corps (sièges débrayables) et renvoi de la poutre de tête. Rend la consigne.
-static func levier_gc(v: Node3D, pince: Node3D, y_tete: float, mobiles: Array) -> Dictionary:
-	_levier(pince, "LevierGardeCorps", GC_PIVOT, GC_L, "gc_rz", mobiles)
+static func levier_gc(v: Node3D, pince: Node3D, y_tete: float, mobiles: Array, p: Vector3 = GC_PIVOT,
+		ancre: Vector3 = Vector3.INF) -> Dictionary:
+	_levier(pince, "LevierGardeCorps", p, GC_L, "gc_rz", mobiles, ancre)
 	RemonteeKit.boite_en(v, Vector3(0.10, 0.08, 0.08), Vector3(0.14, y_tete + 0.02, 0.10), "peinture_gris")
-	return {"gc": [GC_PIVOT, GC_L, GC_A]}
+	return {"gc": [p, GC_L, GC_A]}
 
 
 # --- en gare -------------------------------------------------------------------------------------------------------

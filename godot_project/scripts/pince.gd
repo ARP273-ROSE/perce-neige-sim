@@ -179,13 +179,14 @@ static func geo(constructeur: String) -> Dictionary:
 	return g
 
 
-## Bout du bras de la pince du modèle privé (gabarit « tete », repère de la pince) : la suspente s'y attache, comme sur
-## le modèle ; Vector3.INF sans gabarit (dessin du moteur : attache en VehiculeRemontee.A108_PIVOT).
-static func tete(constructeur: String) -> Vector3:
+## Attache de la suspente du modèle du vendeur (gabarit « suspente », repère de la pince) : sous le corps, là où son bras
+## de suspente rejoint la pince (pas au bout du bras de la pince, « tete », bout du corps ou de la tige des ressorts :
+## retour d'essai du 17/12/2026) ; Vector3.INF sans gabarit (dessin du moteur : VehiculeRemontee.A108_PIVOT).
+static func attache_suspente(constructeur: String) -> Vector3:
 	var g: Dictionary = geo(constructeur)
-	if not g.has("tete"):
+	if not g.has("suspente"):
 		return Vector3.INF
-	return Vector3(float(g["tete"][0]), float(g["tete"][1]), 0)
+	return Vector3(float(g["suspente"][0]), float(g["suspente"][1]), 0)
 
 
 ## Gabarit des pinces d'une ligne (famille de ses véhicules).
@@ -236,15 +237,12 @@ const PORTEE_DETAIL: float = 60.0
 static var _glb: Dictionary = {}
 
 
+## UNE seule pince débrayable pour toutes les lignes (consigne du 17/12/2026 : un modèle fidèle et complet plutôt que des
+## variantes par constructeur) : pince_c, tirée de la télécabine Diamond (.blend, échelle 1, pièces nommées : levier,
+## galet de came, deux ressorts sur leurs axes, galets de roulement ; bras de suspente attaché sous le corps). pince_a et
+## pince_b restent dans les dossiers, hors du choix.
 static func nom_glb(constructeur: String) -> String:
-	match constructeur:
-		"fixe":
-			return "pince_fixe"
-		"poma":
-			return "pince_c"
-		"leitner", "bartholet":
-			return "pince_b"
-	return "pince_a"
+	return "pince_fixe" if constructeur == "fixe" else "pince_c"
 
 
 ## {pièce : maillage habillé} (ressorts à la couleur `rc`) ; {} sans le fichier.

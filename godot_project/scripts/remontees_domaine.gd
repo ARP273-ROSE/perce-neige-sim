@@ -1971,6 +1971,9 @@ func texte_pulse() -> String:
 	if lg == null:
 		return ""
 	var r2: float = lg.pulse_reprise()
+	if r2 > 0.0 and lg.pulse_attend_joueur():
+		# (arrêt prolongé pour un joueur sur le quai : le vrai délai, il partait « dans 1 s » pendant 40 s)
+		return "Marche pulsée : train de cabines à quai, il attend qu'on monte — départ au plus tard dans %d s" % ceili(r2)
 	if r2 > 0.0:
 		return "Marche pulsée : train de cabines à quai, départ dans %d s" % ceili(r2)
 	var n: float = lg.pulse_prochain_arret()
