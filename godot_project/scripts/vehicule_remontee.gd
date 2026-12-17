@@ -590,6 +590,12 @@ func _pince_debrayable_dans(p: Node3D) -> Node3D:
 	var rc: String = "bleu_ressort" if pince_a108 else _couleur_ressorts()
 	if rc == "rouge_ressort" and constructeur() != "bartholet":
 		rc = "ressort_gris"
+	# pince à pièces séparées du dépôt (PinceCable.debrayable_glb) ; sans le fichier, le dessin ci-dessous
+	var pg: Array = PinceCable.debrayable_glb(self, p, corps_m, rc)
+	if not pg.is_empty():
+		_ressorts.append_array(pg[1])
+		_galets_roul.append_array(pg[2])
+		return pg[0]
 	var L: float = 0.30
 	var travers: Basis = Basis(Vector3.FORWARD, PI * 0.5)
 	# corps : au-dessus et derrière le câble, rien sous sa génératrice basse
@@ -696,7 +702,9 @@ func _tige_guidage() -> void:
 	add_child(t)
 	var y: float = A108_PIVOT.y
 	var travers: Basis = Basis(Vector3.FORWARD, PI * 0.5)
-	RemonteeKit.boite_en(t, Vector3(0.19, 0.17, 0.13), Vector3(0.45, y - 0.045, 0), "noir_mat")
+	# épaule : tête forgée du modèle de pince s'il est là (PinceCable.epaule), sinon un bloc
+	if not PinceCable.epaule(self, t):
+		RemonteeKit.boite_en(t, Vector3(0.19, 0.17, 0.13), Vector3(0.45, y - 0.045, 0), "noir_mat")
 	RemonteeKit.cylindre(t, 0.042, 0.03, 0.22, Transform3D(travers, Vector3(0.645, y, 0)), "galva_pylone", 10)
 	RemonteeKit.cylindre(t, 0.056, 0.056, 0.025, Transform3D(travers, Vector3(0.555, y, 0)), "galva_pylone", 10)
 	# peigne de contact, juste derrière le roulement : semelle et dents pointées vers le bas

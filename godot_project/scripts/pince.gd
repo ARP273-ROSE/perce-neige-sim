@@ -116,6 +116,121 @@ static func pieces_levier(rc: String) -> Dictionary:
 	return res
 
 
+## Pinces à pièces séparées du dépôt (moteur/modeles/{complet,leger}/pince_a|b|c|fixe.glb, outils/pinces_pieces.py,
+## modélisation originale) : corps (détail de près) et corps_loin (silhouette, toujours dessinée), levier (origine à
+## l'articulation), galet_came, ressort (base au pied, axe +y, longueur L_RESSORT), galet_roulement (axe x), au gabarit
+## exact de cette cinématique. Famille par constructeur (formes ESTIMÉES) ; sans le fichier : le dessin du moteur.
+const PORTEE_DETAIL: float = 60.0
+static var _glb: Dictionary = {}
+
+
+static func nom_glb(constructeur: String) -> String:
+	match constructeur:
+		"fixe":
+			return "pince_fixe"
+		"poma":
+			return "pince_c"
+		"leitner", "bartholet":
+			return "pince_b"
+	return "pince_a"
+
+
+## {pièce : maillage habillé} (ressorts à la couleur `rc`) ; {} sans le fichier.
+static func pieces_glb(nom: String, rc: String) -> Dictionary:
+	if not Modeles3D.existe(nom):
+		return {}
+	var cle: String = nom + "|" + rc
+	_mod_verrou.lock()
+	var deja: Dictionary = _glb.get(cle, {})
+	_mod_verrou.unlock()
+	if not deja.is_empty():
+		return deja
+	var res: Dictionary = {}
+	var src: Dictionary = Modeles3D.pieces(nom)
+	for k in src:
+		if src[k][0] != null:
+			res[k] = Modeles3D.habiller(src[k][0], func(n: String) -> Material: return RemonteeKit.mat(rc if n == "ressort" else n))
+	_mod_verrou.lock()
+	if not _glb.has(cle):
+		_glb[cle] = res
+	res = _glb[cle]
+	_mod_verrou.unlock()
+	return res
+
+
+static func _corps_glb(p: Node3D, g: Dictionary) -> void:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = g["corps"]
+	mi.visibility_range_end = PORTEE_DETAIL
+	p.add_child(mi)
+	if g.has("corps_loin"):
+		_piece(p, g["corps_loin"], Transform3D.IDENTITY)
+
+
+## Pince débrayable d'après le modèle à pièces : rend [pièce mobile, ressorts, galets de roulement], ou [] sans le
+## modèle. Mors (au rayon du câble) et gaines : dessin du moteur, comme avant.
+static func debrayable_glb(v: VehiculeRemontee, p: Node3D, corps_m: String, rc: String) -> Array:
+	var g: Dictionary = pieces_glb(nom_glb(v.constructeur()), rc)
+	if not (g.has("corps") and g.has("levier") and g.has("ressort") and g.has("galet_roulement")):
+		return []
+	var L: float = 0.30
+	_corps_glb(p, g)
+	v._mors(p, -1.0, Vector3.ZERO, corps_m)
+	for sz in [-1.0, 1.0]:
+		RemonteeKit.demi_cone(p, Vector3(0, 0, sz * L * 0.5), Vector3(0, 0, sz * (L * 0.5 + 0.34)), 0.055, 0.0245, "noir_mat", 12)
+	var h: Vector3 = Vector3(ARTICULATION.x, ARTICULATION.y, 0)
+	var mach: Node3D = Node3D.new()
+	mach.name = "MachoireMobile"
+	mach.position = h
+	p.add_child(mach)
+	v._mors(mach, 1.0, -h, corps_m)
+	_piece(mach, g["levier"], Transform3D.IDENTITY)
+	if g.has("galet_came"):
+		_piece(mach, g["galet_came"], Transform3D(Basis.IDENTITY, Vector3(ROUE.x, ROUE.y, 0)))
+	var ressorts: Array = []
+	var pd: Vector2 = pied()
+	for sz in [-1.0, 1.0]:
+		var r: Node3D = Node3D.new()
+		r.position = Vector3(pd.x, pd.y, sz * Z_RESSORTS)
+		p.add_child(r)
+		_piece(r, g["ressort"], Transform3D.IDENTITY)
+		poser_ressort(r, 0.0)
+		ressorts.append(r)
+	var galets: Array = []
+	for sz in [-1.0, 1.0]:
+		var gr: Node3D = Node3D.new()
+		gr.position = Vector3(VehiculeRemontee.A108_X_GALET, VehiculeRemontee.A108_Y_GALET, sz * 0.19)
+		gr.set_meta("r", VehiculeRemontee.A108_R_GALET)
+		p.add_child(gr)
+		_piece(gr, g["galet_roulement"], Transform3D.IDENTITY)
+		galets.append(gr)
+	return [mach, ressorts, galets]
+
+
+## Tête du bras de suspente du modèle (œil sur l'axe de la suspente, épaule jusqu'à la tige) dans `t` (partie
+## suspendue, repère de la pince) ; false sans le modèle.
+static func epaule(v: VehiculeRemontee, t: Node3D) -> bool:
+	var g: Dictionary = pieces_glb(nom_glb(v.constructeur()), "")
+	if not g.has("epaule"):
+		return false
+	_piece(t, g["epaule"], Transform3D.IDENTITY)
+	return true
+
+
+## Pince fixe d'après le modèle (corps à pièces boulonnées) ; false sans le modèle. Mors et gaines : dessin du moteur.
+static func fixe_glb(v: VehiculeRemontee, p: Node3D) -> bool:
+	var g: Dictionary = pieces_glb("pince_fixe", "")
+	if not g.has("corps"):
+		return false
+	_corps_glb(p, g)
+	for sz in [-0.5, 0.5]:
+		v._mors(p, -1.0, Vector3(0, 0, sz * 0.13), "galva")
+		v._mors(p, 1.0, Vector3(0, 0, sz * 0.13), "galva")
+	for sz in [-1.0, 1.0]:
+		RemonteeKit.demi_cone(p, Vector3(0, 0, sz * 0.15), Vector3(0, 0, sz * 0.41), 0.05, 0.0245, "noir_mat", 12)
+	return true
+
+
 static func _piece(parent: Node3D, m: Mesh, xf: Transform3D) -> void:
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	mi.mesh = m
@@ -190,6 +305,8 @@ static func mecanisme(p: Node3D, mach: Node3D, corps_m: String, rc: String, mod:
 ## rondelles élastiques (Belleville) sous les écrous du côté de la suspente ; oreille de la suspente en (0,17 ; 0,02) ;
 ## gaines coniques aux deux bouts. Rien sous la génératrice basse du câble (galets des pylônes). Cotes ESTIMÉES.
 static func construire_fixe(v: VehiculeRemontee, p: Node3D) -> void:
+	if fixe_glb(v, p):
+		return
 	var m: String = "galva"
 	var travers: Basis = Basis(Vector3.FORWARD, PI * 0.5)
 	var lz: float = 0.30
