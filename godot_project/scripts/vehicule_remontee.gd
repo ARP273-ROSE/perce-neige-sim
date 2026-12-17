@@ -1230,9 +1230,60 @@ static func _maillages_passagers_fabriquer() -> Dictionary:
 	for pose in ["assis", "skis"]:
 		for coiffe in ["casque", "bonnet", "casque_f", "bonnet_f"]:
 			m["p:%s:%s" % [pose, coiffe]] = SkieurMesh.passager(pose, coiffe, mat)
+	for coiffe in ["casque", "bonnet", "casque_f", "bonnet_f"]:
+		m["p:assis_g:%s" % coiffe] = SkieurMesh.passager_squelette(squelette_goutte(), "assis", coiffe, mat)
+		m["p:assis_t:%s" % coiffe] = SkieurMesh.passager_squelette(squelette_t(), "assis", coiffe, mat)
 	m["g:skis_pieds"] = SkieurMesh.skis_aux_pieds(mat)
 	m["g:skis"] = SkieurMesh.skis(mat)
 	return m
+
+
+## Passager assis sur la goutte (banquette de 1,54 m pour 3, garde-corps du modèle : bras à 0,634 m du milieu, tiges
+## du repose-pieds à 0,21-0,24 m, repose-pieds 0,56 m devant le bassin, au ras des semelles) : bras serrés
+## (coudes au corps, mains sur les cuisses), genoux rapprochés, pieds ramenés de 0,18 m sous le siège (pointes des
+## chaussures derrière le repose-pieds) ; corps à KX_GOUTTE en largeur, places à PAS_GOUTTE_2/3. Skis sous le
+## repose-pieds (4 cm), pas posés dessus : posés dessus, il les traverserait en se relevant (banc_mecanismes).
+const KX_GOUTTE: float = 0.85
+const PAS_GOUTTE_2: float = 0.38
+const PAS_GOUTTE_3: float = 0.42
+const SKIS_GOUTTE: Vector3 = Vector3(0.0, 0.06, -0.20)
+
+
+## Passager des sièges à repose-pieds en T dessinés (Doppelmayr E98, Poma OCR 6 : _garde_corps_bmf ; T 4,5 à 8,8 cm
+## sous les semelles, 0,42 à 0,55 m devant le bassin) : même solution que la goutte (décision du 17/12/2026). Le T
+## se relève vers l'avant et le haut ; posés dessus (skis inclinés de 14°), les skis étaient forcément traversés
+## (banc_mecanismes, 5 à 10° de relevage). Pieds ramenés de 0,21 m et descendus de 8 cm (genoux 8 cm plus bas) :
+## pointes des chaussures derrière le T ; skis inclinés de 29°, la semelle 4 cm sous le T là où il passe.
+const SKIS_T: Vector3 = Vector3(0.0, -0.02, -0.17)
+const INCL_SKIS_T: float = 0.50
+
+
+static func squelette_t() -> Dictionary:
+	var s: Dictionary = SkieurMesh.squelette("assis")
+	for sx in [-1.0, 1.0]:
+		var c: String = "d" if sx > 0.0 else "g"
+		s["genou_" + c] = Vector3(sx * 0.105, 0.46, -0.38)
+		s["cheville_" + c] = Vector3(sx * 0.11, 0.03, -0.22)
+	return s
+
+
+## Repose-pieds en T dessiné (pas de garde-corps de modèle) : pose squelette_t.
+func pieds_sous_t() -> bool:
+	return not cabine and famille in ["siege_doppelmayr_e98", "siege_poma_ocr6"] and _gc_modele().is_empty() \
+			and not est_goutte()
+
+
+static func squelette_goutte() -> Dictionary:
+	var s: Dictionary = SkieurMesh.squelette("assis")
+	for sx in [-1.0, 1.0]:
+		var c: String = "d" if sx > 0.0 else "g"
+		s["genou_" + c] = Vector3(sx * 0.085, 0.54, -0.40)
+		s["cheville_" + c] = Vector3(sx * 0.09, 0.11, -0.25)
+		s["epaule_" + c] = Vector3(sx * 0.17, 1.035, 0.03)
+		s["coude_" + c] = Vector3(sx * 0.17, 0.80, -0.04)
+		s["poignet_" + c] = Vector3(sx * 0.15, 0.63, -0.26)
+		s["main_" + c] = Vector3(sx * 0.12, 0.61, -0.35)
+	return s
 
 
 ## Distance d'affichage des passagers (m) : moins loin sur les petites machines et le Web.
@@ -1313,6 +1364,8 @@ func _creer_passagers(graine: int) -> void:
 		cu[cle] = []
 		_pax_pre[cle] = [0]
 	var siege: bool = not cabine
+	var goutte: bool = siege and est_goutte()
+	var sous_t: bool = siege and pieds_sous_t()
 	for pl in places_d:
 		var t0: Transform3D = pl[0]
 		t0.origin -= pivot if _susp != null else Vector3.ZERO
@@ -1327,16 +1380,22 @@ func _creer_passagers(graine: int) -> void:
 		if code == 4.0 and siege:
 			taille = 0.74
 		var base: Transform3D = t0 * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * taille), Vector3.ZERO)
+		if goutte and assis:
+			base = t0 * Transform3D(Basis.IDENTITY.scaled(Vector3(taille * KX_GOUTTE, taille, taille)), Vector3.ZERO)
 		if not assis:
 			# (peu tourné : les skis tenus à la main, 0,34 m sur le côté, ne doivent pas sortir des parois)
 			base = base * Transform3D(Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)), Vector3.ZERO)
-		var cle_p: String = "p:%s:%s" % ["assis" if assis else "skis", ("casque" if rng.randf() < 0.72 or code > 1.5 else "bonnet") + ("_f" if rng.randf() < 0.45 else "")]
+		var cle_p: String = "p:%s:%s" % [("assis_g" if goutte else ("assis_t" if sous_t else "assis")) if assis else "skis", ("casque" if rng.randf() < 0.72 or code > 1.5 else "bonnet") + ("_f" if rng.randf() < 0.45 else "")]
 		(xf[cle_p] as Array).append(base)
 		(cu[cle_p] as Array).append(Color(rng.randf(), rng.randf(), rng.randf(), code))
 		var g_mat: Color = Color(rng.randf(), rng.randf(), rng.randf(), 1.0)
 		if siege:
 			# skis aux pieds, sous le siège (chevilles du skieur assis : 0,11 m de haut, 0,43 m devant)
-			(xf["g:skis_pieds"] as Array).append(base * Transform3D(Basis(Vector3.RIGHT, -0.25), Vector3(0.0, 0.06, -0.38)))
+			# (goutte : pieds en retrait, skis sous le repose-pieds baissé : SKIS_GOUTTE)
+			if sous_t:
+				(xf["g:skis_pieds"] as Array).append(base * Transform3D(Basis(Vector3.RIGHT, -INCL_SKIS_T), SKIS_T))
+			else:
+				(xf["g:skis_pieds"] as Array).append(base * Transform3D(Basis(Vector3.RIGHT, -0.25), SKIS_GOUTTE if goutte else Vector3(0.0, 0.06, -0.38)))
 			(cu["g:skis_pieds"] as Array).append(g_mat)
 		elif not assis and rng.randf() < 0.75:
 			(xf["g:skis"] as Array).append(base * Transform3D(Basis.IDENTITY, SkieurMesh.ANCRE_SKIS))
@@ -1466,8 +1525,10 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 	var W: float = _largeur_siege()
 	var k: int = i if i >= 0 else maxi(0, places / 2 - 1)
 	var cx: float = -W * 0.5 + (0.10 + 0.50 * (k + 0.5)) * _ech_siege()
+	if est_goutte():
+		cx = (k - (places - 1) * 0.5) * (PAS_GOUTTE_2 if places <= 2 else PAS_GOUTTE_3)
 	var y_assise: float = -_haut_suspente() - 0.12 - 0.98 + 0.045
-	return Vector3(cx, y_assise - 0.45, -0.42)
+	return Vector3(cx, y_assise - 0.45, -0.42 + _dz_siege())
 
 
 ## Petite cabine de télécabine pulsée (caisse réduite, PLACES_PULSE places).
@@ -1713,6 +1774,7 @@ func _siege() -> void:
 ## du moteur. Mêmes cotes que les autres sièges (haut de l'assise, places, garde-corps : place_assise, _garde_corps_bmf).
 func _siege_glb(nom: String) -> void:
 	var hs: float = _haut_suspente()
+	var dz: float = _dz_siege()
 	if constructeur() == "fixe":
 		pivot = Vector3(0.17, 0.02, 0)          # (monopince, comme _siege_bmf)
 	else:
@@ -1721,7 +1783,7 @@ func _siege_glb(nom: String) -> void:
 		_mi_suspente = Vector3(0.26, (pivot.y - hs - 0.12 + 0.30) * 0.5, 0.17)     # (montant droit du modèle, x 0,21–0,31)
 	var siege: Node3D = Node3D.new()
 	siege.name = "Siege"
-	siege.position = Vector3(0.0, -hs - 0.12, 0)
+	siege.position = Vector3(0.0, -hs - 0.12, dz)
 	add_child(siege)
 	var mm: Dictionary = _maillages_glb(nom, famille, teinte)
 	var mi: MeshInstance3D = MeshInstance3D.new()
@@ -1732,6 +1794,16 @@ func _siege_glb(nom: String) -> void:
 	_numero(siege, str(numero), Vector3(0.0, -0.10, 0.12), PI, 52, 0.0016, Color(0.93, 0.93, 0.93), 0.0, "%d")
 	_numero(siege, str(numero), Vector3(0.0, -0.10, 0.28), 0.0, 52, 0.0016, Color(0.93, 0.93, 0.93), 0.0, "%d")
 	_garde_corps(siege, _largeur_siege(), "acier_noir")
+
+
+## Siège 4 places du modèle sur une ligne à pinces fixes : le haut de sa suspente est à 0,17 m derrière l'axe de la
+## pince (z 0,14 à 0,20, bras de la pince débrayable), à côté du collier de la pince fixe, posé à z = 0 ; le siège
+## (passagers et garde-corps compris) avance d'autant pour que la suspente monte dans l'oreille du collier.
+const DZ_SIEGE_4_FIXE: float = -0.17
+
+
+func _dz_siege() -> float:
+	return DZ_SIEGE_4_FIXE if not cabine and constructeur() == "fixe" and modele_siege == "siege_4" and Modeles3D.existe("siege_4") else 0.0
 
 
 ## Siège BMF 6 places du Marmottes Express, d'après les photos de la ligne
@@ -2113,18 +2185,21 @@ func _gc_modele() -> String:
 	var nom: String = ""
 	if est_goutte():
 		nom = "garde_corps_" + modele_siege.trim_prefix("siege_")
-	elif famille == "siege_leitner_4" and Modeles3D.existe("siege_4"):
+	elif (famille == "siege_leitner_4" or modele_siege == "siege_4") and Modeles3D.existe("siege_4"):
 		nom = "garde_corps_siege_4"
 	return nom if not nom.is_empty() and Modeles3D.existe(nom) else ""
 
 
-## Goutte : axe à l'œil du modèle (repère Siege, ESTIMÉ : bras posés sur le cadre de côté du dossier, 0,21 m au-dessus de
-## l'assise, 0,20 m derrière le bassin), pièce du modèle telle quelle ; relevé de 90° (barre debout au-dessus des
-## têtes, 5 cm au-dessus du skieur assis du moteur ; 80° la laissait au niveau des visages, au-delà de 90° elle vient
-## sur le dossier de la goutte 2 places). banc_mecanismes : en baissant, la barre frôle les têtes entre 65° et 85° et
-## le repose-pieds baissé tombe dans les tibias du skieur assis du moteur (jambes pendantes, sans skis levés).
-const GC_AXE_GOUTTE: Vector3 = Vector3(0.0, -0.721, 0.2025)
-const GC_RELEVE_GOUTTE: float = 1.5708          # 90°
+## Goutte : axe HAUT, sur l'arceau de la suspente au-dessus des épaules (décision du 17/12/2026, comme les sièges à
+## garde-corps relevable : pivot sur le cadre) : 0,10 m au-dessus du haut de l'arceau de l'assise, dans son plan (z = 0),
+## soit 1,035 m au-dessus de l'assise ; barre à 0,92 m de l'axe, au-dessus des casques sur tout le relevage. Pièce du
+## modèle réduite à la barre, aux tiges et au repose-pieds (Cimes-modeles m29_gc_goutte_barre.py ; repère : l'ancien
+## œil bas, GC_OEIL_GOUTTE) ; bras dessinés de l'axe aux bouts de la barre, dans le plan x = ±GC_X_BRAS_GOUTTE (entre
+## les passagers et l'arceau), broche jusqu'à l'arceau. Écart mesuré aux passagers : 4 cm au plus près (0 à 120°).
+const GC_AXE_GOUTTE: Vector3 = Vector3(0.0, 0.10, 0.0)
+const GC_OEIL_GOUTTE: Vector3 = Vector3(0.0, -0.721, 0.2025)
+const GC_BOUT_BARRE_GOUTTE: Vector3 = Vector3(0.0, -0.751, -0.345)        # bout de la barre du modèle (repère Siege)
+const GC_RELEVE_GOUTTE: float = 1.4835          # 85° (milieu de la pièce à 0,78 m de l'axe : 1,9 cm par pas au banc)
 ## 4 places : le modèle n'a ni bras ni axe (barre et repose-pieds seuls, posés au ras de l'assise dans l'original,
 ## à travers les cuisses). Axe du dessin (tube du cadre en C, 0,54 m au-dessus de l'assise), barre 0,30 m au-dessus
 ## de l'assise et 0,50 m devant le bassin (repose-pieds 0,12 m sous l'assise, 0,72 m devant : devant les tibias, les
@@ -2143,6 +2218,16 @@ func _garde_corps_glb(siege: Node3D, nom: String, xe: float) -> void:
 	if est_goutte():
 		_gc.position = GC_AXE_GOUTTE
 		_gc_releve = GC_RELEVE_GOUTTE
+		mi.position = GC_OEIL_GOUTTE - GC_AXE_GOUTTE
+		var xa: float = 0.665 if places >= 3 else 0.48            # (bras entre les passagers et l'arceau)
+		var xb: float = 0.67 if places >= 3 else 0.44             # (bouts de la barre du modèle)
+		var bb: Vector3 = GC_BOUT_BARRE_GOUTTE - GC_AXE_GOUTTE
+		for sx in [-1.0, 1.0]:
+			RemonteeKit.tube(_gc, PackedVector3Array([Vector3(sx * xa, 0, 0), Vector3(sx * xa, bb.y, bb.z + 0.11),
+				Vector3(sx * xb, bb.y, bb.z - 0.01)]), 0.018, "peinture_gris", 8)
+			# broche : du bras à l'arceau
+			RemonteeKit.cylindre(siege, 0.025, 0.025, 0.10, Transform3D(Basis(Vector3.FORWARD, PI * 0.5),
+				GC_AXE_GOUTTE + Vector3(sx * (xa + 0.04), 0, 0)), "peinture_gris", 10)
 		return
 	mi.position = GC4_BARRE - GC4_BARRE_MODELE
 	var xb: float = xe + 0.10
@@ -2341,6 +2426,8 @@ func _cabine() -> void:
 			var w: float = 1.0 - t
 			arc_c.append(c0 * w * w * w + c1 * 3.0 * w * w * t + c2 * 3.0 * w * t * t + c3 * t * t * t)
 		RemonteeKit.tube(self, arc_c, 0.06, "peinture_gris", 12)
+	elif _suspente_modele(hs):
+		pass
 	else:
 		var arc: PackedVector3Array = PackedVector3Array()
 		# (de l'attache du modèle du vendeur s'il est là : PinceCable.attache_suspente ; sinon de A108_PIVOT)
@@ -2362,9 +2449,10 @@ func _cabine() -> void:
 			commande.merge(CommandesGare.levier_portes(self, self, _pivot_levier_mi(), 0.70, -hs - 0.10, _commandes, _mi_suspente))
 	if sans_tige:
 		sus_m = "peinture_gris"
-	RemonteeKit.poutre(self, Vector3(0.26, -hs + 0.10, 0), Vector3(-0.42, -hs + 0.12, 0), 0.12, 0.07, sus_m)
-	for xp in [-0.30, 0.14]:
-		RemonteeKit.boite_en(self, Vector3(0.07, 0.20, 0.10), Vector3(xp, -hs + 0.0, 0), sus_m)
+	if not has_node("SuspenteModele"):
+		RemonteeKit.poutre(self, Vector3(0.26, -hs + 0.10, 0), Vector3(-0.42, -hs + 0.12, 0), 0.12, 0.07, sus_m)
+		for xp in [-0.30, 0.14]:
+			RemonteeKit.boite_en(self, Vector3(0.07, 0.20, 0.10), Vector3(xp, -hs + 0.0, 0), sus_m)
 	if not _glb_caisse().is_empty():
 		_caisse_glb(_glb_caisse(), hs)
 		return
@@ -2518,6 +2606,24 @@ func _cotes_glb() -> Dictionary:
 		"y_no": -0.04, "y_ins": Y_INSCRIPTION_GLB}
 
 
+## Vantail du modèle du côté `sz` du câble (z de son milieu) : chaque vantail coulisse vers l'extérieur, sur la face
+## de son côté. (Avant le 17/12/2026, « porte_m » / « porte_p » pris dans l'ordre : sur l'Omega V, dont le vantail
+## « porte_m » est côté +z, les deux vantaux se croisaient au milieu de la baie et traversaient la caisse.)
+static func _vantail_glb(mm: Dictionary, sz: float) -> Mesh:
+	for k in ["porte_m", "porte_p"]:
+		var m: Mesh = mm.get(k)
+		if m != null and signf(m.get_aabb().get_center().z) == signf(sz):
+			return m
+	return mm.get("porte_m" if sz < 0 else "porte_p")
+
+
+## Omega V (modèle) : le bas du vantail court dans le rail du seuil (lèvre extérieure à 2,5 cm du vantail fermé) ;
+## déboîté de 6,4 cm, il passe entre la lèvre et la caisse ; ouvert de 0,42 m (baie de 0,90 m : 3 cm de vantail
+## restent dans la baie de chaque côté) : au-delà, le coin bas du vantail atteint le bas de caisse évasé.
+const PORTE_OMEGA_DEBOITE: float = 0.064
+const PORTE_OMEGA_COURSE: float = 0.42
+
+
 func _caisse_glb(nom: String, hs: float) -> void:
 	var cab: Node3D = Node3D.new()
 	cab.name = "Caisse"
@@ -2534,7 +2640,7 @@ func _caisse_glb(nom: String, hs: float) -> void:
 		v.name = "Vantail%s" % ("Avant" if sz < 0 else "Arriere")
 		cab.add_child(v)
 		var mp: MeshInstance3D = MeshInstance3D.new()
-		mp.mesh = mm.get("porte_m" if sz < 0 else "porte_p")
+		mp.mesh = _vantail_glb(mm, sz)
 		v.add_child(mp)
 		var sk: Node3D = Node3D.new()
 		sk.name = "SkisRanges"
@@ -2543,7 +2649,9 @@ func _caisse_glb(nom: String, hs: float) -> void:
 		for dz2 in [-0.04, 0.04]:
 			RemonteeKit.boite_en(sk, Vector3(0.03, 1.55, 0.075), Vector3(1.24, -1.10, sz * 0.25 + dz2), "assise_bleue")
 		_skis_ranges.append(sk)
-		_portes.append([v, Vector3.ZERO, Vector3(0.06, 0, sz * PORTE_DEMI)])
+		var omega: bool = nom.begins_with("telecabine_omega")
+		_portes.append([v, Vector3.ZERO, Vector3(PORTE_OMEGA_DEBOITE if omega else 0.06, 0,
+			sz * (PORTE_OMEGA_COURSE if omega else PORTE_DEMI))])
 	# numéro sur le bandeau du haut, aux quatre faces
 	var no: String = "%02d" % numero
 	var cg: Dictionary = _cotes_glb()
@@ -2579,9 +2687,9 @@ func _caisse_glb(nom: String, hs: float) -> void:
 ## au-dessous de la tige du toit, pièces séparées du modèle (« porte_av », « porte_ar » : Cimes-modeles,
 ## m23_porte_oeuf.py) ; ils se déboîtent de PORTE_OEUF_DEBOITE puis coulissent de PORTE_OEUF_COURSE par-dessus la coque
 ## et s'arrêtent avant les attaches du pare-chocs (passage de 0,64 m). banc_mecanismes : 4,5 cm de la coque à
-## mi-course, bords des vantaux au ras des bords de la découpe au déboîtement (8 cm : la coque est plus large au-dessus
+## mi-course, bords des vantaux au ras des bords de la découpe au déboîtement (9 cm : la coque est plus large au-dessus
 ## de la porte). Modèle sans ces pièces : porte dans la coque, immobile.
-const PORTE_OEUF_DEBOITE: float = 0.08
+const PORTE_OEUF_DEBOITE: float = 0.09         # (0,08 : le haut du vantail frôlait le galbe de la coque au début du coulissement)
 const PORTE_OEUF_COURSE: float = 0.32
 
 
@@ -2627,6 +2735,68 @@ func _caisse_oeuf(hs: float) -> void:
 		RemonteeKit.boite_en(cab, Vector3(0.70, h_b, 0.18), Vector3(0, y_pl + h_b * 0.5, sz2 * BANC_Z * ech.z * 0.80), "noir_mat")
 	_numero(cab, "%02d" % numero, Vector3(0.835, -0.55, 0.0), PI * 0.5, 56, 0.0016, Color(0.08, 0.08, 0.10), 0.0, "%02d")
 	_numero(cab, "%02d" % numero, Vector3(-0.835, -0.55, 0.0), -PI * 0.5, 56, 0.0016, Color(0.08, 0.08, 0.10), 0.0, "%02d")
+
+
+## Suspente d'après le modèle acheté, s'il est là (Modeles3D, hors dépôt ; Cimes-modeles m26_suspente_diamond.py,
+## m27_suspente_omega.py) : palonnier du toit tel quel (repère de la caisse) et bras du modèle (cintre, commande des
+## portes) ramené du toit (y0) à l'attache de pince_c (pivot) : hauteur mise à l'échelle, haut décalé en x par un
+## cisaillement nul au toit (le bras des modèles pend de 2,2 m (Diamond) ou 1,4 m (Omega) ; la caisse du moteur, 1,5 m
+## sous le câble, H_SUSP_CABINE). Cotes (repère de la caisse) : [modèle, y0 bas du bras, y1 haut du bras, x du haut].
+## false : suspente dessinée.
+const SUSP_MODELES: Dictionary = {
+	"telecabine_10": ["suspente_diamond", 0.55, 2.77, 0.216],
+	"telecabine_omega5": ["suspente_omega", 0.22, 1.63, 0.555],
+}
+
+
+## Œuf (m28_suspente_oeuf.py) : bras seul, œil en 0 et patin à (0, −L) ; tourné et mis à l'échelle (uniforme) de
+## l'attache de pince_c au haut de la coque (y = 0 de la caisse), cintre vers l'extérieur.
+const SUSP_OEUF_L: float = 1.969
+
+
+func _suspente_modele(hs: float) -> bool:
+	if _glb_caisse().is_empty() and modele_cabine == "telecabine_oeuf" and Modeles3D.existe(modele_cabine) \
+			and Modeles3D.existe("suspente_oeuf"):
+		var mo: Mesh = _maillages_glb("suspente_oeuf", famille, teinte).get("bras")
+		if mo == null:
+			return false
+		var v: Vector3 = Vector3(0, -hs - 0.10 + 0.02, 0) - pivot
+		var a: float = atan2(v.x, -v.y)                                # angle de (0, −1) vers v, autour de z
+		var bo: MeshInstance3D = MeshInstance3D.new()
+		bo.name = "SuspenteModele"
+		bo.mesh = mo
+		bo.transform = Transform3D(Basis(Vector3.BACK, a).scaled(Vector3.ONE * (v.length() / SUSP_OEUF_L)), pivot)
+		add_child(bo)
+		_mi_suspente = pivot + v * 0.45 + Vector3(0.30, 0, 0)
+		if constructeur() != "fixe":
+			commande.merge(CommandesGare.levier_portes(self, self, _pivot_levier_mi(), 0.70, -hs - 0.10, _commandes, _mi_suspente))
+		return true
+	var c: Array = SUSP_MODELES.get(_glb_caisse(), [])
+	if c.is_empty() or not Modeles3D.existe(c[0]):
+		return false
+	var mm: Dictionary = _maillages_glb(c[0], famille, teinte)
+	if mm.get("palonnier") == null or mm.get("bras") == null:
+		return false
+	var y0: float = c[1]
+	var n: Node3D = Node3D.new()
+	n.name = "SuspenteModele"
+	n.position = Vector3(0, -hs - 0.10, 0)
+	add_child(n)
+	var pal: MeshInstance3D = MeshInstance3D.new()
+	pal.mesh = mm.get("palonnier")
+	n.add_child(pal)
+	var y_att: float = pivot.y + hs + 0.10                        # attache de la pince, repère de la caisse
+	var k: float = (y_att - y0) / (float(c[2]) - y0)
+	var sh: float = (pivot.x - float(c[3])) / (float(c[2]) - y0)   # décalage du haut, nul au toit
+	var br: MeshInstance3D = MeshInstance3D.new()
+	br.mesh = mm.get("bras")
+	br.transform = Transform3D(Basis(Vector3.RIGHT, Vector3(sh, k, 0.0), Vector3.BACK), Vector3(-sh * y0, y0 * (1.0 - k), 0))
+	n.add_child(br)
+	# levier de commande des portes : sur le cintre du bras
+	_mi_suspente = Vector3(0.70, -hs - 0.10 + y0 + (y_att - y0) * 0.38, 0)
+	if constructeur() != "fixe":
+		commande.merge(CommandesGare.levier_portes(self, self, _pivot_levier_mi(), 0.70, -hs - 0.10, _commandes, _mi_suspente))
+	return true
 
 
 ## Maillages habillés du modèle (matières du moteur, livrée de la ligne), partagés par modèle, famille et teinte.

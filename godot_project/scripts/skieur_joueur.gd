@@ -382,7 +382,7 @@ static func _calculer_apparence(d: Dictionary) -> void:
 	d["ski_chausse"] = SkieurMesh.skis_aux_pieds(mat, 0.0, true, true, true)
 	d["tibia"] = SkieurMesh.tibia(mat)
 	d["cuisse"] = SkieurMesh.cuisse(mat)
-	d["baton"] = SkieurMesh.baton(mat)
+	d["baton"] = SkieurMesh.baton(mat, true)
 
 
 func _construire_apparence() -> void:

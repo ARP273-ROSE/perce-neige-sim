@@ -360,17 +360,22 @@ func _fil_fini() -> void:
 	fil_pire_fin_ms = maxf(fil_pire_fin_ms, (Time.get_ticks_usec() - t1) / 1000.0)
 
 
-## Siège « goutte d'eau » des télésièges fixes Poma anciens (2 ou 3 places), d'après un modèle 3D s'il est là ; "".
+## Siège d'après un modèle 3D acheté, choisi au nombre de places (consigne du 17/12/2026 : un modèle pour chaque
+## siège qui en a un) : 2 ou 3 places, la « goutte d'eau » ; 4 places, le siège 4 places (débrayable ou fixe), sauf
+## la bulle des Lanches (dessinée d'après la ligne) ; "" : le dessin (6 et 8 places).
 func _modele_siege() -> String:
-	if famille in ["siege_fixe_2", "siege_fixe_3"] and constructeur.to_lower().contains("poma") and annee < 1995:
+	if famille in ["siege_fixe_2", "siege_fixe_3"]:
 		return "siege_goutte_%d" % (2 if famille == "siege_fixe_2" else 3)
+	if famille.begins_with("siege") and not famille.ends_with("_bulle") \
+			and int((VehiculeRemontee.DESCRIPTIONS.get(famille, ["", 0]) as Array)[1]) == 4:
+		return "siege_4"
 	return ""
 
 
 ## Câble en gare et longueur des gares : ce dont dépend le tracé du câble (construire, cable_calcule).
 func _reglages_trace() -> void:
 	H_CABLE_GARE = VehiculeRemontee.hauteur_cable_gare(famille)
-	if Modeles3D.existe(_modele_siege()):
+	if _modele_siege().begins_with("siege_goutte") and Modeles3D.existe(_modele_siege()):
 		H_CABLE_GARE += VehiculeRemontee.HS_GOUTTE - 2.05      # (siège goutte : suspente du modèle, plus courte)
 	l_gare = l_gare_pour(famille)
 	if jumelee != null and role == "bas" and not continu:
@@ -5751,7 +5756,7 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 	v.sans_tige = pulsee()
 	v.places_cabine = places_tc()
 	v.pince_a108 = String(name) in DonneesStation.table("LIGNES_A108")
-	# sièges « goutte d'eau » des télésièges fixes Poma anciens (2 ou 3 places), d'après un modèle 3D s'il est là
+	# siège d'après un modèle 3D s'il est là, au nombre de places (goutte d'eau : 2-3 ; siège 4 places : 4)
 	v.modele_siege = _modele_siege()
 	# Omega V de la D-Line (Doppelmayr, Garaventa ; D-Line : 2018 et après, seuil ESTIMÉ d'après la première ligne
 	# de série), d'après un modèle 3D s'il est là ; pas les Omega IV des lignes plus anciennes

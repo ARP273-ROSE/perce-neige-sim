@@ -794,8 +794,8 @@ const MODELE_SKI: String = "equipement_ski"
 
 ## Ajoute au bâti la pièce `piece` du modèle, transformée par `xf` (miroir en x d'abord si `miroir`). Part de chaque
 ## surface : son nom (« p15 »…) ; dessous du ski : semelle.
-static func _glb_dans(b: Bati, piece: String, xf: Transform3D, miroir: bool) -> void:
-	var m: Mesh = Modeles3D.maillages(MODELE_SKI).get(piece)
+static func _glb_dans(b: Bati, piece: String, xf: Transform3D, miroir: bool, modele: String = MODELE_SKI) -> void:
+	var m: Mesh = Modeles3D.maillages(modele).get(piece)
 	if m == null:
 		return
 	var sm: Vector3 = Vector3(-1.0 if miroir else 1.0, 1.0, 1.0)
@@ -967,9 +967,15 @@ static func segment(a: Vector3, b: Vector3) -> Transform3D:
 
 ## Un bâton seul, debout du pied (0, 0, 0) à la poignée (0, 1,15, 0) :
 ## posé par le skieur jouable entre sa main et la neige.
+## `detail` (skieur jouable) : le bâton du modèle acheté s'il est là (Modeles3D « baton », res://modeles_prives/, hors
+## dépôt : tube, poignée, rondelle et pointe, au même repère ; Cimes-modeles m25_baton.py).
 const LONG_BATON: float = 1.15
-static func baton(mat: Material) -> ArrayMesh:
+const MODELE_BATON: String = "baton"
+static func baton(mat: Material, detail: bool = false) -> ArrayMesh:
 	var b: Bati = Bati.new()
+	if detail and Modeles3D.existe(MODELE_BATON):
+		_glb_dans(b, "baton", Transform3D.IDENTITY, false, MODELE_BATON)
+		return b.commit(mat)
 	var pied: Vector3 = Vector3.ZERO
 	var tete: Vector3 = Vector3(0.0, LONG_BATON, 0.0)
 	var d: Vector3 = Vector3.UP
