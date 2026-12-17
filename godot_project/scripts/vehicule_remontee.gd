@@ -86,6 +86,10 @@ var numero: int = 0
 var _gc_releve: float = 2.40     # angle du garde-corps relevé (rad)
 var _bulle: Node3D
 var _portes: Array = []        # [nœud, position fermée, déplacement à l'ouverture]
+## Commandes de gare (CommandesGare) : pièces mobiles (levier et tige des portes) et géométrie du galet, lue par la
+## ligne pour dessiner les cames de ses gares.
+var _commandes: Array = []
+var commande: Dictionary = {}
 var places: int = 6
 var cabine: bool = false
 ## Dessus de la plaque de friction de la pince débrayable, au-dessus de
@@ -208,8 +212,10 @@ static var _caches_verrou: Mutex = Mutex.new()
 ## bâtie d'une même livrée tournait, pas le second tronçon)
 const REFS: Array = ["_machoire", "_gc", "_bulle", "_susp", "_pince", "_corde", "_perche_tige", "_bras", "_assiette",
 	"_ressort_tkd", "_bas_tkd", "_attache_tkd", "_caisse_tph"]
-const LISTES: Array = ["_ressorts", "_galets_roul", "_skis_ranges", "_coulisses", "_demi_chariots", "_paires_tph", "_machoires"]
-const VALEURS: Array = ["ecart_tkd", "places", "cabine", "pivot", "masse", "longueur_pendule", "_gc_releve", "_ressort_l0", "_etat_anim"]
+const LISTES: Array = ["_ressorts", "_galets_roul", "_skis_ranges", "_coulisses", "_demi_chariots", "_paires_tph", "_machoires",
+	"_commandes"]
+const VALEURS: Array = ["ecart_tkd", "places", "cabine", "pivot", "masse", "longueur_pendule", "_gc_releve", "_ressort_l0", "_etat_anim",
+	"commande"]
 
 
 ## Modèles libérés en quittant le jeu.
@@ -402,6 +408,8 @@ func _fabriquer_pince() -> void:
 	_machoires.clear()
 	_portes.clear()
 	_skis_ranges.clear()
+	_commandes.clear()
+	commande = {}
 	_etat_anim = PackedFloat32Array([-1.0, -1.0, -1.0, -1.0])
 	places = DESCRIPTIONS.get(famille, ["", 6, ""])[1]
 	cabine = famille.begins_with("cabine")
@@ -478,6 +486,8 @@ func _a_garder() -> Array:
 		garder.append(pt)
 	for p in _portes:
 		garder.append(p[0])
+	for c in _commandes:
+		garder.append(c)
 	# (caisse ronde : elle tourne d'un bloc, portes comprises ; fusionnée dans les pièces fixes, seules les portes tournaient)
 	if _caisse_tph != null and is_instance_valid(_caisse_tph):
 		garder.append(_caisse_tph)
@@ -518,7 +528,7 @@ func _fusion_pieces() -> void:
 	# pièces de détail, invisibles de loin (audit de fluidité, 26/10/2026 : 36 000
 	# objets à dessiner au pied des pistes, 7 sur 10 par siège sont ces pièces) ;
 	# les portes et la bulle restent : sans elles, la cabine serait trouée
-	for n in [_machoire, _gc] + _machoires + _ressorts + _galets_roul + _skis_ranges:
+	for n in [_machoire, _gc] + _machoires + _ressorts + _galets_roul + _skis_ranges + _commandes:
 		if n != null:
 			(n as Node).set_meta("detail", true)
 
@@ -1978,10 +1988,14 @@ func _garde_corps(siege: Node3D, W: float, m: String) -> void:
 ## repose-pieds (un pour deux places), chacun tenu par UNE seule tige
 ## (gros plans de la ligne) et terminé par un patin en T.
 func _garde_corps_bmf(siege: Node3D, W: float, m: String, xe: float) -> void:
+	# garde-corps du modèle 3D du siège s'il est là (pièce séparée, axe réel) ; sinon le dessin ci-dessous
 	# axe : au ras du haut du dossier (siège : y −0,43), derrière lui
 	var axe: Vector3 = Vector3(0, -0.40, 0.31)
 	_gc.position = axe
 	_gc_releve = 1.40
+	# levier de commande sur la suspente (rampe de gare, CommandesGare) ; pinces fixes : à la main
+	if constructeur() != "fixe":
+		commande.merge(CommandesGare.levier_gc(self, get_node("Pince"), siege.position.y, _commandes))
 	for sx in [-1.0, 1.0]:
 		# chape de l'axe sur la coque du dossier
 		RemonteeKit.boite_en(siege, Vector3(0.06, 0.10, 0.09), axe + Vector3(sx * (xe + 0.02), -0.02, -0.02), m)
@@ -2024,6 +2038,12 @@ func garde_corps(t: float) -> void:
 	_etat_anim[1] = t
 	if _gc != null:
 		_gc.rotation.x = a
+	# levier de commande sur la suspente et sa tige (CommandesGare)
+	for c in _commandes:
+		var n: Node3D = c
+		match String(n.get_meta("cmd", "")):
+			"gc_rz":
+				n.rotation.z = CommandesGare.angle_gc(t)
 
 
 ## Bulle des Lanches (sièges Études de Transports, pinces ET-106), refaite
@@ -2207,6 +2227,11 @@ func _cabine() -> void:
 			var u: float = 1.0 - t
 			arc.append(p0 * u * u * u + p1 * 3.0 * u * u * t + p2 * 3.0 * u * t * t + p3 * t * t * t)
 		RemonteeKit.tube(self, arc, 0.058, sus_m, 12)
+		# levier de commande des portes (galet sur la came de gare) et boîtier du toit (CommandesGare)
+		# (pas sur l'œuf du modèle 3D : ses portes sont dans la coque, sans vantail qui bouge)
+		var oeuf: bool = _glb_caisse().is_empty() and not modele_cabine.is_empty() and Modeles3D.existe(modele_cabine)
+		if constructeur() != "fixe" and not oeuf:
+			commande.merge(CommandesGare.levier_portes(self, get_node("Pince"), CommandesGare.PORTE_PIVOT, 0.70, -hs - 0.10, _commandes))
 	if sans_tige:
 		sus_m = "peinture_gris"
 	RemonteeKit.poutre(self, Vector3(0.26, -hs + 0.10, 0), Vector3(-0.42, -hs + 0.12, 0), 0.12, 0.07, sus_m)
@@ -2268,6 +2293,7 @@ func _cabine() -> void:
 			RemonteeKit.boite_en(sk, Vector3(0.03, 1.55, 0.075), Vector3(1.38, -H + 1.0, zr + dz2), "assise_bleue")
 		_skis_ranges.append(sk)
 		_portes.append([v, Vector3.ZERO, Vector3(0.06, 0, sz * PORTE_DEMI)])
+	CommandesGare.glissieres(cab, _portes.map(func(e: Array) -> Node3D: return e[0]), PORTE_DEMI)
 	# tampons de caoutchouc aux quatre angles, à hauteur du bas des vitres
 	# (formes propres des stations de la porte : posés sur la coque à cette hauteur)
 	var ab_t: Vector2 = Vector2(1.24, 0.66) if not forme_propre(famille) else _demi_coque(famille, 1.12) + Vector2(0.03, -0.20)
@@ -2704,6 +2730,10 @@ func _zeta_caisse() -> void:
 	if ecart_funitel <= 0.0:
 		RemonteeKit.caisson(self, arc_z, 0.22, 0.30, 0.30, gris, Vector3.BACK)
 		RemonteeKit.boite_en(self, Vector3(0.50, 0.12, 0.70), Vector3(0, -hs - 0.02, 0), gris)
+		# levier de commande des portes sur la suspente, côté portes, 0,57 m sous l'articulation du balancement (la
+		# cabine balance en travers dans la gare : plus bas, le galet quittait la came de 3 cm), tige jusqu'au toit
+		# (CommandesGare)
+		commande.merge(CommandesGare.levier_portes(self, get_node("Pince"), Vector3(X_PIVOT_3S + 0.30, Y_PIVOT_3S - 0.20, 0.45), 1.10, -hs - 0.08, _commandes))
 	if ecart_funitel <= 0.0 and Modeles3D.existe(MODELE_CABINE_3S):
 		_caisse_3s_glb(hs)
 		return
@@ -3807,8 +3837,14 @@ func portes(t: float) -> void:
 	if t == _etat_anim[3]:
 		return
 	_etat_anim[3] = t
+	# vantaux déboîtés puis coulissés ; levier de commande et sa tige (CommandesGare, « mécanismes réels »)
 	for p in _portes:
-		(p[0] as Node3D).position = (p[1] as Vector3) + (p[2] as Vector3) * clampf(t, 0.0, 1.0)
+		CommandesGare.poser_vantail(p[0] as Node3D, p[1] as Vector3, p[2] as Vector3, t)
+	for c in _commandes:
+		var n: Node3D = c
+		match String(n.get_meta("cmd", "")):
+			"portes_rz":
+				n.rotation.z = CommandesGare.angle_portes(t)
 
 
 # --- téléskis ----------------------------------------------------------------------

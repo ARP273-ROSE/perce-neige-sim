@@ -1506,9 +1506,30 @@ func _poser_sur_gare() -> void:
 		return
 	_depose_remontee = null
 	_t_depose = 10.0
+	_deposer_quai_pulse(lg)
 	_remonter_skieur()
 	_assainir_depose()
 	_regard_libre()
+
+
+## Marche pulsée (Panoramic) : la ligne prête, le skieur passe sur le quai de départ, à 1,8 m de la voie au droit du
+## point d'arrêt — déposé à côté de la gare, de l'autre côté de la voie, il était à 14 m du quai derrière les parois de
+## la gare de la Pointe Helbronner, sans passage (banc_station du 16/12/2026).
+func _deposer_quai_pulse(lg: LigneRemontee) -> void:
+	if not (lg.pulsee() and lg.famille.begins_with("cabine") and not lg.vaetvient()) or skieur.embarque:
+		return
+	var pe: Vector3 = lg.point_embarquement(true)
+	var q: Vector3 = lg.global_transform * (pe + Vector3(signf(pe.x) * 1.8 if absf(pe.x) > 0.05 else 1.8, 0.0, 0.0))
+	if collisions != null:
+		collisions.assurer_autour(q)
+	q = _sol_d_arrivee(q, q.y)
+	skieur.global_position = q
+	skieur.velocity = Vector3.ZERO
+	skieur.refuge = q
+	skieur.dernier_sol = q
+	_point_depose = q
+	if remontees != null:
+		remontees.deposer_vers(lg, q)
 
 
 var _t_depose: float = 0.0

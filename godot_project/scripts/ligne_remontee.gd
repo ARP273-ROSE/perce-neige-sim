@@ -470,6 +470,8 @@ func _construire_corps() -> void:
 	await _construire_table()
 	await _pause("table de parcours")
 	await _peupler()
+	# cames des portes, rampes des garde-corps (géométrie du véhicule : après le peuplement)
+	CommandesGare.rails(self)
 	if _chantier == null:
 		# (pendant le fil, la ligne reste « à l'arrêt » pour le reste du jeu
 		# jusqu'au rattachement : sons, niveaux de détail lisent `roule`)
@@ -7523,9 +7525,14 @@ func _joueur_quai_pulse() -> bool:
 	if not is_inside_tree():
 		return false
 	var pts: Array = []
-	var mn: Node = get_tree().current_scene
-	var sk: Node3D = mn.get("skieur") as Node3D if mn != null else null
+	# (le skieur de la ligne d'abord, celui de la scène sinon : sans scène courante — scène ajoutée à la racine par
+	# un banc — il n'était jamais vu, et le train repartait au bout de 3,5 s, le joueur à côté de la cabine ;
+	# banc_station et banc_traversee du 16/12/2026, Panoramic : monté au 2e ou 3e train, ou jamais à Helbronner)
 	var rd: RemonteesDomaine = get_parent() as RemonteesDomaine
+	var sk: Node3D = rd.skieur if rd != null and rd.skieur != null else null
+	if sk == null:
+		var mn: Node = get_tree().current_scene
+		sk = mn.get("skieur") as Node3D if mn != null else null
 	if sk != null and bool(sk.get("actif")) and (rd == null or rd.a_bord.is_empty()):
 		pts.append(sk.global_position)
 	if RemonteesDomaine.autres_joueurs.is_valid():
