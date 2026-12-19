@@ -5,6 +5,15 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.92.3 — 19 décembre 2026
+
+- **Même moteur que Cimes 0.2.24.**
+- **Télécabine œuf** : coques avant et arrière qui pivotent pour s'ouvrir.
+- **Midi** : galets du chariot dessinés par le moteur, qui tournent à la vitesse réelle du câble.
+- **Gares et pylônes** : batteries de galets des nez de gare et pylônes coudés recalés sur la ligne.
+- **Carte** : elle couvre aussi les arrêts de train voisins.
+- **Vérifié** : 116 bancs 3D, 150 scripts et 28 modèles chargés, tests Python, test de confidentialité.
+
 ## 1.92.2 — 19 décembre 2026
 
 - **Même moteur que Cimes 0.2.22.**
