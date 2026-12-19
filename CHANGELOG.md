@@ -5,6 +5,16 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.92.2 — 19 décembre 2026
+
+- **Même moteur que Cimes 0.2.22.**
+- **Pinces débrayables** : suspente sous le bras du galet de guidage, ressorts recentrés, ressorts en hélice même
+  dans la version légère.
+- **Sièges goutte 2 et 3 places** : suspente du côté de l'oreille de la pince.
+- **3S** : galets du chariot redessinés, qui tournent à la vitesse du câble.
+- **PWA** : versions légères plus fidèles des cabines et chariots du 3S et du Midi.
+- **Vérifié** : 116 bancs 3D, 150 scripts et 28 modèles chargés, tests Python, test de confidentialité.
+
 ## 1.92.1 — 19 décembre 2026
 
 - **Même moteur que Cimes 0.2.21.**
