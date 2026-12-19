@@ -5,6 +5,18 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.92.1 — 19 décembre 2026
+
+- **Même moteur que Cimes 0.2.21.**
+- **Portes** : celles du 3S ferment bord contre bord (il restait 43 cm de jour) ; vantaux du Midi mobiles, inscriptions
+  comprises.
+- **Télésièges** : garde-corps à l'échelle du siège, barre en trop retirée du siège 4 places, siège goutte 2 places
+  resserré ; tête des pylônes à 15 cm au-dessus du câble.
+- **Galets ronds** sur les pinces et le chariot du 3S.
+- **Dameuse pilotée** : jusqu'à 40 km/h, arrêt la nuit, une pente raide n'est plus prise pour un obstacle, et de
+  nouvelles piques quand on heurte un arbre, un chalet ou une autre dameuse.
+- **Vérifié** : 116 bancs 3D, 150 scripts et 28 modèles chargés, tests Python, test de confidentialité.
+
 ## 1.92.0 — 17 décembre 2026
 
 - **Même moteur que Cimes** : le simulateur tourne désormais sur le moteur commun de Cimes (0.2.20), recopié à
