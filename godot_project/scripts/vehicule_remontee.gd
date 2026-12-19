@@ -127,6 +127,16 @@ var masse: float = 650.0
 var longueur_pendule: float = 2.6
 ## Pince → toit de la télécabine, mesuré en vidéo : Daille 1,46, Tovière 1,45, Solaise 1,65.
 const H_SUSP_CABINE: float = 1.50
+## Lignes à suspente plus longue (pince → toit, m) : Planpraz (retour d'essai 0.2.21, 19/12/2026 : « la cabine touche
+## presque le câble » sur la forte pente du bas) : 2,20, longueur du bras du modèle Diamond (2,2 m), ESTIMÉ ; câble en
+## gare relevé d'autant (LigneRemontee._reglages_trace), plancher au niveau du quai.
+const H_SUSP_CABINE_LIGNES: Dictionary = {"tcd10_planpraz": 2.20}
+## Pince → toit de cette télécabine (H_SUSP_CABINE, ou celle de sa ligne).
+var h_susp_cabine: float = H_SUSP_CABINE
+
+
+static func h_susp_cabine_ligne(nom: String) -> float:
+	return float(H_SUSP_CABINE_LIGNES.get(nom, H_SUSP_CABINE))
 var _susp: Node3D = null
 var _pince: Node3D = null
 var phi: float = 0.0
@@ -255,6 +265,7 @@ static func _ranger_modele(cle: String, md: Array) -> void:
 func _type() -> String:
 	return "%s|%s|%s|%s|%s|%s|%s|%s" % [famille, str(miroir), livree, teinte, str(pince_a108), style_tph, str(cote_tph), lieu] \
 		+ ("|pulse" if sans_tige else "") + ("|%d" % places_cabine if places_cabine > 0 else "") \
+		+ ("|hs%.2f" % h_susp_cabine if h_susp_cabine != H_SUSP_CABINE else "") \
 		+ ("|sans_inscription" if famille == "cabine_tph" and not inscription_tph else "") \
 		+ ("|midi:" + ",".join(midi_altitudes) if not midi_altitudes.is_empty() else "") \
 		+ ("|" + modele_siege if not modele_siege.is_empty() else "") \
@@ -1331,7 +1342,7 @@ static func _maillages_passagers_fabriquer() -> Dictionary:
 ## chaussures derrière le repose-pieds) ; corps à KX_GOUTTE en largeur, places à PAS_GOUTTE_2/3. Skis sous le
 ## repose-pieds (4 cm), pas posés dessus : posés dessus, il les traverserait en se relevant (banc_mecanismes).
 const KX_GOUTTE: float = 0.85
-const PAS_GOUTTE_2: float = 0.36          # (0,38 avant le 19/12/2026 : arceaux resserrés, bras du garde-corps à 0,39 côté x+)
+const PAS_GOUTTE_2: float = 0.36          # (0,38 avant le 19/12/2026 : arceaux resserrés, bras du garde-corps à 0,39 côté x− depuis 0.2.22)
 const PAS_GOUTTE_3: float = 0.42
 const SKIS_GOUTTE: Vector3 = Vector3(0.0, 0.06, -0.20)
 
@@ -1423,7 +1434,7 @@ func _places_passagers() -> Array:
 		# (15-16 places : le reste debout entre les banquettes, en travers)
 		var debout: int = places - 2 * nb
 		for k in range(maxi(0, debout)):
-			var yd: float = -H_SUSP_CABINE - 0.10 - 2.25 + 0.15
+			var yd: float = -h_susp_cabine - 0.10 - 2.25 + 0.15
 			out.append([Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3((float(k) - (debout - 1) * 0.5) * 0.42, yd, 0.0)), false])
 		return out
 	for k in range(places):
@@ -1598,7 +1609,7 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 		return Vector3(xi, yp + 0.44 + 0.045 - 0.45 + (DY_ASSISE_3S if g3 else 0.0), -zs if avant else zs)
 	if cabine:
 		# (petite cabine du pulsé : 2 places par banquette, banquettes rapprochées avec la caisse réduite)
-		var hs: float = H_SUSP_CABINE
+		var hs: float = h_susp_cabine
 		var y_banc: float = -hs - 0.10 - 2.25 + 0.15 + 0.46
 		var nb: int = places_banquette()
 		var xi: float = (clampf(float(i if i >= 0 else nb / 2), 0.0, float(nb - 1)) - (nb - 1) * 0.5) * pas_place() + _x0_places()
@@ -1752,7 +1763,7 @@ func formes_collision(cote_ext: float) -> Array:
 		f.append([Vector3(2.7, hb3, 0.40), Vector3(0, yb + hb3 * 0.5, -1.09 * k3), false])
 		return f
 	if cabine:
-		var hs: float = H_SUSP_CABINE
+		var hs: float = h_susp_cabine
 		var yb: float = -hs - 0.10 - 2.25
 		f.append([Vector3(2.3, 0.15, 1.5), Vector3(0, yb + 0.075, 0), false])           # plancher
 		f.append([Vector3(2.0, 0.10, 1.0), Vector3(0, -hs - 0.15, 0), false])           # toit
@@ -2314,10 +2325,11 @@ func _garde_corps_glb(siege: Node3D, nom: String, xe: float) -> void:
 		var bb: Vector3 = GC_BOUT_BARRE_GOUTTE - GC_AXE_GOUTTE
 		for sx in [-1.0, 1.0]:
 			# (bras entre les passagers et l'arceau ; 2 places : arceaux resserrés au rapport des montants depuis le
-			# 19/12/2026, faces internes à l'axe −0,498 et +0,419 — côté x+ la goutte rentre déjà)
-			# (côté x+ : 0,39 à l'axe, sous l'arceau qui rentre, puis 0,43 au coude, hors des épaules des passagers)
-			var xa: float = 0.665 if places >= 3 else (0.39 if sx > 0.0 else 0.46)
-			var xc: float = 0.43 if places < 3 and sx > 0.0 else xa
+			# 19/12/2026, faces internes à l'axe −0,419 et +0,498 — côté x− la goutte rentre déjà ; côtés échangés
+			# avec la goutte passée du côté de l'oreille de la pince, retour d'essai 0.2.21)
+			# (côté x− : 0,39 à l'axe, sous l'arceau qui rentre, puis 0,43 au coude, hors des épaules des passagers)
+			var xa: float = 0.665 if places >= 3 else (0.39 if sx < 0.0 else 0.46)
+			var xc: float = 0.43 if places < 3 and sx < 0.0 else xa
 			RemonteeKit.tube(_gc, PackedVector3Array([Vector3(sx * xa, 0, 0), Vector3(sx * xc, bb.y, bb.z + 0.11),
 				Vector3(sx * xb, bb.y, bb.z - 0.01)]), 0.018, "peinture_gris", 8)
 			# broche : du bras à l'arceau
@@ -2509,7 +2521,7 @@ func _cabine() -> void:
 	if not sans_tige:
 		_tige_guidage()
 	var sus_m: String = "acier_noir" if famille != "cabine_omega4" else "galva"
-	var hs: float = H_SUSP_CABINE
+	var hs: float = h_susp_cabine
 	# suspente (plans CWA de l'Omega V, Wikimedia Commons) : de la pince elle
 	# descend à l'extérieur, se cintre vers l'intérieur et finit en poutre
 	# horizontale posée sur le toit par deux pieds
@@ -2977,18 +2989,22 @@ const H_SUSP_3S: float = Chariot3S.SUSP_TOIT_M * Chariot3S.S - Y_PIVOT_3S - 0.08
 
 
 ## Galet du chariot, axe X : deux flasques d'aluminium, bandage clair entre elles, moyeu, et de quoi le voir tourner.
+## Aussi sur le chariot du modèle, à la place de ses galets (retour d'essai 0.2.21, 19/12/2026 : « l'ancien modèle de
+## galets, qu'on voyait bien tourner ») : rayons du galet du modèle (gorge R_GALET_CHARIOT, flasques
+## R_FLASQUE_CHARIOT) ; moyeu et fenêtres à l'échelle des flasques (dessinés pour des flasques de 0,22 m).
 func _galet_chariot(n: Node3D) -> void:
 	var tr: Basis = Basis(Vector3.FORWARD, PI * 0.5)
+	var k: float = R_FLASQUE_CHARIOT / 0.22
 	RemonteeKit.cylindre(n, R_GALET_CHARIOT, R_GALET_CHARIOT, 0.11, Transform3D(tr, Vector3.ZERO), "polyurethane", 20)
 	for sx in [-1.0, 1.0]:
 		RemonteeKit.cylindre(n, R_FLASQUE_CHARIOT, R_FLASQUE_CHARIOT, 0.016, Transform3D(tr, Vector3(sx * 0.063, 0, 0)), "alu_pince", 24)
-		RemonteeKit.cylindre(n, 0.085, 0.085, 0.014, Transform3D(tr, Vector3(sx * 0.073, 0, 0)), "acier", 14)
-		RemonteeKit.cylindre(n, 0.042, 0.042, 0.02, Transform3D(tr, Vector3(sx * 0.08, 0, 0)), "acier_noir", 10)
+		RemonteeKit.cylindre(n, 0.085 * k, 0.085 * k, 0.014, Transform3D(tr, Vector3(sx * 0.073, 0, 0)), "acier", 14)
+		RemonteeKit.cylindre(n, 0.042 * k, 0.042 * k, 0.02, Transform3D(tr, Vector3(sx * 0.08, 0, 0)), "acier_noir", 10)
 		# fenêtres sombres du moyeu, inégales : un motif symétrique se fige à l'écran
-		for k in range(3):
-			var a: float = TAU * k / 3.0
-			var taille: float = 0.040 if k == 0 else 0.026
-			RemonteeKit.boite_en(n, Vector3(0.006, taille, taille), Vector3(sx * 0.073, cos(a) * 0.15, sin(a) * 0.15), "noir_mat")
+		for j in range(3):
+			var a: float = TAU * j / 3.0
+			var taille: float = (0.040 if j == 0 else 0.026) * k
+			RemonteeKit.boite_en(n, Vector3(0.006, taille, taille), Vector3(sx * 0.073, cos(a) * 0.15 * k, sin(a) * 0.15 * k), "noir_mat")
 
 
 ## Véhicule du 3S de l'Olympique (photos de la ligne, reportage
@@ -3075,6 +3091,12 @@ func _zeta_chariot() -> void:
 		# chariot, balanciers, galets, pinces et articulation du modèle acheté ; poutres des pneus du lanceur et bras
 		# de l'articulation : dessin du moteur (gabarit des gares inchangé)
 		var r3: Array = Chariot3S.construire(ch, demis)
+		# (galets : ceux du moteur, à la place de ceux du modèle — même axe, même centre)
+		for g in r3[0]:
+			for c in (g as Node3D).get_children():
+				(g as Node3D).remove_child(c)
+				c.free()
+			_galet_chariot(g)
 		_galets_roul.append_array(r3[0])
 		_pieces_3s.append_array(r3[1])
 		return

@@ -71,17 +71,26 @@ static func ferme(cle: String) -> bool:
 
 
 ## Maillage du niveau `niveau` ("L1", "L2") pour ce type de véhicule, ou null s'il n'a pas été cuit.
-static func maillage(cle: String, niveau: String, miroir: bool) -> ArrayMesh:
+## `allonge` : suspente de télécabine plus longue que H_SUSP_CABINE (m) : caisse descendue d'autant, bras étiré.
+static func maillage(cle: String, niveau: String, miroir: bool, allonge: float = 0.0) -> ArrayMesh:
 	if not _lu:
 		_lire()
 	if not _types.has(cle):
 		return null
-	var k: String = "%s|%s|%s" % [cle, niveau, str(miroir)]
+	var k: String = "%s|%s|%s" % [cle, niveau, str(miroir)] + ("|%.2f" % allonge if allonge != 0.0 else "")
 	if _maillages.has(k):
 		return _maillages[k]
 	var s: Dictionary = _types[cle][niveau]
 	var v: PackedVector3Array = s["v"]
 	var ix: PackedInt32Array = s["i"]
+	if allonge != 0.0:
+		var y_toit: float = -VehiculeRemontee.H_SUSP_CABINE - 0.10
+		v = v.duplicate()
+		for i in range(v.size()):
+			if v[i].y < y_toit:
+				v[i].y -= allonge
+			elif v[i].y < -0.10:
+				v[i].y = -0.10 + (v[i].y + 0.10) * (1.0 + allonge / (-0.10 - y_toit))
 	if miroir:
 		v = v.duplicate()
 		ix = ix.duplicate()

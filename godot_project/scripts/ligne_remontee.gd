@@ -377,6 +377,9 @@ func _reglages_trace() -> void:
 	H_CABLE_GARE = VehiculeRemontee.hauteur_cable_gare(famille)
 	if _modele_siege().begins_with("siege_goutte") and Modeles3D.existe(_modele_siege()):
 		H_CABLE_GARE += VehiculeRemontee.HS_GOUTTE - 2.05      # (siège goutte : suspente du modèle, plus courte)
+	if famille.begins_with("cabine") and famille not in ["cabine_3s", "cabine_tph", "cabine_funitel"]:
+		# (suspente plus longue sur cette ligne : câble en gare relevé d'autant, plancher au niveau du quai)
+		H_CABLE_GARE += VehiculeRemontee.h_susp_cabine_ligne(String(name)) - VehiculeRemontee.H_SUSP_CABINE
 	l_gare = l_gare_pour(famille)
 	if jumelee != null and role == "bas" and not continu:
 		l_gare += ALLONGE_BAS            # double embarquement, puis le lanceur plus loin
@@ -2495,7 +2498,7 @@ func _quais_cabine(g: Node3D, aval: bool) -> void:
 	# au plancher intérieur des cabines à quai (0,20 m au-dessus du bas de la caisse : 0,15 m ici, mesuré en jeu), nez
 	# vertical jaune côté cabines, dalles de caoutchouc noir à pastilles, flanc extérieur ; collisions (une marche que
 	# le pas franchit, SkieurJoueur.MARCHE_MAX)
-	var y: float = H_CABLE_GARE - (VehiculeRemontee.H_SUSP_CABINE + 0.10 + 2.25) + 0.20
+	var y: float = H_CABLE_GARE - (VehiculeRemontee.h_susp_cabine_ligne(String(name)) + 0.10 + 2.25) + 0.20
 	var faces: PackedVector3Array = PackedVector3Array()
 	var bandes: Array = [[QUAI_DEMI_CABINE + QUAI_JEU, QUAI_DEMI_CABINE + QUAI_JEU + QUAI_NEZ, "jaune_securite"],
 		[QUAI_DEMI_CABINE + QUAI_JEU + QUAI_NEZ, QUAI_DEMI_CABINE + QUAI_JEU + QUAI_LARGEUR, "caoutchouc_pastilles"]]
@@ -5110,14 +5113,20 @@ func _batterie_gare(aval: bool) -> void:
 	py.voie = voie
 	py.ecart_funitel = E_FUNITEL if funitel() else 0.0
 	py.sens_montee_droite = sens_droite
+	# ligne coudée (Panoramic : dernier pylône décalé, le câble arrive en biais au nez de la gare amont) : batterie sur
+	# l'axe décalé et tournée sur son cap, comme les pylônes — droite dans l'axe de la gare, le câble passait à côté
+	# des galets, de travers (retour d'essai du 19/12/2026)
+	var dx: float = decalage_axe(d)
 	# (poteau jusqu'au sol réel, pas celui du profil de l'axe : batterie à 4 m du sol à Fresse)
-	var sol_b: float = minf(terrain(d), _sol(0.0, -d))
+	var sol_b: float = minf(terrain(d), _sol(dx, -d))
 	py.hauteur = y_c - sol_b - PyloneRemontee.DESSUS_TRAVERSE_CABLE
 	py.compo_montee = [[n, nat]]
 	py.compo_descente = [[n, nat]]
 	py.pente = pente_ligne * 0.5
 	py.deviation = dev
-	py.position = Vector3(0, sol_b, -d)
+	py.position = Vector3(dx, sol_b, -d)
+	if axe_coude:
+		py.rotation.y = -cap_axe(d)
 	py.name = "Batterie%s" % ("Aval" if aval else "Amont")
 	var y_b0: float = py.position.y + py.hauteur_cable()
 	for brin in [true, false]:
@@ -5817,6 +5826,7 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 	v.famille = "cabine_3s" if funitel() else famille
 	v.ecart_funitel = E_FUNITEL if funitel() else 0.0
 	v.miroir = not sens_droite
+	v.h_susp_cabine = VehiculeRemontee.h_susp_cabine_ligne(String(name))
 	v.livree = station
 	v.lieu = quartier if quartier != station else ""
 	v.teinte = DonneesStation.table("TEINTES_CABINES").get(String(name), "")
@@ -6633,7 +6643,8 @@ func _lod_preparer() -> void:
 		return
 	var v0: VehiculeRemontee = _vehicules[0][0]
 	var cle: String = "%s|%s|%s|%s|%s" % [v0.famille, v0.livree, v0.teinte, str(v0.pince_a108), v0.style_tph]
-	var ms: Array = [VehiculesLod.maillage(cle, "L1", not sens_droite), VehiculesLod.maillage(cle, "L2", not sens_droite)]
+	var al: float = v0.h_susp_cabine - VehiculeRemontee.H_SUSP_CABINE if v0.cabine else 0.0
+	var ms: Array = [VehiculesLod.maillage(cle, "L1", not sens_droite, al), VehiculesLod.maillage(cle, "L2", not sens_droite, al)]
 	if ms[0] == null or ms[1] == null:
 		return
 	var lh: float = longueur_h()

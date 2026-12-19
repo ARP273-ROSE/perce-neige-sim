@@ -1050,7 +1050,8 @@ static func relais_vehicules() -> bool:
 
 func _relais_vehicule(v: VehiculeRemontee, lg: LigneRemontee) -> void:
 	var cle: String = "%s|%s|%s|%s|%s" % [v.famille, v.livree, v.teinte, str(v.pince_a108), v.style_tph]
-	var m: ArrayMesh = VehiculesLod.maillage(cle, "L1", not lg.sens_droite)
+	var m: ArrayMesh = VehiculesLod.maillage(cle, "L1", not lg.sens_droite,
+		v.h_susp_cabine - VehiculeRemontee.H_SUSP_CABINE if v.cabine else 0.0)
 	if m == null or v.has_node("RelaisLod"):
 		return
 	for g0 in v.find_children("*", "GeometryInstance3D", true, false):
