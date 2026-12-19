@@ -2560,6 +2560,25 @@ func premier_retour() -> int:
 func decalage_montee(d: float) -> float:
 	if not teleski() and not axe_coude:
 		return 0.0
+	if axe_coude and not teleski():
+		# coude arrondi sur le train de galets du pylône (B_COUDE de part et d'autre) : en angle vif au milieu du
+		# pylône, le câble sortait de 142 mm des galets aux bouts du train, droit (Panoramic P2, banc_batteries)
+		for p in pylones:
+			var dk: float = float(p["d"])
+			if absf(d - dk) < B_COUDE:
+				var x0: float = _decalage_brut(dk - B_COUDE)
+				var s_in: float = (_decalage_brut(dk) - x0) / B_COUDE
+				var s_out: float = (_decalage_brut(dk + B_COUDE) - _decalage_brut(dk)) / B_COUDE
+				var t: float = d - (dk - B_COUDE)
+				return x0 + s_in * t + (s_out - s_in) * t * t / (4.0 * B_COUDE)
+	return _decalage_brut(d)
+
+
+## Demi-longueur de l'arrondi du câble au droit d'un pylône de ligne coudée (train de 8 galets : 1,82 m ; à 2,2 m, 12 mm à côté des galets des bouts).
+const B_COUDE: float = 3.5
+
+
+func _decalage_brut(d: float) -> float:
 	var L: float = longueur_h()
 	var d0: float = 0.0
 	var x0: float = 0.0

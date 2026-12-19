@@ -71,6 +71,9 @@ var mobiles: Array = []
 var _paires: Dictionary = {true: [], false: []}
 ## Par brin (true : montée) : le câble, comme pour caler(), posé par la ligne avant construire().
 var cable_repos: Dictionary = {}
+## Brin → Callable(z) : écart latéral du câble à l'axe de la tête (repère de la tête), pour les pylônes et batteries d'une
+## ligne coudée, où le câble s'arrondit en plan sur le train ; les paires y sont décalées et tournées d'autant.
+var cable_lat: Dictionary = {}
 
 const R_GALET: float = 0.21                # Ø 420 mm, la norme des débrayables
 const PAS_GALET: float = 0.52              # entraxe de deux galets d'un même balancier
@@ -511,6 +514,10 @@ func _train_galets(montee: bool) -> Array:
 				var pose: Array = _pose_paire(tete.rotation.x, zp, s, cable_brin, absf(za - zb) * 0.5)
 				base_pos = pose[0]
 				base_rot = pose[1]
+			var lat: Callable = cable_lat.get(montee, Callable())
+			if lat.is_valid():
+				base_pos.x = float(lat.call(zp))
+				piv.rotation.y = atan((float(lat.call(zp + 0.1)) - float(lat.call(zp - 0.1))) / 0.2)
 			piv.position = base_pos
 			piv.rotation.x = base_rot
 			tete.add_child(piv)
@@ -1027,7 +1034,7 @@ func caler(montee: bool, cable: Callable) -> void:
 	for e in _paires[montee]:
 		var n: Node3D = e[0]
 		var pose: Array = _pose_paire(tete.rotation.x, (e[1] as Vector3).z, e[5], cable, absf(float(e[3]) - float(e[4])) * 0.5)
-		_cales[n] = [pose[0], pose[1]]
+		_cales[n] = [Vector3((e[1] as Vector3).x, (pose[0] as Vector3).y, (pose[0] as Vector3).z), pose[1]]
 		if e.size() >= 7:
 			e[6] = null
 	_hors_repos[montee] = true
@@ -1045,7 +1052,7 @@ func appliquer_calage(r: PackedFloat32Array) -> void:
 		for e in _paires[montee]:
 			if o + 2 >= r.size():
 				return
-			_cales[e[0]] = [Vector3(0, r[o], r[o + 1]), r[o + 2]]
+			_cales[e[0]] = [Vector3((e[1] as Vector3).x, r[o], r[o + 1]), r[o + 2]]
 			o += 3
 			if e.size() >= 7:
 				e[6] = null

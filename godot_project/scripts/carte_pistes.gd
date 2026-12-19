@@ -107,14 +107,23 @@ func emprise() -> Rect2:
 		pts.append(r[2])
 	for t in _tapis():
 		pts.append(t[1])
+	# édifices et arrêts de train comptent aussi (retour d'utilisateur du 19/12/2026 : le décor prolongé jusqu'à
+	# Saint-Gervais-Le Fayet, la carte s'arrêtait avant) ; trains pas encore posés : emprise non mise en cache
+	var trains: Node = main.get_node_or_null("Trains") if main != null else null
+	var trains_prets: bool = trains == null or bool(trains.get("pret"))
+	for dep in _departs() + _departs_trains():
+		pts.append(Vector2((dep[0] as Vector3).x, (dep[0] as Vector3).z))
+	var relief: Rect2 = Rect2(Vector2(ReliefDonnees.X_OUEST, ReliefDonnees.Z_NORD),
+		Vector2(ReliefDonnees.X_EST - ReliefDonnees.X_OUEST, ReliefDonnees.Z_SUD - ReliefDonnees.Z_NORD)).abs()
 	if pts.is_empty():
-		return Rect2(Vector2(ReliefDonnees.X_OUEST, ReliefDonnees.Z_NORD),
-			Vector2(ReliefDonnees.X_EST - ReliefDonnees.X_OUEST, ReliefDonnees.Z_SUD - ReliefDonnees.Z_NORD))
+		return relief
 	var e: Rect2 = Rect2(pts[0], Vector2.ZERO)
 	for q in pts:
 		e = e.expand(q)
-	_emprise = e.grow(MARGE_EMPRISE)
-	return _emprise
+	e = e.grow(MARGE_EMPRISE)
+	if trains_prets:
+		_emprise = e
+	return e
 
 
 ## Échelle la plus petite (dézoom maximal) : la carte couvre l'emprise du domaine dans son sens le plus court, jamais

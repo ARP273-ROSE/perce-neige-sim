@@ -1179,8 +1179,12 @@ func _placer(i: int) -> void:
 		# (un tour complet du quai aval au quai amont : les portes retrouvent les quais aux deux bouts)
 		v.tourner_caisse(TAU * clampf((d - _x_quai(true)) / maxf(_x_quai(false) - _x_quai(true), 1.0), 0.0, 1.0))
 	_poser_paires(v, d, montee, x)
-	if _dt > 0.0 and _corps_proche:
-		v.rouler(_v * _dt * (1.0 if montee else -1.0))     # galets du chariot (la cabine 1 va en sens inverse)
+	# galets du chariot (la cabine 1 va en sens inverse) : du chemin réellement fait par le chariot depuis l'image
+	# d'avant, pas de _v·dt (la voie descendante s'en écartait de 2 % : banc_chariot_midi du 19/12/2026)
+	var p_avant: Vector3 = v.get_meta("p_roul", p)
+	v.set_meta("p_roul", p)
+	if _dt > 0.0 and _corps_proche and (p - p_avant).length() < 5.0:
+		v.rouler((p - p_avant).length() * signf(_v) * (1.0 if montee else -1.0))
 	if _dt > 0.0:
 		var m0: float = v.masse
 		v.masse = m0 + OccupationRemontees.PAX_KG * passagers_cabine(i)
