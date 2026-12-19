@@ -251,7 +251,7 @@ static func liste(nom: String) -> Array:
 	if c.has(nom):
 		l.append_array(c[nom])
 	# piques du skieur de nuit (NUIT_*)
-	if nom.begins_with("NUIT_"):
+	if nom.begins_with("NUIT_") or nom.begins_with("DAMEUSE_"):
 		var cn: Dictionary = (load("res://scripts/piques_nuit.gd") as Script).get_script_constant_map()
 		if cn.has(nom):
 			l.append_array(cn[nom])

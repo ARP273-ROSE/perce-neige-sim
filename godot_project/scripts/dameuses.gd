@@ -11,6 +11,20 @@ class_name Dameuses
 extends Node3D
 
 const V: float = 3.6                       # m/s (13 km/h)
+## Plafonds de vitesse (vitesse vraie, le long de la pente, descente comprise : la transmission hydrostatique freine).
+## Fiche publique d'un constructeur (dameuse de piste de 600 ch, révision récente) : 0 à 21 km/h en continu, 17 km/h
+## treuil en service. Marche arrière : ESTIMÉ (non publiée).
+const V_AV: float = 21.0 / 3.6
+const V_TREUIL: float = 17.0 / 3.6
+const V_AR: float = 12.0 / 3.6             # ESTIMÉ
+## Un joueur à pied s'approche (retour d'essai du 18/12/2026 : « comment on monte dedans la nuit ? ») : la dameuse au
+## travail la plus proche, s'il est devant ou à côté à moins de ARRET_PIETON m de la caisse, ralentit (T_FREIN s) et
+## s'arrête ; elle attend tant qu'il reste à moins de REPART_PIETON m, puis repart T_REPART s après qu'il s'est éloigné.
+const ARRET_PIETON: float = 15.0
+const REPART_PIETON: float = 20.0
+const T_FREIN: float = 2.5
+const T_REPART: float = 3.0
+var pieton: Vector3 = Vector3.INF          # pieds du joueur à pied (DameusePilote), INF sinon
 const PENTE_TREUIL: float = 0.38           # au-delà, treuillée (≈ 21°)
 const PENTE_LACHE: float = 0.26
 const APPARITION_MIN: float = 140.0
@@ -832,6 +846,7 @@ func _process(delta: float) -> void:
 			if not ech.is_empty():
 				var e0: Array = ech[_rng.randi_range(0, ech.size() - 1)]
 				_creer(int(e0[0]), float(e0[1]), 1.0 if _rng.randf() < 0.5 else -1.0)
+	_retenir(delta)
 	for e in engins:
 		if not bool(e.get("pilote", false)):     # pilotée ou laissée là par le joueur : DameusePilote la pose
 			_poser(e, delta)
@@ -850,16 +865,64 @@ static func flou_crampons(v: float, dt: float, pas: float) -> float:
 	return f
 
 
+## Distance (m) d'un point au bord de la caisse d'une dameuse, et le point dans son repère (avant = −z).
+static func distance_caisse(e: Dictionary, p: Vector3) -> Array:
+	var l: Vector3 = (e["noeud"] as Node3D).global_transform.affine_inverse() * p
+	var dx: float = maxf(absf(l.x) - DEMI_LARG, 0.0)
+	var dz: float = maxf(absf(l.z) - DEMI_LONG, 0.0)
+	return [Vector2(dx, dz).length(), l]
+
+
+## Choisit la dameuse qui s'arrête pour le joueur à pied (une seule, la plus proche), et la relâche quand il s'éloigne.
+func _retenir(dt: float) -> void:
+	var tenue: bool = false
+	for e in engins:
+		if not bool(e.get("retenue", false)):
+			continue
+		var d: float = INF if pieton == Vector3.INF or bool(e.get("pilote", false)) else float(distance_caisse(e, pieton)[0])
+		e["t_repart"] = 0.0 if d < REPART_PIETON else float(e.get("t_repart", 0.0)) + dt
+		if float(e["t_repart"]) > T_REPART:
+			e["retenue"] = false
+		else:
+			tenue = true
+	if tenue or pieton == Vector3.INF:
+		return
+	var best: Dictionary = {}
+	var dmin: float = ARRET_PIETON
+	for e in engins:
+		if bool(e.get("pilote", false)) or not is_instance_valid(e["noeud"]):
+			continue
+		var r: Array = distance_caisse(e, pieton)
+		if float(r[0]) < dmin and (r[1] as Vector3).z < DEMI_LONG + 0.5 and absf((r[1] as Vector3).y) < 6.0:
+			dmin = float(r[0])
+			best = e
+	if not best.is_empty():
+		best["retenue"] = true
+		best["t_repart"] = 0.0
+
+
+## Arrêtée (pour un piéton) : on peut y monter.
+static func arretee(e: Dictionary) -> bool:
+	return float(e.get("frein", 1.0)) < 0.02
+
+
 func _poser(e: Dictionary, dt: float) -> void:
 	var i: int = e["i"]
 	var lmax: float = _long(i)
+	# ralentit puis s'arrête pour un piéton ; plafond de vitesse vraie le long de la pente
+	var fr: float = move_toward(float(e.get("frein", 1.0)), 0.0 if bool(e.get("retenue", false)) else 1.0, dt / T_FREIN)
+	e["frein"] = fr
+	var p0: float = pente(i, float(e["s"]))
+	var cosp: float = 1.0 / sqrt(1.0 + p0 * p0)
+	var vv: float = minf(V, (V_TREUIL if bool(e["treuil"]) else V_AV) * cosp) * fr
+	e["v_vraie"] = vv / cosp
 	# (en crabe devant des arbres : arrêtée le temps de gagner sa voie, sinon elle avançait dans les troncs pendant
 	# qu'elle se décalait)
 	var crabe: bool = bool(e.get("crabe", false)) and absf(float(e["dec"]) - float(e.get("dec_vise", e["dec"]))) > 0.02
 	e["crabe"] = crabe
 	# (bloquée par les arbres des deux côtés : elle attend sur place, retirée hors de vue — _process)
 	var arret: bool = crabe or bool(e.get("bloquee", false))
-	var s: float = float(e["s"]) + (0.0 if arret else float(e["sens"]) * V * dt)
+	var s: float = float(e["s"]) + (0.0 if arret else float(e["sens"]) * vv * dt)
 	if s <= 2.0 or s >= lmax - 2.0:
 		# au bout : demi-tour, passe suivante décalée (on dame la piste en bandes)
 		e["sens"] = -float(e["sens"])
@@ -887,7 +950,7 @@ func _poser(e: Dictionary, dt: float) -> void:
 			tg = (q2 - q).normalized() if q2.distance_to(q) > 1e-3 else Vector2(0, -1)
 			nrm = Vector2(-tg.y, tg.x)
 	# (changement de voie devant les arbres : en crabe, à VIT_VOIE m/s de côté)
-	e["dec"] = move_toward(float(e["dec"]), float(e.get("dec_vise", e["dec"])), VIT_VOIE * dt)
+	e["dec"] = move_toward(float(e["dec"]), float(e.get("dec_vise", e["dec"])), VIT_VOIE * fr * dt)
 	var c2: Vector2 = q + nrm * float(e["dec"])
 	var f2: Vector2 = tg
 	var hf: float = _h(c2 + f2 * 2.2)
@@ -912,7 +975,7 @@ func _poser(e: Dictionary, dt: float) -> void:
 		_accrocher(e, p_ax)
 	elif bool(e["treuil"]):
 		if absf(p_ax) < PENTE_LACHE:
-			e["lache"] = float(e["lache"]) + V * dt
+			e["lache"] = float(e["lache"]) + vv * dt
 			if float(e["lache"]) > 25.0:
 				_lacher(e)
 		else:

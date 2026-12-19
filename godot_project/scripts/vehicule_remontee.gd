@@ -1331,7 +1331,7 @@ static func _maillages_passagers_fabriquer() -> Dictionary:
 ## chaussures derrière le repose-pieds) ; corps à KX_GOUTTE en largeur, places à PAS_GOUTTE_2/3. Skis sous le
 ## repose-pieds (4 cm), pas posés dessus : posés dessus, il les traverserait en se relevant (banc_mecanismes).
 const KX_GOUTTE: float = 0.85
-const PAS_GOUTTE_2: float = 0.38
+const PAS_GOUTTE_2: float = 0.36          # (0,38 avant le 19/12/2026 : arceaux resserrés, bras du garde-corps à 0,39 côté x+)
 const PAS_GOUTTE_3: float = 0.42
 const SKIS_GOUTTE: Vector3 = Vector3(0.0, 0.06, -0.20)
 
@@ -2272,8 +2272,9 @@ func _gc_modele() -> String:
 	var nom: String = ""
 	if est_goutte():
 		nom = "garde_corps_" + modele_siege.trim_prefix("siege_")
-	elif (famille == "siege_leitner_4" or modele_siege == "siege_4") and Modeles3D.existe("siege_4"):
-		nom = "garde_corps_siege_4"
+	elif (famille == "siege_leitner_4" or modele_siege == "siege_4" or famille.begins_with("siege_doppelmayr_e98")
+			or famille == "siege_bartholet_6") and Modeles3D.existe("siege_4"):
+		nom = "garde_corps_siege_4"          # (débrayables : à l'échelle de la banquette, _garde_corps_glb)
 	return nom if not nom.is_empty() and Modeles3D.existe(nom) else ""
 
 
@@ -2286,7 +2287,10 @@ func _gc_modele() -> String:
 const GC_AXE_GOUTTE: Vector3 = Vector3(0.0, 0.10, 0.0)
 const GC_OEIL_GOUTTE: Vector3 = Vector3(0.0, -0.721, 0.2025)
 const GC_BOUT_BARRE_GOUTTE: Vector3 = Vector3(0.0, -0.751, -0.345)        # bout de la barre du modèle (repère Siege)
-const GC_RELEVE_GOUTTE: float = 1.4835          # 85° (milieu de la pièce à 0,78 m de l'axe : 1,9 cm par pas au banc)
+## Relevé à 132° (85° avant le 19/12/2026 : barre à l'horizontale devant, à hauteur des têtes — sièges vides
+## « à l'envers » à l'essai 0.2.20) : barre 0,74 m au-dessus de l'axe, au-dessus des têtes, comme le e98 (137°) ;
+## plafonné à 132° pour 2 cm au plus par pas au banc (milieu de la pièce à 0,78 m de l'axe).
+const GC_RELEVE_GOUTTE: float = 2.30
 ## 4 places : le modèle n'a ni bras ni axe (barre et repose-pieds seuls, posés au ras de l'assise dans l'original,
 ## à travers les cuisses). Axe du dessin (tube du cadre en C, 0,54 m au-dessus de l'assise), barre 0,30 m au-dessus
 ## de l'assise et 0,50 m devant le bassin (repose-pieds 0,12 m sous l'assise, 0,72 m devant : devant les tibias, les
@@ -2306,23 +2310,33 @@ func _garde_corps_glb(siege: Node3D, nom: String, xe: float) -> void:
 		_gc.position = GC_AXE_GOUTTE
 		_gc_releve = GC_RELEVE_GOUTTE
 		mi.position = GC_OEIL_GOUTTE - GC_AXE_GOUTTE
-		var xa: float = 0.665 if places >= 3 else 0.48            # (bras entre les passagers et l'arceau)
 		var xb: float = 0.67 if places >= 3 else 0.44             # (bouts de la barre du modèle)
 		var bb: Vector3 = GC_BOUT_BARRE_GOUTTE - GC_AXE_GOUTTE
 		for sx in [-1.0, 1.0]:
-			RemonteeKit.tube(_gc, PackedVector3Array([Vector3(sx * xa, 0, 0), Vector3(sx * xa, bb.y, bb.z + 0.11),
+			# (bras entre les passagers et l'arceau ; 2 places : arceaux resserrés au rapport des montants depuis le
+			# 19/12/2026, faces internes à l'axe −0,498 et +0,419 — côté x+ la goutte rentre déjà)
+			# (côté x+ : 0,39 à l'axe, sous l'arceau qui rentre, puis 0,43 au coude, hors des épaules des passagers)
+			var xa: float = 0.665 if places >= 3 else (0.39 if sx > 0.0 else 0.46)
+			var xc: float = 0.43 if places < 3 and sx > 0.0 else xa
+			RemonteeKit.tube(_gc, PackedVector3Array([Vector3(sx * xa, 0, 0), Vector3(sx * xc, bb.y, bb.z + 0.11),
 				Vector3(sx * xb, bb.y, bb.z - 0.01)]), 0.018, "peinture_gris", 8)
 			# broche : du bras à l'arceau
 			RemonteeKit.cylindre(siege, 0.025, 0.025, 0.10, Transform3D(Basis(Vector3.FORWARD, PI * 0.5),
 				GC_AXE_GOUTTE + Vector3(sx * (xa + 0.04), 0, 0)), "peinture_gris", 10)
 		return
-	mi.position = GC4_BARRE - GC4_BARRE_MODELE
-	var xb: float = xe + 0.10
+	# pièce à l'échelle de la banquette (retour d'essai 0.2.20 : barre de 1,64 m sur toutes les banquettes) : siège du
+	# modèle, bras hors du cadre en C (xe + 0,10) et barre jusqu'à 0,14 m du bord ; siège dessiné (6 et 8 places, bulle),
+	# bras dans le plan du garde-corps dessiné (xe, en dedans des cadres latéraux) et barre jusqu'à eux
+	var sur_modele: bool = siege.get_node_or_null("Ossature") != null
+	var xb: float = xe + 0.10 if sur_modele else xe
+	var demi: float = xe - 0.08 if sur_modele else xe
+	mi.scale = Vector3(demi / GC4_DEMI_BARRE, 1.0, 1.0)
+	mi.position = GC4_BARRE - GC4_BARRE_MODELE * mi.scale
 	for sx in [-1.0, 1.0]:
 		# axe : broche du tube du cadre au bras
 		RemonteeKit.cylindre(siege, 0.03, 0.03, 0.14, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), _gc.position + Vector3(sx * (xe + 0.05), 0, 0)), "acier_noir", 10)
 		RemonteeKit.tube(_gc, PackedVector3Array([Vector3(sx * xb, 0, 0), Vector3(sx * xb, GC4_BARRE.y, GC4_BARRE.z + 0.11),
-			Vector3(sx * GC4_DEMI_BARRE, GC4_BARRE.y, GC4_BARRE.z)]), 0.022, "acier_noir", 8)
+			Vector3(sx * demi, GC4_BARRE.y, GC4_BARRE.z)]), 0.022, "acier_noir", 8)
 
 
 ## 0 : relevé (au-dessus des têtes) ; 1 : baissé.
@@ -2696,6 +2710,15 @@ func _cotes_glb() -> Dictionary:
 ## Vantail du modèle du côté `sz` du câble (z de son milieu) : chaque vantail coulisse vers l'extérieur, sur la face
 ## de son côté. (Avant le 17/12/2026, « porte_m » / « porte_p » pris dans l'ordre : sur l'Omega V, dont le vantail
 ## « porte_m » est côté +z, les deux vantaux se croisaient au milieu de la baie et traversaient la caisse.)
+## Jour entre le bord intérieur d'un vantail du modèle (côté `sz`) et le milieu de la baie (z = 0), 0 s'ils se croisent.
+## Cabine 3S : 0,215 m (vantaux du modèle entrouverts) ; Diamond, Omega V : 0 à 2 mm près.
+static func _jour_vantail(m: Mesh, sz: float) -> float:
+	if m == null:
+		return 0.0
+	var bb: AABB = m.get_aabb()
+	return maxf(bb.position.z if sz > 0.0 else -bb.end.z, 0.0)
+
+
 static func _vantail_glb(mm: Dictionary, sz: float) -> Mesh:
 	for k in ["porte_m", "porte_p"]:
 		var m: Mesh = mm.get(k)
@@ -3232,9 +3255,13 @@ func _caisse_3s_glb(hs: float) -> void:
 		v.name = "Vantail%s" % ("Avant" if sz < 0 else "Arriere")
 		cab.add_child(v)
 		var mp: MeshInstance3D = MeshInstance3D.new()
-		mp.mesh = mm.get("porte_m" if sz < 0 else "porte_p")
+		mp.mesh = _vantail_glb(mm, sz)
 		v.add_child(mp)
-		_portes.append([v, Vector3.ZERO, Vector3(0.06, 0, sz * 0.64)])
+		# (vantaux du modèle posés entrouverts : 0,43 m de jour au milieu de la baie, portes « jamais fermées ») : fermé,
+		# chaque vantail ramené bord contre bord au milieu ; ouvert, à la même place qu'avant
+		var dz: float = _jour_vantail(mp.mesh, sz)
+		v.position = Vector3(0, 0, -sz * dz)
+		_portes.append([v, v.position, Vector3(0.06, 0, sz * (0.64 + dz))])
 	var no: String = "%d" % numero
 	for f in [[Vector3(-0.57, -1.08, 1.485), 0.0], [Vector3(0.57, -1.08, -1.485), PI], [Vector3(1.53, -1.08, -0.98), PI * 0.5],
 			[Vector3(-1.53, -1.08, -0.57), -PI * 0.5]]:
@@ -3668,14 +3695,37 @@ func _cabine_tph() -> void:
 		_caisse_tph = cab
 	var H: float = _h_cab(famille)
 	var glb_midi: bool = trapeze and Modeles3D.existe("cabine_midi")
+	var vantaux_midi: Dictionary = {}      # sz -> nœud des inscriptions du vantail du modèle (LivreeMidi)
 	if glb_midi:
 		# cabine de l'Aiguille du Midi d'après un modèle 3D fourni, s'il est là (res://modeles_prives/, hors dépôt) :
 		# caisse de 5,60 × 2,62 × 2,70 m (largeur à l'échelle 0,40 du modèle, DEMI_LARGEUR_MIDI), couleurs de la livrée par bandes (toit, vitrage,
-		# liseré bas, caisse) ; portes fixes (dessinées dans la caisse)
+		# liseré bas, caisse) ; porte sur la face x− : deux vantaux du modèle (vantail_m, vantail_p, rangés ouverts de
+		# part et d'autre de la baie) qui glissent le long de la caisse — fermés bord contre bord au milieu de la baie,
+		# ouverts à leur place du modèle, 4 cm plus loin de la caisse (rail de la baie : 2,3 cm devant le dos du vantail)
 		var mg: MeshInstance3D = MeshInstance3D.new()
 		mg.name = "Coque"
-		mg.mesh = _maillages_glb("cabine_midi", famille, teinte).get("caisse")
+		var mmid: Dictionary = _maillages_glb("cabine_midi", famille, teinte)
+		mg.mesh = mmid.get("caisse")
 		cab.add_child(mg)
+		for sz in [-1.0, 1.0]:
+			var mv: Mesh = mmid.get("vantail_m" if sz < 0 else "vantail_p")
+			if mv == null:
+				continue
+			var v: Node3D = Node3D.new()
+			v.name = "Vantail%s" % ("Avant" if sz < 0 else "Arriere")
+			cab.add_child(v)
+			var mp: MeshInstance3D = MeshInstance3D.new()
+			mp.mesh = mv
+			v.add_child(mp)
+			var dz: float = _jour_vantail(mv, sz)
+			v.position = Vector3(0, 0, -sz * dz)
+			_portes.append([v, v.position, Vector3(-PORTE_MIDI_DEBOITE, 0, sz * dz)])
+			# inscriptions de la livrée posées sur ce vantail (LivreeMidi) : repère de la caisse, vantail fermé
+			var lv: Node3D = Node3D.new()
+			lv.name = "LivreeVantail"
+			lv.position = Vector3(0, 0, sz * dz)
+			v.add_child(lv)
+			vantaux_midi[sz] = lv
 	var mailles: Dictionary = {} if glb_midi else _maillage_cabine(famille, PANS_FORNET if fornet else teinte)
 	for cle in ([] if glb_midi else ["coque", "vitres"]):
 		var mc: MeshInstance3D = MeshInstance3D.new()
@@ -3824,7 +3874,7 @@ func _cabine_tph() -> void:
 		if miroir:
 			l.scale = Vector3(-1, 1, 1)
 	if trapeze and midi_altitudes.size() == 2:
-		LivreeMidi.poser(cab, vantaux, midi_altitudes, miroir, demi_largeur_tph(teinte) / DEMI_LARGEUR_TPH)
+		LivreeMidi.poser(cab, vantaux, midi_altitudes, miroir, demi_largeur_tph(teinte) / DEMI_LARGEUR_TPH, vantaux_midi)
 	if glb_midi:
 		LivreeMidi.interieur(cab, demi_largeur_tph(teinte))
 
@@ -4057,6 +4107,9 @@ static func caisse_midi_modele(teinte_: String) -> bool:
 ## photo, largeur / hauteur jusqu'au bandeau rouge 1,04-1,08, soit 2,3-2,75 m, ESTIMÉ) ; caisse dessinée : 1,52 m.
 const DEMI_LARGEUR_TPH: float = 1.52
 const DEMI_LARGEUR_MIDI: float = 1.31
+## Vantaux du modèle de l'Aiguille du Midi : déboîtés de 4 cm vers l'extérieur avant de glisser (rail de la baie :
+## 2,3 cm devant le dos du vantail fermé dans le complet, 3,2 cm dans le léger).
+const PORTE_MIDI_DEBOITE: float = 0.04
 
 
 static func demi_largeur_tph(teinte_: String) -> float:

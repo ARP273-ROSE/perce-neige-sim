@@ -21,6 +21,11 @@ const Y_ALT: float = -2.13
 const BLANC: Color = Color(0.95, 0.95, 0.93)
 const ALT_SOMMET: String = "3842 m"
 const ALT_PLAN: String = "2317 m"            # gare du Plan de l'Aiguille (altitude publiée)
+## Caisse du modèle 3D (cabine_midi, vantaux mobiles sur la face x−, VehiculeRemontee) : vantail fermé de |z| = 0 à
+## 1,33 m, face extérieure à x = −1,308 ; caisse derrière les vantaux ouverts à x = −1,235 (mesuré dans le modèle).
+const Z_VANTAIL_MODELE: float = 1.33
+const X_VANTAIL_MODELE: float = 1.308 + 0.012
+const X_CAISSE_MODELE: float = 1.235 + 0.010
 
 static var _verrou: Mutex = Mutex.new()
 static var _tex_roche: ImageTexture = null
@@ -42,7 +47,11 @@ static func altitudes(lg: Node, teinte_: String) -> PackedStringArray:
 
 ## `kx` : largeur de la caisse rapportée à celle du dessin (caisse du modèle, plus étroite : VehiculeRemontee.demi_largeur_tph
 ## / 1,52) — inscriptions et décor posés dans un nœud resserré d'autant en travers, lettres des bouts à leur largeur.
-static func poser(cab: Node3D, vantaux: Dictionary, alt: PackedStringArray, miroir: bool, kx: float = 1.0) -> void:
+## `vantaux_modele` (caisse du modèle) : sz -> nœud du vantail de la face x− (repère de la caisse, vantail fermé) ; les
+## lettres de ce flanc qui tombent sur un vantail fermé y sont posées et glissent avec lui, les autres collées à la caisse,
+## derrière les vantaux ouverts (cachées par eux).
+static func poser(cab: Node3D, vantaux: Dictionary, alt: PackedStringArray, miroir: bool, kx: float = 1.0,
+		vantaux_modele: Dictionary = {}) -> void:
 	if not is_equal_approx(kx, 1.0):
 		var n: Node3D = Node3D.new()
 		n.name = "Livree"
@@ -53,9 +62,9 @@ static func poser(cab: Node3D, vantaux: Dictionary, alt: PackedStringArray, miro
 	var w_ref: float = police.get_string_size("AIGUILLE DU MIDI", HORIZONTAL_ALIGNMENT_LEFT, -1, 80).x
 	var px: float = minf(0.0042, 3.5 / maxf(w_ref, 1.0))
 	for face in [1.0, -1.0]:
-		_texte_flanc(cab, vantaux, face, "AIGUILLE DU MIDI", 0.0, Y_TEXTE, px, miroir)
-		_texte_flanc(cab, vantaux, face, alt[0], -2.05, Y_ALT, 0.0017, miroir)
-		_texte_flanc(cab, vantaux, face, alt[1], 2.05, Y_ALT, 0.0017, miroir)
+		_texte_flanc(cab, vantaux, face, "AIGUILLE DU MIDI", 0.0, Y_TEXTE, px, miroir, vantaux_modele, kx)
+		_texte_flanc(cab, vantaux, face, alt[0], -2.05, Y_ALT, 0.0017, miroir, vantaux_modele, kx)
+		_texte_flanc(cab, vantaux, face, alt[1], 2.05, Y_ALT, 0.0017, miroir, vantaux_modele, kx)
 	for sz in [1.0, -1.0]:
 		var l: MeshInstance3D = RemonteeKit.texte_fige(cab, "CHAMONIX", 80, 0.0034, BLANC, HORIZONTAL_ALIGNMENT_CENTER, true)
 		l.visibility_range_end = 120.0
@@ -68,7 +77,7 @@ static func poser(cab: Node3D, vantaux: Dictionary, alt: PackedStringArray, miro
 ## Texte d'un flanc (face x = ±X_FLANC), centré à l'abscisse de lecture `t_c` (m, vers la droite du lecteur) : coupé
 ## aux bords des vantaux, chaque morceau dans la pièce qui le porte (lettre rangée d'après son milieu).
 static func _texte_flanc(cab: Node3D, vantaux: Dictionary, face: float, texte: String, t_c: float, y: float, px: float,
-		miroir: bool) -> void:
+		miroir: bool, modele: Dictionary = {}, kx: float = 1.0) -> void:
 	var police: Font = PolicesJeu.grasse()
 	var lg = func(s: String) -> float: return police.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 80).x * px
 	var dir: float = -1.0 if face > 0.0 else 1.0       # z croît vers la droite du lecteur sur la face x−
@@ -84,6 +93,8 @@ static func _texte_flanc(cab: Node3D, vantaux: Dictionary, face: float, texte: S
 		# (au vantail dès que la lettre entre dans la baie : le vantail, 3 cm devant la caisse, cachait la moitié d'une
 		# lettre restée sur la caisse — « AIGU ILLE »)
 		if not vantaux.is_empty() and minf(absf(ta), absf(tb)) < Z_BAIE:
+			piece = 1.0 if z > 0.0 else -1.0
+		elif not modele.is_empty() and face < 0.0 and absf(z) < Z_VANTAIL_MODELE:
 			piece = 1.0 if z > 0.0 else -1.0
 		if not morceaux.is_empty() and float(morceaux[-1][2]) == piece:
 			morceaux[-1][1] = i + 1
@@ -102,7 +113,13 @@ static func _texte_flanc(cab: Node3D, vantaux: Dictionary, face: float, texte: S
 		var x: float = face * (X_FLANC + 0.015)
 		var rot: float = PI * 0.5 * face
 		var sx: float = 1.0
-		if piece2 != 0.0:
+		if not modele.is_empty() and face < 0.0:
+			# caisse du modèle (repère resserré de kx en travers ; vantail : repère de la caisse, non resserré)
+			x = -X_CAISSE_MODELE / kx
+			if piece2 != 0.0:
+				parent = modele[piece2]
+				x = -X_VANTAIL_MODELE
+		elif piece2 != 0.0:
 			# vantail : face x+ (vantaux[sz][0]) ; face x− : le vantail en miroir (vantaux[sz][1]), repère retourné en x
 			parent = (vantaux[piece2] as Array)[0 if face > 0.0 else 1]
 			x = X_FLANC + DX_VANTAIL + 0.015

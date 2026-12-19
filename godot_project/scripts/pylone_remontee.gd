@@ -1617,8 +1617,18 @@ var _tsd: bool = false
 var _k_tsd: float = 1.0
 var _y_h_tsd: float = 0.0        # origine de la tête du modèle (pivots des trains), repère du mât
 ## Pivot du bout de traverse au-dessus de l'axe du câble : train porteur ; train de compression (au-dessus des galets).
-const TSD_PIVOT_SUPPORT: float = 0.45
+## Tête au plus bas que permet le passage des véhicules (retour d'utilisateur du 18/12/2026 : « les galets pendent trop
+## bas sous la traverse ») : banc_pylones_modele, Les 3 Vallées, garde tête ↔ véhicules 0,08 m (TCD) et 0,11 m (TSD)
+## à 0,15 ; 0,22 à 0,24 m à 0,45 (avant). --tsd-pivot=H pour essayer une autre hauteur.
+static var TSD_PIVOT_SUPPORT: float = _arg_flottant("--tsd-pivot=", 0.15)
 const TSD_PIVOT_COMPRESSION: float = 0.35
+
+
+static func _arg_flottant(cle: String, defaut: float) -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with(cle):
+			return float(a.trim_prefix(cle))
+	return defaut
 
 static var _tsd_mailles: Dictionary = {}
 static var _tsd_verrou: Mutex = Mutex.new()
