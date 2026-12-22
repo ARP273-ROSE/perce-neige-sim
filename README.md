@@ -31,6 +31,20 @@ all of them update themselves. Web version: <https://funiculaire.giff.re>.*
 
 ---
 
+## En images
+
+| | |
+|---|---|
+| ![Le Perce-Neige dans son tunnel](docs/captures/funiculaire.jpg) | ![Gare amont du téléphérique de la Grande Motte](docs/captures/telepherique.jpg) |
+| Le Perce-Neige dans son tunnel | Téléphérique de la Grande Motte, gare amont |
+| ![Télésiège de Bollin](docs/captures/telesiege.jpg) | ![Télécabine de Solaise](docs/captures/telecabine.jpg) |
+| Télésiège de Bollin | Télécabine de Solaise |
+| ![Téléski du 3000](docs/captures/teleski.jpg) | ![Val d'Isère la nuit](docs/captures/nuit.jpg) |
+| Téléski du 3000, gare de départ | La nuit : gares et véhicules éclairés |
+
+Le manuel du joueur, en français et en anglais : [`manuel-fr.pdf`](manuel-fr.pdf), [`manuel-en.pdf`](manuel-en.pdf)
+(aussi dans le jeu, touche `F6`).
+
 ## Jouer
 
 |                 | PC (Windows, Linux, macOS) | Web, tablette, téléphone |
@@ -211,7 +225,7 @@ L'écran d'accueil (F1) reprend ces touches.
 | `D` `H` `C` `J`   | Portes, phares, éclairage cabine, éclairage du tunnel |
 | `K`               | Klaxon (maintenir)                              |
 | `A` / `X` / `Maj+X` | Pilote auto / service auto / 24 h/24          |
-| `N` / `Retour arrière` | Silence annonces / couper l'annonce en cours |
+| `N` / `Retour arrière` | Couper ou remettre tout le son / couper l'annonce en cours |
 | `F2`              | Console des annonces                            |
 | `F4`              | Vue : profil → dessinée → 3D                    |
 | `O`               | Vue 3D : cabine → extérieure → salle des machines |
@@ -225,7 +239,8 @@ L'écran d'accueil (F1) reprend ces touches.
 | `F12`             | Vue 3D plein écran / poste du Perce-Neige       |
 | `Tab`             | Replier ou déplier le pupitre en surimpression  |
 | `F11`             | Plein écran / fenêtre                           |
-| `P` / `Échap`     | Pause                                           |
+| `P`               | Pause                                           |
+| `Échap`           | Retour à l'écran titre (depuis l'écran titre : quitter) |
 | `M` / `F`         | Mode normal-défi-pannes / choix de la panne     |
 | `R` / `Entrée`    | Nouveau voyage                                  |
 | `F1` / `F3` / `F5` / `F6` | Aide / la vraie machine / journal / manuel PDF |
@@ -248,8 +263,26 @@ L'écran d'accueil (F1) reprend ces touches.
 | `V` / `T`                  | Caméra 1re-3e personne / vues de la remontée (orbite, pylône, gare, travelling, drone) |
 | `H` `C` `K`                | Phares, éclairage, klaxon du véhicule où l'on est |
 | `B`                        | Boucle automatique du skieur               |
+| `X`                        | Service auto du funiculaire                |
+| `P`                        | Rejoindre un autre joueur du salon (fenêtre 3D) |
+| `N`                        | Descendre à la gare intermédiaire d'une ligne continue (fenêtre 3D) |
 | `Page haut` / `Page bas`   | Heure de jeu +1 h / −1 h                   |
 | Glisser, molette           | Regarder, rapprocher la caméra             |
+
+Sur PC, `P` et `N` ont leur sens de skieur dans la fenêtre 3D ; dans la fenêtre du poste, ils
+mettent en pause et coupent le son.
+
+**Dameuse** (monter avec `E`, comme dans un véhicule)
+
+| Touche                     | Action                                     |
+|----------------------------|--------------------------------------------|
+| `Z` `Q` `S` `D` / flèches  | Conduire                                   |
+| `B`                        | Conduite aux deux leviers (`Z`/`S` chenille gauche, `↑`/`↓` chenille droite) |
+| `L` / `F`                  | Lever ou baisser la lame / fraise          |
+| `T`                        | Treuil (pentes raides)                     |
+| `K`                        | Atteler ou poser un canon à neige          |
+| `G` / `H`                  | Gyrophare / phares                         |
+| `C` / `X`                  | Céder le volant / refuser une demande ; passager : `C` demande le volant |
 
 En ligne de commande : `--heure-jeu=2026-02-15T21:30 --acceleration=60`
 (ou `--heure-jeu=reelle`).
@@ -350,6 +383,10 @@ portage PyQt6 et Godot 2026).
     achetées (modèles modifiés, textures de marque non reprises ; auteurs non indiqués).
 - **Enregistrements sonores de la ligne du Gornergrat** : commande privée, utilisés avec autorisation
   (`godot_project/modeles_prives/sons/`, hors dépôt ; sinon sons synthétisés).
+- **Sons de téléphérique va-et-vient** (cabine et quai) : extraits de la piste son de la vidéo
+  « Meiringen-Reuti », chaîne Gondelbahn Monde (<https://youtu.be/bahA1ftSevs>), utilisés avec l'autorisation
+  de l'auteur (découpés, filtrés, mis en boucle ; `godot_project/modeles_prives/sons/`, hors dépôt ; sinon le
+  son synthétisé du quai).
 - **Police des textes 3D** : Liberation Sans (© Red Hat, Google, SIL Open
   Font License 1.1), dans `godot_project/fonts/` avec sa licence.
 - **Police des panneaux de piste** : Nunito (© The Nunito Project Authors, SIL Open Font License 1.1),

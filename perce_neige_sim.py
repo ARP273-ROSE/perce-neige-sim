@@ -8054,8 +8054,8 @@ class GameWidget(QWidget):
                 "PILOTE AUTO (A) — UN voyage tout seul : ferme les portes une fois l'embarquement fini, arme PRÊT, tient 100 %, laisse l'enveloppe poser la rame, ouvre les portes une fois le câble stabilisé et laisse descendre les passagers ; puis rend la main, ou dès que vous touchez consigne ou freins. Rien à voir avec l'EXPLOITATION AUTO (F3), qui fait tourner tout le service",
             ),
             int(K.Key_N): (
-                "Mute / unmute on-board announcements and ambient sound",
-                "Couper / rétablir les annonces et l'ambiance sonore",
+                "Mute / unmute all sound (announcements, ambience, machines)",
+                "Couper / rétablir tout le son (annonces, ambiance, machines)",
             ),
             int(K.Key_F7): (
                 "Lower the simulator's overall volume (−10 %) — or mouse wheel",
@@ -10660,8 +10660,9 @@ class GameWidget(QWidget):
         elif k == Qt.Key.Key_Minus:
             # Side-view zoom out (up to whole trip in one view)
             self._profile_zoom = min(4.2, self._profile_zoom * 1.25)
-        elif k == Qt.Key.Key_0 and not self._show_annmenu:
-            # Reset zoom
+        elif k == Qt.Key.Key_0 and not self._show_annmenu and ev.spontaneous():
+            # Reset zoom (vrai clavier seulement : le bouton ARRÊT du pupitre
+            # envoie aussi 0, pour couper la consigne plus bas)
             self._profile_zoom = 1.0
         elif k == Qt.Key.Key_O and self._skieur:
             # en skieur, la caméra est la sienne : changer de vue ne ferait
@@ -10932,8 +10933,8 @@ class GameWidget(QWidget):
             # Abort the running announcement + clear the queue.
             self.sounds.stop_announcements()
         elif k == Qt.Key.Key_0:
-            # Speed cmd → 0 quick cut. Not bound to a keyboard shortcut by
-            # default, but reachable via the on-screen STOP click pad.
+            # Speed cmd → 0 quick cut : bouton ARRÊT du pupitre (au clavier,
+            # 0 remet le zoom de la coupe à 1, plus haut).
             st.train.speed_cmd = 0.0
         elif k == Qt.Key.Key_G:
             if st.vigilance_enabled:
@@ -16731,7 +16732,7 @@ class GameWidget(QWidget):
             (QRectF(col1, row2, btn_w, btn_h), int(Qt.Key.Key_A), False)
         )
         self._draw_button(p, col2, row2, btn_w, btn_h,
-                          T("AUTO OPS [X]", "EXPLOIT. [X]"),
+                          T("AUTO OPS [X]", "SERVICE [X]"),
                           self.auto_ops.enabled, QColor(120, 230, 140),
                           QColor(10, 50, 20))
         self._hit_zones.append(
