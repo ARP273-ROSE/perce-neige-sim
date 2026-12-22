@@ -35,12 +35,12 @@ all of them update themselves. Web version: <https://funiculaire.giff.re>.*
 
 | | |
 |---|---|
-| ![Le Perce-Neige dans son tunnel](docs/captures/funiculaire.jpg) | ![Gare amont du téléphérique de la Grande Motte](docs/captures/telepherique.jpg) |
-| Le Perce-Neige dans son tunnel | Téléphérique de la Grande Motte, gare amont |
-| ![Télésiège de Bollin](docs/captures/telesiege.jpg) | ![Télécabine de Solaise](docs/captures/telecabine.jpg) |
-| Télésiège de Bollin | Télécabine de Solaise |
-| ![Téléski du 3000](docs/captures/teleski.jpg) | ![Val d'Isère la nuit](docs/captures/nuit.jpg) |
-| Téléski du 3000, gare de départ | La nuit : gares et véhicules éclairés |
+| ![Gare amont du téléphérique de la Grande Motte](docs/captures/telepherique.jpg) | ![Télésiège de Bollin](docs/captures/telesiege.jpg) |
+| Téléphérique de la Grande Motte, gare amont | Télésiège de Bollin |
+| ![Télécabine de Solaise](docs/captures/telecabine.jpg) | ![Val d'Isère la nuit](docs/captures/nuit.jpg) |
+| Télécabine de Solaise | La nuit : gares et véhicules éclairés |
+| ![Téléski du 3000](docs/captures/teleski.jpg) | |
+| Téléski du 3000, gare de départ | |
 
 Le manuel du joueur, en français et en anglais : [`manuel-fr.pdf`](manuel-fr.pdf), [`manuel-en.pdf`](manuel-en.pdf)
 (aussi dans le jeu, touche `F6`).

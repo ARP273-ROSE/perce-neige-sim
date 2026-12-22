@@ -5,6 +5,31 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.92.4 — 22 décembre 2026
+
+- **Moteur de Cimes 0.2.27** (les 0.2.25 et 0.2.26 sont comprises).
+- **Poste du Perce-Neige** : le bouton ARRÊT du pupitre coupe de nouveau la consigne (il remettait seulement le
+  zoom de la coupe à 1) ; bouton « SERVICE [X] » au lieu de « EXPLOIT. [X] », comme dans la 3D.
+- **Téléskis** : gares de départ et de retour refaites d'après photos, pylônes à caisson effilé, pylônes de virage,
+  traction calculée, tracé qui suit les virages ; la perche atteint toujours le skieur tiré, et la trace damée tient
+  compte de tous les pylônes.
+- **Arrêt d'urgence en haut des téléskis** : un bouton (touche E ou STOP) arrête la ligne une minute, aussi pour les
+  autres joueurs d'un salon.
+- **Sons** : vrais sons des télécabines modernes, du 3S, des télésièges à tapis, des téléphériques (dont la Grande
+  Motte) et du ski (glisse, virage, dérapage, chasse-neige, freinage).
+- **Dameuse** : passagers à bord et échange du volant ; canons et perches à neige ; altitude affichée.
+- **Remontées** : sortie de gare horizontale, pylônes de télécabine à passerelle, télécabine 10 places, siège fixe à
+  grand arceau, tapis d'embarquement des télésièges fixes ; Bollin et Fresse s'échangent leurs sièges sans heurt.
+- **Skieurs assis** sur tous les sièges et sortie de cabine à quai ; éclairage de nuit dans les véhicules.
+- **Signalétique** : plaques sur les pylônes et aux gares, panneau de forte pente, matelas de protection.
+- **Vitesses des remontées** d'après la fiche de l'appareil en service ; télécabine œuf au complet, sièges selon le
+  constructeur et l'époque, câble porteur des téléphériques sans cassure, plus d'obstacle invisible dans les gares.
+- **Documentation** : manuel du joueur refait (français et anglais, 38 pages : domaine skiable, remontées, dameuse,
+  jeu à plusieurs, heure et météo, décor HD, version Web ; touches relevées dans le code) ; README avec cinq
+  captures d'écran, touches corrigées et touches de la dameuse.
+- **Vérifié** : 116 bancs 3D, 171 scripts et 29 modèles chargés, sons privés chargés, nuanceurs sur les 7 chemins
+  de rendu, tests Python, test de confidentialité.
+
 ## 1.92.3 — 19 décembre 2026
 
 - **Même moteur que Cimes 0.2.24.**
