@@ -441,7 +441,7 @@ func _temps(nom: String) -> void:
 ## remonté à y, jamais abaissé),
 ## "rabots": [[PackedVector2Array, y, fondu]] (terrasse : terrain rasé
 ## au-dessous de y),
-## "rampes": [[Vector3 bas, Vector3 haut, demi_largeur, fondu]] (tapis couverts : terrain mis à la pente continue
+## "rampes": [[Vector3 bas, Vector3 haut, demi_largeur, fondu(, "chemin")]] (tapis couverts : terrain mis à la pente continue
 ## du bas au haut dans le couloir, raccordé sur `fondu` m),
 ## "couloirs": [[s0, s1, demi_largeur, couverture, fondu = 10 m]] (quais
 ## souterrains : terrain relevé à au moins `couverture` m au-dessus du
@@ -2227,7 +2227,8 @@ func _amenagements_arrets_trains() -> Dictionary:
 							hote["rect"] = (hote["rect"] as Rect2).merge(terrasse["rect"])
 						if not hote.has("rampes"):
 							hote["rampes"] = []
-						(hote["rampes"] as Array).append([bas, haut, CHEMIN_DEMI, CHEMIN_RACCORD])
+						# (« chemin » : à pied, il traverse la trace damée d'un TKD à son niveau — CouloirsTkd)
+						(hote["rampes"] as Array).append([bas, haut, CHEMIN_DEMI, CHEMIN_RACCORD, "chemin"])
 						hote["rect"] = (hote["rect"] as Rect2).merge(rr)
 						print("[Relief] chemin gare de train → %s : %.0f m, %.1f m de dénivelé" % [String(D["cle"]), dg, absf(bas.y - haut.y)])
 				break
@@ -2459,7 +2460,8 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 	# ni sur le haut du Funival, aménagé plus tard en jeu par la ligne elle-même (salle rasée, bâtiment : 7 bords
 	# ouverts à bench_garde_fous quand la pièce commune du sommet de Bellevarde l'atteignait)
 	for D2 in RemonteesDonnees.LIGNES:
-		if String(D2["famille"]) == "cabine_funi":
+		# (pas un funiculaire tout souterrain : rien de lui ne touche le relief au-dessus de sa gare amont)
+		if String(D2["famille"]) == "cabine_funi" and not bool(LigneRemontee.reglages_de(String(D2["cle"])).get("souterrain", false)):
 			var bf: Vector2 = RemonteesDomaine.monde(float(D2["amont"][0]), float(D2["amont"][1]))
 			cands = cands.filter(func(c: Dictionary) -> bool:
 				var hors_funi: bool = not Rect2(bf - Vector2.ONE * 75.0, Vector2.ONE * 150.0).grow(GRANDI_PIECE).intersects(c["rect"])

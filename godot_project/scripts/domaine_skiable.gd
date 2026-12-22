@@ -32,6 +32,8 @@ var n_panneaux: int = 0
 var n_panneaux_directions: int = 0
 const PanneauxSecurite: GDScript = preload("res://scripts/panneaux_securite.gd")
 var n_panneaux_securite: Dictionary = {}      # genre → nombre
+## Enneigement de culture : canons déplaçables et perches fixes (Enneigement).
+var enneigement: Enneigement = null
 const PanneauxDirections: GDScript = preload("res://scripts/panneaux_directions.gd")
 var _piquets: Dictionary = {}           # piste → [côté −, côté +] : [[pied, tangente de l'axe]…]
 const R_DEPART: float = 40.0
@@ -198,6 +200,13 @@ func construire(r: ReliefBuilder) -> void:
 	n_panneaux_securite = securite.compte
 	set_meta("mats", directions.mats)             # (bancs)
 	set_meta("securite", securite.poses)
+	# canons à neige et perches en bord des pistes basses (22/12/2026)
+	enneigement = Enneigement.new()
+	enneigement.name = "Enneigement"
+	add_child(enneigement)
+	await enneigement.construire(self, directions)
+	if _abandon:
+		return
 	await _tranche()
 	if _abandon:
 		return

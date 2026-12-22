@@ -105,6 +105,7 @@ func _comparer(a: Dictionary, b: Dictionary) -> void:
 			debut[ph] = float(n[0])
 		fin_ph[ph] = float(n[0])
 	var err: Dictionary = {"ski": [], "assis": []}
+	var pire: Dictionary = {"ski": [0.0, 0.0], "assis": [0.0, 0.0]}      # phase → [écart max, s depuis le début de la phase]
 	var bord: int = 0
 	for n2 in nb:
 		var tb: float = float(n2[0])
@@ -119,6 +120,8 @@ func _comparer(a: Dictionary, b: Dictionary) -> void:
 			continue
 		var e: float = Vector3(n2[1], n2[2], n2[3]).distance_to(v[0])
 		(err[ph2] as Array).append(e)
+		if e > float(pire[ph2][0]):
+			pire[ph2] = [e, tb - float(debut[ph2])]
 		if ph2 == "assis" and bool(n2[5]):
 			bord += 1
 	var lignes: Array = []
@@ -133,7 +136,7 @@ func _comparer(a: Dictionary, b: Dictionary) -> void:
 		var med: float = l[l.size() / 2]
 		var p95: float = l[int(l.size() * 0.95)]
 		var mx: float = l[l.size() - 1]
-		lignes.append("%s : %d mesures, médiane %.2f m, p95 %.2f m, max %.2f m" % [ph3, l.size(), med, p95, mx])
+		lignes.append("%s : %d mesures, médiane %.2f m, p95 %.2f m, max %.2f m (à %.1f s)" % [ph3, l.size(), med, p95, mx, float(pire[ph3][1])])
 		if p95 > SEUIL:
 			ok = false
 	var n_assis: int = (err["assis"] as Array).size()

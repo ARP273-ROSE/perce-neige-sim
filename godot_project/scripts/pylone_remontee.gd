@@ -762,35 +762,35 @@ func _train_structure(c: Array) -> void:
 		RemonteeKit.poutre(tete, Vector3(xc2, y_pc, 0), Vector3(ext * 0.05, y_pc, 0), 0.24, 0.30, "galva_pylone", Vector3.UP)
 		RemonteeKit.poutre(tete, Vector3(xc2, y_trav - 0.05, 0), Vector3(-ext * 0.05, y_pc + 0.10, 0), 0.10, 0.20, "galva_pylone")
 		RemonteeKit.cylindre(tete, 0.07, 0.07, 0.36, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, y_pc, 0)), "acier_noir", 12)
-	if style == "gare" or _tsd:
+	if style == "gare":
 		return
-	# caillebotis autour du train (côté intérieur), garde-corps côté fût
-	var lc: float = 2.0 * demi + 0.6
-	var mat_n: Node3D = get_node_or_null("Mat") as Node3D
-	var xp: float = x - ext * 0.62
-	_n = mat_n if mat_n != null else self
-	var y_p: float = hauteur + 0.02
-	var h_r: float = 1.05
-	if modele_2026 and not dessus.is_empty():
-		# compression : caillebotis SOUS le train, garde-corps bas ; posé au-dessus du câble, son garde-corps
-		# enfermait les galets dans une cage (retour d'utilisateur, 07/11/2026, d'après ses photos du P1)
-		y_p = hauteur_cable() - 0.85
-		h_r = 0.75
-	# fût resté droit sur une ligne en pente (pylône à deux étages d'un croisement) : la passerelle suit quand même le
-	# train de galets, comme sur les fûts inclinés (retour d'essai PC/PWA du 02/12/2026)
-	var droit: bool = inclinaison == 0.0 and absf(pente) > deg_to_rad(0.5)
-	if droit:
-		var pench: Node3D = Node3D.new()
-		pench.position = Vector3(0.0, hauteur_cable(), 0.0)
-		pench.rotation.x = pente
-		_n.add_child(pench)
-		_n = pench
-		y_p -= hauteur_cable()
-	_passerelle(Vector3(xp, y_p, 0), Vector3(0.95, 0.0, lc))
-	_rambarde(Vector3(xp - ext * 0.47, y_p, -lc * 0.5), Vector3(xp - ext * 0.47, y_p, lc * 0.5), h_r)
-	# (plus de second étage de passerelles pendu sous la tête, le long du fût : retour d'essai PC du 29/11/2026,
-	# « des trucs pour marcher en haut qui descendent sous la tête le long du fût, qui ne servent à rien »)
+	_passerelle_train(tete, dessous, dessus, dy, ext, L, y_trav)
 	_n = self
+
+
+## Passerelle de service d'un train, côté intérieur (vers le fût), dans le repère de la tête (elle suit la pente du
+## train) : EXACTEMENT la longueur du train (du bord du premier galet au bord du dernier) et AU NIVEAU des galets — dessus
+## du caillebotis au bas des galets porteurs, ou juste sous le câble pour un train de compression seul —, garde-corps
+## du côté intérieur et aux deux bouts, deux suspentes jusqu'à la traverse (retour d'utilisateur du 22/12/2026, iPad,
+## télécabine de Lognan, d'après ses photos de pylônes de télécabine : avant, 0,6 m plus longue que le train et posée sur
+## la traverse ; sur le modèle acheté, celles du modèle, 7 m de long et 1,45 m sous le câble, au niveau du toit des
+## cabines). Largeur 0,75 m et jeu de 0,22 m aux galets : ESTIMÉS sur les photos.
+func _passerelle_train(tete: Node3D, dessous: Array, _dessus: Array, dy: float, ext: float, L: float, y_trav: float) -> void:
+	var lc: float = maxf(L, 0.0) + 2.0 * R_GALET
+	var y_p: float = -(dy + R_GALET) if not dessous.is_empty() else -0.25
+	var xo: float = -ext * 0.22                  # bord côté galets
+	var xi: float = -ext * 0.97                  # bord côté fût
+	var nv: Node3D = _n
+	_n = tete
+	_passerelle(Vector3((xo + xi) * 0.5, y_p, 0), Vector3(absf(xi - xo), 0.0, lc))
+	_rambarde(Vector3(xi, y_p, -lc * 0.5), Vector3(xi, y_p, lc * 0.5), 1.0)
+	for sz in [-1.0, 1.0]:
+		_rambarde(Vector3(xi, y_p, sz * lc * 0.5), Vector3(-ext * 0.40, y_p, sz * lc * 0.5), 1.0)
+	# suspentes : du bord intérieur à la traverse (dessous de la traverse du modèle ; dessus de la traverse dessinée)
+	var y_s: float = y_trav - (0.02 if _tsd else 0.0)
+	for sz in [-1.0, 1.0]:
+		RemonteeKit.boite_en(tete, Vector3(0.06, absf(y_s - y_p), 0.06), Vector3(xi + ext * 0.03, (y_s + y_p) * 0.5, sz * minf(0.35, lc * 0.4)), "galva_pylone")
+	_n = nv
 
 
 ## Train de compression du modèle 2026 (photos d'un utilisateur, P1 devant la gare) : selle en V entre deux paires (la
@@ -1667,6 +1667,8 @@ static func _tsd_maille(nom: String, m: String) -> ArrayMesh:
 	r = ArrayMesh.new()
 	for si in range(src.get_surface_count()):
 		var a: Array = src.surface_get_arrays(si)
+		if nom == "tete":
+			a = _tete_sans_passerelles(a)
 		r.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		var m0: Material = src.surface_get_material(si)
 		var nm: String = m0.resource_name if m0 != null else ""
@@ -1680,6 +1682,96 @@ static func _tsd_maille(nom: String, m: String) -> ArrayMesh:
 	return r
 
 
+
+
+## Tête du modèle sans ses passerelles ni le bout de traverse qui dépasse au-delà des consoles (retour d'utilisateur du
+## 22/12/2026, Lognan) : pièces connexes (sommets confondus au 1/10 de mm) retirées, repère de la tête du modèle —
+##   - passerelles : longerons, caillebotis, garde-corps, suspentes et diagonales, tout entières dans la bande
+##     1,78 ≤ |x| ≤ 2,66 m et descendant sous la traverse (y < −0,15) : 7 m de long, 1,3 m sous les pivots (relevé du .glb) ;
+##     remplacées par celles du moteur, à la longueur et au niveau de chaque train (_passerelle_train) ;
+##   - bout de traverse au-delà de |x| = 3,02 m (sous le portique, y < 1) : il dépassait au-dessus du câble, hors des
+##     consoles des trains, qui pendent du bout de traverse (|x| = 2,79 m).
+## La moitié des triangles de la tête en moins.
+## Pièce connexe de chaque triangle (sommets confondus au 1/10 de mm : un maillage importé dédouble les sommets aux
+## arêtes vives) : numéro de pièce par triangle. Sert aussi à VehiculeRemontee (caisse de l'Omega V).
+static func composantes(V: PackedVector3Array, I: PackedInt32Array) -> PackedInt32Array:
+	var cle: Dictionary = {}
+	var par: Array = []
+	par.resize(V.size())
+	for i in range(V.size()):
+		var k: Vector3i = Vector3i((V[i] * 10000.0).round())
+		par[i] = cle.get(k, i)
+		if not cle.has(k):
+			cle[k] = i
+	for t in range(0, I.size() - 2, 3):
+		var r0: int = _racine(par, I[t])
+		for j in [1, 2]:
+			var rj: int = _racine(par, I[t + j])
+			if rj != r0:
+				par[rj] = r0
+	var out: PackedInt32Array = PackedInt32Array()
+	out.resize(I.size() / 3)
+	for t in range(0, I.size() - 2, 3):
+		out[t / 3] = _racine(par, I[t])
+	return out
+
+
+static func _racine(par: Array, x: int) -> int:
+	while par[x] != x:
+		par[x] = par[par[x]]
+		x = par[x]
+	return x
+
+
+static func _tete_sans_passerelles(a: Array) -> Array:
+	var V: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var I: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(V.size()))
+	var comp: PackedInt32Array = composantes(V, I)
+	var boites: Dictionary = {}
+	for t in range(0, I.size() - 2, 3):
+		var g: int = comp[t / 3]
+		for j in range(3):
+			var q: Vector3 = V[I[t + j]]
+			var bx: AABB = boites.get(g, AABB(q, Vector3.ZERO))
+			boites[g] = bx.expand(q)
+	var retirer: Dictionary = {}
+	for g in boites:
+		var b: AABB = boites[g]
+		var x0: float = b.position.x
+		var x1: float = b.end.x
+		var bande: bool = (x0 >= 1.78 and x1 <= 2.66) or (x1 <= -1.78 and x0 >= -2.66)
+		if (bande and b.position.y < -0.15) or ((x0 >= 3.02 or x1 <= -3.02) and b.end.y < 1.0):
+			retirer[g] = true
+	# triangles gardés, sommets renumérotés (les sommets des pièces retirées ne restent pas dans le maillage)
+	var neuf: PackedInt32Array = PackedInt32Array()
+	neuf.resize(V.size())
+	neuf.fill(-1)
+	var garde: PackedInt32Array = PackedInt32Array()
+	var J: PackedInt32Array = PackedInt32Array()
+	for t in range(0, I.size() - 2, 3):
+		if retirer.has(comp[t / 3]):
+			continue
+		for j in range(3):
+			var i0: int = I[t + j]
+			if neuf[i0] < 0:
+				neuf[i0] = garde.size()
+				garde.append(i0)
+			J.append(neuf[i0])
+	var out: Array = []
+	out.resize(Mesh.ARRAY_MAX)
+	for c in range(Mesh.ARRAY_MAX):
+		var e: Variant = a[c]
+		if e == null or c == Mesh.ARRAY_INDEX:
+			continue
+		var n_par: int = (e.size() / V.size()) if V.size() > 0 else 1      # (tangentes : 4 flottants par sommet)
+		var f: Variant = e.duplicate()
+		f.resize(garde.size() * n_par)
+		for k in range(garde.size()):
+			for q in range(n_par):
+				f[k * n_par + q] = e[garde[k] * n_par + q]
+		out[c] = f
+	out[Mesh.ARRAY_INDEX] = J
+	return out
 
 
 func _tsd_mi(parent: Node3D, mesh: Mesh, xf: Transform3D, nom: String = "") -> MeshInstance3D:

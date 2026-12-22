@@ -8,7 +8,10 @@ pour que la scène Tignes – Val d'Isère reste identique dans les deux program
     Cimes-modeles (dernier commit, dossiers complet/, leger/, sons/) et sont recopiés dans godot_project/modeles_prives/
     (hors git, comme dans Cimes) ; sans eux, le moteur garde son dessin. Les modèles publics de Cimes (moteur/modeles/,
     la dameuse) sont recopiés comme le reste du moteur ;
-  - les scripts propres au simulateur absents de Cimes (écran de chargement…), laissés en place.
+  - les scripts propres au simulateur absents de Cimes (écran de chargement…), laissés en place ;
+  - les sons que Cimes-modeles fournit aussi (sons/complet|leger/NOM.wav) : Cimes peut les garder dans son dépôt
+    public, mais le simulateur ne les reçoit que dans modeles_prives/ (décision du 22/12/2026, sons de téléphérique
+    « Meiringen-Reuti ») ; une copie publique déjà présente dans godot_project/sounds/ est retirée.
 Le module C++ (gdextension/src) suit moteur_cpp/src du même dépôt.
 
 Usage : python tools_synchro_moteur.py CHEMIN_DU_DEPOT_CIMES [révision, défaut main] [--modeles CHEMIN_DE_CIMES-MODELES] [--modeles-rev RÉVISION, défaut HEAD]
@@ -82,6 +85,15 @@ def _modeles_prives(depot_modeles: Path, rev: str = "HEAD") -> str:
     return f"modèles privés {sha[:10]} : {len(gardes)} fichiers dans modeles_prives/ (hors git), {retires} retirés"
 
 
+def _sons_prives(depot_modeles: Path, rev: str) -> set:
+    """Noms des sons (« tph_cabine.wav ») fournis par le commit rev de Cimes-modeles (sons/complet|leger/)."""
+    if not (depot_modeles / ".git").exists():
+        return set()
+    noms = subprocess.run(["git", "-C", str(depot_modeles), "ls-tree", "-r", "--name-only", rev, "sons/"],
+                          capture_output=True, text=True, check=True).stdout.split()
+    return {n.rsplit("/", 1)[-1] for n in noms if n.endswith(".wav")}
+
+
 def main() -> int:
     args = sys.argv[1:]
     depot_modeles = None
@@ -106,6 +118,8 @@ def main() -> int:
     archive = subprocess.run(["git", "-C", str(depot), "archive", sha, "moteur", "moteur_cpp/src"],
                              capture_output=True, check=True).stdout
     copies, cpp = 0, 0
+    sons_prives = _sons_prives(depot_modeles, rev_modeles)
+    sons_retires = 0
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         for m in tar.getmembers():
             if not m.isfile():
@@ -118,6 +132,12 @@ def main() -> int:
                 rel = m.name.removeprefix("moteur/")
                 if _exclu(rel):
                     continue
+                nom = rel.rsplit("/", 1)[-1]
+                if rel.startswith("sounds/") and nom.removesuffix(".import") in sons_prives:
+                    if (PROJET / rel).exists():
+                        (PROJET / rel).unlink()
+                        sons_retires += 1
+                    continue
                 cible = PROJET / rel
                 if rel == "project.godot":
                     donnees = _projet_godot(donnees.decode("utf-8")).encode("utf-8")
@@ -129,7 +149,8 @@ def main() -> int:
     propres = sorted(p.name for p in (PROJET / "scripts").glob("*.gd")
                      if not subprocess.run(["git", "-C", str(depot), "cat-file", "-e", f"{sha}:moteur/scripts/{p.name}"],
                                            capture_output=True).returncode == 0)
-    print(f"moteur {sha[:10]} : {copies} fichiers du moteur, {cpp} du module C++")
+    print(f"moteur {sha[:10]} : {copies} fichiers du moteur, {cpp} du module C++ ; sons privés laissés hors dépôt : "
+          f"{len(sons_prives)}, copies publiques retirées : {sons_retires}")
     print(_modeles_prives(depot_modeles, rev_modeles))
     print("scripts propres au simulateur (absents de Cimes) : " + (", ".join(propres) or "aucun"))
     return 0

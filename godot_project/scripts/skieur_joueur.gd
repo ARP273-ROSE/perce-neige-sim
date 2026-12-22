@@ -555,24 +555,38 @@ func basculer_ski(forcer: bool = false) -> String:
 
 ## S'asseoir sur un banc (mode BOUCLE) : debout devant l'assise, regard
 ## `cap` ; le corps recule au-dessus du banc, skis posés (cachés).
-func asseoir(cap: float, skis_aux_pieds: bool = false) -> void:
+## Siège d'une remontée (VehiculeRemontee.pose_assise, echelle_assise, skis_assis) : même pose que les passagers
+## dessinés du siège — goutte et T : pieds ramenés derrière le repose-pieds, skis dessous (22/12/2026).
+var skis_assis_xf: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -RECUL_ASSIS))
+var _images_assises: Dictionary = {}
+
+
+func asseoir(cap: float, skis_aux_pieds: bool = false, pose: String = "assis", xf_corps: Transform3D = Transform3D.IDENTITY,
+		skis_xf: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -RECUL_ASSIS))) -> void:
 	if assis or (chausse and not skis_aux_pieds):
 		return
 	if _image_assise == null:
 		_image_assise = SkieurMesh.passager("assis", "casque", SkieurMesh.materiau())
+	var image: Mesh = _image_assise
+	if pose != "assis":
+		if not _images_assises.has(pose):
+			_images_assises[pose] = SkieurMesh.passager_squelette(VehiculeRemontee.squelette_assis(pose), "assis", "casque",
+					SkieurMesh.materiau())
+		image = _images_assises[pose]
 	assis = true
 	_cap = cap
 	cam_yaw = cap                  # la vue face à la marche, une fois assis
 	cam_pitch = 0.10               # regard vers l'amont (la pente remplissait l'écran)
 	velocity = Vector3.ZERO
-	_corps.multimesh.mesh = _image_assise
-	_corps.transform = Transform3D.IDENTITY
+	_corps.multimesh.mesh = image
+	_corps.transform = xf_corps
+	skis_assis_xf = skis_xf
 	# au télésiège, chaussé : skis aux pieds, sous les pieds pendants (ils
 	# disparaissaient — retour d'utilisateur, 23/10/2026) ; sinon posés
 	_skis.visible = chausse
 	if chausse:
 		_skis.multimesh.mesh = _skis_pieds
-		_skis.position = Vector3(0.0, 0.0, -RECUL_ASSIS)
+		_skis.transform = skis_xf
 	_visuel.rotation = Vector3(0.0, cap, 0.0)
 	_skis.basis = Basis.IDENTITY
 	_visuel.position = Vector3(sin(cap), 0.0, cos(cap)) * RECUL_ASSIS

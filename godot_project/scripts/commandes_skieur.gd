@@ -201,7 +201,12 @@ func _ready() -> void:
 	_b_ski = _bouton("CHAUSSER", "Chausser ou déchausser les skis, dehors sur la neige ; sur une perche de téléski, la lâcher (touche E)", "E")
 	_b_ski.pressed.connect(func() -> void:
 		if main != null:
-			main.basculer_ski())
+			# (SORTIR : assis dans une cabine à quai, comme la touche E)
+			var rm0: Node = main.get("remontees")
+			if rm0 != null and int(rm0.call("ressortie_cabine")) > 0:
+				main.agir()
+			else:
+				main.basculer_ski())
 	col.add_child(_b_ski)
 	_b_echelle = _bouton("GRIMPER", "Monter à l'échelle du pylône, déchaussé ; de nouveau pour repartir dans l'autre sens (touche G ; joystick : haut, bas)", "G")
 	_b_echelle.visible = false
@@ -580,6 +585,8 @@ func _process_corps(delta: float) -> void:
 		# sur une perche, CHAUSSER devient LÂCHER (lâcher la perche en ligne)
 		var perche: bool = rm != null and rm.sur_perche()
 		var t_ski: String = "LÂCHER" if perche else ("DÉCHAUSSER" if _chausse else "CHAUSSER")
+		if rm != null and rm.ressortie_cabine() > 0:
+			t_ski = "SORTIR"
 		libeller(_b_ski, t_ski)
 		if lg == null and poste.visible:
 			poste.visible = false

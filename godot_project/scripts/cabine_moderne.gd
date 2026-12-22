@@ -273,10 +273,14 @@ static func _mat_vitre(fam: String, teinte: String) -> StandardMaterial3D:
 	var src: StandardMaterial3D = VehiculeRemontee._mat_cabine("vitre", fam, teinte)
 	var c: String = src.albedo_color.to_html()
 	_verrou.lock()
-	if not _vitres.has(c):
+	var neuve: bool = not _vitres.has(c)
+	if neuve:
 		_vitres[c] = [src.duplicate(), src.albedo_color]
 	var r: StandardMaterial3D = _vitres[c][0]
 	_verrou.unlock()
+	if neuve:
+		# (copie de la vitre du kit : lueur de l'intérieur la nuit, comme elle — EclairagesNuit)
+		EclairagesNuit.inscrire_vitre(r, float(EclairagesNuit.VITRES.get("vitre_teintee", 0.34)))
 	return r
 
 
@@ -634,9 +638,9 @@ static func _mat_skis() -> StandardMaterial3D:
 # --- véhicule -----------------------------------------------------------------------------------------------------
 
 ## Pose de la paire de skis de la fente i (repère de la caisse) : debout dans la fente, talon au fond du caisson.
-static func pose_skis(i: int, k: float) -> Transform3D:
+static func pose_skis(i: int, k: float, y_talon: float = Y_TALON) -> Transform3D:
 	var f: Vector3 = fente(i, k)
-	return Transform3D(Basis(Vector3.UP, -A_FENTE), Vector3(f.x, Y_TALON, f.z))
+	return Transform3D(Basis(Vector3.UP, -A_FENTE), Vector3(f.x, y_talon, f.z))
 
 
 const COULEURS_SKIS: Array = [Color(0.12, 0.55, 0.15), Color(0.70, 0.10, 0.10), Color(0.12, 0.25, 0.62), Color(0.82, 0.82, 0.80), Color(0.08, 0.08, 0.09),
@@ -683,14 +687,19 @@ static func poser(v: VehiculeRemontee, nom: String, hs: float) -> void:
 		(c as Node3D).position = Vector3(q.x * 0.55, -1.62, signf(q.z) * (di.y + 0.035))
 		(c as Node3D).rotation.x = 0.0
 		(c as Node3D).scale *= 0.55
-	# skis debout dans les fentes : une instance par paire, montrées selon les occupants (maj_skis)
+	poser_skis(v, cab, k, Y_TALON, mm["skis"])
+
+
+## Skis debout dans les fentes du plancher (Y_PL), sous `cab` : une instance par paire, montrées selon les occupants
+## (maj_skis) ; talons à `y_talon`. Sert aussi à l'Omega V du modèle acheté (VehiculeRemontee._caisse_glb).
+static func poser_skis(v: VehiculeRemontee, cab: Node3D, k: float, y_talon: float, paire: Mesh) -> void:
 	var mu: MultiMesh = MultiMesh.new()
 	mu.transform_format = MultiMesh.TRANSFORM_3D
 	mu.use_colors = true
-	mu.mesh = mm["skis"]
+	mu.mesh = paire
 	mu.instance_count = N_FENTES
 	for i in range(N_FENTES):
-		mu.set_instance_transform(i, pose_skis(ORDRE_FENTES[i], k))
+		mu.set_instance_transform(i, pose_skis(ORDRE_FENTES[i], k, y_talon))
 	mu.visible_instance_count = 0
 	var mi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	mi.name = "SkisFentes"
@@ -703,13 +712,32 @@ static func poser(v: VehiculeRemontee, nom: String, hs: float) -> void:
 	v.skis_fentes = mi
 
 
+## Fentes à skis seules (quads sombres sur le plancher, Y_PL), pour un plancher qui n'en a pas (Omega V du modèle).
+static func fentes_seules(k: float) -> ArrayMesh:
+	var p: Pile = Pile.new()
+	for i in range(N_FENTES):
+		var c: Vector3 = fente(i, k) + Vector3(0, 0.004, 0)
+		var u: Vector3 = Vector3(cos(A_FENTE), 0, sin(A_FENTE)) * FENTE.x * 0.5
+		var w: Vector3 = Vector3(-sin(A_FENTE), 0, cos(A_FENTE)) * FENTE.y * 0.5
+		p.quad("joint", c - u - w, c + u - w, c + u + w, c - u + w, Vector3.UP)
+	return p.maillage(func(m: String) -> Material: return matiere(m))
+
+
 ## Skis dans les fentes : ceux du joueur et des passagers dessinés (trois sur quatre en ont, ESTIMÉ).
 static func maj_skis(v: VehiculeRemontee) -> void:
 	var n: int = mini((v._pax_n * 3 + 2) / 4 + (1 if v._skis_joueur else 0), N_FENTES)
 	if n > 0 and not v.skis_fentes.has_meta("a_lui"):
 		# (véhicule copié d'un modèle : ses skis à lui, à la première occupation)
-		var mu: MultiMesh = v.skis_fentes.multimesh.duplicate()
-		for i in range(N_FENTES):
+		# (refait instance par instance : duplicate() recopie le tampon avant le nombre d'instances — « Cannot set a
+		# buffer on a Multimesh that is a different size »)
+		var m0: MultiMesh = v.skis_fentes.multimesh
+		var mu: MultiMesh = MultiMesh.new()
+		mu.transform_format = MultiMesh.TRANSFORM_3D
+		mu.use_colors = true
+		mu.mesh = m0.mesh
+		mu.instance_count = m0.instance_count
+		for i in range(mu.instance_count):
+			mu.set_instance_transform(i, m0.get_instance_transform(i))
 			mu.set_instance_color(i, COULEURS_SKIS[(i + v.numero * 5) % COULEURS_SKIS.size()])
 		v.skis_fentes.multimesh = mu
 		v.skis_fentes.set_meta("a_lui", true)

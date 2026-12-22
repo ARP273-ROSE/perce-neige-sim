@@ -36,6 +36,36 @@ const N_MARCHES: int = 5
 
 static var _mat_coque: StandardMaterial3D = null
 static var _mat_vitre: StandardMaterial3D = null
+## Livrée, réglage de la ligne posé avant la construction (FuniSouterrain) : "" celle du Funival ; « facettes » (photos
+## de la rame de Zermatt – Sunnegga, 2013 ; teintes ESTIMÉES) : fronts et montants bleu nuit et bleu pétrole, facettes
+## géométriques bleu-vert clair, gris-brun et noires sur les flancs, encadrements de portes noirs, toit gris métal bombé,
+## pare-brise d'un seul tenant à bas arrondi sous un bandeau vitré, deux phares ronds, intérieur gris, barres inox ;
+## aucune inscription, aucun emblème. (Champ `livree` de VehiculeRemontee : vide au Funival.)
+## Demi-écartement des roues (voie de la ligne) : ECART_ROUES au Funival.
+var demi_ecart: float = ECART_ROUES
+static var _mats_livree: Dictionary = {}
+const TEINTES_FACETTES: Dictionary = {
+	"bleu_nuit": Color(0.10, 0.18, 0.36), "petrole": Color(0.09, 0.36, 0.45), "bleu_vert": Color(0.58, 0.84, 0.82),
+	"gris_brun": Color(0.58, 0.52, 0.45), "noir": Color(0.05, 0.055, 0.06), "toit": Color(0.52, 0.54, 0.56)}
+## Matières des boîtes changées par la livrée (barres inox, planchers gris).
+const MATS_FACETTES: Dictionary = {"rouge_val": "acier", "caillebotis": "galva_sombre"}
+
+
+## Matière d'aplat de la livrée (coque mince, vue des deux côtés).
+static func mat_livree(nom: String) -> StandardMaterial3D:
+	if not _mats_livree.has(nom):
+		var m: StandardMaterial3D = StandardMaterial3D.new()
+		m.resource_name = "funi_" + nom
+		m.albedo_color = TEINTES_FACETTES[nom]
+		m.roughness = 0.40 if nom != "toit" else 0.45
+		m.metallic = 0.55 if nom == "toit" else 0.0      # (peinture : pas de métal, sinon presque noire sous les lampes du tunnel)
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_mats_livree[nom] = m
+	return _mats_livree[nom]
+
+
+func _mt(nom: String) -> String:
+	return nom if livree == "" else String(MATS_FACETTES.get(nom, nom))
 
 
 ## Vitrage des flancs : sombre et peu réfléchissant, sans lumière ambiante (dans le tunnel, le vitrage clair des
@@ -284,6 +314,17 @@ func _caisse() -> void:
 	noir.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var verre: SurfaceTool = SurfaceTool.new()
 	verre.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# (livrée : dos, flancs et nez chacun de sa teinte, facettes par couleur ; Funival : tout dans la coque noire)
+	var lv: bool = livree != ""
+	var faces: Dictionary = {}
+	if lv:
+		for nm in TEINTES_FACETTES:
+			var st0: SurfaceTool = SurfaceTool.new()
+			st0.begin(Mesh.PRIMITIVE_TRIANGLES)
+			faces[nm] = st0
+	var toit: SurfaceTool = faces["toit"] if lv else noir
+	var flanc: SurfaceTool = faces["petrole"] if lv else noir
+	var nez: SurfaceTool = faces["bleu_nuit"] if lv else noir
 	# fond de caisse et deux bogies à roues Abt, comme au Perce-Neige (retour d'utilisateur du 11/11/2026 : « le dessous
 	# de la rame c'est comme Perce-Neige avec des roues différentes en fonction de la rame », pas un caisson plein)
 	RemonteeKit.boite_en(self, Vector3(2.0 * W - 0.1, 0.06, L - 1.4), Vector3(0, Y_FOND, 0), "acier_noir")
@@ -297,29 +338,33 @@ func _caisse() -> void:
 		for i in range(2, prof.size() - 1):
 			var a0: Vector2 = prof[i]
 			var a1: Vector2 = prof[i + 1]
-			_quad(noir, Vector3(sx * a0.x, a0.y, z_bout(a0.y, 1.0)), Vector3(sx * a0.x, a0.y, z_bout(a0.y, -1.0)),
+			_quad(toit, Vector3(sx * a0.x, a0.y, z_bout(a0.y, 1.0)), Vector3(sx * a0.x, a0.y, z_bout(a0.y, -1.0)),
 				Vector3(sx * a1.x, a1.y, z_bout(a1.y, -1.0)), Vector3(sx * a1.x, a1.y, z_bout(a1.y, 1.0)))
 		# gouttière
 		RemonteeKit.boite(self, Vector3(0.09, 0.05, L - 2.0 * (NEZ_RECUL * 0.8 + NEZ_PLAN)), Transform3D(bf,
 			Vector3(sx * (demi_l_y(Y_GOUTTIERE) + 0.02), Y_GOUTTIERE + 0.02, 0)), "acier")
 		# bas de caisse sous les seuils, sur toute la longueur
 		_panneau(noir, sx, -INF, INF, 0.45, H_PLANCHER - 0.26)
-		# liseré bas rouge et blanc
-		RemonteeKit.boite_en(self, Vector3(0.01, 0.06, L - 0.5), Vector3(sx * (W + 0.006), 0.62, 0), "rouge_val")
-		RemonteeKit.boite_en(self, Vector3(0.01, 0.04, L - 0.5), Vector3(sx * (W + 0.006), 0.54, 0), "cabine_blanche")
+		# liseré bas rouge et blanc (Funival)
+		if not lv:
+			RemonteeKit.boite_en(self, Vector3(0.01, 0.06, L - 0.5), Vector3(sx * (W + 0.006), 0.62, 0), "rouge_val")
+			RemonteeKit.boite_en(self, Vector3(0.01, 0.04, L - 0.5), Vector3(sx * (W + 0.006), 0.54, 0), "cabine_blanche")
 		var z_prec: float = -INF
 		for c in baies + [[INF, INF]]:
 			var za: float = z_prec
 			var zb: float = float(c[0])
 			# panneau fixe : bas noir, vitrage
-			_panneau(noir, sx, za, zb, H_PLANCHER - 0.26, Y_VITRE)
+			_panneau(flanc, sx, za, zb, H_PLANCHER - 0.26, Y_VITRE)
 			_panneau(verre, sx, za, zb, Y_VITRE, Y_GOUTTIERE)
 			var z0p: float = maxf(za, z_bout(Y_VITRE, -1.0))
 			var z1p: float = minf(zb, z_bout(Y_VITRE, 1.0))
-			_vagues(self, Basis.IDENTITY, sx * (W + 0.006), z0p + 0.02, z1p - 0.02, 0.0, 0.0, Y_VITRE - 0.06)
-			# doublure blanche sous les vitres
+			if lv:
+				_facettes(faces, sx, z0p + 0.02, z1p - 0.02, H_PLANCHER - 0.22, Y_VITRE - 0.04, int(round(z0p * 7.0)))
+			else:
+				_vagues(self, Basis.IDENTITY, sx * (W + 0.006), z0p + 0.02, z1p - 0.02, 0.0, 0.0, Y_VITRE - 0.06)
+			# doublure blanche sous les vitres (livrée : grise)
 			RemonteeKit.boite(self, Vector3(0.04, Y_VITRE - H_PLANCHER + 0.26, z1p - z0p), Transform3D(Basis.IDENTITY,
-				Vector3(sx * (W - 0.07), (Y_VITRE + H_PLANCHER - 0.26) * 0.5, (z0p + z1p) * 0.5)), "cabine_blanche")
+				Vector3(sx * (W - 0.07), (Y_VITRE + H_PLANCHER - 0.26) * 0.5, (z0p + z1p) * 0.5)), "peinture_gris" if lv else "cabine_blanche")
 			# cadres : traverses haute et basse, montant central du panneau
 			var zmil: float = (z0p + z1p) * 0.5
 			var lgp: float = z1p - z0p
@@ -337,24 +382,27 @@ func _caisse() -> void:
 				var z1b: float = float(c[1])
 				# linteau noir, jambages noirs à dehors, blancs à dedans, seuil inox et plinthe à grille
 				var yl: float = H_PLANCHER + H_PORTE
-				_panneau(noir, sx, z0b, z1b, yl, Y_GOUTTIERE)
+				_panneau(nez if lv else noir, sx, z0b, z1b, yl, Y_GOUTTIERE)
 				for zj in [z0b, z1b]:
 					_montant(sx, zj, bf, 0.11)
 					RemonteeKit.boite(self, Vector3(0.16, H_PORTE + 0.30, L_JAMBAGE), Transform3D(bf,
-						Vector3(sx * (demi_l_y(2.0) - 0.08), H_PLANCHER + (H_PORTE - 0.30) * 0.5, zj + signf((z0b + z1b) * 0.5 - zj) * 0.05)), "cabine_blanche")
+						Vector3(sx * (demi_l_y(2.0) - 0.08), H_PLANCHER + (H_PORTE - 0.30) * 0.5, zj + signf((z0b + z1b) * 0.5 - zj) * 0.05)), "cabine_noire" if lv else "cabine_blanche")
 				var zm_b: float = (z0b + z1b) * 0.5
 				RemonteeKit.boite_en(self, Vector3(0.22, 0.03, z1b - z0b), Vector3(sx * (W - 0.05), H_PLANCHER - 0.25, zm_b), "acier")
 				RemonteeKit.boite_en(self, Vector3(0.03, 0.24, z1b - z0b), Vector3(sx * (W - 0.02), H_PLANCHER - 0.38, zm_b), "acier")
 				for ng in [-1.0, 1.0]:
 					RemonteeKit.boite_en(self, Vector3(0.01, 0.13, 0.42), Vector3(sx * (W - 0.002), H_PLANCHER - 0.38, zm_b + ng * 0.33), "acier_noir")
 				# linteau rouge à l'intérieur
-				RemonteeKit.boite_en(self, Vector3(0.45, 0.05, z1b - z0b), Vector3(sx * (W - 0.32), yl - 0.03, zm_b), "rouge_val")
+				RemonteeKit.boite_en(self, Vector3(0.45, 0.05, z1b - z0b), Vector3(sx * (W - 0.32), yl - 0.03, zm_b), _mt("rouge_val"))
 				z_prec = z1b
 			else:
 				z_prec = INF
 	# nez : surface bombée en grille, vitrée au milieu
 	const NU: int = 14
 	for sz in [-1.0, 1.0]:
+		if lv:
+			_nez_livree(faces, verre, prof, sz, NU)
+			continue
 		for i in range(prof.size() - 1):
 			var a0: Vector2 = prof[i]
 			var a1: Vector2 = prof[i + 1]
@@ -407,6 +455,16 @@ func _caisse() -> void:
 		mi.transform = Transform3D(b_nez, Vector3(0.0, ya, z_bout(ya, sz, 0.0) + sz * 0.05))
 		mi.set_meta(MeshMerge.SANS_FUSION, true)
 		add_child(mi)
+	if lv:
+		_phares_ronds()
+		for nm2 in faces:
+			var st2: SurfaceTool = faces[nm2]
+			st2.generate_normals()
+			var mf: MeshInstance3D = MeshInstance3D.new()
+			mf.name = "Livree_" + String(nm2)
+			mf.mesh = MeshMerge.commit_retenu(st2)
+			mf.material_override = mat_livree(nm2)
+			add_child(mf)
 	var mn: MeshInstance3D = MeshInstance3D.new()
 	mn.name = "Coque"
 	noir.generate_normals()
@@ -423,6 +481,73 @@ func _caisse() -> void:
 	mv.material_override = vitre_funi()
 	mv.set_meta(MeshMerge.SANS_FUSION, true)
 	add_child(mv)
+
+
+## Facettes de la livrée sur un panneau bas du flanc sx (z de za à zb, y de y0 à y1) : quatre triangles autour d'un
+## point intérieur tiré de la graine, teintes alternées, posés 6 mm devant la coque en suivant son rentrant.
+const ORDRE_FACETTES: Array = ["bleu_vert", "gris_brun", "noir", "bleu_vert", "petrole", "gris_brun", "noir"]
+
+
+func _facettes(faces: Dictionary, sx: float, za: float, zb: float, y0: float, y1: float, graine: int) -> void:
+	if zb - za < 0.1:
+		return
+	var h: int = absi(graine * 7919 + 104729) % 997
+	var f: float = 0.25 + 0.5 * float(h % 101) / 100.0
+	var g: float = 0.30 + 0.4 * float(h % 37) / 36.0
+	var pt := func(z: float, y: float) -> Vector3: return Vector3(sx * (demi_l_y(y) + 0.006), y, z)
+	var a: Vector3 = pt.call(za, y0)
+	var b: Vector3 = pt.call(zb, y0)
+	var c: Vector3 = pt.call(zb, y1)
+	var d: Vector3 = pt.call(za, y1)
+	var m: Vector3 = pt.call(lerpf(za, zb, f), lerpf(y0, y1, g))
+	var tris: Array = [[a, b, m], [b, c, m], [c, d, m], [d, a, m]]
+	for k in range(4):
+		var nm: String = ORDRE_FACETTES[(h + k) % ORDRE_FACETTES.size()]
+		var t: Array = tris[k]
+		_quad(faces[nm], t[0], t[1], t[2], t[2])
+
+
+## Nez de la livrée : même surface bombée que le Funival, en rangées fines ; pare-brise d'un seul tenant à bas arrondi,
+## montant bleu nuit, bandeau vitré au-dessus, front bleu nuit et bas bleu pétrole.
+func _nez_livree(faces: Dictionary, verre: SurfaceTool, prof: Array, sz: float, nu: int) -> void:
+	var rangs: Array = []
+	for i in range(prof.size() - 1):
+		var a0: Vector2 = prof[i]
+		var a1: Vector2 = prof[i + 1]
+		var n: int = maxi(1, int(ceil((a1.y - a0.y) / 0.12)))
+		for j in range(n):
+			rangs.append([a0.lerp(a1, float(j) / float(n)), a0.lerp(a1, float(j + 1) / float(n))])
+	for r in rangs:
+		var b0: Vector2 = r[0]
+		var b1: Vector2 = r[1]
+		var ym: float = (b0.y + b1.y) * 0.5
+		for j in range(nu):
+			var u0: float = -1.0 + 2.0 * float(j) / float(nu)
+			var u1: float = -1.0 + 2.0 * float(j + 1) / float(nu)
+			var um: float = (u0 + u1) * 0.5
+			var st: SurfaceTool = faces["bleu_nuit"]
+			if absf(um) < 0.86 and ym > Y_VITRE_NEZ - 0.20 + 0.45 * um * um and ym < Y_GOUTTIERE - 0.12:
+				st = verre                    # pare-brise
+			elif absf(um) < 0.70 and ym > Y_GOUTTIERE + 0.02 and ym < Y_GOUTTIERE + 0.30:
+				st = verre                    # bandeau vitré
+			elif ym < 0.95:
+				st = faces["petrole"]
+			_quad(st, Vector3(b0.x * u0, b0.y, z_bout(b0.y, sz, u0)), Vector3(b0.x * u1, b0.y, z_bout(b0.y, sz, u1)),
+				Vector3(b1.x * u1, b1.y, z_bout(b1.y, sz, u1)), Vector3(b1.x * u0, b1.y, z_bout(b1.y, sz, u0)))
+	# bas du nez et butée, sombres
+	RemonteeKit.boite_en(self, Vector3(2.0 * DEMI_LARGEUR - 0.1, 0.22, 0.25), Vector3(0, 0.50, sz * (DEMI_L - 0.15)), "acier_noir")
+
+
+## Deux phares ronds par nez, sous le pare-brise : cerclage et glace.
+func _phares_ronds() -> void:
+	var axe: Basis = Basis(Vector3.RIGHT, PI * 0.5)
+	for sz in [-1.0, 1.0]:
+		for sx in [-1.0, 1.0]:
+			var x: float = sx * 0.58
+			var y: float = 0.92
+			var z: float = z_bout(y, sz, x / DEMI_LARGEUR) + sz * 0.012
+			RemonteeKit.cylindre(self, 0.115, 0.115, 0.03, Transform3D(axe, Vector3(x, y, z)), "acier", 16)
+			RemonteeKit.cylindre(self, 0.085, 0.085, 0.034, Transform3D(axe, Vector3(x, y, z + sz * 0.004)), "blanc_plaque", 16)
 
 
 ## Épaisseur d'un bloc du plancher (dessus à y_haut dans le repère de niveau, de z0 à z1) pour que son dessous reste
@@ -459,7 +584,7 @@ func _bogie(zc: float) -> void:
 		for sx in [-1.0, 1.0]:
 			var piv: Node3D = Node3D.new()
 			piv.name = "Roue"
-			piv.position = Vector3(sx * ECART_ROUES, y_ax, zc + dz)
+			piv.position = Vector3(sx * demi_ecart, y_ax, zc + dz)
 			add_child(piv)
 			_roues.append(piv)
 			var ext: float = sx * 0.07
@@ -537,7 +662,7 @@ func _interieur() -> void:
 		# (épaisseur bornée au-dessus du fond de caisse : épais de 1 m et inclinés, paliers et marches sortaient sous la
 		# caisse et la traversaient entre les bogies — retour d'utilisateur du 11/11/2026)
 		var ep: float = _epaisseur_sur_fond(R, c.y, z0, z1, 1.0)
-		RemonteeKit.boite(self, Vector3(lw, ep, z1 - z0), Transform3D(R, R * Vector3(0, c.y - ep * 0.5, (z0 + z1) * 0.5)), "caillebotis")
+		RemonteeKit.boite(self, Vector3(lw, ep, z1 - z0), Transform3D(R, R * Vector3(0, c.y - ep * 0.5, (z0 + z1) * 0.5)), _mt("caillebotis"))
 		if k + 1 < N_COMP:
 			var e1: Vector3 = c + Vector3(0, 0, -L_PALIER * 0.5)
 			var e2: Vector3 = _palier_niv(k + 1) + Vector3(0, 0, L_PALIER * 0.5)
@@ -549,7 +674,7 @@ func _interieur() -> void:
 				var run: float = course / float(N_MARCHES)
 				var h: float = _epaisseur_sur_fond(R, haut, zc - run * 0.5, zc + run * 0.5, haut - (e1.y - 1.0))
 				RemonteeKit.boite(self, Vector3(lw, h, course / float(N_MARCHES) + 0.01),
-					Transform3D(R, R * Vector3(0, haut - h * 0.5, zc)), "caillebotis")
+					Transform3D(R, R * Vector3(0, haut - h * 0.5, zc)), _mt("caillebotis"))
 				# nez de marche inox
 				RemonteeKit.boite(self, Vector3(lw, 0.012, 0.05), Transform3D(R, R * Vector3(0, haut + 0.006, zc + course / float(N_MARCHES) * 0.5 - 0.03)), "acier")
 		# cadre au bord amont du palier : deux poteaux du sol au plafond, lisses vers les flancs (passage au milieu)
@@ -558,9 +683,9 @@ func _interieur() -> void:
 		# travers de la vitre »)
 		var e: Vector3 = c + Vector3(0, 0, -L_PALIER * 0.5 + 0.05)
 		for sx in ([] if k == N_COMP - 1 else [-1.0, 1.0]):
-			RemonteeKit.barre(self, R * (e + Vector3(sx * 0.38, 0.0, 0)), R * (e + Vector3(sx * 0.38, 2.25, 0)), 0.024, "rouge_val", 6)
+			RemonteeKit.barre(self, R * (e + Vector3(sx * 0.38, 0.0, 0)), R * (e + Vector3(sx * 0.38, 2.25, 0)), 0.024, _mt("rouge_val"), 6)
 			for hb in [1.05, 1.95]:
-				RemonteeKit.barre(self, R * (e + Vector3(sx * 0.38, hb, 0)), R * (e + Vector3(sx * (W - 0.14), hb, 0)), 0.02, "rouge_val", 6)
+				RemonteeKit.barre(self, R * (e + Vector3(sx * 0.38, hb, 0)), R * (e + Vector3(sx * (W - 0.14), hb, 0)), 0.02, _mt("rouge_val"), 6)
 		for sx in [-1.0, 1.0]:
 			# main courante de porte (ok-46, quai amont) : un montant rouge contre le jambage aval de la baie, hors du
 			# passage (retour d'essai PWA du 21/11/2026 : l'arceau posé DANS la baie, à 0,34 m du flanc, barrait la
@@ -568,7 +693,7 @@ func _interieur() -> void:
 			var ax: float = sx * (W - 0.10)
 			var zj: float = c.z + L_PORTE * 0.5 + 0.06
 			var cf: Vector3 = Vector3(0, c.y, 0)
-			RemonteeKit.barre(self, R * (cf + Vector3(ax, 0.0, zj)), R * (cf + Vector3(ax, 1.90, zj)), 0.022, "rouge_val", 6)
+			RemonteeKit.barre(self, R * (cf + Vector3(ax, 0.0, zj)), R * (cf + Vector3(ax, 1.90, zj)), 0.022, _mt("rouge_val"), 6)
 		# extincteur en housse rouge, un compartiment sur trois (ok-52)
 		if k % 3 == 1:
 			RemonteeKit.boite(self, Vector3(0.22, 0.55, 0.26), Transform3D(R, R * (c + Vector3(-(W - 0.22), 0.30, -L_PALIER * 0.5 - 0.35))), "rouge_val")
@@ -584,7 +709,7 @@ func _interieur() -> void:
 	lampe.set_meta(MeshMerge.SANS_FUSION, true)
 	for sx in [-1.0, 1.0]:
 		RemonteeKit.boite(self, Vector3(0.62, 0.03, long_i), Transform3D(Basis(Vector3.BACK, -sx * 0.52),
-			Vector3(sx * (W - 0.46), H_TOIT - 0.34, 0)), "rouge_val")
+			Vector3(sx * (W - 0.46), H_TOIT - 0.34, 0)), "peinture_gris" if livree != "" else "rouge_val")
 		# lisse en long sous les vitres, de chaque côté
 		# (le long de la caisse, pas de niveau : posée de niveau sur 29 m, elle sortait par le toit d'un bout et par le
 		# plancher de l'autre — les deux longs traits rouges, retour d'utilisateur du 10/11/2026)
@@ -600,7 +725,7 @@ func _interieur() -> void:
 			var za: float = maxf(float(bornes[ib]), -long_i * 0.5)
 			var zb2: float = minf(float(bornes[ib + 1]), long_i * 0.5)
 			if zb2 - za > 0.05:
-				RemonteeKit.boite_en(self, Vector3(0.04, 0.04, zb2 - za), Vector3(sx * (W - 0.11), H_PLANCHER + 1.0, (za + zb2) * 0.5), "rouge_val")
+				RemonteeKit.boite_en(self, Vector3(0.04, 0.04, zb2 - za), Vector3(sx * (W - 0.11), H_PLANCHER + 1.0, (za + zb2) * 0.5), _mt("rouge_val"))
 	# banquettes de bout : assise et dossier en moquette grise, dos au nez (ok-54)
 	for sz in [-1.0, 1.0]:
 		var k2: int = 0 if sz > 0.0 else N_COMP - 1
@@ -632,8 +757,12 @@ func _portes_funi() -> void:
 			RemonteeKit.boite_en(p, Vector3(0.05, 0.08, L_PORTE), Vector3(0, hl - 0.04, 0), "cabine_noire")
 			RemonteeKit.boite_en(p, Vector3(0.05, 0.08, L_PORTE), Vector3(0, yv, 0), "cabine_noire")
 			# bas noir et vagues (continues avec celles des panneaux, porte fermée)
-			RemonteeKit.boite_en(p, Vector3(0.03, yv + hl, L_PORTE - 0.04), Vector3(0, (yv - hl) * 0.5, 0), "cabine_noire")
-			_vagues(p, Basis.IDENTITY, sx * 0.02, z - ll + 0.05, z + ll - 0.05, z, y_ctr, Y_VITRE - 0.08)
+			if livree == "":
+				RemonteeKit.boite_en(p, Vector3(0.03, yv + hl, L_PORTE - 0.04), Vector3(0, (yv - hl) * 0.5, 0), "cabine_noire")
+				_vagues(p, Basis.IDENTITY, sx * 0.02, z - ll + 0.05, z + ll - 0.05, z, y_ctr, Y_VITRE - 0.08)
+			else:
+				# (livrée : bas du vantail bleu pétrole, trois facettes en biais, de teintes alternées)
+				_vantail_livree(p, sx, k, yv, hl)
 			# vitrage, traverses boulonnées
 			var hv: float = hl - 0.08 - yv
 			var ymv: float = (hl - 0.08 + yv) * 0.5
@@ -645,16 +774,39 @@ func _portes_funi() -> void:
 				RemonteeKit.boite_en(p, Vector3(0.035, 0.04, L_PORTE - 0.10), Vector3(sx * 0.012, yt, 0), "cabine_noire")
 				for zb in [-ll + 0.10, ll - 0.10]:
 					RemonteeKit.boite_en(p, Vector3(0.012, 0.025, 0.025), Vector3(sx * 0.035, yt, zb), "acier")
-			var lab: MeshInstance3D = RemonteeKit.texte_fige(p, "Val d'Isère", 64, 0.0026, Color(0.93, 0.93, 0.93))
-			lab.transform = Transform3D(Basis(Vector3.UP, sx * PI * 0.5), Vector3(sx * 0.035, (y_tr[0] + y_tr[1]) * 0.5, 0))
-			lab.visibility_range_end = 50.0
-			lab.set_meta(MeshMerge.SANS_FUSION, true)
-			MeshMerge.merge(p, [v, lab], "Porte")
+			var garder: Array = [v]
+			for ml in p.get_children():
+				if String(ml.name).begins_with("Livree_"):
+					garder.append(ml)
+			if livree == "":
+				var lab: MeshInstance3D = RemonteeKit.texte_fige(p, "Val d'Isère", 64, 0.0026, Color(0.93, 0.93, 0.93))
+				lab.transform = Transform3D(Basis(Vector3.UP, sx * PI * 0.5), Vector3(sx * 0.035, (y_tr[0] + y_tr[1]) * 0.5, 0))
+				lab.visibility_range_end = 50.0
+				lab.set_meta(MeshMerge.SANS_FUSION, true)
+				garder.append(lab)
+			MeshMerge.merge(p, garder, "Porte")
 			var y_x: float = demi_l_y(y_ctr)
 			var ferme: Vector3 = Vector3(sx * (y_x + 0.07), y_ctr, z)
 			p.basis = b
 			p.position = ferme
 			_portes.append([p, ferme, Vector3(0, 0, COURSE_PORTE)])      # (vers l'aval)
+
+
+## Bas d'un vantail de la livrée (repère du vantail, y de −hl à yv) : aplat bleu pétrole et trois facettes en biais
+## (bleu-vert, gris-brun, noir — ordre décalé d'une porte à l'autre), 5 mm devant.
+func _vantail_livree(p: Node3D, sx: float, k: int, yv: float, hl: float) -> void:
+	var h: float = yv + hl
+	var fond: MeshInstance3D = RemonteeKit.boite_en(p, Vector3(0.034, h, L_PORTE - 0.04), Vector3(0, (yv - hl) * 0.5, 0), "cabine_noire")
+	fond.name = "Livree_fond"
+	fond.material_override = mat_livree("petrole")
+	var ordre: Array = ["bleu_vert", "gris_brun", "noir"]
+	for j in range(3):
+		var nm: String = ordre[(j + k) % 3]
+		var a: float = (0.55 if (j + k) % 2 == 0 else -0.55)
+		var f: MeshInstance3D = RemonteeKit.boite(p, Vector3(0.008, h * 0.30, L_PORTE * 0.42), Transform3D(Basis(Vector3.RIGHT, a),
+			Vector3(sx * 0.021, -hl + h * (0.2 + 0.3 * float(j)), (float(j) - 1.0) * L_PORTE * 0.22)), "cabine_noire")
+		f.name = "Livree_f%d" % j
+		f.material_override = mat_livree(nm)
 
 
 ## Debout au milieu du compartiment i, sur son plancher.

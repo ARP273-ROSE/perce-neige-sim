@@ -18,9 +18,34 @@ const RAYON_CHOIX: float = 320.0
 ## Matériaux partagés des vitres (RemonteeKit) éclairés de l'intérieur la nuit, et la force de leur lueur.
 ## Vues de dehors, les cabines doivent se voir éclairées (retour d'essai du 19/11/2026) ; de dedans, la lueur est
 ## presque éteinte (on voit dehors à travers), voir regler(…, dedans).
-const VITRES: Dictionary = {"vitre": 0.32, "vitre_bleue": 0.30, "vitre_bleu_clair": 0.30, "vitre_teintee": 0.34,
-	"vitrage_sombre": 0.22, "#funi": 0.30}
+## (22/12/2026 : 0,30 à 0,34 en sodium faisait de chaque cabine un bloc orange opaque, rien de visible au travers ;
+## lueur discrète en blanc chaud : l'intérieur se voit, éclairé par les lumières des cabines proches, voir
+## _choisir_cabines ; les gares gardent leur lueur.)
+const VITRES: Dictionary = {"vitre": 0.10, "vitre_bleue": 0.09, "vitre_bleu_clair": 0.09, "vitre_teintee": 0.11,
+	"vitrage_sombre": 0.22, "#funi": 0.12}
+const COULEUR_VITRE: Color = Color(1.0, 0.90, 0.76)       # LED blanc chaud ≈ 3 500 K (intérieur des cabines)
 const VITRES_DEDANS: float = 0.0
+## Vitres des seuls bâtiments des gares (éteintes sous leur toit : on y est dedans).
+const VITRES_GARES: Array = ["vitrage_sombre"]
+## Vitres propres à un véhicule (copie d'une matière du kit : livrée, givre…), inscrites par leur dessin
+## (inscrire_vitre) : même lueur que celles du kit, la nuit (22/12/2026 : vitres des Diamond récentes noires la nuit).
+## Clé : identifiant de la matière ; valeur : [référence faible, force de sa lueur] (une rame déchargée la libère).
+static var _inscrites: Dictionary = {}
+static var _verrou_inscr: Mutex = Mutex.new()
+
+
+## Inscrit une vitre propre à un dessin de véhicule. Son émission est activée tout de suite, à 0 (pas de variante de
+## nuanceur à compiler à la tombée de la nuit) ; EclairagesNuit la règle ensuite comme celles du kit.
+static func inscrire_vitre(m: StandardMaterial3D, force: float) -> void:
+	if m == null:
+		return
+	if not m.emission_enabled:
+		m.emission_enabled = true
+		m.emission = COULEUR_VITRE
+		m.emission_energy_multiplier = float(niveau_courant) * force
+	_verrou_inscr.lock()
+	_inscrites[m.get_instance_id()] = [weakref(m), force]
+	_verrou_inscr.unlock()
 
 var relief: ReliefBuilder = null
 var remontees: RemonteesDomaine = null
@@ -41,7 +66,7 @@ func sous_un_toit(p: Vector3) -> bool:
 		if absf(l.x) < float(g[1]) and absf(l.z) < float(g[2]) and l.y > float(g[3]) and l.y < float(g[4]):
 			return true
 	return false
-var _dedans: bool = false
+var _dedans: int = 0                     # 0 dehors, 1 sous le toit d'une gare, 2 dans un véhicule
 ## Caméra dans une rame du Funival (on y entre à pied : pas de support ni de « à bord ») — retour d'utilisateur du
 ## 21/11/2026, vidéo iPad : de nuit, les vitres de la rame, lueur de l'intérieur vue de dehors, couvraient toute la
 ## vue de grands aplats gris dans leurs cadres ; de dedans, elles doivent être transparentes comme ailleurs.
@@ -166,7 +191,13 @@ func regler(n: float, cam_pos: Vector3, dt: float, support: Node3D = null, tete:
 	niveau_courant = n
 	# (plafonnier de la cabine où l'on est : la nuit, ou allumé / éteint à la main — commande ÉCLAIRAGE, 24/11/2026)
 	var np: float = n if n_plafond < 0.0 else n_plafond
-	var dedans: bool = support != null or dans_rame
+	# dans un véhicule (2), sous le toit d'une gare seulement (1), dehors (0) : sous un toit, seules les vitres des
+	# gares s'éteignent ; les cabines qui y passent restent éclairées (22/12/2026 : banc_nuit_vehicules, toutes les
+	# cabines noires vues du quai — `dans_rame` comprend aussi « sous un toit »)
+	# Assis dans une cabine (support) : seules SES vitres s'éteignent (copies sans lueur posées sur ses surfaces,
+	# _vitres_du_support) ; les autres cabines, vues de la sienne, restent éclairées. Rame du Funival : à l'ancienne.
+	var toit: bool = support == null and sous_un_toit(tete)
+	var dedans: int = 2 if support == null and dans_rame and not toit else (1 if support == null and (dans_rame or toit) else 0)
 	if dedans != _dedans:
 		_dedans = dedans
 		_n_applique = -1.0
@@ -179,20 +210,149 @@ func regler(n: float, cam_pos: Vector3, dt: float, support: Node3D = null, tete:
 		if _mat_tete != null:
 			_mat_tete.albedo_color = Color(0.12, 0.12, 0.12).lerp(Color(1.6, 1.3, 0.9), n)
 		_regler_vitres(n)
+	_vitres_du_support(support if n > 0.02 else null)
 	n_lumieres_max = lumieres_max()
 	if not allume:
 		for l in _lumieres:
 			(l as Node).queue_free()
 		_lumieres.clear()
+		_liberer_cabines(0)
 		_regler_plafonnier(support, np, tete)
 		return
 	_t_choix -= dt
 	if _t_choix <= 0.0:
 		_t_choix = 0.75
 		_choisir(cam_pos)
+		_choisir_cabines(cam_pos, support)
 	for l in _lumieres:
 		(l as OmniLight3D).light_energy = 2.2 * n
+	for e in _cab_lumieres:
+		if is_instance_valid(e[1]):
+			(e[1] as OmniLight3D).light_energy = ENERGIE_CABINE * n
 	_regler_plafonnier(support, np, tete)
+
+
+# --- lumière des cabines proches ----------------------------------------------------------------------------------
+## Les cabines les plus proches de la caméra (à moins de RAYON_CABINES) ont leur plafonnier : une petite lumière
+## sans ombre accrochée à la caisse et une réglette lumineuse sous le toit. Vues de dehors, on voit leur intérieur,
+## sièges et passagers, à travers la vitre (22/12/2026 : avant, une vitre sodium opaque). Leur nombre suit la machine
+## (cabines_max) ; PWA : aucune, la lueur des vitres seule. Plus loin, la lueur discrète des vitres suffit.
+const RAYON_CABINES: float = 90.0
+const ENERGIE_CABINE: float = 2.4
+const COULEUR_PLAFONNIER: Color = Color(1.0, 0.92, 0.80)
+var _cab_lumieres: Array = []            # [véhicule, OmniLight3D]
+static var _mat_reglette: StandardMaterial3D = null
+static var _reglette: BoxMesh = null
+
+
+static func cabines_max() -> int:
+	var m: int = lumieres_max()
+	if m == 0:
+		return 0
+	return 1 if m <= 3 else (3 if PerfManager.cran_courant <= 2 else 2)
+
+
+## Réglette du plafonnier : petit pavé lumineux (sans éclairage, partagé), enfant d'une lumière de cabine.
+static func reglette() -> MeshInstance3D:
+	if _reglette == null:
+		_mat_reglette = StandardMaterial3D.new()
+		_mat_reglette.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mat_reglette.albedo_color = Color(1.35, 1.25, 1.08)
+		_reglette = BoxMesh.new()
+		_reglette.size = Vector3(0.55, 0.03, 0.12)
+		_reglette.material = _mat_reglette
+	var mi := MeshInstance3D.new()
+	mi.name = "Reglette"
+	mi.mesh = _reglette
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Vector3(0.0, 0.55, 0.0)
+	return mi
+
+
+## Milieu de la caisse sous son toit, dans le repère du véhicule (gardé dans le véhicule), et rayon de la caisse.
+static func centre_caisse(v: Node3D) -> Array:
+	if v.has_meta("centre_nuit"):
+		return v.get_meta("centre_nuit")
+	var ca: Node3D = v.find_child("Caisse", true, false) as Node3D     # (Omega V : sous « Suspendu »)
+	var bb: AABB = _boite_locale(v, ca if ca != null else v)
+	var r: Array = [Vector3(0.0, -2.0, 0.0), 2.6]
+	if bb.size.length() > 0.5 and bb.size.length() < 30.0:
+		# hauteur : 0,95 m au-dessus d'une assise, à mi-chemin du plafond et des sièges (réglette 55 cm plus haut, sous le
+		# plafond ; plus haut, le plafond brûlait et les sièges restaient noirs) ; la boîte de la caisse
+		# comprend la suspente, son haut est au-dessus du toit (22/12/2026, capture du Vallon de l'Iseran)
+		var haut: float = bb.get_center().y
+		if v is VehiculeRemontee and (v as VehiculeRemontee).cabine:
+			var vr: VehiculeRemontee = v
+			haut = vr.place_assise(0).y + (1.60 if vr.famille == "cabine_tph" else 0.95)   # (téléphérique : debout)
+		r = [Vector3(bb.get_center().x, haut, bb.get_center().z), clampf(maxf(bb.size.x, bb.size.z) * 1.2, 3.0, 5.0)]
+	v.set_meta("centre_nuit", r)
+	return r
+
+
+func _liberer_cabines(garder: int) -> void:
+	while _cab_lumieres.size() > garder:
+		var e: Array = _cab_lumieres.pop_back()
+		if is_instance_valid(e[1]):
+			(e[1] as Node).queue_free()
+
+
+func _choisir_cabines(cam_pos: Vector3, support: Node3D) -> void:
+	var nmax: int = cabines_max()
+	var proches: Array = []
+	if nmax > 0 and remontees != null and is_instance_valid(remontees):
+		var r2: float = RAYON_CABINES * RAYON_CABINES
+		for e in remontees.lignes:
+			var lg: LigneRemontee = e[0]
+			if not is_instance_valid(lg) or lg is Funival or not lg.is_visible_in_tree() \
+					or not (lg.famille.begins_with("cabine") or lg.vaetvient() or lg.tricable()):
+				continue
+			# (ligne loin de la caméra : son segment, à RAYON_CABINES près)
+			var o: Vector3 = lg.global_position
+			var dir: Vector3 = -lg.global_transform.basis.z.normalized()
+			var t: float = clampf((cam_pos - o).dot(dir), 0.0, lg.longueur_h())
+			if (o + dir * t).distance_squared_to(cam_pos) > (RAYON_CABINES + 200.0) * (RAYON_CABINES + 200.0):
+				continue
+			for ev in lg._vehicules:
+				var v: Node3D = ev[0]
+				if not is_instance_valid(v) or v == support or not v.is_visible_in_tree():
+					continue
+				var d: float = v.global_position.distance_squared_to(cam_pos)
+				if d < r2:
+					proches.append([d, v])
+	proches.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	var voulus: Array = []
+	for j in range(mini(nmax, proches.size())):
+		voulus.append(proches[j][1])
+	# garder celles déjà posées sur un véhicule voulu, reposer les autres
+	var libres: Array = []
+	var gardes: Array = []
+	for e2 in _cab_lumieres:
+		if is_instance_valid(e2[0]) and is_instance_valid(e2[1]) and e2[0] in voulus:
+			gardes.append(e2)
+			voulus.erase(e2[0])
+		elif is_instance_valid(e2[1]):
+			libres.append(e2[1])
+	for v2 in voulus:
+		var l: OmniLight3D = libres.pop_back() if not libres.is_empty() else null
+		if l == null:
+			l = OmniLight3D.new()
+			l.name = "PlafonnierCabine"
+			l.light_color = COULEUR_PLAFONNIER
+			l.shadow_enabled = false
+			l.light_specular = 0.2
+			l.light_volumetric_fog_energy = 0.0
+			l.add_child(reglette())
+		if l.get_parent() != null:
+			l.get_parent().remove_child(l)
+		var c: Array = centre_caisse(v2)
+		l.position = c[0]
+		l.omni_range = float(c[1])
+		l.light_energy = ENERGIE_CABINE * niveau
+		(v2 as Node3D).add_child(l)
+		gardes.append([v2, l])
+	for l2 in libres:
+		(l2 as Node).queue_free()
+	_cab_lumieres = gardes
 
 
 func _choisir(cam_pos: Vector3) -> void:
@@ -229,10 +389,11 @@ func _regler_vitres(n: float) -> void:
 	if n <= 0.0 and not _vitres_pretes:
 		return
 	var mats: Array = []
-	var k_d: float = VITRES_DEDANS if _dedans else 1.0
+	var k_d: float = VITRES_DEDANS if _dedans == 2 else 1.0
 	for nom in VITRES:
 		var mk: StandardMaterial3D = VehiculeFunival.vitre_funi() if nom == "#funi" else RemonteeKit.mat(nom)
-		mats.append([mk, float(VITRES[nom]) * k_d])
+		var k_g: float = VITRES_DEDANS if _dedans == 1 and nom in VITRES_GARES else k_d
+		mats.append([mk, float(VITRES[nom]) * k_g])
 	# copies des lignes cuites (vues de loin) : mêmes couleurs que celles du kit
 	LigneCuite._verrou.lock()
 	for m in LigneCuite._materiaux_communs.values():
@@ -242,18 +403,81 @@ func _regler_vitres(n: float) -> void:
 				continue
 			for nom2 in VITRES:
 				if nom2 != "#funi" and sm.albedo_color.is_equal_approx(RemonteeKit.mat(nom2).albedo_color):
-					mats.append([sm, float(VITRES[nom2]) * k_d])
+					mats.append([sm, float(VITRES[nom2]) * (VITRES_DEDANS if _dedans == 1 and nom2 in VITRES_GARES else k_d)])
 	LigneCuite._verrou.unlock()
+	_verrou_inscr.lock()
+	for id in _inscrites.keys():
+		var m4: Variant = (_inscrites[id][0] as WeakRef).get_ref()
+		if m4 == null:
+			_inscrites.erase(id)
+		else:
+			mats.append([m4, float(_inscrites[id][1]) * k_d])
+	_verrou_inscr.unlock()
 	for e in mats:
 		var m2: StandardMaterial3D = e[0]
 		if not m2.emission_enabled:
 			if n <= 0.0:
 				continue
 			m2.emission_enabled = true
-			m2.emission = COULEUR
+		m2.emission = COULEUR if m2 == RemonteeKit.mat("vitrage_sombre") else COULEUR_VITRE
 		m2.emission_energy_multiplier = float(e[1]) * n
 	if n > 0.0:
 		_vitres_pretes = true
+
+
+## Vitres de la cabine où l'on est : copies sans lueur posées sur ses surfaces (reprises en partant). Une copie
+## par matière, partagée ; couleur et texture (givre, gouttes) reprises de la matière d'origine à chaque réglage.
+var _sup_vitres: Node3D = null
+var _surcharges: Array = []              # [MeshInstance3D, surface, ancienne surcharge]
+static var _sans_lueur: Dictionary = {}  # identifiant de la matière d'origine → copie sans lueur
+
+
+func _vitres_du_support(support: Node3D) -> void:
+	if support == _sup_vitres and (support == null or is_instance_valid(support)):
+		for e in _surcharges:
+			_suivre_copie(e[3])
+		return
+	for e in _surcharges:
+		if is_instance_valid(e[0]):
+			(e[0] as MeshInstance3D).set_surface_override_material(int(e[1]), e[2])
+	_surcharges.clear()
+	_sup_vitres = support if support != null and is_instance_valid(support) else null
+	if _sup_vitres == null:
+		return
+	for n in _sup_vitres.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = n
+		if mi.mesh == null:
+			continue
+		for k in range(mi.mesh.get_surface_count()):
+			var m: Material = mi.get_active_material(k)
+			if not (m is StandardMaterial3D):
+				continue
+			var sm: StandardMaterial3D = m
+			if sm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED or not sm.emission_enabled \
+					or sm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+				continue
+			var id: int = sm.get_instance_id()
+			if not _sans_lueur.has(id):
+				var c: StandardMaterial3D = sm.duplicate()
+				c.emission_energy_multiplier = 0.0
+				c.albedo_color = _verre_vu_dedans(sm.albedo_color)
+				c.set_meta("origine", sm)
+				_sans_lueur[id] = c
+			_surcharges.append([mi, k, mi.get_surface_override_material(k), _sans_lueur[id]])
+			mi.set_surface_override_material(k, _sans_lueur[id])
+
+
+static func _suivre_copie(c: StandardMaterial3D) -> void:
+	var o: Variant = c.get_meta("origine", null)
+	if o is StandardMaterial3D:
+		c.albedo_color = _verre_vu_dedans((o as StandardMaterial3D).albedo_color)
+		c.albedo_texture = (o as StandardMaterial3D).albedo_texture
+
+
+## Vitre de sa cabine, vue de dedans la nuit : sombre et claire (on voit dehors) ; éclairée de près par le plafonnier,
+## la teinte de jour en faisait un mur cyan ou gris opaque (capture du 3S, 22/12/2026).
+static func _verre_vu_dedans(c: Color) -> Color:
+	return Color(c.r * 0.25, c.g * 0.25, c.b * 0.25, c.a * 0.6)
 
 
 ## Plafonnier dans la cabine où le skieur est assis (une seule petite lumière).
@@ -269,20 +493,45 @@ func _regler_plafonnier(support: Node3D, n: float, tete: Vector3) -> void:
 	if _plafonnier == null:
 		_plafonnier = OmniLight3D.new()
 		_plafonnier.name = "PlafonnierNuit"
-		_plafonnier.light_color = Color(1.0, 0.88, 0.70)
-		_plafonnier.omni_range = 3.6
+		_plafonnier.light_color = COULEUR_PLAFONNIER
+		_plafonnier.add_child(reglette())
+		_plafonnier.omni_range = 4.2
 		_plafonnier.shadow_enabled = false
+		_plafonnier.light_specular = 0.15
 		support.add_child(_plafonnier)
 		# au plafond de la caisse : le haut de la boîte des vitres (sinon au-dessus de la tête de la caméra)
 		var vit: Array = support.find_children("Vitres*", "MeshInstance3D", true, false)
-		if not vit.is_empty():
+		if support is VehiculeRemontee and (support as VehiculeRemontee).cabine:
+			_plafonnier.position = centre_caisse(support)[0]    # (comme les cabines voisines : même règle)
+			_plafonnier.omni_range = float(centre_caisse(support)[1])
+		elif not vit.is_empty():
 			var mv: MeshInstance3D = vit[0]
 			var bb: AABB = mv.get_aabb()
 			var c_loc: Vector3 = support.to_local(mv.global_transform * (bb.get_center() + Vector3(0.0, bb.size.y * 0.35, 0.0)))
 			_plafonnier.position = c_loc
 		else:
 			_plafonnier.position = support.to_local(tete + Vector3(0.0, 0.55, 0.0))
-	_plafonnier.light_energy = 1.6 * n
+			# (caisse d'un modèle 3D ou dessinée sans « Vitres » : au milieu de la caisse, sous son toit — avant, au-dessus
+			# de la tête du passager, le fond de la cabine restait noir ; 22/12/2026, banc_nuit_vehicules)
+			if support.find_child("Caisse", true, false) != null:
+				_plafonnier.position = centre_caisse(support)[0]
+	# (voiture de train : grande caisse, réglettes déjà lumineuses ; la lampe au-dessus de la tête éblouissait)
+	_plafonnier.light_energy = (0.8 if support.has_meta("rame_de_train") else 2.0) * n
+
+
+## Boîte des maillages de `ca` dans le repère de `support`.
+static func _boite_locale(support: Node3D, ca: Node3D) -> AABB:
+	var bb: AABB = AABB()
+	var premier: bool = true
+	var inv: Transform3D = support.global_transform.affine_inverse()
+	for n in ca.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = n
+		if mi.mesh == null:
+			continue
+		var b: AABB = (inv * mi.global_transform) * mi.get_aabb()
+		bb = b if premier else bb.merge(b)
+		premier = false
+	return bb
 
 
 ## Têtes de candélabres les plus proches (lampes du décor : la neige éclairée autour des gares).

@@ -5,7 +5,8 @@
 ##     le véhicule suivant ; au téléski, la perche suivante (la place libre d'un archet biplace) ; impossible (ligne
 ##     pas encore construite chez nous…) : sur le quai de la gare aval ;
 ##   - dans une rame de train ou du funiculaire : dans la même voiture, un mètre plus loin, porté par elle ;
-##   - au poste d'une dameuse : à côté d'elle, au sol (pas de place de passager).
+##   - au poste d'une dameuse, ou passager : à une place passager de sa dameuse (DameusePilote.monter_passager) ;
+##     pleine : à côté d'elle, au sol.
 ## Ce que publie chaque joueur suffit (ReseauClient.etat_local : ligne, véhicule, abscisse, place dans le véhicule,
 ## dameuse) : le relais n'a pas changé.
 ## Un seul autre joueur : on le rejoint ; plusieurs : une liste de leurs noms (même allure que PanneauReseau).
@@ -57,6 +58,16 @@ static func rejoindre(main: Node, rc: ReseauClient, id: int) -> String:
 	var rd: RemonteesDomaine = main.get("remontees")
 	_sortir(main, sk, rd)
 	var l: String = String(der.get("l", ""))
+	# conducteur ou passager d'une dameuse : une place passager à côté de lui
+	var dp: Node = main.get("dameuse_pilote")
+	var id_cond: int = id if der.has("dam") else (l.trim_prefix(DameusePilote.PREFIXE_RESEAU).to_int()
+		if l.begins_with(DameusePilote.PREFIXE_RESEAU) else -1)
+	if dp != null and id_cond >= 0:
+		var en: Dictionary = (dp.get("_distantes") as Dictionary).get(id_cond, {})
+		if not en.is_empty() and bool(dp.call("monter_passager", en, id_cond)):
+			return "Avec %s — passager de la dameuse" % nom
+		if l.begins_with(DameusePilote.PREFIXE_RESEAU):
+			l = ""                                  # (pleine : à côté, au sol)
 	if l != "" and der.has("o"):
 		var o: Vector3 = Vector3(der["o"][0], der["o"][1], der["o"][2])
 		if l.begins_with(ReseauClient.PREFIXE_TRAIN) or l == ReseauClient.PN:
@@ -82,7 +93,7 @@ static func rejoindre(main: Node, rc: ReseauClient, id: int) -> String:
 	var e: Dictionary = rc.etat_pair(id, rc.maintenant())
 	var p: Vector3 = e.get("p", Vector3(der["p"][0], der["p"][1], der["p"][2]))
 	var cap: float = float(e.get("cap", der["cap"]))
-	var q2: Vector3 = place_a_cote(main, p, cap, ECART_DAMEUSE if der.has("dam") else ECART_COTE,
+	var q2: Vector3 = place_a_cote(main, p, cap, ECART_DAMEUSE if der.has("dam") or id_cond >= 0 else ECART_COTE,
 		absf(float(rc.pairs[id].get("h_sol", 0.0))) > 1.0)
 	if q2 == Vector3.INF:
 		return "Pas de place à côté de %s" % nom
@@ -138,6 +149,8 @@ static func _sortir(main: Node, sk: SkieurJoueur, rd: RemonteesDomaine) -> void:
 	var dp: Node = main.get("dameuse_pilote")
 	if dp != null and bool(dp.get("a_bord")):
 		dp.call("descendre")
+	if dp != null and bool(dp.get("passager")):
+		dp.call("descendre_passager", "")
 	if rd != null:
 		rd._muet = true
 		rd.quitter()

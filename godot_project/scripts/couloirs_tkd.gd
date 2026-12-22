@@ -174,8 +174,10 @@ func _preparer_ligne(D: Dictionary, amenagements: Array) -> void:
 				reliefs.append(["plat", pl])
 			for rp2 in am.get("rampes", []):
 				reliefs.append(["rampe", rp2])
-				# (rampe posée pour la montée de cette ligne : c'est sa trace, qui peut la reprendre)
-				if (rp2 as Array).size() < 5 or String(rp2[4]) != cle:
+				# (rampe posée pour la montée de cette ligne : c'est sa trace, qui peut la reprendre ; chemin à pied d'une gare
+				# de train : il croise la trace à son niveau. Fixe, sa pente droite creusait 5 m sous le câble du TKD du
+				# Mont-Blanc à Bellevue, neige 8,8 m sous le câble et skieur hors de portée — 22/12/2026)
+				if (rp2 as Array).size() < 5 or (String(rp2[4]) != cle and String(rp2[4]) != "chemin"):
 					fixes.append([_poly_rampe(rp2), RACCORD_FIXE])
 			for rb in am.get("rabots", []):
 				fixes.append([rb[0], RACCORD_FIXE])

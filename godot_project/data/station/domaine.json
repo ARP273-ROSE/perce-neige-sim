@@ -306,6 +306,9 @@
    "tkd_pays_desert"
   ],
   "REGLAGES": {
+   "tsf4_grand_huit": {
+    "siege": "fixe_4b"
+   },
    "tph_fornet": {
     "tension_h": 1100000.0,
     "diametre_porteur": 44.0,
@@ -355,7 +358,6 @@
      "d_pas": 6.0
     },
     "modele_gares": "grande_motte",
-    "son_ligne": "tph_gm_ligne",
     "gare_aval_funiculaire": true
    },
    "tcd10_boisses": {

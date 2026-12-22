@@ -1071,6 +1071,8 @@ func _suite_process(delta: float) -> void:
 		if not _env.ambient_light_color.is_equal_approx(coul):
 			_env.ambient_light_color = coul
 		_env.ambient_light_energy = move_toward(_env.ambient_light_energy, amb, delta * 1.5)
+	elif _env != null:
+		_abri_sans_funiculaire(delta)
 	funi._funi_salle_visible()
 	if _skieur_en_attente and collisions != null:
 		# (domaine et remontées se posent sur plusieurs images : on entre quand tout est là)
@@ -1189,7 +1191,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			basculer_skieur()
 			return
 		# au poste de la dameuse : L lame, F fraise, T treuil, G gyrophare, H phares, B leviers, V caméra
-		if mode_skieur and dameuse_pilote != null and dameuse_pilote.a_bord and dameuse_pilote.touche(event.keycode):
+		if mode_skieur and dameuse_pilote != null and (dameuse_pilote.a_bord or dameuse_pilote.passager) and dameuse_pilote.touche(event.keycode):
 			get_viewport().set_input_as_handled()
 			return
 		if mode_skieur and event.keycode == KEY_E:
@@ -1392,6 +1394,9 @@ func aller_a_remontee(lg: LigneRemontee) -> void:
 		for k in range(8):
 			essais.append(essais[0] + Vector3(cos(k * TAU / 8.0), 0.0, sin(k * TAU / 8.0)) * r)
 	var p: Vector3 = _depose_hors_gares(lg, xf, essais)
+	# funiculaire tout souterrain : devant la bouche de la galerie de la gare aval (la gare est sous le relief)
+	if lg is FuniSouterrain:
+		p = (lg as FuniSouterrain).depose_a_pied()
 	# 3S : la gare (machinerie, fosse du contrepoids) s'étend jusqu'à FOND_GARE derrière le demi-tour ; à 6 m,
 	# à côté de la voie, le skieur tombait dans le bâtiment, sous son plancher (essai à l'écran du 09/12/2026,
 	# départ des Grands Montets) : déposé derrière la gare, dans l'axe
@@ -1774,8 +1779,14 @@ func agir() -> void:
 	if dameuse_pilote != null and dameuse_pilote.a_bord:
 		dameuse_pilote.descendre()
 		return
+	if dameuse_pilote != null and dameuse_pilote.passager:
+		dameuse_pilote.descendre_passager()
+		return
 	if remontees != null and remontees.sur_perche():
 		basculer_ski()
+		return
+	# assis dans une cabine à quai, portes pas encore en fermeture : on en ressort (refus poli sinon)
+	if remontees != null and remontees.ressortir_cabine() != "":
 		return
 	if arret_usager():
 		return
@@ -1871,7 +1882,7 @@ func basculer_echelle() -> void:
 
 
 func basculer_ski() -> void:
-	if dameuse_pilote != null and dameuse_pilote.a_bord:
+	if dameuse_pilote != null and (dameuse_pilote.a_bord or dameuse_pilote.passager):
 		return
 	# sur une perche de téléski : E (ou LÂCHER) lâche la perche
 	if remontees != null and remontees.sur_perche():
@@ -3146,7 +3157,7 @@ func _maj_nuit(delta: float, dehors: bool) -> void:
 		return
 	var lang: String = challenge.lang if challenge != null else "fr"
 	# câble de treuil : le toucher, c'est la chute ; s'en approcher, une pique
-	if dameuses != null and not skieur.a_terre() and not (dameuse_pilote != null and dameuse_pilote.a_bord):
+	if dameuses != null and not skieur.a_terre() and not (dameuse_pilote != null and (dameuse_pilote.a_bord or dameuse_pilote.passager)):
 		var pied: Vector3 = skieur.global_position + Vector3(0.0, 0.25, 0.0)
 		var dc: float = dameuses.distance_cable(pied)
 		if dc < 0.45:
@@ -3229,12 +3240,47 @@ func _lieu_lumiere(dehors: bool) -> int:
 	# tube et salle amont du Funival (souterraine, éclairée à toute heure)
 	if camera_souterrain_funival():
 		return 2
-	if cabine_du_skieur() != null:
+	if cabine_du_skieur() != null or _dans_un_train():
 		return 1
 	# sous le toit d'une gare ouverte (21/11/2026, gare du 3S la nuit sur iPad : « blafard ») : un abri
 	if dehors and eclairages_nuit != null and eclairages_nuit.sous_un_toit(skieur.global_position + Vector3(0, 1.0, 0)):
 		return 1
 	return 0 if dehors else 1
+
+
+## Stations sans le Perce-Neige (ni rame, ni tunnel, ni physique du funiculaire) : le bloc de l'ambiante ci-dessus
+## n'y tourne pas. Avant le 22/12/2026, l'ambiante y restait figée à AMBIENT_ON (0,40) de jour comme de nuit et
+## `lieu_lumiere` à 2 : intérieurs des cabines et des gares sous l'ambiante grise la nuit (banc_nuit_vehicules :
+## Chamonix, 3 Vallées, Portes du Soleil), journées plus sombres qu'à Tignes. Même règle qu'à Tignes, sans ce qui
+## tient au Perce-Neige : dehors, AMBIENT_DEHORS selon la lumière du jour ; à l'abri, AMBIENT_ON ; la nuit, sous un
+## toit ou dans une cabine, l'ambiante chaude d'abri.
+func _abri_sans_funiculaire(delta: float) -> void:
+	var ecl: float = float(etat_jour.get("eclairage", 0.0)) if not etat_jour.is_empty() else 0.0
+	lieu_lumiere = _lieu_lumiere(_soleil_skieur)
+	var amb: float = AMBIENT_ON
+	if mode_skieur and skieur != null and _soleil_skieur and not _camera_sous_funival():
+		amb = AMBIENT_DEHORS * (pow(float(etat_jour.get("k_ambiance", 1.0)), 0.6) if _compat
+			else float(etat_jour.get("k_ambiance", 1.0)))
+	var coul: Color = _ambiance_base()
+	if lieu_lumiere == 2 and mode_skieur and camera_souterrain_funival():
+		amb = AMBIENT_FUNI_SOUS
+		coul = AMBIANCE_NEONS
+	if lieu_lumiere == 1 and ecl > 0.0:
+		var a_nuit: float = AMBIENT_ABRI_NUIT * (9.0 if cabine_du_skieur() != null else 1.3) if _compat \
+			else AMBIENT_ABRI_NUIT * (3.0 if cabine_du_skieur() != null else 1.2)
+		amb = lerpf(amb, a_nuit, ecl)
+		coul = coul.lerp(AMBIANCE_ABRI_WEB if _compat else AMBIANCE_ABRI, ecl)
+	if not _env.ambient_light_color.is_equal_approx(coul):
+		_env.ambient_light_color = coul
+	_env.ambient_light_energy = move_toward(_env.ambient_light_energy, amb, delta * 1.5)
+
+
+## Le piéton est porté par une voiture de train (22/12/2026, banc_nuit_vehicules : de nuit, il y était « dehors »,
+## sous l'ambiante de la nuit, l'intérieur noir hors du plafonnier). Abri, à l'ambiante d'une gare couverte (celle d'une
+## cabine, triple, blanchissait le plafond de la voiture, déjà éclairé par ses réglettes).
+func _dans_un_train() -> bool:
+	return skieur != null and skieur.support != null and is_instance_valid(skieur.support) \
+		and skieur.support.has_meta("rame_de_train")
 
 
 ## Cabine fermée (télécabine, 3S, téléphérique, Funival) où le skieur est à bord, sinon null. (À bord, le skieur n'a

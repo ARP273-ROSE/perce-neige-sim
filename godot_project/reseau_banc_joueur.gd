@@ -236,6 +236,9 @@ func _tick() -> void:
 				var p3: Vector3 = e["p"]
 				# (à bord, posé dans NOTRE véhicule tel qu'il est maintenant : comparé au temps présent)
 				var bord: bool = bool(e.get("bord", false))
+				# (assis : le corps dessiné recule de RECUL_ASSIS derrière les pieds, ReseauClient.etat_pair ; A note ses pieds)
+				if int(e["po"]) == 2:
+					p3 -= Basis(Vector3.UP, float(e["cap"])) * Vector3(0.0, 0.0, SkieurJoueur.RECUL_ASSIS)
 				_notes.append([_rc.maintenant() - (0.0 if bord else ReseauClient.DELAI_RENDU), p3.x, p3.y, p3.z,
 					int(e["po"]), bord])
 			if _t > DUREE_SKI + DUREE_ASSIS + T_ARRET_B and not _evts.has("arret_B"):

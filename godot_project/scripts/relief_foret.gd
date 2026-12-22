@@ -58,7 +58,18 @@ void fragment() {
 	vec3 vert = vec3(0.045, 0.085, 0.060) * COLOR.rgb;
 	vec3 tronc = vec3(0.09, 0.07, 0.05);
 	vec3 base = mix(tronc, vert, smoothstep(-0.5, 0.0, neige));
-	vec3 c = mix(base, vec3(0.72, 0.76, 0.82), clamp(neige, 0.0, 1.0) * 0.55 * hiver);
+	// neige en paquets épais sur le dessus des étages, aiguilles presque noires dessous (photos du 21/12/2026) : couverture
+	// tachée d'un bruit doux du monde (paquets de l'ordre du mètre), dessous assombri ; neige d'un blanc à peine bleuté
+	vec2 q = pw.xz * 0.9 + vec2(pw.y * 1.7, -pw.y * 1.3);
+	vec2 qi = floor(q); vec2 qf = fract(q); qf = qf * qf * (3.0 - 2.0 * qf);
+	float h00 = fract(sin(dot(qi, vec2(127.1, 311.7))) * 43758.55);
+	float h10 = fract(sin(dot(qi + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.55);
+	float h01 = fract(sin(dot(qi + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.55);
+	float h11 = fract(sin(dot(qi + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.55);
+	float paquet = mix(mix(h00, h10, qf.x), mix(h01, h11, qf.x), qf.y);
+	float couvre = smoothstep(0.22, 0.50, clamp(neige, 0.0, 1.0) + 0.30 * (paquet - 0.5)) * 0.85 * hiver;
+	base *= mix(1.0, 0.72, hiver * (1.0 - smoothstep(0.0, 0.4, neige)) * step(-0.5, neige));
+	vec3 c = mix(base, vec3(0.80, 0.83, 0.88), couvre);
 	c *= lum;
 	float d = distance(pw, CAMERA_POSITION_WORLD);
 	ALBEDO = pow(max(mix(c, pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour, vec3(0.0)), vec3(gamma));

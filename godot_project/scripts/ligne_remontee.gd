@@ -397,7 +397,13 @@ func _fil_fini() -> void:
 ## - 2 ou 3 places, la « goutte d'eau » : pinces fixes Poma d'avant 1995 ;
 ## - 4 places, le siège du modèle (de type Leitner) : lignes Leitner, débrayables ou fixes ;
 ## "" : le siège dessiné (tous les autres, dont ceux sans constructeur relevé).
+## - siege_fixe_4b : siège fixe 4 places à grand arceau (VehiculeRemontee._siege_fixe_4b), lignes relevées en photo :
+##   réglage « siege » = « fixe_4b » de la ligne (table REGLAGES ; outils/complements, completer_station.py).
+
+
 func _modele_siege() -> String:
+	if famille == "siege_fixe_4" and String(reglages.get("siege", "")) == "fixe_4b":
+		return "siege_fixe_4b"
 	var cons: String = constructeur.to_lower()
 	if famille in ["siege_fixe_2", "siege_fixe_3"]:
 		if cons.contains("poma") and annee > 0 and annee < 1995:
@@ -481,6 +487,7 @@ func _geometrie() -> void:
 			_composer_estimee()
 		elif balanciers_estimes and not pulsee():
 			_composer_estimee()
+		_sorties_horizontales()
 		_galets_nez_tsf()
 		if avant_nez.is_empty() or not balanciers_estimes or pulsee() or _pylones_ajoutes_garde >= 3 \
 				or not _intercaler_pour_garde(true, avant_nez):
@@ -489,6 +496,209 @@ func _geometrie() -> void:
 		pylones = avant_nez
 		_h_nez = [0.0, 0.0]
 		_nez_par_pylone = [false, false]
+
+
+## Sortie de gare horizontale (retour d'utilisateur du 22/12/2026, télécabine de Lognan : « angle fantôme » au départ,
+## avec un pylône de compression qui ne sert à rien). Le câble quitte la gare à l'horizontale, au niveau de ses galets,
+## puis un appui à galets le met à la pente de la ligne. Là où le premier (ou dernier) pylône fait ce raccord
+## (_nez_par_pylone), les retouches qui suivent _preparer_nez (garde, équilibre des galets, compressions, plafond de
+## hauteur) le laissaient au-dessus ou au-dessous de la gare : le câble en sortait en pente sans un galet (audit du
+## 22/12/2026, banc_audit_pylones --nez : 10,4° à Lognan aval, 15° aux Mélèzes aval, −12° aux Planards amont ; 29 nez
+## fautifs sur les 98 lignes de Chamonix). Une fois la ligne réglée, à chaque nez dont le câble sort à plus de
+## PENTE_SORTIE sans galet :
+## 1. la tête du pylône est remise à hauteur du câble en gare, si le pylône garde au moins 4,5 m (même plancher que
+##    _equilibrer_galets au bout de ligne) sans dépasser la hauteur de son type, et que ses deux portées gardent leur
+##    garde ; ses galets sont recomptés si l'angle a grandi (1,3° par galet de support, 1,0° en compression) ;
+## 2. sinon (sol qui monte trop vite au pied de la gare), la batterie de galets du nez de gare prend l'angle, comme à une
+##    gare sans pylône de nez (_preparer_nez).
+## Téléskis, 3S et va-et-vient exclus (le 3S : un support métallique oriente ses câbles en gare).
+const PENTE_SORTIE: float = deg_to_rad(1.5)       # (la flèche d'une portée courte entre deux appuis à niveau : 1,2° au plus)
+static var sorties_horizontales: bool = not "--sans-sortie-gare" in OS.get_cmdline_user_args()   # (bancs : avant / après)
+var sorties_retouchees: Array = []    # [texte, …] : ce que _sorties_horizontales a changé (bancs)
+
+
+## Plus forte pente (rad, valeur absolue) du câble sur le premier demi-mètre hors de la gare, les deux brins.
+func _pente_sortie(aval: bool) -> float:
+	var L: float = longueur_h()
+	var e: float = 0.5
+	var p: float = 0.0
+	for montee in [true, false]:
+		p = maxf(p, absf(atan((y_cable(e if aval else L - e, montee) - _y_nez(aval)) / e)))
+	return p
+
+
+## Plus petite hauteur (m) du dessous du véhicule chargé au-dessus du sol (sous les deux brins), de 2 m du nez de gare
+## au pylône qui suit le pylône de nez i : une tête abaissée à hauteur de gare ne doit pas mettre les cabines dans la pente qui monte au pied de la
+## gare (Lognan aval : sol 2,6 m au-dessus de la gare à 12 m du nez).
+func _garde_vehicule_sortie(aval: bool, i: int) -> float:
+	# (jusqu'au pylône suivant : la portée qui suit le pylône de nez garde aussi sa garde — banc_audit_pylones, Plan de
+	# la Gabba : P1 éloigné de la gare, 1,9 m sous les sièges)
+	var n: int = pylones.size()
+	var j: int = (i + 1 if aval else i - 1) if n > 1 else i
+	var dessous: float = VehiculeRemontee.hauteur_cable_gare(famille)
+	if famille.begins_with("cabine") and famille not in ["cabine_3s", "cabine_tph", "cabine_funitel"]:
+		dessous += VehiculeRemontee.h_susp_cabine_ligne(String(name), famille, places_tc()) - VehiculeRemontee.H_SUSP_CABINE
+	var d_nez: float = 0.0 if aval else longueur_h()
+	var l: float = absf(float(pylones[j]["d"]) - d_nez)
+	var m: float = INF
+	var x: float = 2.0
+	while x < l:
+		var d: float = d_nez + (x if aval else -x)
+		var sol: float = maxf(terrain(d), maxf(_sol_ligne(voie * 0.5 + decalage_axe(d), -d), _sol_ligne(-voie * 0.5 + decalage_axe(d), -d)))
+		m = minf(m, minf(_y_chainette(d, true), _y_chainette(d, false)) - dessous - sol)
+		x += 1.0
+	return m
+
+
+## Galets du pylône i recomptés pour l'angle que le câble y fait (jamais moins qu'avant, sens selon la courbure).
+func _galets_pour_angle(i: int) -> void:
+	var q: Dictionary = (pylones[i] as Dictionary).duplicate(true)
+	var change: bool = false
+	for montee in [true, false]:
+		var cle: String = "montee" if montee else "descente"
+		var compo: Array = q.get(cle, [])
+		if compo.size() != 1 or not String(compo[0][1]) in ["S", "C"]:
+			continue
+		var dv: float = deviation_pylone(i, montee)
+		if absf(dv) < deg_to_rad(0.05):
+			continue
+		var nat: String = "S" if dv > 0.0 else "C"
+		var n0: int = int(compo[0][0]) if compo[0][0] != null else 2
+		var n_g: int = int(ceil(absf(rad_to_deg(dv)) / (1.3 if nat == "S" else 1.0)))
+		n_g = clampi(maxi(n_g + (n_g % 2), n0), 4, 24)
+		if n_g != n0 or nat != String(compo[0][1]):
+			q[cle] = [[n_g, nat]]
+			change = true
+	if change:
+		pylones[i] = q
+
+
+## Pylône de nez trop près de la batterie du nez de gare (ses galets dans ceux de la batterie, ou le câble qui casse au
+## bout de la batterie : Matterhorn Express 2 aval, P1 à 11 m, 29°, audit du 22/12/2026) : rapproché de la gare par
+## _caler_pylone_nez pour un raccord qu'il ne fait pas, il s'en écarte juste assez (à 1,5 m de la batterie, galets
+## compris), sinon retourne à sa place des données ; même hauteur au-dessus du sol. Seulement s'il la chevauche : plus
+## loin, à sa place des données, la batterie de 12 galets du Peindeint ne portait plus le brin descendant au bout
+## (19 mm, banc_batteries). Rend le changement en texte ("" : rien).
+func _eloigner_de_batterie(aval: bool, k: int, i: int) -> String:
+	var n: int = pylones.size()
+	var d: float = float(pylones[i]["d"])
+	var t: float = terrain(d)
+	var y_g: float = _y_nez(aval)
+	var avant: float = _tetes[i]
+	_galets_pour_angle(i)
+	var n_tr: int = 0
+	for c in ["montee", "descente"]:
+		var nn: int = 0
+		for g in pylones[i].get(c, []):
+			nn += int(g[0]) if g[0] != null else 2
+		n_tr = maxi(n_tr, nn)
+	var l_min: float = 2.0 * float(_h_nez[k]) + 0.5 * n_tr * PyloneRemontee.PAS_GALET + 1.5
+	var d_nez: float = 0.0 if aval else longueur_h()
+	var l0: float = absf(d - d_nez)
+	var l_max: float = INF
+	if n > 1:      # (jamais à moins de 8 m du pylône voisin)
+		l_max = absf(float(pylones[1 if aval else n - 2]["d"]) - d_nez) - 8.0
+	# (juste assez loin de la batterie, sinon à sa place des données ; seulement si cabines et sièges gardent leur
+	# hauteur au-dessus du sol jusqu'au pylône suivant, et la portée suivante sa garde)
+	var deplace: String = ""
+	var p_avant: Dictionary = pylones[i]
+	var h_avant: float = float(_h_nez[k])
+	if l0 >= l_min:
+		return ""          # (pas de chevauchement : le pylône reste où il est)
+	_garde_sol_seul = true
+	var gv: float = minf(_garde_vehicule_sortie(aval, i), 2.0)
+	var gs: float = minf(_garde_portee(i + 1 if aval else i), 0.0)
+	for l_cand in [l_min, absf(float(p_avant.get("d_avant_nez", d)) - d_nez)]:
+		var l_c: float = minf(float(l_cand), l_max)
+		if l_c <= l0 + 0.05 or l_c < l_min - 1e-3:
+			continue
+		var q: Dictionary = p_avant.duplicate()
+		var d_new: float = d_nez + (l_c if aval else -l_c)
+		q["d"] = d_new
+		if q.has("x"):
+			q["x"] = decalage_montee(d_new)
+		pylones[i] = q
+		_tetes[i] = terrain(d_new) + (avant - t)
+		_h_nez[k] = _demi_batterie(_pente_nez(aval, true))
+		if _garde_vehicule_sortie(aval, i) >= gv - 1e-3 and _garde_portee(i + 1 if aval else i) >= gs - 1e-3:
+			deplace = ", pylône d=%.1f → %.1f m, tête %+.2f → %+.2f m (gare)" % [d, d_new, avant - y_g, _tetes[i] - y_g]
+			break
+		pylones[i] = p_avant
+		_tetes[i] = avant
+		_h_nez[k] = h_avant
+	_garde_sol_seul = false
+	return deplace
+
+
+## Le pylône qui suit un pylône de nez retouché voit l'angle du câble changer : ses galets passent du bon côté et en
+## nombre (Planpraz P12, Bertolini P20 : support où le câble décollait après la retouche du pylône de nez).
+func _galets_voisin(aval: bool, i: int) -> void:
+	var j: int = i + 1 if aval else i - 1
+	if j >= 0 and j < pylones.size() and j != i:
+		_galets_pour_angle(j)
+
+
+func _sorties_horizontales() -> void:
+	sorties_retouchees.clear()
+	if not sorties_horizontales or tricable() or vaetvient() or teleski() or pylones.is_empty() \
+			or _tetes.size() != pylones.size():
+		return
+	var n: int = pylones.size()
+	var imp: Dictionary = DonneesStation.table("TETES_IMPOSEES").get(String(name), {})
+	for aval in [true, false]:
+		var k: int = 0 if aval else 1
+		if float(_h_nez[k]) > 0.0:
+			# (batterie déjà posée par _preparer_nez, pylône de nez collé contre elle)
+			var i_b: int = 0 if aval else n - 1
+			if bool(_nez_par_pylone[k]) and not imp.has(int(pylones[i_b].get("k", -1))):
+				var d_b: float = float(pylones[i_b]["d"])
+				var c_b: String = "%s/%s" % [str(pylones[i_b].get("montee", [])), str(pylones[i_b].get("descente", []))]
+				var dpl: String = _eloigner_de_batterie(aval, k, i_b)
+				if dpl != "":
+					_galets_voisin(aval, i_b)
+					sorties_retouchees.append("%s %s P%d (d=%.1f m) : batterie de nez de %d galets%s, galets %s → %s/%s" % [name,
+						"aval" if aval else "amont", i_b + 1, d_b, _galets_batterie(_pente_nez(aval, true)), dpl, c_b,
+						str(pylones[i_b].get("montee", [])), str(pylones[i_b].get("descente", []))])
+			continue
+		var p0: float = _pente_sortie(aval)
+		if p0 <= PENTE_SORTIE:
+			continue
+		var i: int = 0 if aval else n - 1
+		var d: float = float(pylones[i]["d"])
+		var t: float = terrain(d)
+		var y_g: float = _y_nez(aval)
+		var avant: float = _tetes[i]
+		var compo_avant: String = "%s/%s" % [str(pylones[i].get("montee", [])), str(pylones[i].get("descente", []))]
+		var place: String = "%s %s P%d (d=%.1f m)" % [name, "aval" if aval else "amont", i + 1, d]
+		var fait: bool = false
+		if not imp.has(int(pylones[i].get("k", -1))) and y_g - t >= 4.5 and y_g - t <= h_max_pylone(i) + 1e-3:
+			_garde_sol_seul = true
+			var g0: float = minf(_garde_portee(i), 0.0)
+			var g1: float = minf(_garde_portee(i + 1), 0.0)
+			var gv: float = minf(_garde_vehicule_sortie(aval, i), 2.0)
+			_tetes[i] = y_g
+			if _garde_portee(i) >= g0 - 1e-3 and _garde_portee(i + 1) >= g1 - 1e-3 and _pente_sortie(aval) <= PENTE_SORTIE \
+					and _garde_vehicule_sortie(aval, i) >= gv - 1e-3:
+				fait = true
+			else:
+				_tetes[i] = avant
+			_garde_sol_seul = false
+		if fait:
+			_galets_pour_angle(i)
+			_galets_voisin(aval, i)
+			sorties_retouchees.append("%s : sortie %.1f° → %.1f°, tête %+.2f → %+.2f m (gare), hauteur %.1f → %.1f m, galets %s → %s/%s" % [
+				place, rad_to_deg(p0), rad_to_deg(_pente_sortie(aval)), avant - y_g, 0.0, avant - t, y_g - t, compo_avant,
+				str(pylones[i].get("montee", [])), str(pylones[i].get("descente", []))])
+			continue
+		# (batterie : deux passes, la portée qui suit part du milieu de la batterie et non plus du nez)
+		_h_nez[k] = _demi_batterie(p0)
+		_h_nez[k] = _demi_batterie(_pente_nez(aval, true))
+		var deplace: String = _eloigner_de_batterie(aval, k, i)
+		_galets_pour_angle(i)
+		_galets_voisin(aval, i)
+		sorties_retouchees.append("%s : sortie %.1f° → %.1f°, batterie de nez de %d galets%s, galets %s → %s/%s" % [
+			place, rad_to_deg(p0), rad_to_deg(_pente_sortie(aval)), _galets_batterie(_pente_nez(aval, true)), deplace,
+			compo_avant, str(pylones[i].get("montee", [])), str(pylones[i].get("descente", []))])
 
 
 func _construire_corps() -> void:
@@ -1579,6 +1789,19 @@ func _construire_table() -> void:
 		n += 1
 		if n % 1500 == 0:
 			await _pause("table de parcours")
+	# Période imposée (tronçons jumelés) : la table dure EXACTEMENT un nombre entier de périodes. _caler_periode s'arrête à
+	# la vitesse où le nombre de pas bascule : 1 mm de boucle en plus ou en moins (Bollin, 22/12/2026) y ajoutait un pas
+	# de 0,05 s, et les sièges des deux tronçons se décalaient à l'échange (0,45 m, un peu plus à chaque siège).
+	if periode_imposee > 0.0:
+		var pas_p: float = periode_imposee / 0.05
+		var n_vise: int = int(round(roundf(tab.size() / pas_p) * pas_p))
+		if n_vise > 1 and n_vise != tab.size() and absi(n_vise - tab.size()) <= 4:
+			while tab.size() < n_vise:
+				tab.append(s2)
+				s2 += vitesse * 0.05
+			if tab.size() > n_vise:
+				s2 = tab[n_vise]
+				tab.resize(n_vise)
 	# (le dernier pas, plus court que les autres, faisait sauter chaque véhicule de quelques cm par tour au raccord :
 	# boucle ramenée à un nombre entier de pas, au plus un pas — 5 à 30 cm — réparti sur tout le tour)
 	if s2 > 0.0:
@@ -5289,8 +5512,9 @@ func _batterie_gare(aval: bool) -> void:
 	# au milieu de la batterie : le raccord y a la moitié de la pente de la
 	# ligne, et passe h·q/4 au-dessus de l'horizontale de la gare
 	var d: float = h if aval else L - h
-	var q: float = _pente_nez(aval, true)
-	var y_c: float = terrain(0.0 if aval else L) + H_CABLE_GARE + q * h * 0.25
+	# (pente de la ligne au bout de la batterie, en s'éloignant de la gare : celle que le raccord rejoint)
+	var q: float = _pente_chainette(2.0 * h + 0.25, true) if aval else -_pente_chainette(L - 2.0 * h - 0.25, true)
+	var y_c: float = y_cable(d, true)     # (raccord d'Hermite : à peu près q·h/4 au-dessus de l'horizontale de la gare)
 	var pente_ligne: float = atan(q) if aval else -atan(q)      # > 0 : monte vers −Z
 	# déviation = pente aval − pente amont ; la gare est horizontale
 	var dev: float = -pente_ligne if aval else pente_ligne
@@ -6014,6 +6238,15 @@ func _peupler() -> void:
 	# un véhicule toutes les `espacement / vitesse` secondes : on parcourt la
 	# boucle avec le profil de vitesse et l'on en dépose un à chaque intervalle
 	var dt_v: float = espacement / vitesse
+	# tronçons jumelés : chaque véhicule à son instant exact dans la table de parcours. Posés au pas de 0,05 s, ils étaient
+	# jusqu'à un pas en retard chacun, et synchroniser() ne cale que le premier à sortir : à l'échange de Bollin – Fresse,
+	# les deux sièges se croisaient à 0,45 m au lieu de se confondre (22/12/2026)
+	if periode_imposee > 0.0 and _tab_s.size() > 1:
+		var t_tab: float = (_tab_s.size() - 1) * 0.05
+		for k in range(maxi(1, int(round(t_tab / periode_imposee)))):
+			await _ajouter_vehicule(_s_de_t(k * periode_imposee))
+			await _pause("véhicules")
+		return
 	var s: float = 0.0
 	var t: float = 0.0
 	var prochain: float = 0.0

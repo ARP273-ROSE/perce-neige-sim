@@ -48,9 +48,14 @@ const ENTETE: String = """
 uniform sampler2DArray tn_carte : filter_linear_mipmap, repeat_enable;
 uniform vec4 tn_etat = vec4(0.0);      // profondeur (m), rayon (m), carrés par côté, ciel couvert
 uniform vec4 tn_tex = vec4(1.0);       // texels utiles par carré, texels, marge, 1 : complet
-void traces_neige(vec3 p, vec3 cam, float place, float grain_px, inout vec3 n, inout vec3 teinte, inout float vu) {
+void traces_neige(vec3 p, vec3 cam, float place, float grain_px, vec3 n_lisse, inout vec3 n, inout vec3 teinte, inout float vu) {
 	float k = place * (1.0 - smoothstep(tn_etat.y * 0.65, tn_etat.y, distance(p.xz, cam.xz)));
 	if (k <= 0.004) {
+		return;
+	}
+	vec3 n_brut = n;
+	n = normalize(mix(n, n_lisse, 0.6 * k));     // neige vierge : lisse
+	if (tn_etat.x < 0.005) {
 		return;
 	}
 	vec2 q = p.xz / 128.0;
@@ -76,7 +81,7 @@ void traces_neige(vec3 p, vec3 cam, float place, float grain_px, inout vec3 n, i
 	float s = clamp((d + w) / (2.0 * w), 0.0, 1.0);
 	float fond = s * s * (3.0 - 2.0 * s);
 	float paroi = prof * 6.0 * s * (1.0 - s) / (2.0 * w);
-	n = normalize(n + (vec3(dir.x, 0.0, dir.y) * paroi + vec3(boules.x, 0.0, boules.y) * fond * t.a) * k);
+	n = normalize(mix(n, n_brut, fond) + (vec3(dir.x, 0.0, dir.y) * paroi + vec3(boules.x, 0.0, boules.y) * fond * t.a) * k);
 	// pied de paroi : ciel en partie caché, ombre bleutée ; ombre portée de la paroi quand le soleil vient de derrière elle
 	float fin_px = 1.0 - smoothstep(0.6, 2.2, grain_px);
 	float creux = fond * exp(-max(d, 0.0) / (1.5 * prof + 0.05)) * k * fin_px * smoothstep(0.0, 0.15, prof);
@@ -89,9 +94,9 @@ void traces_neige(vec3 p, vec3 cam, float place, float grain_px, inout vec3 n, i
 const _APPEL: String = """vec3 tn_n = %s;
 	vec3 tn_t = vec3(1.0);
 	float tn_vu = 1.0;
-	if (tn_etat.x > 0.005) {
+	if (tn_etat.y > 0.0) {
 		vec2 tn_g = fwidth(pw.xz);
-		traces_neige(pw, cam, neige * (1.0 - smoothstep(0.04, 0.30, dam)), sqrt(max(tn_g.x, 0.001) * max(tn_g.y, 0.001)) + 0.15 * max(tn_g.x, tn_g.y), tn_n, tn_t, tn_vu);
+		traces_neige(pw, cam, neige * (1.0 - smoothstep(0.04, 0.30, dam)), sqrt(max(tn_g.x, 0.001) * max(tn_g.y, 0.001)) + 0.15 * max(tn_g.x, tn_g.y), n, tn_n, tn_t, tn_vu);
 	}
 	float l = 0.36 + 0.74 * max(dot(tn_n, normalize(soleil)), 0.0) * tn_vu;"""
 
@@ -161,9 +166,10 @@ void fragment() {
 		float gr = 0.0;
 		vec2 g2 = vec2(0.0);
 		if (px < 0.05) {
-			vec2 q = mod(pw.xz, 512.0) * 9.0;
+			vec2 q = mod(pw.xz, 512.0) * 6.0;
 			gr = bruit(q);
-			g2 = vec2(bruit(q + vec2(0.35, 0.0)) - gr, bruit(q + vec2(0.0, 0.35)) - gr) * (1.0 - px / 0.05);
+			float g3 = bruit(q * 2.3 + vec2(5.3, 1.7));
+			g2 = vec2(bruit(q + vec2(0.35, 0.0)) - gr + 0.4 * (bruit(q * 2.3 + vec2(5.65, 1.7)) - g3), bruit(q + vec2(0.0, 0.35)) - gr + 0.4 * (bruit(q * 2.3 + vec2(5.3, 2.05)) - g3)) * (1.0 - px / 0.05);
 		}
 		float h0 = profil(UV, z, UV2.x, COLOR, px);
 		float hu = (profil(UV + vec2(e, 0.0), z, UV2.x, COLOR, px) - h0) / e;
@@ -172,7 +178,7 @@ void fragment() {
 		vec3 tu = normalize(tw);
 		vec3 ts = cross(n0, tu);
 		float remue = clamp(abs(h0) / max(z, 0.01), 0.0, 1.0) * mix(0.35, 1.0, max(COLOR.r, max(COLOR.g, COLOR.b)));
-		vec3 n = normalize(n0 - tu * hu + ts * hs + vec3(g2.x, 0.0, g2.y) * remue * 1.2);
+		vec3 n = normalize(n0 - tu * hu + ts * hs + vec3(g2.x, 0.0, g2.y) * remue * 0.9);
 		vec3 so = normalize(pn_soleil);
 		float l0 = 0.36 + 0.74 * max(dot(n0, so), 0.0);
 		float l1 = 0.36 + 0.74 * max(dot(n, so), 0.0);

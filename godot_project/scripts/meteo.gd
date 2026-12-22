@@ -15,7 +15,7 @@ extends Node
 const FICHIER: String = "user://meteo.cfg"
 ## Bulletin au point météo de la station (DonneesStation, table LIEU) ; "" si la station n'en donne pas.
 const SERVICE: String = "https://api.open-meteo.com/v1/forecast"
-const DEMANDE: String = "&current=temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,snowfall,visibility" \
+const DEMANDE: String = "&current=temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,snowfall,visibility,relative_humidity_2m" \
 	+ "&wind_speed_unit=ms&timezone="
 
 
@@ -42,7 +42,8 @@ const LIBELLES: Dictionary = {"reelle": "METEO REELLE", "beau": "GRAND BEAU", "n
 static var mode: String = "reelle"
 static var actif: bool = true                   # faux : bancs sans écran (vent d'avant, pas d'effets)
 ## Conditions du moment : température (°C), vent moyen et rafales (m/s), direction d'où il vient (°), nuages (0..1),
-## neige (cm/h), visibilité (m), code WMO, source (« réelle hh:mm », « grand beau », …)
+## neige (cm/h), visibilité (m), code WMO, humidité relative « hr » (%, enneigement de culture : température humide ;
+## grand beau 55 %, jour de neige 95 % : ESTIMÉ), source (« réelle hh:mm », « grand beau », …)
 static var cond: Dictionary = {}
 static var _reel: Dictionary = {}               # dernier relevé réel (vide : jamais reçu)
 static var _charge: bool = false
@@ -94,12 +95,12 @@ static func prendre(m: String) -> void:
 static func _calculer() -> void:
 	if mode == "neige":
 		cond = {"temp": -6.0, "vent": 7.0, "rafales": 13.0, "dir": 300.0, "nuages": 1.0, "neige": 2.0, "visibilite": 2000.0,
-			"code": 73, "source": "jour de neige"}
+			"code": 73, "source": "jour de neige", "hr": 95.0}
 	elif mode == "reelle" and not _reel.is_empty():
 		cond = _reel.duplicate()
 	else:
 		cond = {"temp": -3.0, "vent": 2.5, "rafales": 4.5, "dir": 310.0, "nuages": 0.0, "neige": 0.0, "visibilite": VIS_CLAIR,
-			"code": 0, "source": "grand beau" if mode == "beau" else "réelle : en attente (grand beau)"}
+			"code": 0, "hr": 55.0, "source": "grand beau" if mode == "beau" else "réelle : en attente (grand beau)"}
 
 
 func _ready() -> void:
@@ -147,7 +148,8 @@ func _recu(result: int, code: int, _entetes: PackedStringArray, corps: PackedByt
 		"dir": float(c.get("wind_direction_10m", 0.0)), "nuages": clampf(float(c.get("cloud_cover", 0.0)) / 100.0, 0.0, 1.0),
 		# (la visibilité des modèles plafonne vers 24 km : au-delà de 20 km relevés, c'est l'air clair — 60 km)
 		"neige": float(c.get("snowfall", 0.0)), "visibilite": _vis_relevee(float(c.get("visibility", 50000.0))),
-		"code": int(c.get("weather_code", 0)), "source": "réelle %s" % heure}
+		"code": int(c.get("weather_code", 0)), "source": "réelle %s" % heure,
+		"hr": clampf(float(c.get("relative_humidity_2m", 80.0)), 1.0, 100.0)}
 	# (des flocons sans cumul : codes WMO 71-77 et 85-86, neige faible)
 	var wmo: int = int(_reel["code"])
 	if float(_reel["neige"]) <= 0.0 and ((wmo >= 71 and wmo <= 77) or wmo == 85 or wmo == 86):

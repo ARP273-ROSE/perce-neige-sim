@@ -764,10 +764,16 @@ func etat_local() -> Dictionary:
 			e["i"] = _rame_commune(rame)
 			e["s"] = clampf(_pn_commun(float(main.physics.s), 0.0, 0)[0], 0.0, 99999.0)
 			e["o"] = [_borne(o2.x, 39.9), _borne(o2.y, 39.9), _borne(o2.z, 39.9)]
-	# au poste d'une dameuse : elle, chez les autres (DameusePilote.etat_reseau, lu par leur DameusePilote)
+	# au poste d'une dameuse : elle, chez les autres (DameusePilote.etat_reseau, lu par leur DameusePilote) ; assis
+	# (un ancien client le dessine assis au poste) ; passager : sa place dans la dameuse de l'autre (etat_passager)
 	var dp: Node = main.get("dameuse_pilote")
 	if dp != null and bool(dp.get("a_bord")):
 		e["dam"] = dp.call("etat_reseau")
+		e.merge(dp.call("signal_conducteur"), true)   # (volant offert ou refusé à un passager : sa « ligne »)
+		e["po"] = 2
+		e["cap"] = wrapf(float((e["dam"] as Array)[3]), -PI, PI)
+	elif dp != null and bool(dp.get("passager")):
+		e.merge(dp.call("etat_passager"), true)
 	return e
 
 
@@ -1325,12 +1331,36 @@ func etat_pair(id: int, t: float) -> Dictionary:
 	# à ski ou à pied sur la neige : sur NOTRE neige (reliefs différents d'un appareil à l'autre : il était vu enfoncé)
 	if not ref.has("l") and int(ref["po"]) in [0, 1]:
 		out["p"] = p + Vector3.UP * float((pairs[id] as Dictionary).get("ecart_sol", 0.0))
+	# passager d'une dameuse : à sa place dans NOTRE dessin de la dameuse de son conducteur (DameusePilote)
+	if String(ref.get("l", "")).begins_with(DameusePilote.PREFIXE_RESEAU):
+		var dp: Node = main.get("dameuse_pilote") if main != null else null
+		var xd: Variant = dp.call("repere_conducteur", String(ref["l"]).trim_prefix(DameusePilote.PREFIXE_RESEAU).to_int()) if dp != null else null
+		if xd is Transform3D:
+			out["p"] = (xd as Transform3D) * Vector3(ref["o"][0], ref["o"][1], ref["o"][2])
+			out["cap"] = DameusePilote._yaw_de(xd as Transform3D)
+			out["bord"] = true
+		return out
+	# au poste d'une dameuse : assis au poste de NOTRE dessin de sa dameuse (lissée sur son dernier état : la position
+	# publiée, interpolée en retard, le laissait plusieurs mètres derrière sa cabine lancée)
+	if ref.has("dam"):
+		var dp2: Node = main.get("dameuse_pilote") if main != null else null
+		var xc: Variant = dp2.call("repere_conducteur", id) if dp2 != null else null
+		if xc is Transform3D:
+			out["p"] = (xc as Transform3D) * (DameusePilote.oeil() - Vector3(0.0, DameusePilote.OEIL_ASSIS, 0.0))
+			out["cap"] = DameusePilote._yaw_de(xc as Transform3D)
+			out["po"] = 2
+			out["bord"] = true
+		return out
 	# à bord : dans le véhicule de notre ligne qui est à sa place
 	if ref.has("l"):
 		var pv: Vector3 = _place_a_bord(id, ref, t)
 		if pv != Vector3.INF:
 			out["p"] = pv
 			out["bord"] = true
+		# assis : sa position est celle de ses pieds, devant l'assise ; le corps assis (SkieursDistants, origine sous le
+		# bassin) recule d'autant, comme chez lui (SkieurJoueur.asseoir) — il flottait 0,42 m devant le siège
+		if int(out["po"]) == 2:
+			out["p"] = (out["p"] as Vector3) + Basis(Vector3.UP, float(out["cap"])) * Vector3(0.0, 0.0, SkieurJoueur.RECUL_ASSIS)
 	return out
 
 

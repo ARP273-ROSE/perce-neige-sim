@@ -293,7 +293,8 @@ func _type() -> String:
 		+ ("|sans_inscription" if famille == "cabine_tph" and not inscription_tph else "") \
 		+ ("|midi:" + ",".join(midi_altitudes) if not midi_altitudes.is_empty() else "") \
 		+ ("|" + modele_siege if not modele_siege.is_empty() else "") \
-		+ ("|" + modele_cabine if not modele_cabine.is_empty() else "")
+		+ ("|" + modele_cabine if not modele_cabine.is_empty() else "") \
+		+ ("|funitel" if ecart_funitel > 0.0 else "")       # (sans elle, un funitel copiait la cabine du 3S fabriquée avant lui)
 
 
 func construire() -> void:
@@ -778,6 +779,21 @@ func _pivot_levier_mi() -> Vector3:
 func _attache_debrayable() -> Vector3:
 	var t: Vector3 = PinceCable.attache_suspente(cle_pince())
 	return t if t.is_finite() else A108_PIVOT
+
+
+## Haut du bras dans la pince du modèle (PinceCable.attache_suspente : axe au milieu de la pièce qui le reçoit) : œil du
+## bras de part et d'autre de cette pièce, autour de l'axe du balancement (le long du câble), et l'axe qui le traverse ;
+## pièces de la partie suspendue (elles balancent avec le bras). Œil Ø 90 mm, axe Ø 36 mm : ESTIMÉS (photos de
+## pinces de télécabine, bras serré dans la pince par un axe traversant). Rien sans le modèle (dessin du moteur : chape
+## et axe A108_PIVOT) ni pour l'œuf (douille du bras dans le prolongement de la poutre de pince_d).
+func _oeil_bras() -> void:
+	var g: Dictionary = PinceCable.geo(cle_pince())
+	if not g.has("suspente") or cle_pince() == "oeuf" or constructeur() == "fixe":
+		return
+	var leger: bool = OS.has_feature("web") or PerfManager.allege
+	var le_long: Basis = Basis(Vector3.RIGHT, PI * 0.5)
+	RemonteeKit.cylindre(self, 0.045, 0.045, 0.12, Transform3D(le_long, pivot), "acier_noir", 8 if leger else 14)
+	RemonteeKit.cylindre(self, 0.018, 0.018, 0.17, Transform3D(le_long, pivot), "acier", 6 if leger else 10)
 
 
 ## Sur la partie suspendue : épaule du bras, tige galvanisée vers l'extérieur, peigne noir et roulement.
@@ -1400,7 +1416,125 @@ static func squelette_t() -> Dictionary:
 	return s
 
 
-## Repose-pieds en T dessiné (pas de garde-corps de modèle) : pose squelette_t.
+## Pose assise des occupants d'un siège ou d'une cabine, passagers dessinés ET joueur (22/12/2026, banc_posture : le
+## joueur gardait la pose ordinaire sur les gouttes — pieds et skis à travers le repose-pieds) : squelette (« assis_g »
+## goutte, « assis_t » T dessiné, « assis »), échelle du corps, skis aux pieds (repère du corps).
+func pose_assise() -> String:
+	if cabine:
+		var r: int = _recul_pieds_cabine()
+		return ("assis_c%d" % r) if r != 0 else "assis"
+	if (famille == "siege_leitner_4" or modele_siege == "siege_4") and Modeles3D.existe("siege_4"):
+		return "assis_c%d" % RECUL_PIEDS_SIEGE_4
+	if est_goutte():
+		return "assis_g"
+	return "assis_c%d" % RECUL_PIEDS_T if pieds_sous_t() else "assis"
+
+
+## Pose des pieds en cabine (banc_posture du 22/12/2026) : [recul des chevilles (cm, pose « assis_c… »)] — plancher
+## plus haut que les semelles de la pose ordinaire (Omega V du modèle : 2,5 cm), pointes des pieds dans le bas de la
+## banquette d'en face (œuf) ; au-delà de 13 cm, les tibias entrent dans le socle des banquettes (7 cm à 17 cm de recul,
+## Omega V) — allongées de 15 cm, les pointes entrent de 7 cm dans celui d'en face. Ailleurs, pose ordinaire : reculés, les talons entraient dans le
+## socle des banquettes (0,16 à 0,21 m devant le bassin). Pieds de deux passagers face à face : _creer_passagers.
+func _recul_pieds_cabine() -> int:
+	if famille == "cabine_tph":
+		return 0
+	return int((POSE_PIEDS_CABINE.get(_cle_pose_cabine(), [0]) as Array)[0])
+
+
+func _cle_pose_cabine() -> String:
+	if famille == "cabine_3s":
+		return "funitel" if ecart_funitel > 0.0 else ("3s_modele" if _caisse_3s_modele() else "3s")
+	if not _glb_caisse().is_empty():
+		return _glb_caisse()
+	if oeuf_complet():
+		return "oeuf"
+	if petite_cabine():
+		return "pulse"
+	return famille
+
+
+const POSE_PIEDS_CABINE: Dictionary = {"telecabine_omega5": [13], "oeuf": [13], "cabine_moderne_10": [8]}
+
+
+## Corps assis renversé en arrière autour des fesses (rad) : aucun pour l'instant (essayé sur la goutte et le siège 4
+## places du modèle le 22/12/2026 : le bas du dos s'enfonçait dans le dossier).
+func inclinaison_assise() -> float:
+	return 0.0
+
+
+## Repère du corps assis dans celui de sa place (taille `t`) : échelle (largeur de la goutte) et inclinaison autour des
+## fesses. Passagers dessinés et joueur.
+func xf_assise(t: float = 1.0) -> Transform3D:
+	return Transform3D(Basis.IDENTITY, FESSES) * Transform3D(Basis(Vector3.RIGHT, inclinaison_assise())
+			* Basis.IDENTITY.scaled(echelle_assise() * t), -FESSES)
+
+
+func echelle_assise() -> Vector3:
+	return Vector3(KX_GOUTTE, 1.0, 1.0) if not cabine and est_goutte() else Vector3.ONE
+
+
+## Skis aux pieds (repère du corps, après son échelle) : ceux des passagers dessinés (_creer_passagers).
+func skis_assis() -> Transform3D:
+	var pose: String = pose_assise()
+	if pose.begins_with("assis_c"):
+		# (pieds reculés : skis à plat sous les nouvelles chevilles)
+		var d: Vector3 = (squelette_assis(pose)["cheville_d"] as Vector3) - (SkieurMesh.squelette("assis")["cheville_d"] as Vector3)
+		return Transform3D(Basis.IDENTITY, Vector3(0.0, d.y, -SkieurJoueur.RECUL_ASSIS + d.z))
+	if est_goutte():
+		return Transform3D(Basis(Vector3.RIGHT, -0.25), SKIS_GOUTTE)
+	# (à plat sous les semelles, comme le joueur : relevés de 6 cm et inclinés, ceux des passagers traversaient le
+	# garde-corps baissé de tous les sièges dessinés — banc_posture du 22/12/2026)
+	return Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -SkieurJoueur.RECUL_ASSIS))
+
+
+## Squelette d'une pose assise de pose_assise().
+static func squelette_assis(pose: String) -> Dictionary:
+	if pose == "assis_g":
+		return squelette_goutte()
+	if pose == "assis_t":
+		return squelette_t()
+	var s: Dictionary = SkieurMesh.squelette("assis")
+	if pose.begins_with("assis_c"):
+		# jambes plus fléchies : chevilles reculées de N cm sous le genou, tibia de même longueur (les pieds remontent)
+		var r: float = float(pose.trim_prefix("assis_c")) / 100.0
+		for c in ["g", "d"]:
+			var g: Vector3 = s["genou_" + c]
+			var ch: Vector3 = s["cheville_" + c]
+			var lt: float = Vector2(g.y - ch.y, g.z - ch.z).length()
+			var dz: float = ch.z + r - g.z
+			var y: float = g.y - sqrt(maxf(lt * lt - dz * dz, 0.0))
+			s["cheville_" + c] = Vector3(ch.x, y, ch.z + r)
+			s["dy_pieds"] = y - ch.y            # (chaussures remontées d'autant : SkieurMesh._chaussure)
+	return s
+
+
+## Maillages des passagers d'une pose assise hors des poses de base (« assis_c… ») : [clé « p:pose:coiffe » → maillage],
+## faits à la première demande.
+static var _pax_poses: Dictionary = {}
+
+
+static func _maillages_pose(pose: String) -> Dictionary:
+	_pax_verrou.lock()
+	var d: Dictionary = _pax_poses.get(pose, {})
+	if d.is_empty():
+		var mat: ShaderMaterial = SkieurMesh.materiau()
+		for coiffe in ["casque", "bonnet", "casque_f", "bonnet_f"]:
+			d["p:%s:%s" % [pose, coiffe]] = SkieurMesh.passager_squelette(squelette_assis(pose), "assis", coiffe, mat)
+		_pax_poses[pose] = d
+	_pax_verrou.unlock()
+	return d
+
+
+## Repose-pieds en T dessiné (pas de garde-corps de modèle) : jambes fléchies, chevilles reculées de RECUL_PIEDS_T cm
+## (pose « assis_c… » ; négatif : jambes allongées vers l'avant) ; skis à plat au-dessus du T baissé. Compromis NON
+## RÉSOLU (22/12/2026) : le garde-corps relevé à 80° veut les pieds à plus de 1 cm (banc_mecanismes : 0,2 cm à 4 cm de
+## recul, touché de −6 à −10, libre à 12) ; le tablier incliné de l'OCR 6 veut les tibias en avant (banc_posture : rien
+## à −6 et −10, tibias dedans de 2,8 cm à 4, 8,2 cm à 12, place du bout). 12 : banc_mecanismes passe. (Pose squelette_t jusqu'au 22/12/2026 : pieds descendus de 8 cm, les tibias traversaient le tablier incliné
+## sous l'assise de l'OCR 6, 7 à 14 cm — banc_posture.)
+const RECUL_PIEDS_T: int = 12
+## Siège 4 places du modèle : jambes allongées de 10 cm vers l'avant — tombant droit, les tibias frottaient le bord
+## avant de l'assise et ses supports (7 cm, banc_posture du 22/12/2026).
+const RECUL_PIEDS_SIEGE_4: int = -10
 func pieds_sous_t() -> bool:
 	return not cabine and famille in ["siege_doppelmayr_e98", "siege_poma_ocr6"] and _gc_modele().is_empty() \
 			and not est_goutte()
@@ -1445,21 +1579,34 @@ func _places_passagers() -> Array:
 		var ronde2: bool = est_ronde(teinte)
 		# (rangées en travers resserrées dans une caisse plus étroite : même marge de 0,52 m au bord)
 		var kx: float = (demi_largeur_tph(teinte) - 0.52) / (DEMI_LARGEUR_TPH - 0.52)
-		for iz in range(6 if ronde2 else 12):
-			for ix in range(6):
-				var q: Vector3 = Vector3((-1.0 + 0.40 * ix) * kx, yt, (-1.0 if ronde2 else -2.2) + 0.40 * iz)
+		# (rangs de 0,42 m, 0,60 m au moins dans le rang : épaules et main qui tient les skis ; hors du pupitre (z < −2,1)
+		# et des barres de maintien (x 0, z ±1,26) ; en carré de 0,40 m jusqu'au 22/12/2026, ils se traversaient —
+		# banc_posture)
+		var demi: float = 0.88 * kx
+		var n: int = int(floor(2.0 * demi / 0.60)) + 1
+		var pas: float = 2.0 * demi / float(maxi(n - 1, 1))
+		for iz in range(6 if ronde2 else 10):
+			for ix in range(n):
+				var q: Vector3 = Vector3(-demi + pas * ix, yt + DY_DEBOUT, (-1.0 if ronde2 else -1.75) + 0.42 * iz)
 				if ronde2 and Vector2(q.x, q.z).length() > R_RONDE - 0.30:
 					continue
+				if not ronde2 and absf(q.x) < 0.35 and absf(q.z) > 0.90:
+					continue                 # (barres de maintien au milieu, z ±1,26 et au-delà : la tête y entrait de 10 cm)
 				out.append([Transform3D(Basis.IDENTITY, q), false])
 		return out
 	if famille == "cabine_3s":
 		for avant in [false, true]:
 			for i in range(6):
 				out.append([Transform3D(Basis(Vector3.UP, PI) if avant else Basis.IDENTITY, place_assise(i, avant)), true])
-		var yp: float = -_hs3() - 0.08 - _h_cab("cabine_3s") + 0.22
-		for iz in range(3):
-			for ix in range(6):
-				out.append([Transform3D(Basis.IDENTITY, Vector3(-0.85 + 0.34 * ix, yp, -0.36 + 0.36 * iz)), false])
+		var yp: float = -_hs3() - 0.08 - _h_cab("cabine_3s") + 0.22 + (DY_DEBOUT if ecart_funitel > 0.0 else 0.0)
+		# debout entre les banquettes (3 × 6 à 0,34 m jusqu'au 22/12/2026 : ils se traversaient, banc_posture) : deux rangs
+		# de trois à 0,95 m, hors des barres de maintien (x ±0,5, z ±0,30) et des pieds des assis. Caisse du modèle :
+		# personne debout, une banquette dos à dos occupe le milieu (x ±1,0, z ±0,57).
+		if _caisse_3s_modele():
+			return out
+		for iz in range(2):
+			for ix in range(3):
+				out.append([Transform3D(Basis.IDENTITY, Vector3(-0.95 + 0.95 * ix, yp, -0.18 + 0.36 * iz)), false])
 		return out
 	if cabine:
 		var nb: int = places_banquette()
@@ -1489,7 +1636,24 @@ func _creer_passagers(graine: int) -> void:
 		var t: Array = places_d[i]
 		places_d[i] = places_d[j]
 		places_d[j] = t
+	# (pas deux passagers face à face tant qu'il reste des places : leurs pieds se croisaient au milieu de la cabine
+	# — 0,66 m de jambes devant chaque bassin, banquettes à moins de 0,66 m du milieu ; banc_posture du 22/12/2026)
+	var vus: Dictionary = {}
+	var seuls: Array = []
+	var en_face: Array = []
+	for pl in places_d:
+		var q: Vector3 = (pl[0] as Transform3D).origin
+		var k: Vector2i = Vector2i(roundi(q.x * 20.0), roundi(q.y * 20.0)) if bool(pl[1]) and (cabine or famille == "cabine_3s") else Vector2i(-99999, seuls.size() + en_face.size())
+		if vus.has(k):
+			en_face.append(pl)
+		else:
+			vus[k] = true
+			seuls.append(pl)
+	places_d = seuls + en_face
 	var maill: Dictionary = _maillages_passagers()
+	if not maill.has("p:%s:casque" % pose_assise()):
+		maill = maill.duplicate()
+		maill.merge(_maillages_pose(pose_assise()))
 	var xf: Dictionary = {}
 	var cu: Dictionary = {}
 	for cle in maill:
@@ -1497,8 +1661,6 @@ func _creer_passagers(graine: int) -> void:
 		cu[cle] = []
 		_pax_pre[cle] = [0]
 	var siege: bool = not cabine
-	var goutte: bool = siege and est_goutte()
-	var sous_t: bool = siege and pieds_sous_t()
 	for pl in places_d:
 		var t0: Transform3D = pl[0]
 		t0.origin -= pivot if _susp != null else Vector3.ZERO
@@ -1507,28 +1669,29 @@ func _creer_passagers(graine: int) -> void:
 			# (place_assise : les pieds, 0,42 m devant le bassin ; le corps recule d'autant, comme le skieur assis)
 			t0.origin += t0.basis * Vector3(0.0, 0.0, SkieurJoueur.RECUL_ASSIS)
 		var taille: float = rng.randf_range(0.94, 1.06)
+		if assis:
+			taille = 1.0 + (taille - 1.0) * 0.5       # (assis : ±3 %, pieds au plancher à ±1,4 cm)
 		# (même diversité que sur les pistes : moniteurs ESF, élèves, compétiteurs — SkieursPistes.CODE)
 		var rt: float = rng.randf()
 		var code: float = 2.0 if rt < 0.05 else (4.0 if rt < 0.15 else (3.0 if rt < 0.19 else 1.0))
 		if code == 4.0 and siege:
 			taille = 0.74
 		var base: Transform3D = t0 * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * taille), Vector3.ZERO)
-		if goutte and assis:
-			base = t0 * Transform3D(Basis.IDENTITY.scaled(Vector3(taille * KX_GOUTTE, taille, taille)), Vector3.ZERO)
+		if assis:
+			# (assis : grandi ou rapetissé autour des fesses, posées sur l'assise — autour des pieds, les grands
+			# flottaient de 2 à 3 cm et les petits s'enfonçaient, banc_posture du 22/12/2026)
+			base = t0 * xf_assise(taille)
 		if not assis:
 			# (peu tourné : les skis tenus à la main, 0,34 m sur le côté, ne doivent pas sortir des parois)
 			base = base * Transform3D(Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)), Vector3.ZERO)
-		var cle_p: String = "p:%s:%s" % [("assis_g" if goutte else ("assis_t" if sous_t else "assis")) if assis else "skis", ("casque" if rng.randf() < 0.72 or code > 1.5 else "bonnet") + ("_f" if rng.randf() < 0.45 else "")]
+		var cle_p: String = "p:%s:%s" % [pose_assise() if assis else "skis", ("casque" if rng.randf() < 0.72 or code > 1.5 else "bonnet") + ("_f" if rng.randf() < 0.45 else "")]
 		(xf[cle_p] as Array).append(base)
 		(cu[cle_p] as Array).append(Color(rng.randf(), rng.randf(), rng.randf(), code))
 		var g_mat: Color = Color(rng.randf(), rng.randf(), rng.randf(), 1.0)
 		if siege:
 			# skis aux pieds, sous le siège (chevilles du skieur assis : 0,11 m de haut, 0,43 m devant)
 			# (goutte : pieds en retrait, skis sous le repose-pieds baissé : SKIS_GOUTTE)
-			if sous_t:
-				(xf["g:skis_pieds"] as Array).append(base * Transform3D(Basis(Vector3.RIGHT, -INCL_SKIS_T), SKIS_T))
-			else:
-				(xf["g:skis_pieds"] as Array).append(base * Transform3D(Basis(Vector3.RIGHT, -0.25), SKIS_GOUTTE if goutte else Vector3(0.0, 0.06, -0.38)))
+			(xf["g:skis_pieds"] as Array).append(base * skis_assis())
 			(cu["g:skis_pieds"] as Array).append(g_mat)
 		elif not assis and rng.randf() < 0.75:
 			(xf["g:skis"] as Array).append(base * Transform3D(Basis.IDENTITY, SkieurMesh.ANCRE_SKIS))
@@ -1631,7 +1794,7 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 		return Vector3(0.0, -H_CABLE_NACELLE, (clampf(float(i if i >= 0 else 1), 0.0, 2.0) - 1.0) * 0.55)
 	if famille == "cabine_tph":
 		# debout, au milieu de la cabine (on tient la barre)
-		var yp2: float = -H_SUSP_TPH - 0.08 - 2.70 + 0.12
+		var yp2: float = -H_SUSP_TPH - 0.08 - 2.70 + 0.12 + DY_DEBOUT
 		var zi: float = (clampf(float(i if i >= 0 else 2), 0.0, 4.0) - 2.0) * (0.4 if est_ronde(teinte) else 1.0)
 		return Vector3(0.6, yp2, zi)
 	if famille == "cabine_3s":
@@ -1641,8 +1804,10 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 		# (caisse du modèle, à l'échelle 0,70 du chariot : places de 0,43 m, assise à 0,45 m du plancher, banquettes à
 		# 1,10 m du milieu, mesurés dans le modèle)
 		var g3: bool = _caisse_3s_modele()
-		var xi: float = (clampf(float(i if i >= 0 else 2), 0.0, 5.0) - 2.5) * (0.43 if g3 else 0.45)
-		var zs: float = (1.10 if g3 else 1.06) - 0.42
+		# (modèle : places de 0,41 m — à 0,43, les pieds des places du bout entraient de 6 à 10 cm dans la coque ; bassins
+		# 4 et 1,5 cm plus avant que mesuré : le bas du dos entrait dans l'angle du dossier — banc_posture du 22/12/2026)
+		var xi: float = (clampf(float(i if i >= 0 else 2), 0.0, 5.0) - 2.5) * (0.41 if g3 else 0.45)
+		var zs: float = _z_place_cabine()
 		return Vector3(xi, yp + 0.44 + 0.045 - 0.45 + (DY_ASSISE_3S if g3 else 0.0), -zs if avant else zs)
 	if cabine:
 		# (petite cabine du pulsé : 2 places par banquette, banquettes rapprochées avec la caisse réduite)
@@ -1650,12 +1815,9 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 		var y_banc: float = -hs - 0.10 - 2.25 + 0.15 + 0.46
 		var nb: int = places_banquette()
 		var xi: float = (clampf(float(i if i >= 0 else nb / 2), 0.0, float(nb - 1)) - (nb - 1) * 0.5) * pas_place() + _x0_places()
-		# (bassin au-dessus de l'assise : 4 cm au-delà de son milieu ; dans la petite cabine, au milieu — la tête
-		# touchait la paroi, qui se resserre vers le toit)
-		var zs: float = BANC_Z * echelle_caisse().z + (0.0 if petite_cabine() else 0.04) - 0.42
+		var zs: float = _z_place_cabine()
 		if not _glb_caisse().is_empty():
-			zs = float(_cotes_glb().banc_z) + 0.04 - 0.42
-			y_banc += float(_cotes_glb().dy)
+			y_banc += float(_cotes_glb().dy) + float(_cotes_glb().get("dy_place", 0.0))
 		elif oeuf_complet():
 			y_banc += OEUF_DY_BANC
 		return Vector3(xi, y_banc - 0.45, -zs if avant else zs)
@@ -1665,7 +1827,46 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 	if est_goutte():
 		cx = (k - (places - 1) * 0.5) * (PAS_GOUTTE_2 if places <= 2 else PAS_GOUTTE_3)
 	var y_assise: float = -_haut_suspente() - 0.12 - 0.98 + 0.045
-	return Vector3(cx, y_assise - 0.45, -0.42 + _dz_siege())
+	var cale: Vector2 = _cale_assise()
+	return Vector3(cx, y_assise - 0.45 + cale.x, -0.42 + _dz_siege() + cale.y)
+
+
+## Debout sur le plancher du téléphérique et du funitel : semelles 1,5 cm dessous jusqu'au 22/12/2026 (banc_posture).
+const DY_DEBOUT: float = 0.016
+
+
+## Fesses du passager assis (repère de son corps : sous le bassin, au contact de l'assise).
+const FESSES: Vector3 = Vector3(0.0, 0.45, 0.03)
+## Calage des places sur les assises des modèles 3D (banc_posture du 22/12/2026 : profils mesurés sous la place 1,
+## repère du corps) : [en hauteur, vers l'arrière] (m). Goutte : assise creusée, 0,44 m au bord avant, 0,33-0,39 m au
+## bassin (plus bas, les mollets entrent dans le bord avant). Siège 4 places du modèle : assise inclinée vers l'arrière
+## (0,36 m à 0,25 m devant le bassin, 0,27 m au bassin), dossier incliné à 0,32 m derrière le bassin (0,40 m à hauteur de
+## poitrine) — le corps flottait 17 à 20 cm au-dessus, loin du dossier.
+const CALE_GOUTTE: Vector2 = Vector2(-0.04, -0.015)
+const CALE_SIEGE_4: Vector2 = Vector2(-0.10, 0.15)
+
+
+func _cale_assise() -> Vector2:
+	if est_goutte():
+		return CALE_GOUTTE
+	if (famille == "siege_leitner_4" or modele_siege == "siege_4") and Modeles3D.existe("siege_4"):
+		return CALE_SIEGE_4
+	return Vector2.ZERO
+
+
+## Distance (repère du véhicule, valeur absolue) des pieds de la pose ordinaire au milieu, banquette arrière : bassin
+## 0,42 m derrière.
+func _z_place_cabine() -> float:
+	if famille == "cabine_3s":
+		return (1.06 if _caisse_3s_modele() else 1.035) - 0.42
+	# (bassin au-dessus de l'assise : 4 cm au-delà de son milieu jusqu'au 22/12/2026 ; depuis, 1 cm avant, 1,5 cm dans
+	# la petite cabine : le bas du dos entrait de 3 à 6 cm dans l'angle de la banquette et du dossier — banc_posture)
+	var zs: float = BANC_Z * echelle_caisse().z + (-0.015 if petite_cabine() else -0.01) - 0.42
+	if not _glb_caisse().is_empty():
+		zs = float(_cotes_glb().banc_z) + 0.04 - 0.42 + float(_cotes_glb().get("dz_place", 0.0))
+	elif oeuf_complet():
+		zs += OEUF_DZ_PLACE
+	return zs
 
 
 ## Petite cabine de télécabine pulsée (caisse réduite, PLACES_PULSE places).
@@ -1870,6 +2071,9 @@ func _siege() -> void:
 	if not modele_siege.is_empty() and Modeles3D.existe(modele_siege):
 		_siege_glb(modele_siege)
 		return
+	if modele_siege == "siege_fixe_4b":
+		_siege_fixe_4b()
+		return
 	if famille.begins_with("siege"):
 		_siege_bmf()
 		if famille.ends_with("_bulle"):
@@ -1961,6 +2165,7 @@ func _siege_bmf() -> void:
 	if not fixe:
 		_tige_guidage()
 	pivot = Vector3(x_att, y_att, 0)
+	_oeil_bras()
 	# siège à bulle (Lanches) : arceau à ~1,55 m au-dessus de l'assise (vidéos
 	# de la ligne), la bulle ouverte se loge dessous → poutre remontée
 	var dp: float = 0.55 if famille.ends_with("_bulle") else 0.0
@@ -2087,6 +2292,143 @@ func _siege_bmf() -> void:
 	for sx in [-1.0, 1.0]:
 		RemonteeKit.barre(siege, Vector3(sx * W * 0.25, yb0, zb), Vector3(sx * W * 0.25, y_dos + dossier_h * 0.5, 0.25), 0.028, m_alu, 8)
 	_garde_corps(siege, W, m_alu)
+
+
+## Siège fixe 4 places « 4b » (photos de lignes à pinces fixes du 21/12/2026 et précisions de l'utilisateur du 22/12 ;
+## rapports en largeur d'assise = 1, ESTIMÉS) : grand arceau fermé en tube galvanisé cintré, dans le plan du MILIEU de
+## la profondeur de l'assise (le siège est accroché au cadre en son milieu, pas derrière) : 1,14 de large hors tout,
+## haut plat 0,60 au-dessus de l'assise, angles du haut de rayon 0,21 ; ses côtés descendent de part et d'autre de
+## l'assise, qui y est fixée, et se referment dessous. Suspente de la longueur des autres sièges (pince → assise 1,54 ;
+## 1,1 sur les photos : raccourcie à 2,40 m le 22/12/2026, le câble abaissé en gare dégradait le profil des lignes —
+## banc_audit_pylones, garde de 2,7 à 1,8 m après le 2e pylône de Chéry Nord), presque droite,
+## écartée de 0,20, crochet serré (rayon 0,05) dans le bloc noir boulonné au milieu du haut de l'arceau (plaque blanche
+## du numéro). Dossier ajouré (3 lisses sur 5 montants) ; deux montants arrière portent l'axe bas du
+## garde-corps ; assise en tôle à boudin avant ; accoudoirs en boucle sur l'arceau. Mêmes cotes d'assise et de dossier
+## que le siège dessiné (_siege_bmf) : postures, places et skis inchangés.
+const Z_ARCEAU_4B: float = -0.08         # plan de l'arceau : milieu de la profondeur de l'assise
+const Y_ARCEAU_4B: float = 0.28          # haut plat de l'arceau (repère Siege) : assise (−0,93) + 0,60 × 2,02 m
+const R_ARCEAU_4B: float = 0.42          # rayon des angles du haut : 0,21 × 2,02 m
+const Y_BAS_4B: float = -1.13            # bas de l'arceau, sous l'assise (0,20 sous elle)
+const Z_MONTANTS_4B: float = 0.24        # montants arrière du dossier, porteurs de l'axe du garde-corps
+
+
+func _siege_fixe_4b() -> void:
+	var hs: float = _haut_suspente()
+	var m: String = "galva"
+	pivot = Vector3(0.17, 0.02, 0)          # (monopince, comme _siege_bmf)
+	var y_s: float = -hs - 0.12               # repère Siege dans le véhicule
+	var za: float = Z_ARCEAU_4B
+	var yt: float = Y_ARCEAU_4B
+	# suspente : presque droite, elle s'écarte de la pince vers le côté jusqu'au plan de l'arceau, puis un crochet serré
+	# la ramène dans le haut du bloc
+	var y_cr: float = y_s + yt + 0.22
+	var pts: PackedVector3Array = PackedVector3Array([pivot, Vector3(0.24, -0.08, 0.0), Vector3(0.40, y_cr, za + 0.02)])
+	for p in RemonteeKit.arc(Vector3(0.30, y_cr, za), Vector3.RIGHT, Vector3.DOWN, 0.10, 0.0, PI * 0.5, 6):
+		pts.append(p)
+	pts.append(Vector3(0.06, y_s + yt + 0.12, za))
+	RemonteeKit.tube(self, pts, 0.045, m, 12)
+	var siege: Node3D = Node3D.new()
+	siege.name = "Siege"
+	siege.position = Vector3(0.0, y_s, 0)
+	add_child(siege)
+	var W: float = _largeur_siege()
+	var xb: float = W * 0.5 + 0.03
+	var rc: float = R_ARCEAU_4B
+	var yb: float = Y_BAS_4B
+	var rb: float = 0.22
+	# arceau fermé, dans le plan z = za : haut plat, côtés, bas sous l'assise
+	var arc_pts: PackedVector3Array = PackedVector3Array()
+	arc_pts.append_array(RemonteeKit.arc(Vector3(-xb + rc, yt - rc, za), Vector3.LEFT, Vector3.UP, rc, 0.0, PI * 0.5, 10))
+	arc_pts.append_array(RemonteeKit.arc(Vector3(xb - rc, yt - rc, za), Vector3.UP, Vector3.RIGHT, rc, 0.0, PI * 0.5, 10))
+	arc_pts.append_array(RemonteeKit.arc(Vector3(xb - rb, yb + rb, za), Vector3.RIGHT, Vector3.DOWN, rb, 0.0, PI * 0.5, 6))
+	arc_pts.append_array(RemonteeKit.arc(Vector3(-xb + rb, yb + rb, za), Vector3.DOWN, Vector3.LEFT, rb, 0.0, PI * 0.5, 6))
+	arc_pts.append(arc_pts[0])
+	RemonteeKit.tube(siege, arc_pts, 0.03, m, 10)
+	# bloc noir boulonné au milieu de l'arceau, plaque blanche du numéro des deux côtés
+	RemonteeKit.boite_en(siege, Vector3(0.22, 0.16, 0.11), Vector3(0.0, yt + 0.03, za), "acier_noir")
+	for dx in [-0.07, 0.07]:
+		for dz in [-1.0, 1.0]:
+			RemonteeKit.cylindre(siege, 0.012, 0.012, 0.02, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(dx, yt + 0.09, za + dz * 0.06)), "acier", 6)
+	var no: String = str(numero)
+	for dz in [-1.0, 1.0]:
+		RemonteeKit.boite_en(siege, Vector3(0.17, 0.09, 0.008), Vector3(0.0, yt + 0.01, za + dz * 0.059), "blanc_plaque")
+		_numero(siege, no, Vector3(0.0, yt + 0.01, za + dz * 0.066), PI if dz < 0.0 else 0.0, 64, 0.0016, Color(0.05, 0.05, 0.06), 0.0, "%d")
+	# assise : tôle fixée aux côtés de l'arceau (pattes), sur deux longerons ; boudin noir au bord avant
+	var t_assise: Transform3D = Transform3D(Basis(Vector3.RIGHT, 0.06), Vector3(0, -0.975, -0.08))
+	var a: MeshInstance3D = RemonteeKit.coussin(siege, Vector3(W - 0.18, 0.03, 0.48), t_assise * Transform3D(Basis(), Vector3(0, 0.0275, 0)), "peinture_gris", 0.01)
+	a.name = "Assise0"
+	RemonteeKit.cylindre(siege, 0.025, 0.025, W - 0.16, t_assise * Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, 0.0175, -0.245)), "caoutchouc", 10)
+	for sx in [-1.0, 1.0]:
+		RemonteeKit.boite_en(siege, Vector3(xb - (W * 0.5 - 0.09) + 0.02, 0.05, 0.10), Vector3(sx * (xb + W * 0.5 - 0.09) * 0.5, -0.985, za), m)
+	for z in [-0.24, 0.10]:
+		RemonteeKit.barre(siege, Vector3(-xb + 0.02, -1.0, z), Vector3(xb - 0.02, -1.0, z), 0.018, m, 8)
+	for sx in [-1.0, 1.0]:
+		RemonteeKit.barre(siege, Vector3(sx * (xb - 0.02), -1.0, -0.24), Vector3(sx * (xb - 0.02), -1.0, 0.10), 0.018, m, 8)
+	# montants arrière : du haut du dossier à l'axe du garde-corps (arrière de l'assise), puis au longeron arrière
+	var zm: float = Z_MONTANTS_4B
+	for sx in [-1.0, 1.0]:
+		RemonteeKit.tube(siege, PackedVector3Array([Vector3(sx * xb, -0.45, zm), Vector3(sx * xb, GC_AXE_4B.y, GC_AXE_4B.z),
+			Vector3(sx * xb, -1.0, GC_AXE_4B.z)]), 0.02, m, 8)
+	# dossier ajouré : 3 lisses fines devant 5 montants, dans le plan du dossier dessiné (face avant z 0,16 au milieu,
+	# incliné de −0,10 rad) ; lisses arrêtées aux montants du bout (le bras du garde-corps passe derrière en se relevant)
+	var y_dos: float = -0.67
+	for y in [-0.76, -0.645, -0.53]:
+		var zl: float = 0.16 - 0.0998 * (y - y_dos) + 0.016
+		RemonteeKit.barre(siege, Vector3(-0.99, y, zl), Vector3(0.99, y, zl), 0.016, m, 8)
+	for x in [-0.95, -0.475, 0.0, 0.475, 0.95]:
+		var z1: float = 0.16 - 0.0998 * (-0.45 - y_dos) + 0.048
+		var z2: float = 0.16 - 0.0998 * (-0.95 - y_dos) + 0.048
+		RemonteeKit.tube(siege, PackedVector3Array([Vector3(x, -0.45, z1), Vector3(x, -0.95, z2), Vector3(x, -1.0, 0.10)]), 0.016, m, 6)
+	# accoudoirs en boucle, de l'arceau vers l'avant et retour sur l'arceau au ras de l'assise
+	for sx in [-1.0, 1.0]:
+		var acc: PackedVector3Array = PackedVector3Array([Vector3(sx * xb, -0.62, za), Vector3(sx * xb, -0.66, -0.16)])
+		acc.append_array(RemonteeKit.arc(Vector3(sx * xb, -0.80, -0.20), Vector3.UP, Vector3.FORWARD, 0.14, 0.0, PI, 8))
+		acc.append(Vector3(sx * xb, -0.96, za - 0.04))
+		RemonteeKit.tube(siege, acc, 0.02, m, 8)
+	_garde_corps(siege, W, m)
+
+
+## Garde-corps du siège « 4b » (précisions de l'utilisateur du 22/12/2026 : accroché à l'arrière du siège et articulé
+## là ; ouvert, les repose-skis touchent le haut du cadre) : UN corps rigide, cadre en U (barre et deux bras) et deux
+## tiges coudées portant les repose-skis en T, qui tourne autour d'un axe bas à l'arrière de l'assise. Géométrie résolue
+## dans le plan du profil (repère Siege, y, z ; corps des passagers : tête, épaules, mains, buste, genoux) pour deux
+## conditions : baissé, barre 0,23 au-dessus de l'assise devant les genoux et T sous l'avant des chaussures ; relevé
+## (rotation GC_RELEVE_4B), T posés sur la barre haute de l'arceau (1,3 cm), barre derrière le haut du dossier. Le
+## cadre ne peut pas être « debout dans l'arceau » une fois relevé : avec un axe bas, sa barre passerait dans les têtes
+## (rayon 0,75 m autour de l'axe ; tête à 0,72 m). Bras en dedans de l'arceau et des montants arrière.
+const GC_AXE_4B: Vector3 = Vector3(0.0, -0.70, 0.10)
+const GC_RELEVE_4B: float = 2.164        # 124°
+const GC_BARRE_4B: Vector3 = Vector3(0.0, 0.0, -0.75)       # barre ventrale, baissée (repère de l'axe)
+const GC_COUDE_4B: Vector3 = Vector3(0.0, -0.50, -1.10)     # coude des tiges
+const GC_T_4B: Vector3 = Vector3(0.0, -0.76, -0.71)         # repose-skis en T (sous les skis, comme _garde_corps_bmf)
+
+
+func _garde_corps_4b(siege: Node3D, W: float, m: String) -> void:
+	var axe: Vector3 = GC_AXE_4B
+	_gc.position = axe
+	_gc_releve = GC_RELEVE_4B
+	var xb: float = W * 0.5 + 0.03
+	var xe: float = xb - 0.06
+	var xi: float = xe - 0.25
+	for sx in [-1.0, 1.0]:
+		RemonteeKit.cylindre(siege, 0.028, 0.028, xb - xe + 0.06, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), axe + Vector3(sx * (xe + xb) * 0.5, 0, 0)), "acier_noir", 10)
+	var b: Vector3 = GC_BARRE_4B
+	for sx in [-1.0, 1.0]:
+		# bras : de l'axe vers l'avant, angle arrondi vers la barre (U renversé)
+		RemonteeKit.tube(_gc, PackedVector3Array([Vector3(sx * xe, 0, 0), Vector3(sx * xe, -0.01, -0.40), Vector3(sx * xe, -0.01, b.z + 0.20),
+			Vector3(sx * (xe - 0.06), 0.0, b.z + 0.06), Vector3(sx * (xe - 0.16), 0.0, b.z + 0.005), Vector3(sx * xi, 0.0, b.z)]), 0.022, m, 8)
+	RemonteeKit.barre(_gc, Vector3(-xi, b.y, b.z), Vector3(xi, b.y, b.z), 0.024, m, 10)
+	var t: Vector3 = GC_T_4B
+	var c: Vector3 = GC_COUDE_4B
+	var demi_t: float = 0.25
+	for cx in [-0.50, 0.50]:
+		# tige coudée entre les skis de deux places voisines : de la barre vers l'avant et le bas, puis vers le T
+		RemonteeKit.tube(_gc, PackedVector3Array([Vector3(cx, b.y, b.z), Vector3(cx, c.y + 0.10, c.z + 0.06), Vector3(cx, c.y, c.z),
+			Vector3(cx, c.y - 0.08, c.z + 0.08), Vector3(cx, t.y, t.z)]), 0.018, m, 6)
+		RemonteeKit.barre(_gc, Vector3(cx - demi_t, t.y, t.z), Vector3(cx + demi_t, t.y, t.z), 0.02, "noir_mat", 8)
+		RemonteeKit.boite_en(_gc, Vector3(demi_t * 2.0 - 0.04, 0.02, 0.12), Vector3(cx, t.y + 0.02, t.z + 0.01), "caoutchouc")
+		for sx in [-1.0, 1.0]:
+			RemonteeKit.barre(_gc, Vector3(cx + sx * demi_t, t.y, t.z), Vector3(cx + sx * demi_t, t.y + 0.07, t.z - 0.02), 0.014, "noir_mat", 6)
 
 
 ## Fronton du 8 places : tôle en triangle au-dessus de la poutre, deux grandes
@@ -2243,6 +2585,9 @@ func _garde_corps(siege: Node3D, W: float, m: String) -> void:
 	var ventre: Vector3 = Vector3(0, -0.73, -0.75)
 	var pied: Vector3 = Vector3(0, -1.50, -0.62)
 	var xe: float = W * 0.5 - 0.06
+	if modele_siege == "siege_fixe_4b":
+		_garde_corps_4b(siege, W, m)
+		return
 	if famille.begins_with("siege"):
 		_garde_corps_bmf(siege, W, m, xe)
 		return
@@ -2560,6 +2905,7 @@ func _cabine() -> void:
 	pivot = _attache_debrayable() if not sans_tige else A108_PIVOT
 	if not sans_tige:
 		_tige_guidage()
+		_oeil_bras()
 	var sus_m: String = "acier_noir" if famille != "cabine_omega4" else "galva"
 	var hs: float = h_susp_cabine
 	# suspente (plans CWA de l'Omega V, Wikimedia Commons) : de la pince elle
@@ -2756,13 +3102,21 @@ func _cotes_glb() -> Dictionary:
 		return CabineModerne.cotes(_glb_caisse())
 	match _glb_caisse():
 		"telecabine_omega5":
+			# (dz_place : dossier à 0,20-0,29 m derrière le bassin, dos à 14 cm — banc_posture du 22/12/2026)
 			return {"banc_z": 0.49, "dy": -0.03, "ech": Vector3(0.957, 1.0, 0.978), "ax": 1.20, "az": 0.856, "y_no": -0.20,
-				"y_ins": -1.98, "pas": 0.38, "x0": -0.05}
+				"y_ins": -1.98, "pas": 0.38, "x0": -0.05, "dz_place": 0.005,
+				"dy_place": 0.006}
 		"telecabine_8":
 			return {"banc_z": BANC_Z_GLB, "dy": DY_ASSISE_GLB, "ech": Vector3(0.97, 1.0, 1.25), "ax": 1.16, "az": 1.045,
-				"y_no": -0.04, "y_ins": Y_INSCRIPTION_GLB}
+				"y_no": -0.04, "y_ins": Y_INSCRIPTION_GLB, "dy_place": DY_PLACE_DIAMOND, "dz_place": DZ_PLACE_DIAMOND}
 	return {"banc_z": BANC_Z_GLB, "dy": DY_ASSISE_GLB, "ech": Vector3(1.16, 1.0, 1.25), "ax": 1.375, "az": 1.045,
-		"y_no": -0.04, "y_ins": Y_INSCRIPTION_GLB}
+		"y_no": -0.04, "y_ins": Y_INSCRIPTION_GLB, "dy_place": DY_PLACE_DIAMOND, "dz_place": DZ_PLACE_DIAMOND}
+
+
+## Diamond du modèle : assise à 0,43 m (0,45 dessinée), plancher 7 cm sous les pieds (banc_posture du 22/12/2026).
+const DY_PLACE_DIAMOND: float = -0.036
+## (reculé de 2 cm : le dessous des cuisses entrait de 2 cm dans le bord avant de l'assise ; dos à 0,5 cm du dossier)
+const DZ_PLACE_DIAMOND: float = 0.02
 
 
 ## Vantail du modèle du côté `sz` du câble (z de son milieu) : chaque vantail coulisse vers l'extérieur, sur la face
@@ -2813,16 +3167,21 @@ func _caisse_glb(nom: String, hs: float) -> void:
 		var mp: MeshInstance3D = MeshInstance3D.new()
 		mp.mesh = _vantail_glb(mm, sz)
 		v.add_child(mp)
-		var sk: Node3D = Node3D.new()
-		sk.name = "SkisRanges"
-		sk.visible = false
-		v.add_child(sk)
-		for dz2 in [-0.04, 0.04]:
-			RemonteeKit.boite_en(sk, Vector3(0.03, 1.55, 0.075), Vector3(1.24, -1.10, sz * 0.25 + dz2), "assise_bleue")
-		_skis_ranges.append(sk)
 		var omega: bool = nom.begins_with("telecabine_omega")
+		if not mm.has("skis"):
+			var sk: Node3D = Node3D.new()
+			sk.name = "SkisRanges"
+			sk.visible = false
+			v.add_child(sk)
+			for dz2 in [-0.04, 0.04]:
+				RemonteeKit.boite_en(sk, Vector3(0.03, 1.55, 0.075), Vector3(1.24, -1.10, sz * 0.25 + dz2), "assise_bleue")
+			_skis_ranges.append(sk)
 		_portes.append([v, Vector3.ZERO, Vector3(PORTE_OMEGA_DEBOITE if omega else 0.06, 0,
 			sz * (PORTE_OMEGA_COURSE if omega else PORTE_DEMI))])
+	if mm.has("skis"):
+		# (Omega V : fentes au milieu du plancher, talons dans le bas de caisse, 10 cm sous le plancher ; ESTIMÉ)
+		_piece_mi(cab, "Fentes", mm["fentes"])
+		CabineModerne.poser_skis(self, cab, 1.0, CabineModerne.Y_PL - 0.10, mm["skis"])
 	# numéro sur le bandeau du haut, aux quatre faces
 	var no: String = "%02d" % numero
 	var cg: Dictionary = _cotes_glb()
@@ -2876,6 +3235,9 @@ const OEUF_LEVIER_A: float = 0.30
 const OEUF_BIELLE_L: float = 0.315                               # trou oblong des biellettes, depuis l'axe
 const OEUF_TROU: Vector3 = Vector3(0.02, 0.035, 0.115)           # attache sur la coque arrière (z miroir à l'avant)
 const OEUF_DY_BANC: float = 0.11
+## Œuf : banquette profonde (0,40 m d'assise plate), dossier à 0,33 m derrière le bassin — le corps assis au bord, le dos
+## à 22 cm du dossier (banc_posture du 22/12/2026) : reculé de 0,18 m.
+const OEUF_DZ_PLACE: float = 0.18
 ## Numéro : [point de la coque, normale], côté quai (coque arrière) et côté charnière (coque avant), sur le bandeau
 ## peint entre les baies et la ceinture (relevé sur la surface du modèle, m39).
 const OEUF_NUMERO: Dictionary = {1.0: [Vector3(0.780, -1.143, 0.315), Vector3(0.969, -0.049, 0.241)],
@@ -3082,12 +3444,166 @@ static func _maillages_glb(nom: String, fam: String, teinte_: String) -> Diction
 		return m
 	for k in src:
 		res[k] = Modeles3D.habiller(src[k], habit)
+	if nom == "telecabine_omega5" and res.has("caisse"):
+		_omega5_sans_porte_skis(res, src)
+		_omega5_interieur(res)
 	_caches_verrou.lock()
 	if not _cache_cabines.has(cle):
 		_cache_cabines[cle] = res
 	res = _cache_cabines[cle]
 	_caches_verrou.unlock()
 	return res
+
+
+## Omega V du modèle acheté : sans porte-skis extérieurs, skis dans des fentes du plancher (retour d'utilisateur du
+## 22/12/2026, Lognan, portes ouvertes en gare : « deux pièces en lévitation en haut devant l'ouverture, les porte-skis
+## dans le passage » ; ses photos du jour d'une télécabine de 10 places de cette génération : aucun porte-skis dehors,
+## skis debout dans une rangée de fentes au milieu du plancher). Retirés de la caisse : la surface « acier » (paniers du
+## bas des vantaux, Ski_rack du modèle) et les deux crochets hauts des porte-skis (pièces de 50 triangles devant les
+## vantaux, x 1,00 à 1,18, y −0,90 à −0,28) ; les deux barres du haut des vantaux (x 0,97 à 1,01, y ≈ −0,28), restées
+## dans la caisse, passent sur leur vantail. Fentes et paires de skis : celles de CabineModerne.
+static func _omega5_sans_porte_skis(res: Dictionary, src: Dictionary) -> void:
+	var ca: ArrayMesh = res["caisse"]
+	var sc: Mesh = src["caisse"]
+	var neuve: ArrayMesh = ArrayMesh.new()
+	var vers_porte: Dictionary = {}          # signe de z → [arrays, matière]
+	for si in range(ca.get_surface_count()):
+		var m0: Material = sc.surface_get_material(si)
+		var nom_m: String = m0.resource_name if m0 != null else ""
+		if nom_m == "acier":
+			continue
+		var a: Array = ca.surface_get_arrays(si)
+		if nom_m == "caisse":
+			var V: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var I: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(V.size()))
+			var J: PackedInt32Array = PackedInt32Array()
+			var j_m: PackedInt32Array = PackedInt32Array()
+			var j_p: PackedInt32Array = PackedInt32Array()
+			# (par pièce entière : boîte de chaque pièce connexe dans la boîte des crochets ou des barres)
+			var comp: PackedInt32Array = PyloneRemontee.composantes(V, I)
+			var boites: Dictionary = {}
+			for t in range(0, I.size() - 2, 3):
+				for j in range(3):
+					var q: Vector3 = V[I[t + j]]
+					var bx: AABB = boites.get(comp[t / 3], AABB(q, Vector3.ZERO))
+					boites[comp[t / 3]] = bx.expand(q)
+			var sorte: Dictionary = {}          # pièce → 1 crochet, 2 barre
+			for g in boites:
+				var bx: AABB = boites[g]
+				var z0: float = minf(absf(bx.position.z), absf(bx.end.z))
+				var z1: float = maxf(absf(bx.position.z), absf(bx.end.z))
+				if signf(bx.position.z) != signf(bx.end.z):
+					continue
+				if bx.position.x > 0.995 and bx.end.x < 1.19 and bx.position.y > -0.905 and bx.end.y < -0.27 and z0 > 0.04 and z1 < 0.425:
+					sorte[g] = 1
+				elif bx.position.x > 0.955 and bx.end.x < 1.015 and bx.position.y > -0.30 and bx.end.y < -0.25 and z0 > 0.075 and z1 < 0.39:
+					sorte[g] = 2
+			for t in range(0, I.size() - 2, 3):
+				var so: int = sorte.get(comp[t / 3], 0)
+				var tri: PackedInt32Array = PackedInt32Array([I[t], I[t + 1], I[t + 2]])
+				if so == 1:
+					continue
+				elif so == 2:
+					if V[I[t]].z < 0.0:
+						j_m.append_array(tri)
+					else:
+						j_p.append_array(tri)
+				else:
+					J.append_array(tri)
+			for e2 in [[-1.0, j_m], [1.0, j_p]]:
+				if not (e2[1] as PackedInt32Array).is_empty():
+					var b: Array = a.duplicate()
+					b[Mesh.ARRAY_INDEX] = e2[1]
+					vers_porte[e2[0]] = [b, ca.surface_get_material(si)]
+			a[Mesh.ARRAY_INDEX] = J
+		neuve.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		neuve.surface_set_material(neuve.get_surface_count() - 1, ca.surface_get_material(si))
+	res["caisse"] = neuve
+	for k in ["porte_m", "porte_p"]:
+		var pm: ArrayMesh = res.get(k)
+		if pm == null:
+			continue
+		var e: Array = vers_porte.get(signf(pm.get_aabb().get_center().z), [])
+		if e.is_empty():
+			continue
+		var p2: ArrayMesh = pm.duplicate() as ArrayMesh
+		p2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, e[0])
+		p2.surface_set_material(p2.get_surface_count() - 1, e[1])
+		res[k] = p2
+	var leger: bool = OS.has_feature("web") or PerfManager.allege
+	res["skis"] = CabineModerne._paire(leger)
+	res["fentes"] = CabineModerne.fentes_seules(1.0)
+
+
+## Omega V du modèle : intérieur lisible sous le plafonnier, la nuit (retour du 22/12/2026 : « presque noir, alors
+## que les sièges du Vallon de l'Iseran sont lisibles sous la même lampe »). Le modèle n'a qu'une peau par paroi, vue
+## des deux côtés en double face : dedans, on voyait le revers de la tôle peinte de la livrée (noire à Lognan,
+## albédo 0,08) et de l'habillage. Chaque triangle de la coque (hors vitres) devient deux faces explicites, normales
+## opposées, matières en simple face ; la face tournée vers le milieu de la caisse prend l'habillage intérieur (gris
+## clair) pour la tôle de la livrée, du toit et des cadres, entre plancher et plafond ; assises et plancher gardent leur
+## matière. (Contrôlé : banc_nuit_vehicules, Lognan, 21 h 30.)
+static func _omega5_interieur(res: Dictionary) -> void:
+	var ca: ArrayMesh = res["caisse"]
+	var centre: Vector3 = ca.get_aabb().get_center()
+	var bas_: float = ca.get_aabb().position.y          # (bas de caisse −2,22, plancher −2,08 ; toit 0,05, plafond −0,25)
+	var haut_: float = ca.get_aabb().end.y
+	var neuve: ArrayMesh = ArrayMesh.new()
+	var doublure: StandardMaterial3D = (RemonteeKit.mat("peinture_gris") as StandardMaterial3D).duplicate()
+	doublure.cull_mode = BaseMaterial3D.CULL_BACK
+	for si in range(ca.get_surface_count()):
+		var m0: Material = ca.surface_get_material(si)
+		var a: Array = ca.surface_get_arrays(si)
+		var nom_m: String = (m0.resource_name if m0 != null else "")
+		var V: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var N: PackedVector3Array = a[Mesh.ARRAY_NORMAL] if a[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var vitre: bool = nom_m.contains("vitre") or (m0 is StandardMaterial3D
+				and (m0 as StandardMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED)
+		if vitre or N.size() != V.size() or not (m0 is StandardMaterial3D):
+			neuve.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+			neuve.surface_set_material(neuve.get_surface_count() - 1, m0)
+			continue
+		var I: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(V.size()))
+		var nv: int = V.size()
+		var V2: PackedVector3Array = V.duplicate()
+		V2.append_array(V)
+		var N2: PackedVector3Array = N.duplicate()
+		for k in range(nv):
+			N2.append(-N[k])
+		var simple: StandardMaterial3D = (m0 as StandardMaterial3D).duplicate()
+		simple.cull_mode = BaseMaterial3D.CULL_BACK
+		# (tôle de la livrée, toit, cadres : habillage dedans ; assises, plancher : même matière des deux côtés)
+		var habille: bool = not (nom_m.contains("assise") or nom_m.contains("noir_mat"))
+		var dehors: PackedInt32Array = PackedInt32Array()
+		var dedans: PackedInt32Array = PackedInt32Array()
+		for t in range(0, I.size() - 2, 3):
+			var i0: int = I[t]
+			var i1: int = I[t + 1]
+			var i2: int = I[t + 2]
+			var c: Vector3 = (V[i0] + V[i1] + V[i2]) / 3.0
+			var nf: Vector3 = N[i0] + N[i1] + N[i2]
+			var vers_milieu: bool = nf.dot(centre - c) > 0.0
+			# (entre plancher et plafond seulement : l'anneau du bas de caisse et la lèvre du toit, vus de dehors,
+			# virent au gris sinon)
+			var dans: bool = c.y > bas_ + 0.14 and c.y < haut_ - 0.28
+			var recto: PackedInt32Array = PackedInt32Array([i0, i1, i2])
+			var verso: PackedInt32Array = PackedInt32Array([i2 + nv, i1 + nv, i0 + nv])
+			if not dans:
+				dehors.append_array(recto)
+				dehors.append_array(verso)
+				continue
+			(dedans if vers_milieu else dehors).append_array(recto)
+			(dehors if vers_milieu else dedans).append_array(verso)
+		for e in [[dehors, simple], [dedans, doublure if habille else simple]]:
+			if (e[0] as PackedInt32Array).is_empty():
+				continue
+			var b: Array = []
+			b.resize(Mesh.ARRAY_MAX)
+			b[Mesh.ARRAY_VERTEX] = V2
+			b[Mesh.ARRAY_NORMAL] = N2
+			b[Mesh.ARRAY_INDEX] = e[0]
+			neuve.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, b)
+			neuve.surface_set_material(neuve.get_surface_count() - 1, e[1])
+	res["caisse"] = neuve
 
 
 ## Écart des deux câbles porteurs d'une voie du 3S (axe à axe) et hauteur
@@ -3365,7 +3881,9 @@ func _zeta_caisse() -> void:
 	# intérieur : 24 places sur des banquettes rouge et gris le long des
 	# parois, barres de maintien (photo de l'intérieur)
 	var yp: float = -H + 0.22
-	RemonteeKit.boite_en(cab, Vector3(2.50, 0.03, 2.40), Vector3(0, yp, 0), "noir_mat")
+	# (plancher jusqu'aux parois, ±1,43 m : à 2,50 m de large, les pieds des places du bout pendaient 14 cm au-dessus du
+	# fond de la coque — banc_posture du 22/12/2026)
+	RemonteeKit.boite_en(cab, Vector3(2.86, 0.03, 2.40), Vector3(0, yp, 0), "noir_mat")
 	for sz in [-1.0, 1.0]:
 		for i in range(6):
 			var xi: float = (i - 2.5) * 0.45

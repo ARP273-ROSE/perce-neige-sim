@@ -190,11 +190,66 @@ static func geo(constructeur: String) -> Dictionary:
 ## Attache de la suspente (gabarit « suspente », repère de la pince) : pince_c, sous le bras horizontal du corps au bout
 ## duquel tourne le galet blanc qui redresse le véhicule à l'entrée en gare (retour d'essai du 19/12/2026 ; avant, sous
 ## le corps au droit du câble) ; Vector3.INF sans gabarit (dessin du moteur : VehiculeRemontee.A108_PIVOT).
+## L'axe du bras est remonté au MILIEU de la pièce de la pince qui le reçoit, à sa verticale (retour d'utilisateur du
+## 22/12/2026, Lognan : « le trou du haut du bras est sous la pièce horizontale de la pince, il doit être dedans » ;
+## pince_c : gabarit à y = 0,010, pièce de 0,005 à 0,067 → axe à 0,036, 26 mm plus haut ; banc_pinces, BRAS). Sans
+## pièce à la verticale (pince_d des œufs : douille dans le prolongement de la poutre), le gabarit.
+static var _attaches: Dictionary = {}
+
+
 static func attache_suspente(constructeur: String) -> Vector3:
 	var g: Dictionary = geo(constructeur)
 	if not g.has("suspente"):
 		return Vector3.INF
-	return Vector3(float(g["suspente"][0]), float(g["suspente"][1]), 0)
+	var nom: String = nom_glb(constructeur)
+	_mod_verrou.lock()
+	var deja: Variant = _attaches.get(nom)
+	_mod_verrou.unlock()
+	if deja != null:
+		return deja
+	var t: Vector3 = Vector3(float(g["suspente"][0]), float(g["suspente"][1]), 0)
+	var corps: Mesh = Modeles3D.maillages(nom).get("corps") if Modeles3D.existe(nom) else null
+	if corps != null:
+		var y: float = milieu_logement(corps, t)
+		if not is_nan(y):
+			t.y = y
+	_mod_verrou.lock()
+	_attaches[nom] = t
+	_mod_verrou.unlock()
+	return t
+
+
+## Milieu (y) de la pièce de `m` traversée par la verticale de `p` (plan z = p.z) qui contient p.y ou en est la plus
+## proche (à moins de 5 cm) ; NAN sinon. Traversées : intersections de la verticale avec les triangles, prises deux à deux.
+static func milieu_logement(m: Mesh, p: Vector3) -> float:
+	var ys: Array = []
+	for k in range(m.get_surface_count()):
+		var ar: Array = m.surface_get_arrays(k)
+		var V: PackedVector3Array = ar[Mesh.ARRAY_VERTEX]
+		var I: PackedInt32Array = ar[Mesh.ARRAY_INDEX] if ar[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(V.size()))
+		for t in range(0, I.size() - 2, 3):
+			var a: Vector3 = V[I[t]]
+			var b: Vector3 = V[I[t + 1]]
+			var c: Vector3 = V[I[t + 2]]
+			var d1: float = (b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x)
+			var d2: float = (c.x - b.x) * (p.z - b.z) - (c.z - b.z) * (p.x - b.x)
+			var d3: float = (a.x - c.x) * (p.z - c.z) - (a.z - c.z) * (p.x - c.x)
+			var s: float = d1 + d2 + d3
+			if absf(s) > 1e-12 and ((d1 >= 0.0 and d2 >= 0.0 and d3 >= 0.0) or (d1 <= 0.0 and d2 <= 0.0 and d3 <= 0.0)):
+				ys.append((d2 * a.y + d3 * b.y + d1 * c.y) / s)
+	ys.sort()
+	var res: float = NAN
+	var meilleur: float = 0.05
+	var i: int = 0
+	while i + 1 < ys.size():
+		var lo: float = ys[i]
+		var hi: float = ys[i + 1]
+		var d: float = 0.0 if p.y >= lo and p.y <= hi else minf(absf(p.y - lo), absf(p.y - hi))
+		if hi - lo > 0.004 and d <= meilleur:
+			meilleur = d
+			res = (lo + hi) * 0.5
+		i += 2
+	return res
 
 
 ## Ligne à télécabines œuf du kit complet (mêmes critères que LigneRemontee, à la création des véhicules).

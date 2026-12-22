@@ -255,14 +255,20 @@ func preparer(r: ReliefBuilder, h0: PackedFloat32Array) -> void:
 ## sur lequel la ligne est calée, comme une trace damée ; fondu sur RACCORD_LARGEUR au-delà du couloir. Crête de 4 m
 ## sur 30 m, invisible à 25 m, au TKD du Col du Palet : le câble y passait à 0,11 m du sol fin (relevé du NAS du
 ## 10/11/2026). Le profil des lignes et la grille à 25 m (PWA) ne changent pas.
+## Les creux sont comblés de même jusqu'à MARGE_TELESKI sous ce sol (neige damée dans le couloir) : les pylônes, la trace
+## damée et le câble sont calés sur la grille à 25 m ; un ravin du relevé fin, lissé à 25 m, laissait le câble jusqu'à
+## 10 m au-dessus de la neige et le skieur hors de portée (Chardonnet, Col du Palet, Montet, Termignon 2 ; 22/12/2026).
 const MARGE_TELESKI: float = 1.0
 var noeuds_rabotes: int = 0
+var noeuds_combles: int = 0
+var comble_max: Dictionary = {}                # clé de la ligne → creux comblé au plus (m)
 
 
 func _raboter_teleskis(r: ReliefBuilder, h25: PackedFloat32Array) -> void:
 	for D in RemonteesDonnees.LIGNES:
 		if not String(D["famille"]).begins_with("perche"):
 			continue
+		var cle: String = String(D["cle"])
 		var a: Vector2 = RemonteesDomaine.monde(float(D["aval"][0]), float(D["aval"][1]))
 		var b: Vector2 = RemonteesDomaine.monde(float(D["amont"][0]), float(D["amont"][1]))
 		if a.distance_to(b) < 1.0:
@@ -286,14 +292,23 @@ func _raboter_teleskis(r: ReliefBuilder, h25: PackedFloat32Array) -> void:
 				if dist >= r1:
 					continue
 				var k: int = i * NJ + j
-				var lim: float = r._tri_sur(h25, p.x, p.y, 1) + MARGE_TELESKI
-				if _hn[k] <= lim:
-					continue
-				_hn[k] = lerpf(_hn[k], lim, 1.0 - smoothstep(r0, r1, dist))
-				noeuds_rabotes += 1
+				var h_25: float = r._tri_sur(h25, p.x, p.y, 1)
+				var lim: float = h_25 + MARGE_TELESKI
+				var lim_bas: float = h_25 - MARGE_TELESKI
+				if _hn[k] > lim:
+					_hn[k] = lerpf(_hn[k], lim, 1.0 - smoothstep(r0, r1, dist))
+					noeuds_rabotes += 1
+				elif _hn[k] < lim_bas:
+					if dist < r0:
+						comble_max[cle] = maxf(float(comble_max.get(cle, 0.0)), lim_bas - _hn[k])
+					_hn[k] = lerpf(_hn[k], lim_bas, 1.0 - smoothstep(r0, r1, dist))
+					noeuds_combles += 1
 				# (pas la grille à 25 m : _h25, sur lequel les lignes sont calées au PC comme sur la PWA, en est tiré)
-	if noeuds_rabotes > 0:
-		print("[ReliefFin] couloirs des téléskis : %d nœuds rabotés" % noeuds_rabotes)
+	if noeuds_rabotes + noeuds_combles > 0:
+		print("[ReliefFin] couloirs des téléskis : %d nœuds rabotés, %d comblés" % [noeuds_rabotes, noeuds_combles])
+		var pires: Array = comble_max.keys().filter(func(c: String) -> bool: return float(comble_max[c]) > 2.0)
+		pires.sort_custom(func(x: String, y: String) -> bool: return float(comble_max[x]) > float(comble_max[y]))
+		print("[ReliefFin] creux comblés de plus de 2 m : %s" % ", ".join(pires.map(func(c: String) -> String: return "%s %.1f m" % [c, comble_max[c]])))
 
 
 ## Sol au mètre : le relevé LiDAR du pack, sauf sous les ouvrages, où reste la grille à 5 m sur

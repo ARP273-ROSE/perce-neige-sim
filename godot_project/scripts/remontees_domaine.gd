@@ -923,7 +923,8 @@ func _poser(D: Dictionary) -> void:
 	# libérée, et le programme plantait à la fermeture — trouvé par le PC, 08/11/2026)
 	var lg: LigneRemontee = null
 	if String(D["famille"]) == "cabine_funi":
-		lg = Funival.new()
+		# (funiculaire tout souterrain : réglage « souterrain » de la ligne, données de la station)
+		lg = FuniSouterrain.new() if bool(LigneRemontee.reglages_de(String(D["cle"])).get("souterrain", false)) else Funival.new()
 		(lg as Funival).portail_d = float(D.get("portail_d", 496.2))
 	else:
 		lg = Telepherique.new() if String(D["famille"]) == "cabine_tph" else LigneRemontee.new()
@@ -2368,7 +2369,7 @@ func _asseoir_siege(lg: LigneRemontee, i: int, k: int, aval: bool) -> void:
 	_etat_bord = lg.etat
 	skieur.support = null
 	skieur.embarque = true
-	skieur.asseoir(_cap(v), true)
+	skieur.asseoir(_cap(v), true, v.pose_assise(), v.xf_assise(), v.xf_assise() * v.skis_assis())
 	_suivre_siege()
 	var dest: String = lg.jumelee.nom_ligne if (aval and lg.role == "bas" and lg.traverse(i)) else lg.nom_ligne
 	message.emit("Assis — %s" % dest)
@@ -2524,7 +2525,7 @@ func _rasseoir_reste(lg: LigneRemontee, i: int, aval: bool, loc: Vector3) -> voi
 	skieur.support = null
 	skieur.embarque = true
 	if not lg.vaetvient():
-		skieur.asseoir(_cap(v, not aval), true)
+		skieur.asseoir(_cap(v, not aval), true, v.pose_assise(), v.xf_assise())
 	else:
 		skieur.velocity = Vector3.ZERO
 	skieur._skis.visible = false
@@ -2624,6 +2625,7 @@ func _asseoir_cabine(lg: LigneRemontee, i: int, k: int, zn: String, avant: bool)
 	if skieur.chausse:
 		skieur.basculer_ski()
 	v.porte_skis(skis)
+	_skis_cabine = skis
 	a_bord = [lg, i, k, monte, avant]
 	_inter_embarque = [lg, i] if lg.traverse(i) and lg._lie_zone(zn) else []
 	_bord_cle = ""                     # (à sa place, pas au bout de la cabine du trajet d'avant)
@@ -2632,7 +2634,7 @@ func _asseoir_cabine(lg: LigneRemontee, i: int, k: int, zn: String, avant: bool)
 	skieur.support = null
 	skieur.embarque = true
 	if not lg.vaetvient():
-		skieur.asseoir(_cap(v, avant), true)
+		skieur.asseoir(_cap(v, avant), true, v.pose_assise(), v.xf_assise())
 	else:
 		skieur.velocity = Vector3.ZERO          # debout, à la barre
 	skieur._skis.visible = false        # skis au porte-skis, ou à ses pieds
@@ -2640,6 +2642,102 @@ func _asseoir_cabine(lg: LigneRemontee, i: int, k: int, zn: String, avant: bool)
 	message.emit(("Skis au porte-skis — assis — %s" if skis else "Assis — %s") % lg.nom_ligne)
 	if evt != "":
 		_piquer(evt, lg)
+
+
+## Ressortir d'une cabine avant son départ (demande d'utilisateur du 22/12/2026) : assis dans une cabine à quai (télécabine,
+## 3S, funitel, téléphérique), tant que ses portes ne se ferment pas, la touche E (bouton SORTIR) relève le skieur et le
+## pose sur le quai devant la porte, côté quai (extérieur du brin, comme à l'arrivée), skis rendus à la main, sans pique ;
+## au téléphérique, debout dans la cabine, libre d'en sortir à pied. Portes en fermeture : refus poli, il reste assis.
+## Réseau : a_bord vidé, l'état envoyé (ReseauClient) ne porte plus la ligne — la place est libérée chez les autres.
+## 0 : sans objet, 1 : possible, 2 : trop tard (portes en fermeture).
+var _skis_cabine: bool = false          # (skis laissés au porte-skis en montant : rendus à la main en ressortant)
+
+
+func ressortie_cabine() -> int:
+	if a_bord.size() != 5 or skieur == null or not is_instance_valid(a_bord[0]):
+		return 0
+	var lg: LigneRemontee = a_bord[0]
+	var i: int = a_bord[1]
+	if lg is Funival or not (lg.famille.begins_with("cabine") or lg.vaetvient()) or not lg.vehicule_a_jour(i):
+		return 0
+	if lg.vaetvient():
+		var tp: Telepherique = lg as Telepherique
+		if tp == null or tp._phase != "quai" or sur_toit or _toit_h > 0.0:
+			return 0
+		# (attente à quai décomptée de T_QUAI à 0 : portes qui s'ouvrent au début, qui se ferment à la fin — au pupitre,
+		# selon leur commande)
+		if tp.portes_manu:
+			return 1 if tp._porte_cible > 0.5 else 2
+		return 1 if tp.ouverture_portes() > 0.999 or tp._t_quai > Telepherique.T_QUAI * 0.5 else 2
+	var z: Array = lg.zone(float(lg._vehicules[i][1]))
+	if String(z[0]) == "ligne":
+		return 0
+	var x: float = z[1]
+	var l: float = z[2]
+	# (mêmes portes que LigneRemontee._placer : ouvertes de L_FREIN + 2 m à l − L_FREIN − 2 m ; quai court de
+	# l'intermédiaire à arrêt réel : fermées en PORTES_ARRET m avant fin_quai_arret)
+	if lg.traverse(i) and lg.arret_inter(String(z[0])):
+		return 1 if lg.fin_quai_arret() - x > LigneRemontee.PORTES_ARRET and x - LigneRemontee.L_FREIN > 0.0 else 2
+	if lg.traverse(i) and lg._lie_zone(String(z[0])):
+		return 0              # (intermédiaire traversée sans arrêt)
+	if x < l * 0.5:
+		return 1 if x - LigneRemontee.L_FREIN > 0.0 else 0
+	return 1 if l - x - LigneRemontee.L_FREIN >= 2.0 else 2
+
+
+## Touche E / bouton SORTIR : ressortir de la cabine (ressortie_cabine), ou le refus. "" : sans objet.
+func ressortir_cabine() -> String:
+	var r: int = ressortie_cabine()
+	if r == 0:
+		return ""
+	var lg: LigneRemontee = a_bord[0]
+	if r == 2:
+		message.emit("Portes en fermeture : trop tard pour descendre — %s" % lg.nom_ligne)
+		return "refus"
+	var i: int = a_bord[1]
+	var v: VehiculeRemontee = lg.vehicule(i)
+	var monte: bool = a_bord[3]
+	var p_place: Vector3 = v.vers_monde(v.place_assise(a_bord[2], a_bord[4]))
+	v.porte_skis(false)
+	skieur.embarque = false
+	skieur.marche_a_bord = false
+	skieur.lever()
+	skieur.velocity = Vector3.ZERO
+	skieur.support = null
+	skieur._skis.visible = true
+	if _skis_cabine and LigneRemontee.GareTcdModerne.ligne(lg):
+		skieur.set_meta("skis_main", true)
+	_skis_cabine = false
+	var pied: Vector3 = skieur.global_position if lg.vaetvient() else p_place + Vector3(0, 0.05, 0)
+	if not lg.vaetvient():
+		# quai : à l'extérieur du brin (côté portes, comme à l'arrivée), juste devant la porte, s'il y a un sol
+		var dir: Vector3 = lg.global_transform.basis.x * signf(lg._x_brin(monte))
+		dir.y = 0.0
+		dir = dir.normalized()
+		var ex: Vector3 = v.global_transform.basis.x
+		ex.y = 0.0
+		ex = ex.normalized()
+		if ex.dot(dir) < 0.0:
+			ex = -ex
+		var c0: Vector3 = v.vers_monde(Vector3(0.0, v.place_assise(0).y, 0.0))
+		var q: Vector3 = c0 + ex * (lg.demi_interieur().x + 0.8)
+		var sol: Dictionary = skieur.get_world_3d().direct_space_state.intersect_ray(
+				PhysicsRayQueryParameters3D.create(q + Vector3(0, 1.0, 0), q - Vector3(0, 0.8, 0), 0xFFFFFFFF, [skieur.get_rid()]))
+		if not sol.is_empty():
+			pied = (sol["position"] as Vector3) + Vector3(0, 0.05, 0)
+		skieur._cap = atan2(-ex.x, -ex.z)
+		skieur.cam_yaw = skieur._cap
+	skieur.global_position = pied
+	skieur.dernier_sol = pied
+	_guet = []
+	_reste_cabine = []
+	_inter_embarque = []
+	# (encore dans la cabine — téléphérique, ou quai introuvable : pas rassis tant qu'elle est à quai)
+	_sortie_cabine = [lg, i, monte]
+	_repos = 2.5
+	a_bord = []
+	message.emit("Ressorti de la cabine, portes encore ouvertes — %s" % lg.nom_ligne)
+	return "sorti"
 
 
 ## Monté dans une cabine à une gare intermédiaire (arrêt réel) : [ligne, véhicule] tant qu'elle y est encore — son quai
@@ -3390,7 +3488,11 @@ func _suivre_siege() -> void:
 	# il balance avec le siège ou la cabine (assis bien droit, sa tête entrait dans la vitre)
 	var penche: Basis = v.balancement_monde()
 	skieur._visuel.basis = penche * Basis(Vector3.UP, cap)
-	skieur._skis.basis = Basis.IDENTITY
+	# (skis aux pieds du siège : inclinés comme ceux des passagers, SkieurJoueur.asseoir)
+	if skieur.assis and skieur.chausse:
+		skieur._skis.transform = skieur.skis_assis_xf
+	else:
+		skieur._skis.basis = Basis.IDENTITY
 	skieur._visuel.position = penche * (Vector3(sin(cap), 0.0, cos(cap)) * SkieurJoueur.RECUL_ASSIS) if skieur.assis else Vector3.ZERO
 	# arrivée à l'autre gare : il se lève sur la rampe, devant le siège ;
 	# en cabine, seulement portes ouvertes (il était éjecté avant —

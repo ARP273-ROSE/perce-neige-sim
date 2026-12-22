@@ -67,7 +67,9 @@ const NOMS: Array = ["gare_debrayable", "gare_fixe", "lanceur", "ligne_siege", "
 	"tsf_ruisseau",
 	"tsd_forfait", "tsd_gare", "tsd_portillons", "tsd_embarquement", "tsd_pyl_cc", "tsd_pyl_s", "tsd_ligne", "tsd_arret", "tsd_arrete", "tsd_redemarrage", "tsd_arrivee", "tsd_debarquement", "tsd_gare_haut", "boisses_gare", "boisses_lanceur_acc", "boisses_ligne", "boisses_pyl_s", "boisses_lanceur_dec", "file_huees",
 	"tke_gare", "tke_depart", "tke_ligne", "tke_pyl_s", "tke_pyl_c", "tke_arrivee",
-	"tph_quai", "tph_ligne", "tph_croisement", "tph_arrivee", "tph_gare_marche", "tph_gare_ralenti", "tph_gm_ligne",
+	"tph_quai", "tph_croisement",
+	# Téléphérique va-et-vient : prises réelles, quai et cabine (outils/sons_tph_reels.py ; source au README)
+	"tph_cabine", "tph_quai_marche", "tph_quai_effort",
 	"skis_teleski", "perche_retour",
 	# Panoramic Mont-Blanc : prises réelles (cabine en ligne, machinerie de Helbronner, passage du pylône vu de la cabine)
 	"pano_ligne", "pano_gare", "pano_pyl_s",
@@ -80,21 +82,44 @@ const NOMS: Array = ["gare_debrayable", "gare_fixe", "lanceur", "ligne_siege", "
 	"tsft_forfait", "tsft_gare", "tsft_motrice", "tsft_galets", "tsft_portillon_ouvre", "tsft_portillon_ferme"]
 
 
+## Prises qui peuvent venir du dossier privé (hors dépôt, comme celles des trains : SonsTrains) plutôt que des sons du
+## moteur, et ce qui les remplace si elles ne sont nulle part ("" : rien, la prise se tait).
+const PRISES_PRIVEES: Dictionary = {"tph_cabine": "", "tph_quai_marche": "tph_quai", "tph_quai_effort": ""}
+
+
+## Fichier du son `nom` : dossier privé d'abord pour PRISES_PRIVEES, puis sons du moteur, puis remplaçant ("" : aucun).
+static func _chemin(nom: String) -> String:
+	if not PRISES_PRIVEES.has(nom):
+		return DOSSIER + nom + ".wav"
+	for base in ["res://modeles_prives/sons/" + ("leger/" if OS.has_feature("web") else "complet/"), DOSSIER]:
+		if ResourceLoader.exists(base + nom + ".wav"):
+			return base + nom + ".wav"
+	var rep: String = PRISES_PRIVEES[nom]
+	return DOSSIER + rep + ".wav" if rep != "" else ""
+
+
 ## Chargement d'avance, en tâche de fond, dès le démarrage (PC) : à l'entrée en skieur, load() les trouve prêts
 ## (58 ms d'un bloc sur le fil principal sinon, relevé du 10/11/2026). Mêmes ressources.
 static func precharger() -> void:
 	for nom in NOMS:
-		ResourceLoader.load_threaded_request(DOSSIER + nom + ".wav")
+		var ch: String = _chemin(nom)
+		if ch != "":
+			ResourceLoader.load_threaded_request(ch)
 	for e in SONS_FUNI:
 		ResourceLoader.load_threaded_request("res://sounds/%s.wav" % e[1])
 
 
 func _ready() -> void:
 	for nom in NOMS:
-		var st: AudioStream = load(DOSSIER + nom + ".wav")
+		var ch: String = _chemin(nom)
+		if ch == "":
+			_sons[nom] = null
+			continue
+		var st: AudioStream = load(ch)
 		if st is AudioStreamWAV and nom in ["gare_debrayable", "gare_fixe", "lanceur", "ligne_siege", "ligne_cabine",
 				"ligne_3s", "teleski", "3s_gare", "3s_ligne", "3s_motrice", "tcd_gare", "tcd_ligne", "tkd_gare", "tkd_ligne", "tsf_motrice", "tsf_arrivee", "tsf_ligne", "tsf_ruisseau",
-				"tsd_gare", "tsd_ligne", "tsd_arrete", "tsd_gare_haut", "boisses_gare", "boisses_ligne", "tke_gare", "tke_ligne", "tph_quai", "tph_ligne", "tph_gare_marche", "tph_gm_ligne", "skis_teleski",
+				"tsd_gare", "tsd_ligne", "tsd_arrete", "tsd_gare_haut", "boisses_gare", "boisses_ligne", "tke_gare", "tke_ligne", "tph_quai", "skis_teleski",
+				"tph_cabine", "tph_quai_marche", "tph_quai_effort",
 				"pano_ligne", "pano_gare", "tcdm_gare", "tcdm_ligne", "tcdm_gare_dehors", "tcdm_gare_effort", "3s_gare_dehors", "tsft_gare", "tsft_motrice"]:
 			var w: AudioStreamWAV = (st as AudioStreamWAV).duplicate()
 			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -334,7 +359,7 @@ func _choisir_gares(sk: Vector3) -> void:
 			var mot: bool = bool(cand[k][3]) == (lg2.motrice_aval() if lg2.reglages.has("gare_alpha") else true)
 			son = SonsTapisTsf.ambiance(lg2, bool(cand[k][3]), "tsf_motrice" if mot else "tsf_arrivee")
 		elif _prises(lg2) == "tph":
-			son = "tph_gare_marche"
+			son = "tph_quai_marche"
 		elif _prises(lg2) == "funi":
 			# (gare amont : la salle des machines, prise réelle ; gare aval : poulie de renvoi, sans moteur)
 			# (vidéo du 03/12/2026 : sur le quai du haut, l'ambiance du quai ; près de la machinerie, les poulies)
@@ -424,29 +449,15 @@ func _maj_gares(delta: float) -> void:
 					p3.stop()
 			continue
 		var r: float = clampf(_regime(lg), 0.0, 1.0)
-		# téléphériques, vu du quai (retour d'utilisateur du 25/11/2026 : « on entend une décélération en boucle ») : la
-		# marche en boucle à vitesse constante ; au freinage, la prise du ralentissement, sa fin calée sur l'arrêt prévu
-		if _prises(lg) == "tph" and lg is Telepherique:
-			var t_r: float = _tph_reste(lg as Telepherique)
-			# (arrêt d'urgence ou arrêt commandé : la prise du ralentissement, calée sur l'arrêt prévu, ne vaut plus — la
-			# marche en boucle, accordée sur la vitesse vraie de la cabine, prend le relais)
-			if p3.stream == _sons["tph_gare_ralenti"] and lg.etat != "marche":
-				p3.stop()
-				p3.stream = _sons["tph_gare_marche"]
-			if t_r <= TPH_RALENTI and t_r > 0.0 and lg.etat == "marche":
-				if p3.stream != _sons["tph_gare_ralenti"]:
-					p3.stream = _sons["tph_gare_ralenti"]
-					p3.volume_db = -8.0 + GAIN_AMBIANCE
-					p3.pitch_scale = 1.0
-					p3.play(TPH_RALENTI - t_r)
-				continue
-			if p3.stream == _sons["tph_gare_ralenti"]:
-				if p3.playing:
-					continue          # (la prise finit à l'arrêt)
-				p3.stream = _sons["tph_gare_marche"]
+		# téléphériques, vu du quai : la prise réelle de croisière en boucle, sa note et son niveau suivant la vitesse vraie
+		# de la cabine (mesuré sur la prise du départ : note ∝ vitesse) ; au départ et au freinage, la prise en
+		# accélération fondue par-dessus (_maj_efforts). Remplace la prise de synthèse du ralentissement calée sur l'arrêt
+		# prévu (retour du 25/11/2026 : « une décélération en boucle » — la boucle suit maintenant la vitesse).
 		var cible: float = -60.0 if r < 0.02 else -8.0 + GAIN_AMBIANCE + 20.0 * log(maxf(r, 0.05)) / log(10.0)
 		if _gare_quai(p3) and r >= 0.02:
 			cible = -8.0 + GAIN_AMBIANCE + float(accord("tcdm_gare_dehors", r)[0]) - 5.0 * _part_effort(_gares.find(e)) - _etouffe()
+		elif p3.stream == _sons["tph_quai_marche"] and r >= 0.02:
+			cible = -8.0 + GAIN_AMBIANCE + float(accord("tph_quai_marche", r)[0]) - 5.0 * _part_effort(_gares.find(e)) - _etouffe()
 		if not p3.playing and r > 0.02:
 			p3.volume_db = -60.0
 			p3.play(randf() * 4.0)
@@ -456,6 +467,8 @@ func _maj_gares(delta: float) -> void:
 			p3.pitch_scale = clampf(r, 0.12, 1.1)
 		elif _gare_quai(p3):
 			p3.pitch_scale = float(accord("tcdm_gare_dehors", r)[1])
+		elif p3.stream == _sons["tph_quai_marche"]:
+			p3.pitch_scale = float(accord("tph_quai_marche", r)[1])
 		elif p3.stream == _sons["tsft_gare"]:
 			p3.pitch_scale = float(accord("tsft_gare", r)[1])
 		else:
@@ -502,10 +515,15 @@ func _gare_quai(p3: AudioStreamPlayer3D) -> bool:
 	return p3.stream == _sons["tcdm_gare_dehors"] or p3.stream == _sons["3s_gare_dehors"]
 
 
-## Atténuation (dB) des gares quand on est dans une cabine de ces appareils, portes fermées.
+## Atténuation (dB) des gares quand on est dans une cabine de ces appareils, portes fermées ; téléphérique va-et-vient :
+## selon l'ouverture de ses portes à quai (la gare s'entend en clair portes ouvertes, étouffée à leur fermeture).
 func _etouffe() -> float:
 	var bord: Array = _a_bord_ou_funival()
-	if bord.is_empty() or not is_instance_valid(bord[0]) or not (_prises(bord[0]) in PREFS_QUAI):
+	if bord.is_empty() or not is_instance_valid(bord[0]):
+		return 0.0
+	if _prises(bord[0]) == "tph" and bord[0] is Telepherique:
+		return ETOUFFE_PORTES * (1.0 - (bord[0] as Telepherique).ouverture_portes())
+	if not (_prises(bord[0]) in PREFS_QUAI):
 		return 0.0
 	return ETOUFFE_PORTES * (1.0 - _portes_bord)
 
@@ -524,7 +542,8 @@ func _maj_efforts(delta: float) -> void:
 		var p: AudioStreamPlayer3D = _efforts[k]
 		var voulu: float = 0.0
 		var r: float = 0.0
-		if lg != null and lg.roule and _prises(lg) == "tcdm":
+		var pf: String = _prises(lg) if lg != null and lg.roule else ""
+		if pf == "tcdm" or (pf == "tph" and (_gares[k][0] as AudioStreamPlayer3D).stream == _sons["tph_quai_marche"]):
 			r = clampf(_regime(lg), 0.0, 1.0)
 			if not vus.has(lg):
 				vus[lg] = absf(r - float(_r_gare.get(lg, r))) / maxf(delta, 0.001)
@@ -535,11 +554,17 @@ func _maj_efforts(delta: float) -> void:
 				p.stop()
 			continue
 		p.global_position = (_gares[k][0] as AudioStreamPlayer3D).global_position
-		var ac: Array = accord("tcdm_gare_effort", r)
+		var nom_ef: String = "tph_quai_effort" if pf == "tph" else "tcdm_gare_effort"
+		if _sons[nom_ef] == null:         # (prise absente : PRISES_PRIVEES)
+			p.stop()
+			continue
+		var ac: Array = accord(nom_ef, r)
 		p.volume_db = -8.0 + GAIN_AMBIANCE + float(ac[0]) + 20.0 * log(_part[k]) / log(10.0) - _etouffe()
 		p.pitch_scale = float(ac[1])
+		if p.stream != _sons[nom_ef]:
+			p.stop()
+			p.stream = _sons[nom_ef]
 		if not p.playing:
-			p.stream = _sons["tcdm_gare_effort"]
 			p.play(randf() * 8.0)
 	for lg2 in vus:
 		_r_gare[lg2] = clampf(_regime(lg2), 0.0, 1.0)
@@ -1091,9 +1116,6 @@ func _maj_ruisseau(delta: float, lg: LigneRemontee, s: float) -> void:
 		_ruisseau.stop()
 
 
-const TPH_RALENTI: float = 27.0          # s : tph_gare_ralenti, du début du freinage à l'arrêt
-
-
 ## Téléphérique : temps restant (s) jusqu'à l'arrêt au quai d'arrivée, s'il roule ; −1 sinon.
 func _tph_reste(tp: Telepherique) -> float:
 	if tp._phase != "route" or absf(tp._v) < 0.3:
@@ -1110,31 +1132,24 @@ func _tph_reste(tp: Telepherique) -> float:
 
 
 ## Téléphérique (va-et-vient) : quai à l'arrêt, ligne en route ; croisement des
-## deux cabines au milieu ; approche de la gare d'arrivée.
+## deux cabines au milieu.
 var _tph_crois: float = -100.0
-var _tph_arr: float = -100.0
 
 
 func _a_bord_tph(delta: float, lg: LigneRemontee) -> void:
 	var tp: Telepherique = lg as Telepherique
-	var en_route: bool = tp._phase == "route"
-	# (Grande Motte : sa propre prise en ligne, sans voix ; à quai, la marche de la machine, éteinte à l'arrêt)
-	var ligne_tph: String = String(lg.reglage("son_ligne", "tph_ligne"))
-	_ambiance(delta, lg, ligne_tph if en_route else "tph_gare_marche", -2.0)
-	if not en_route:
+	# (tous les téléphériques va-et-vient, Grande Motte comprise depuis le 22/12/2026 — « on entend du vent » sur sa
+	# prise de ligne : la prise réelle de la cabine en croisière, en route comme à quai, un seul son qui suit la vitesse
+	# vraie de la cabine, sans bascule au départ ; à quai, la gare entendue par les portes : _maj_gares, _etouffe. Le
+	# freinage s'y entend à la vitesse vraie : plus de prise de synthèse de l'approche, qui baissait l'ambiance de 14 dB)
+	_ambiance(delta, lg, "tph_cabine", -2.0)
+	if tp._phase != "route":
 		return
 	var d1: float = tp._vehicules[0][1]
 	var d2: float = tp._vehicules[1][1]
 	if absf(d1 - d2) < 40.0 and _t - _tph_crois > 30.0:
 		_tph_crois = _t
 		_coup(lg, "tph_croisement")
-	var ab: Array = domaine.a_bord
-	var d: float = tp._vehicules[ab[1]][1]
-	var monte: bool = (tp._sens > 0.0) == (int(ab[1]) == 0)
-	var but: float = tp._x_quai(not monte)
-	if absf(but - d) < 90.0 and absf(tp._v) > 0.5 and _t - _tph_arr > 40.0:
-		_tph_arr = _t
-		_coup(lg, "tph_arrivee")
 
 
 ## Véhicule où est le skieur : assis (domaine.a_bord) ou debout dans un véhicule du Funival (retour d'utilisateur du
@@ -1266,6 +1281,12 @@ func _sans_ambiance(delta: float) -> void:
 
 
 func _ambiance(delta: float, lg: LigneRemontee, son: String, base: float) -> void:
+	if _sons[son] == null:                # (prise absente : PRISES_PRIVEES)
+		if _ligne.playing:
+			_ligne.volume_db = move_toward(_ligne.volume_db, -50.0, delta * 80.0)
+			if _ligne.volume_db <= -49.0:
+				_ligne.stop()
+		return
 	var cible: float = base + GAIN_AMBIANCE
 	if _coup3s.playing or _coup3s_b.playing:
 		cible = base - 14.0
@@ -1312,6 +1333,14 @@ static func accord(son: String, r: float) -> Array:
 		return [maxf(20.0 * log(maxf(r, 0.02)) / log(10.0), -26.0), lerpf(0.55, 1.05, r)]
 	if son == "pano_gare":
 		return [maxf(20.0 * log(maxf(r, 0.05)) / log(10.0), -26.0), lerpf(0.5, 1.0, r)]
+	if son == "tph_cabine":
+		# (mesuré dans la cabine, Meiringen-Reuti, freinage 7:00 → 7:26 : note 144 → ~100 Hz au pas d'entrée en gare,
+		# niveau −22 dB ; hauteur 0,62 → 1 et 20·log r jusqu'à −24 dB rendent ces deux mesures)
+		return [maxf(20.0 * log(maxf(r, 0.02)) / log(10.0), -24.0), lerpf(0.62, 1.0, r)]
+	if son == "tph_quai_marche" or son == "tph_quai_effort":
+		# (mesuré sur le quai, départ 3:03 → 3:19 : note 83 → 188 Hz, proportionnelle à la vitesse ; niveau +15 dB pour
+		# un rapport de vitesse 0,44 → 1, soit 40·log r ; plancher −26 dB)
+		return [maxf(40.0 * log(maxf(r, 0.02)) / log(10.0), -26.0), clampf(r, 0.2, 1.1)]
 	if son.begins_with("tcdm_gare") or son == "3s_gare_dehors":
 		# (mesuré sur la prise en accélération : la note suit la vitesse, 340 → 750 Hz ; le niveau change peu. Pente ESTIMÉE)
 		return [maxf(10.0 * log(maxf(r, 0.02)) / log(10.0), -17.0), clampf(r, 0.15, 1.1)]

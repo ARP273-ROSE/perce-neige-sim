@@ -2034,6 +2034,7 @@ func _caler_pylone_nez(i: int, d_nez: float) -> void:
 	if d_ok != d0:
 		var p: Dictionary = (pylones[i] as Dictionary).duplicate()
 		p["d"] = d_ok
+		p["d_avant_nez"] = d0         # (place des données : LigneRemontee._sorties_horizontales l'y remet s'il le faut)
 		pylones[i] = p
 	_tetes[i] = maxf(y_gare, terrain(d_ok) + hauteur_min)
 	# hauteur calculée, porteur : pas plus haut que son type (gare au-dessus d'un versant raide : pylône de nez de 21 m
@@ -2392,14 +2393,19 @@ func _y_cable_brut(d: float, montee: bool = true) -> float:
 	if tricable():
 		return _y_lisse_3s(d, montee)
 	var L: float = longueur_h()
+	# batterie du nez : de l'horizontale de la gare à la chaînette, raccord d'Hermite (valeur et pente de la chaînette au
+	# bout de la batterie). Avant, une parabole à la pente prise au milieu de la batterie : sur une portée raide peu tendue
+	# (chaînette très courbe au pied), le câble cassait de 1,7 à 2,9° au dernier galet (Véran, audit du 22/12/2026)
 	var h: float = _h_nez[0]
 	if h > 0.0 and d < 2.0 * h:
-		var dd: float = maxf(d, 0.0)
-		return terrain(0.0) + H_CABLE_GARE + _pente_nez(true, montee) * dd * dd / (4.0 * h)
+		var x1: float = 2.0 * h
+		return _hermite(maxf(d, 0.0) / x1, terrain(0.0) + H_CABLE_GARE, _y_chainette(x1, montee), 0.0,
+			_pente_chainette(x1 + 0.25, montee), x1)
 	h = _h_nez[1]
 	if h > 0.0 and L - d < 2.0 * h:
-		var t: float = maxf(L - d, 0.0)
-		return terrain(L) + H_CABLE_GARE + _pente_nez(false, montee) * t * t / (4.0 * h)
+		var u1: float = 2.0 * h
+		return _hermite(maxf(L - d, 0.0) / u1, terrain(L) + H_CABLE_GARE, _y_chainette(L - u1, montee), 0.0,
+			-_pente_chainette(L - u1 - 0.25, montee), u1)
 	if vaetvient() and (d > L or d < 0.0):
 		# gare en porte-à-faux (réglage « arrivee_pente ») : le câble y garde la pente de son arrivée jusqu'au quai
 		var ap: String = String(reglage("arrivee_pente", ""))
