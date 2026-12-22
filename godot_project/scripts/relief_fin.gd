@@ -269,14 +269,20 @@ func _raboter_teleskis(r: ReliefBuilder, h25: PackedFloat32Array) -> void:
 			continue
 		var r0: float = float(D["voie"]) * 0.5 + RACCORD_R0
 		var r1: float = r0 + RACCORD_LARGEUR
-		var j0: int = clampi(int((minf(a.x, b.x) - r1 - X0) / PX), 0, NJ - 1)
-		var j1: int = clampi(int((maxf(a.x, b.x) + r1 - X0) / PX) + 1, 0, NJ - 1)
-		var i0: int = clampi(int((minf(a.y, b.y) - r1 - Z0) / PZ), 0, NI - 1)
-		var i1: int = clampi(int((maxf(a.y, b.y) + r1 - Z0) / PZ) + 1, 0, NI - 1)
+		var axe: PackedVector2Array = RemonteesDomaine.axe_de(D)          # (virages compris)
+		var bb: Rect2 = Rect2(a, Vector2.ZERO)
+		for q in axe:
+			bb = bb.expand(q)
+		var j0: int = clampi(int((bb.position.x - r1 - X0) / PX), 0, NJ - 1)
+		var j1: int = clampi(int((bb.end.x + r1 - X0) / PX) + 1, 0, NJ - 1)
+		var i0: int = clampi(int((bb.position.y - r1 - Z0) / PZ), 0, NI - 1)
+		var i1: int = clampi(int((bb.end.y + r1 - Z0) / PZ) + 1, 0, NI - 1)
 		for i in range(i0, i1 + 1):
 			for j in range(j0, j1 + 1):
 				var p: Vector2 = Vector2(X0 + j * PX, Z0 + i * PZ)
-				var dist: float = p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
+				var dist: float = INF
+				for ka in range(1, axe.size()):
+					dist = minf(dist, p.distance_to(Geometry2D.get_closest_point_to_segment(p, axe[ka - 1], axe[ka])))
 				if dist >= r1:
 					continue
 				var k: int = i * NJ + j
@@ -345,18 +351,20 @@ func _preparer_hd(r: ReliefBuilder, h0: PackedFloat32Array, h_retouche: PackedFl
 		var ab2: float = a.distance_to(b)
 		var nt: int = maxi(int(ceil(ab2 / TRONCON)), 1)
 		var pire: float = 0.0
+		var coude: Array = RemonteesDomaine.coude_de(D)          # (virages : le couloir suit l'axe)
+		var nrm: Vector2 = Vector2(-u.y, u.x)
 		for t in range(nt):
 			var s0: float = ab2 * t / nt
 			var s1: float = ab2 * (t + 1) / nt
-			var q0: Vector2 = a + u * s0
-			var q1: Vector2 = a + u * s1
+			var q0: Vector2 = a + u * s0 + nrm * RemonteesDomaine._x_coude(coude, s0 - RACCORD_BOUT)
+			var q1: Vector2 = a + u * s1 + nrm * RemonteesDomaine._x_coude(coude, s1 - RACCORD_BOUT)
 			var rt: float = r0
 			if perche and s0 > RACCORD_BOUT + GARE_HAUTE and s1 < ab2 - RACCORD_BOUT - GARE_HAUTE:
 				rt = float(D["voie"]) * 0.5 + R0_TRACE
 			var ecart: float = 0.0
 			var s: float = s0
 			while s <= s1 + 0.01:
-				var c: Vector2 = a + u * s
+				var c: Vector2 = a + u * s + nrm * RemonteesDomaine._x_coude(coude, s - RACCORD_BOUT)
 				for x in [-rt, 0.0, rt]:
 					var w: Vector2 = c + Vector2(-u.y, u.x) * x
 					ecart = maxf(ecart, absf(_sur_grille(_hn, NJ, NI, PX, PZ, w) - _sur_grille(leve, nj1, ni1, L_X / kv, L_Z / kv, w)))

@@ -3,8 +3,8 @@ extends RefCounted
 ## Perches de téléski (chantier « mécanismes réels », étape 6) : ce qui pend sous la pince obéit à la mécanique, à
 ## toute vitesse, charge, freinage (normal ou d'urgence) et position (ligne, pylônes, demi-tours des gares).
 ##
-## 1. Pendule. Libre (sans skieur), la perche est une tige pendue à son articulation (sous le boîtier de l'enrouleur,
-##    ou sous les anneaux de la douille d'un TKD). L'articulation suit le câble : son accélération a (relevée sur la
+## 1. Pendule. Libre (sans skieur), la perche est une tige pendue à son articulation (sur l'axe de la pince de l'enrouleur (bras et
+##    boîtier suivent), ou sous les anneaux de la douille d'un TKD). L'articulation suit le câble : son accélération a (relevée sur la
 ##    place de la pince d'une image à l'autre, lissée sur TAU_ACC) incline la pesanteur apparente g − a. Deux angles
 ##    dans le repère du véhicule : θ dans le plan du câble (θ > 0 : le bout part vers l'avant, au freinage), φ en
 ##    travers (φ > 0 : vers l'extérieur de la boucle, X+, dans un demi-tour) :
@@ -38,7 +38,9 @@ const V_ENROULEUR: float = 1.6
 const W_TELESCOPE: float = 2.0
 const ZETA_TELESCOPE: float = 1.0
 const V_TELESCOPE: float = 0.9
-const L_PERCHE_TKE: float = 1.15        # de l'attache de la corde au bout (rondelle, archet)
+# vent sur la perche vide : 0,5·ρ·Cx·S/m, Cx·S ≈ 0,11 m², m ≈ 15 kg (ESTIMÉ)
+const K_VENT: float = 0.0044
+const L_PERCHE_TKE: float = VehiculeRemontee.TKE_PERCHE        # de l'attache de la corde au bout (rondelle, archet)
 
 var theta: float = 0.0
 var dtheta: float = 0.0
@@ -124,7 +126,7 @@ static func etape_noyau(lg: LigneRemontee) -> void:
 ## TKD sans skieur, en travers : menée par les guides, poussée dehors par la centrifuge dans les demi-tours, retenue
 ## par les guides en U de la gare motrice (VehiculeRemontee.balancer_perche).
 static func _balancer_tkd(lg: LigneRemontee, v: VehiculeRemontee, z0: String, s: float, dt: float) -> void:
-	var a_lat: float = 0.0
+	var a_lat: float = LigneRemontee.VirageTkd.a_travers(lg, s, -v.position.z, lg._cote(v.position) == signf(lg._x_brin(true))) if z0 == "ligne" else 0.0
 	if z0 != "ligne":
 		# courbure du chemin en plan (demi-tour : 1/R ; parties droites de la gare : 0)
 		var t0: Vector3 = lg._point_cable(s - 0.5)[1]
@@ -135,7 +137,7 @@ static func _balancer_tkd(lg: LigneRemontee, v: VehiculeRemontee, z0: String, s:
 		var vv: float = lg.vitesse_en(s) * lg.regime()
 		a_lat = vv * vv * kappa
 	var plafond: float = LigneRemontee.PLAFOND_GUIDE_TKD if z0 == "gare_aval" else 1.2
-	v.balancer_perche(dt, v.ecart_tkd, a_lat, plafond)
+	v.balancer_perche(dt, v.ecart_perche(), a_lat, plafond)
 
 
 ## Repère horizontal du véhicule (cap seul, X vers l'extérieur de la boucle, miroir compris) : le noyau natif incline
@@ -203,7 +205,7 @@ func _lacher(v: VehiculeRemontee) -> void:
 	dl = minf(dl, 0.0)
 	if v.famille == "perche_debrayable":
 		# (en travers : repris par balancer_perche, relativement à l'écart des guides)
-		v._phi_perche = phi + v.ecart_tkd
+		v._phi_perche = phi + v.ecart_perche()
 		v._dphi_perche = dphi
 		phi = 0.0
 		dphi = 0.0
@@ -212,7 +214,7 @@ func _lacher(v: VehiculeRemontee) -> void:
 func _longueur(v: VehiculeRemontee) -> float:
 	if v.famille == "perche_debrayable":
 		return v.longueur_tkd
-	return v._corde.scale.y if v._corde != null else 0.25
+	return -v._perche_tige.position.y if v._corde != null else VehiculeRemontee.TKE_REPOS
 
 
 ## Au repos d'un coup (au loin, au magasin) — la pose d'avant ce chantier.
@@ -233,7 +235,7 @@ func repos(v: VehiculeRemontee, au_rail: bool) -> void:
 
 
 func _pas(v: VehiculeRemontee, dt: float, tkd: bool) -> void:
-	var l0: float = VehiculeRemontee.TKD_REPOS if tkd else 0.25
+	var l0: float = VehiculeRemontee.TKD_REPOS if tkd else VehiculeRemontee.TKE_REPOS
 	if l < 0.0:
 		l = _longueur(v)
 	# rappel : ressort, amortisseur, vitesse bornée, butée au repos
@@ -248,7 +250,8 @@ func _pas(v: VehiculeRemontee, dt: float, tkd: bool) -> void:
 		l = l0
 		dl = 0.0
 	# pendule(s)
-	var a_loc: Vector3 = _acc
+	var ve: Vector3 = cadre(v.global_transform.basis).inverse() * LigneRemontee.vent_monde(Time.get_ticks_msec() / 1000.0)
+	var a_loc: Vector3 = _acc - ve * ve.length() * K_VENT
 	var ge: float = maxf(G + a_loc.y, 2.0)
 	var lp: float = VehiculeRemontee.PERCHE_L if tkd else l + L_PERCHE_TKE
 	var w2: float = 3.0 * G / (2.0 * maxf(lp, 0.5))
@@ -265,6 +268,9 @@ func _pas(v: VehiculeRemontee, dt: float, tkd: bool) -> void:
 	if tkd:
 		v._telescoper(l)
 		v._bras.basis = _vers_vehicule(v, Basis(Vector3.RIGHT, theta) * v._bras.basis)
+		v.serrage_tkd = move_toward(v.serrage_tkd, 0.2, 3.0 * dt)
+		v.poser_attache_tkd()
 	else:
 		v.deroule_longueur(l)
+		v._perche_tige.rotation.x *= exp(-6.0 * dt)      # (lâchée : elle revient dans l'axe de la corde)
 		v._bras.basis = _vers_vehicule(v, Basis(Vector3.RIGHT, theta) * Basis(Vector3.BACK, phi))

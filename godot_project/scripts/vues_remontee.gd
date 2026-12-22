@@ -299,6 +299,8 @@ func _vue_gare(lg: LigneRemontee, cible: Vector3) -> Vector3:
 	var monte: bool = _sens.dot(-lg.global_basis.z) > 0.0
 	var L: float = lg.longueur_h()
 	var d: float = L - 6.0 if monte else 6.0
+	if lg.d_crete > 0.0:
+		d = lg.d_crete             # (crête : on arrive au sommet, d'où que l'on vienne)
 	var s: float = signf(loc.x) if absf(loc.x) > 0.3 else 1.0
 	var y: float = maxf(lg.y_cable(d, true), lg.terrain(d)) + 7.0
 	return lg.to_global(Vector3(s * (lg.voie * 0.5 + 7.0), y, -d))

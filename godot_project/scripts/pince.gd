@@ -89,12 +89,18 @@ static func longueur_ressort(t: float, g: Dictionary = {}) -> float:
 ## Course de la tige d'un paquet de ressorts logé dans le corps (pince b) : déplacement de son attache sur le levier, le
 ## long de la tige (positif : le paquet se comprime).
 static func course_tige(t: float, g: Dictionary) -> float:
+	if g.has("course_mors"):
+		return ouverture_mors(t, g)          # (mors au bout de la tige du ressort : même course)
 	var at: Vector2 = _v2(g["tige"]["attache"])
 	return -(sur_levier(at, t, g) - at).dot(_v2(g["tige"]["axe"]))
 
 
 ## Écart du mors mobile au droit du câble (m) : soulèvement (dessin du moteur), déplacement du mors (gabarit `g`).
 static func ouverture_mors(t: float, g: Dictionary = {}) -> float:
+	if g.has("course_mors"):
+		# (pince_d : tige à collier dans le barillet, tirée par le bras court du levier ; l'encoche de la tige laisse du jeu
+		# à la rotule, la course du mors est plus courte que la sienne)
+		return float(g["course_mors"]) * clampf(t, 0.0, 1.0)
 	if g.has("mors"):
 		return (sur_levier(_v2(g["mors"]), t, g) - _v2(g["mors"])).length()
 	return ARTICULATION.x * sin(angle(t))
@@ -129,6 +135,8 @@ const PRECHARGE: float = 0.25
 
 ## Rapport de levier ressorts → mors (gabarit `g` ; dessin du moteur : bras de la coupelle / bras du mors).
 static func rapport_levier(g: Dictionary = {}) -> float:
+	if g.has("course_mors"):
+		return 1.0                           # (ressort dans l'axe du mors)
 	var pv: Vector2 = _v2(g["pivot"]) if g.has("pivot") else ARTICULATION
 	var mors: Vector2 = _v2(g["mors"]) if g.has("mors") else Vector2.ZERO
 	var d_r: float
@@ -189,8 +197,18 @@ static func attache_suspente(constructeur: String) -> Vector3:
 	return Vector3(float(g["suspente"][0]), float(g["suspente"][1]), 0)
 
 
+## Ligne à télécabines œuf du kit complet (mêmes critères que LigneRemontee, à la création des véhicules).
+static func ligne_oeuf(l: LigneRemontee) -> bool:
+	if not (String(l.name) in VehiculeRemontee.OEUF_LIGNES or (l.famille == "cabine_ancienne"
+			and l.constructeur.to_lower().contains("poma") and l.annee > 0 and l.annee < 1980 and l.places_tc() <= 4)):
+		return false
+	return Modeles3D.existe("pince_d") and Modeles3D.existe("telecabine_oeuf") and Modeles3D.maillages("telecabine_oeuf").has("structure")
+
+
 ## Gabarit des pinces d'une ligne (famille de ses véhicules).
 static func geo_ligne(l: LigneRemontee) -> Dictionary:
+	if ligne_oeuf(l):
+		return geo("oeuf")
 	return geo(String(VehiculeRemontee.DESCRIPTIONS.get(l.famille, ["", 6, "doppelmayr"])[2]))
 
 
@@ -242,7 +260,8 @@ static var _glb: Dictionary = {}
 ## galet de came, deux ressorts sur leurs axes, galets de roulement ; suspente attachée au bras du galet blanc). pince_a et
 ## pince_b restent dans les dossiers, hors du choix.
 static func nom_glb(constructeur: String) -> String:
-	return "pince_fixe" if constructeur == "fixe" else "pince_c"
+	# (télécabine œuf : la pince de son kit, à deux barillets et six galets, pince_d ; VehiculeRemontee.cle_pince)
+	return "pince_fixe" if constructeur == "fixe" else ("pince_d" if constructeur == "oeuf" else "pince_c")
 
 
 ## {pièce : maillage habillé} (ressorts à la couleur `rc`) ; {} sans le fichier.
@@ -284,29 +303,39 @@ static func _corps_glb(p: Node3D, g: Dictionary) -> void:
 
 ## Pince débrayable du modèle privé (gabarit « geo » de la famille : pièces à leurs vraies cotes, pivot, galets) : corps,
 ## levier portant le mors mobile et le galet de came, ressorts (ou tige du paquet logé dans le corps), galets de
-## roulement. Rien du dessin du moteur par-dessus. Rend [pièce mobile, ressorts, galets de roulement].
+## roulement. Rien du dessin du moteur par-dessus. Rend [pièce mobile, ressorts, galets de roulement, autres pièces mobiles].
 static func _debrayable_reel(p: Node3D, g: Dictionary, geo_f: Dictionary) -> Array:
 	_corps_glb(p, g)
 	var pv: Vector2 = _v2(geo_f["pivot"])
-	var mach: Node3D = Node3D.new()
-	mach.name = "MachoireMobile"
-	mach.position = Vector3(pv.x, pv.y, 0)
-	mach.set_meta("geo", geo_f)
-	p.add_child(mach)
-	_piece(mach, g["levier"], Transform3D.IDENTITY)
 	var ro: Vector2 = _v2(geo_f["roue"]) - pv
-	if g.has("galet_came"):
-		_piece(mach, g["galet_came"], Transform3D(Basis.IDENTITY, Vector3(ro.x, ro.y, 0)))
 	var ressorts: Array = []
-	if geo_f.has("tige"):
-		var at: Vector2 = _v2(geo_f["tige"]["attache"])
-		var r0: Node3D = Node3D.new()
-		r0.position = Vector3(at.x, at.y, 0)
-		r0.set_meta("geo", geo_f)
-		p.add_child(r0)
-		_piece(r0, g["ressort"], Transform3D.IDENTITY)
-		ressorts.append(r0)
-	else:
+	var leviers: Array = []
+	# (pince_d : deux leviers indépendants, chacun son mors, gabarit « z_leviers » ; les autres : un seul, au milieu)
+	for z in geo_f.get("z_leviers", [0.0]):
+		var mk: Node3D = Node3D.new()
+		mk.name = "MachoireMobile" if leviers.is_empty() else "MachoireMobile2"
+		mk.position = Vector3(pv.x, pv.y, float(z))
+		mk.set_meta("geo", geo_f)
+		p.add_child(mk)
+		_piece(mk, g["levier"], Transform3D.IDENTITY)
+		if g.has("galet_came"):
+			var gc: Node3D = Node3D.new()
+			gc.name = "GaletCame"
+			gc.position = Vector3(ro.x, ro.y, 0)
+			mk.add_child(gc)
+			_piece(gc, g["galet_came"], Transform3D.IDENTITY)
+		leviers.append(mk)
+		if geo_f.has("tige"):
+			var at: Vector2 = _v2(geo_f["tige"]["attache"])
+			var r0: Node3D = Node3D.new()
+			r0.position = Vector3(at.x, at.y, float(z))
+			r0.set_meta("geo", geo_f)
+			p.add_child(r0)
+			_piece(r0, g["ressort"], Transform3D.IDENTITY)
+			ressorts.append(r0)
+	var mach: Node3D = leviers[0]
+	var autres: Array = leviers.slice(1)
+	if not geo_f.has("tige"):
 		var pd: Vector2 = pied(geo_f)
 		for z in geo_f["z_ressorts"]:
 			var r: Node3D = Node3D.new()
@@ -324,16 +353,16 @@ static func _debrayable_reel(p: Node3D, g: Dictionary, geo_f: Dictionary) -> Arr
 		p.add_child(gr)
 		_piece(gr, g["galet_roulement"], Transform3D.IDENTITY)
 		galets.append(gr)
-	return [mach, ressorts, galets]
+	return [mach, ressorts, galets, autres]
 
 
 ## Pince débrayable d'après le modèle à pièces : rend [pièce mobile, ressorts, galets de roulement], ou [] sans le
 ## modèle. Mors (au rayon du câble) et gaines : dessin du moteur, comme avant.
 static func debrayable_glb(v: VehiculeRemontee, p: Node3D, corps_m: String, rc: String) -> Array:
-	var g: Dictionary = pieces_glb(nom_glb(v.constructeur()), rc)
+	var g: Dictionary = pieces_glb(nom_glb(v.cle_pince()), rc)
 	if not (g.has("corps") and g.has("levier") and g.has("ressort") and g.has("galet_roulement")):
 		return []
-	var geo_f: Dictionary = geo(v.constructeur())
+	var geo_f: Dictionary = geo(v.cle_pince())
 	if geo_f.has("pivot"):
 		return _debrayable_reel(p, g, geo_f)
 	var L: float = 0.30
@@ -373,8 +402,8 @@ static func debrayable_glb(v: VehiculeRemontee, p: Node3D, corps_m: String, rc: 
 ## Tête du bras de suspente du modèle (œil sur l'axe de la suspente, épaule jusqu'à la tige) dans `t` (partie
 ## suspendue, repère de la pince) ; false sans le modèle.
 static func epaule(v: VehiculeRemontee, t: Node3D) -> bool:
-	var g: Dictionary = pieces_glb(nom_glb(v.constructeur()), "")
-	if not g.has("epaule") or geo(v.constructeur()).has("pivot"):
+	var g: Dictionary = pieces_glb(nom_glb(v.cle_pince()), "")
+	if not g.has("epaule") or geo(v.cle_pince()).has("pivot"):
 		return false
 	_piece(t, g["epaule"], Transform3D.IDENTITY)
 	return true
@@ -521,6 +550,8 @@ static func rouler_en_gare(l: LigneRemontee, dt: float) -> void:
 	if dt <= 0.0 or not l._corps_proche or l.tricable() or l.fixe() or l.famille.begins_with("perche"):
 		return
 	var reg: float = l.regime()
+	if l.gare_oeuf() != null:
+		l.gare_oeuf().suivre(dt * reg)
 	if reg == 0.0:
 		return
 	for i in range(l._vehicules.size()):

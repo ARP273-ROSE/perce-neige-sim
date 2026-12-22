@@ -36,6 +36,15 @@ const P: Dictionary = {
 		"faire": ["Réduire à petite vitesse ; surveiller l'anémomètre, arrêter si le seuil d'arrêt est atteint.",
 			"Drop to low speed; watch the anemometer, stop if the stop threshold is reached."],
 		"interdit": ["Vitesse supérieure à la moitié du nominal.", "Speed above half the rated speed."]},
+	# bouton des usagers (ArretUsager) : la minute écrite sur le panneau, dont 4 s d'agent et 5 s de sonnerie avant la marche
+	# (ExploitationRemontee.T_DEMARRER_AUTO, LigneRemontee.T_SONNERIE)
+	"arret_usager": {"g": ["tk", "tkd"], "grav": "arret", "cap": 0.0, "stop": "urgence", "duree": 51.0, "voyant": "secu_ligne",
+		"poids": 0.0, "nom": ["Arrêt d'urgence actionné par un usager", "Emergency stop pressed by a passenger"],
+		"quoi": ["Un usager a appuyé sur le bouton d'arrêt d'urgence de la gare : ligne arrêtée une minute.",
+			"A passenger pressed the station emergency stop: line stopped for one minute."],
+		"faire": ["Vérifier que la piste de montée et la gare sont dégagées, puis réarmer et redémarrer.",
+			"Check that the track and the station are clear, then reset and restart."],
+		"interdit": ["Redémarrage avant la fin de la minute.", "Restart before the minute is over."]},
 	"tempete": {"g": AERIENS, "grav": "arret", "cap": 0.0, "stop": "normal", "duree": 150.0, "voyant": "vent",
 		"poids": 1.0, "nom": ["Seuil d'arrêt du vent", "Wind stop threshold"],
 		"quoi": ["Rafales au-delà du seuil d'arrêt : la ligne est arrêtée, véhicules en ligne.",
@@ -298,6 +307,12 @@ const P: Dictionary = {
 		"quoi": ["Un bouton d'arrêt a été actionné en gare.", "A station stop button was pressed."],
 		"faire": ["Trouver qui a appuyé et pourquoi, RÉARMER, puis DÉMARRER.", "Find who pressed it and why, RESET, then START."],
 		"interdit": ["Réarmement avant d'avoir vérifié.", "Reset before checking."]},
+	# portique de non-débarquement (sommet d'un télésiège de crête, TelesiegeCrete) : jamais au hasard
+	"non_debarquement": {"g": ["tsf"], "grav": "arret", "cap": 0.0, "stop": "urgence", "duree": 20.0, "voyant": "secu_ligne",
+		"poids": 0.0, "nom": ["Portique de non-débarquement", "Failure-to-unload gate"],
+		"quoi": ["Un passager est resté assis après le quai : le portique a arrêté la ligne.", "A passenger stayed seated past the ramp: the gate stopped the line."],
+		"faire": ["Faire descendre le passager, RÉARMER, puis DÉMARRER.", "Get the passenger off, RESET, then START."],
+		"interdit": ["Démarrage avec un passager au-delà du quai.", "Start with a passenger beyond the ramp."]},
 	"chute_debarquement": {"g": ["tsd", "tsf"], "grav": "arret", "cap": 0.0, "stop": "normal", "duree": 30.0, "voyant": "secu_ligne",
 		"poids": 3.0, "nom": ["Chute au débarquement", "Fall at unloading"],
 		"quoi": ["Un skieur est tombé en descendant du siège : l'agent a arrêté la ligne.", "A skier fell getting off the chair: the attendant stopped the line."],

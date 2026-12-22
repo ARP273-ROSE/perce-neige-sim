@@ -205,22 +205,52 @@ func bout_sabot_nez(aval: bool) -> float:
 
 func _preparer_nez() -> void:
 	_h_nez = [0.0, 0.0]
-	var L: float = longueur_h()
-	var p_a: float = (_y_chainette(0.5, true) - _y_chainette(0.0, true)) / 0.5
-	var p_b: float = (_y_chainette(L, true) - _y_chainette(L - 0.5, true)) / 0.5
-	_h_nez = [absf(p_a) * R_SABOT_GARE * 0.5, absf(p_b) * R_SABOT_GARE * 0.5]
-	# gare sans sabot cintré dessiné (gare générique, gare bâtie par la station) : le porteur part DROIT du nez dans la
-	# pente de la ligne — il décrivait l'arc du sabot en l'air, sans rien dessous (retour d'essai du 15/12/2026, « arrondi
-	# sans appui en sortie de gare »)
+	_leve_nez = [0.0, 0.0]
+	_arc_nez = [Vector2.ZERO, Vector2.ZERO]
+	var pentes: Array = [_pente_sortie(true), _pente_sortie(false)]
 	for k in range(2):
-		if not (self is Funival) and not _a_sabot(k == 0):
-			_h_nez[k] = 0.0
-	# (gare en porte-à-faux : la cabine y entre à la pente du câble, pas de sabot — _y_cable_brut prolonge la pente)
-	var ap: String = String(reglage("arrivee_pente", ""))
-	if ap in ["aval", "les_deux"]:
-		_h_nez[0] = 0.0
-	if ap in ["amont", "les_deux"]:
-		_h_nez[1] = 0.0
+		var s: float = pentes[k]
+		if porte_a_faux(k == 0):
+			continue                   # (la cabine y entre à la pente du câble, pas de sabot : _y_cable_brut prolonge la pente)
+		if self is Funival or _a_sabot(k == 0):
+			_h_nez[k] = absf(s) * R_SABOT_GARE * 0.5
+		elif s < -0.02:
+			# la ligne descend en quittant la gare (gare amont) : le porteur se couche sur un sabot en avant du nez
+			_h_nez[k] = minf(-s * R_SABOT_GARE, L_SABOT_BATIE) * 0.5
+		elif s > 0.02:
+			# la ligne monte en quittant la gare : sabot DANS la gare, entre la cabine à quai et le nez ; le porteur sort du
+			# bâtiment droit, dans la pente de sa chaînette (la levée change un peu cette pente : trois passes)
+			for _it in range(3):
+				var th: float = atan(_pente_sortie(k == 0))
+				var r: float = minf(R_SABOT_GARE, minf(LEVEE_SABOT / (1.0 - cos(th)), L_SABOT_BATIE / sin(th)))
+				_arc_nez[k] = Vector2(r * sin(th), r)
+				_leve_nez[k] = r * (1.0 - cos(th))
+
+
+## Sabot des gares sans sabot d'origine (gare générique ou bâtie par la station) : longueur horizontale au plus — le chariot
+## à quai (± 1,95 m autour de D_QUAI) reste à plat — et levée du porteur au nez au plus : les traverses de la gare de
+## Chamonix sont à 10,6 m, le chariot monte à 9,4 m. Avant (0.2.24) : porteur à plat jusqu'au nez puis cassure de toute la
+## pente en un point, sans rien dessous (retour d'utilisateur : « des arrondis tout seuls » en sortie de gare). ESTIMÉS.
+const L_SABOT_BATIE: float = 5.0
+const LEVEE_SABOT: float = 1.0
+## Sabot dans la gare, [aval, amont] : (longueur horizontale derrière le nez, rayon) ; nul sans lui.
+var _arc_nez: Array = [Vector2.ZERO, Vector2.ZERO]
+
+
+## Pente du porteur (à vide) au nez, comptée en s'éloignant de la gare.
+func _pente_sortie(aval: bool) -> float:
+	var L: float = longueur_h()
+	if aval:
+		return (_y_chainette(0.5, true) - _y_chainette(0.0, true)) / 0.5
+	return (_y_chainette(L - 0.5, true) - _y_chainette(L, true)) / 0.5
+
+
+## Porteur en gare, t m derrière le nez.
+func _y_dans_gare(aval: bool, t: float) -> float:
+	var y: float = terrain(0.0 if aval else longueur_h()) + H_CABLE_GARE
+	var a: Vector2 = _arc_nez[0 if aval else 1]
+	var u: float = a.x - maxf(t, 0.0)
+	return y if u <= 0.0 else y + a.y - sqrt(maxf(a.y * a.y - u * u, 0.0))
 
 
 ## La gare porte-t-elle un sabot cintré dessiné (_sabots_tph) ? Mêmes choix que _construire_corps.
@@ -270,9 +300,9 @@ const PAF_RENVOI: float = 3.0
 func _y_porteur_gare(d: float, montee: bool) -> float:
 	var L: float = longueur_h()
 	if d <= 0.0 and not porte_a_faux(true):
-		return terrain(0.0) + H_CABLE_GARE
+		return _y_dans_gare(true, -d)
 	if d >= L and not porte_a_faux(false):
-		return terrain(L) + H_CABLE_GARE
+		return _y_dans_gare(false, d - L)
 	return y_cable(d, montee)
 
 
@@ -1175,6 +1205,7 @@ func _placer(i: int) -> void:
 	v.transform = Transform3D(b, p)
 	var pente: float = atan2(yb - ya, 2.0 * z_bout * c0)
 	v.inclinaison(pente)
+	_chariots[i] = Vector2(y_m, pente)
 	if _ronde():
 		# (un tour complet du quai aval au quai amont : les portes retrouvent les quais aux deux bouts)
 		v.tourner_caisse(TAU * clampf((d - _x_quai(true)) / maxf(_x_quai(false) - _x_quai(true), 1.0), 0.0, 1.0))
@@ -1393,6 +1424,11 @@ func _maj_lest() -> void:
 ## partout, sans à-coups » — refait sur le processeur tous les 2 m de cabine, le bout du tracteur restait jusqu'à 2 m
 ## derrière le chariot puis le rattrapait d'un coup, six fois par seconde à 12,5 m/s ; le refaire à chaque image coûtait
 ## 1,4 ms par voie, banc_porte_a_faux du 12/12/2026). Plus de plancher au sol affiché : le tracteur suit sa chaînette.
+## Hauteur et pente des deux chariots tels que posés (_placer).
+var _chariots: Array = [Vector2(NAN, 0.0), Vector2(NAN, 0.0)]
+## Attaches du tracteur, aux deux bouts du chariot (m du milieu ; trompettes et modèle du chariot).
+const Z_ATTACHE_TR: float = 1.95
+const N_APPUIS_TR: int = 32          # (uniforme « appuis » de tracteur_libre.gdshader)
 var _tract: Array = []               # [MeshInstance3D, montée ?, d au dernier calcul, ShaderMaterial, appuis]
 const PAS_TUBE_TRACTEUR: float = 1.0
 ## Calcul des appuis (bancs) : microsecondes cumulées, nombre de calculs, pire calcul.
@@ -1446,26 +1482,46 @@ func _poser_tracteur() -> void:
 		_tract.append([mi, montee, INF, mat, PackedVector4Array()])
 
 
-## Appuis du tracteur d'une voie, cabine en d (Vector2(d, y) croissants ; true en z : tronçon tenu par le chariot).
+## Appuis du tracteur d'une voie, cabine en d (Vector2(d, y) croissants ; z : 0,5 attache aval du
+## chariot, 1 attache amont, tronçon droit entre les deux).
+## Le tracteur part des ATTACHES du chariot, dans son inclinaison, et suit aussitôt sa chaînette de chaque côté (il
+## restait parallèle au porteur 0,7 m au-delà du chariot, puis cassait : « part à l'horizontale puis suit sa courbe »,
+## retour d'utilisateur de la 0.2.24). Sur un sabot de pylône il court sur ses galets d'un bout à l'autre du sabot. Un appui
+## compte dès que le chariot ne le couvre plus : pris 2 m après, le câble tombait de 0,8 m d'une image à l'autre.
 func appuis_tracteur(d: float, montee: bool) -> Array:
 	var L: float = longueur_h()
 	var y_tr: float = Y_TRACTEUR_TPH
-	var ap: Array = [Vector3(0.0, terrain(0.0) + H_CABLE_GARE - y_tr, 0.0)]
-	var d0: float = clampf(d - 2.6, 0.0, L)
-	var d1: float = clampf(d + 2.6, 0.0, L)
+	var fixes: Array = [Vector3(0.0, _y_porteur_gare(0.0, montee) - y_tr, 0.0)]
 	for p in pylones:
-		var dp: float = float(p["d"])
-		if dp > 2.0 and dp < d0 - 2.0:
-			ap.append(Vector3(dp, y_cable(dp, montee) - y_tr, 0.0))
-	if d0 > 2.0 and d0 < L - 2.0:
-		ap.append(Vector3(d0, _y_chariot(d0, montee) - y_tr, 0.0))
-	if d1 > 2.0 and d1 < L - 2.0:
-		ap.append(Vector3(d1, _y_chariot(d1, montee) - y_tr, 1.0))
-	for p2 in pylones:
-		var dp2: float = float(p2["d"])
-		if dp2 > d1 + 2.0 and dp2 < L - 2.0:
-			ap.append(Vector3(dp2, y_cable(dp2, montee) - y_tr, 0.0))
-	ap.append(Vector3(L, terrain(L) + H_CABLE_GARE - y_tr, 0.0))
+		for k in range(-2, 3):
+			var dp: float = float(p["d"]) + k * sabot_vv() * 0.25
+			if dp > 0.5 and dp < L - 0.5:
+				fixes.append(Vector3(dp, y_cable(dp, montee) - y_tr, 0.0))
+	fixes.append(Vector3(L, _y_porteur_gare(L, montee) - y_tr, 0.0))
+	var ch: Vector2 = _chariots[0 if montee else 1]
+	if is_nan(ch.x):
+		ch = Vector2(_y_chariot(d, montee), atan(_y_chariot(d + 0.5, montee) - _y_chariot(d - 0.5, montee)))
+	var c: float = cos(ch.y)
+	var s: float = sin(ch.y)
+	var a0: Vector3 = Vector3(d + y_tr * s - Z_ATTACHE_TR * c, ch.x - y_tr * c - Z_ATTACHE_TR * s, 0.5)
+	var a1: Vector3 = Vector3(d + y_tr * s + Z_ATTACHE_TR * c, ch.x - y_tr * c + Z_ATTACHE_TR * s, 1.0)
+	# (au passage du nez, le chariot rigide est à 14 cm du câble cintré sur le sabot : l'attache rejoint le câble de la gare
+	# sur les deux derniers mètres, sinon tout le tracteur saute d'autant)
+	if a1.x > 0.0 and a1.x < 2.0:
+		a1.y = lerpf(y_cable(a1.x, montee) - y_tr, a1.y, a1.x * 0.5)
+	if a0.x < L and a0.x > L - 2.0:
+		a0.y = lerpf(y_cable(a0.x, montee) - y_tr, a0.y, (L - a0.x) * 0.5)
+	var ap: Array = []
+	for f in fixes:
+		if f.x < a0.x - 0.01 or (a0.x <= 0.01 and f.x == 0.0):
+			ap.append(f)
+	if a0.x > 0.01 and a0.x < L - 0.01:
+		ap.append(a0)
+	if a1.x > 0.01 and a1.x < L - 0.01:
+		ap.append(a1)
+	for f2 in fixes:
+		if (f2.x > a1.x + 0.01 and f2.x > 0.0) or (a1.x >= L - 0.01 and f2.x == L):
+			ap.append(f2)
 	return ap
 
 
@@ -1479,7 +1535,7 @@ func _appuis_nuanceur(d: float, montee: bool) -> PackedVector4Array:
 	for j in range(ap.size() - 1):
 		var a0: Vector3 = ap[j]
 		var a1: Vector3 = ap[j + 1]
-		if a1.z < 0.5:
+		if a1.z < 0.75:
 			var pire: float = 0.0
 			var rp: Vector2 = Vector2.ZERO
 			for ro in rouleaux:
@@ -1492,8 +1548,8 @@ func _appuis_nuanceur(d: float, montee: bool) -> PackedVector4Array:
 						rp = Vector2(dr, yr)
 			if pire > 0.0:
 				out.append(Vector4(rp.x, rp.y, 0.0, 0.0))
-		out.append(Vector4(a1.x, a1.y, 1.0 if a1.z > 0.5 else 0.0, 0.0))
-	return out.slice(0, 16)
+		out.append(Vector4(a1.x, a1.y, 1.0 if a1.z > 0.75 else 0.0, 1.0 if a1.z > 0.25 else 0.0))
+	return out.slice(0, N_APPUIS_TR)
 
 
 ## Hauteur du tracteur libre dessiné en d (repère de la ligne), d'après les derniers appuis passés au nuanceur.
@@ -1531,7 +1587,7 @@ func _maj_tracteur() -> void:
 		e[4] = ap
 		var mat: ShaderMaterial = e[3]
 		var buf: PackedVector4Array = ap.duplicate()
-		buf.resize(16)
+		buf.resize(N_APPUIS_TR)
 		mat.set_shader_parameter("appuis", buf)
 		mat.set_shader_parameter("n_appuis", ap.size())
 		var dt_us: int = Time.get_ticks_usec() - t0_us
@@ -1662,6 +1718,9 @@ func _cables_tph() -> void:
 				if -q.z <= 0.0:
 					ga.append(q)
 				elif -q.z >= L:
+					if gb.is_empty() and -q.z > L + 0.01:
+						# (les sommets vont de mètre en mètre depuis l'aval : jusqu'à 1 m de vide au nez amont)
+						gb.append(Vector3(x0, _y_porteur_gare(L, montee) - Y_TRACTEUR_TPH, -L))
 					gb.append(q)
 			morceaux = [ga, gb]
 		for sx in ([0.0] if mono else [-1.0, 1.0]):
@@ -1723,6 +1782,56 @@ func _renvoi_tracteur(tra: PackedVector3Array, x0: float) -> PackedVector3Array:
 	return out
 
 
+## Sabot de nez d'une gare générique ou bâtie par la station (_preparer_nez : dans la gare si la ligne monte en la quittant,
+## en avant du nez si elle descend) : garniture sous chaque porteur, deux joues entre lesquelles le tracteur court sur ses
+## galets, consoles vers une poutre du côté intérieur (le bras de suspente passe dehors), deux portiques au-dessus du
+## chariot. Cotes ESTIMÉES.
+func _sabots_nez(g: Node3D, aval: bool) -> void:
+	var i: int = 0 if aval else 1
+	var long_int: float = (_arc_nez[i] as Vector2).x
+	if long_int <= 0.0 and float(_h_nez[i]) <= 0.0:
+		return
+	var t0: float = -(long_int + 0.8) if long_int > 0.0 else -2.4
+	var t1: float = 0.2 if long_int > 0.0 else bout_sabot_nez(aval)
+	var L: float = longueur_h()
+	var y0: float = g.position.y
+	var mono: bool = porteur_unique()
+	var e2: float = 0.0 if mono else VehiculeRemontee.E_PORTEURS_TPH * 0.5
+	var xj: float = 0.12 if mono else e2 + 0.10
+	var n: int = maxi(int(ceil((t1 - t0) / 0.5)), 4)
+	for montee in [true, false]:
+		var x0: float = _x_porteur(montee)
+		var dedans: float = -signf(x0)
+		var d_in: float = minf(2.15, absf(x0))              # (voies serrées de la nacelle de service : poteau au milieu)
+		var axe: Array = []
+		for k in range(n + 1):
+			var d: float = lerpf(t0, t1, float(k) / n)
+			if not aval:
+				d = L - d
+			axe.append(Vector3(x0, _y_porteur_gare(d, montee) - y0, -d))
+		for k in range(n):
+			var pa: Vector3 = axe[k]
+			var pb: Vector3 = axe[k + 1]
+			for sx in ([0.0] if mono else [-1.0, 1.0]):
+				var og: Vector3 = Vector3(sx * e2, -0.075, 0)
+				RemonteeKit.poutre(g, pa + og, pb + og, 0.09, 0.09, "orange_sabot")
+			for sj in [-1.0, 1.0]:
+				var oj: Vector3 = Vector3(sj * xj, -0.44, 0)
+				RemonteeKit.poutre(g, pa + oj, pb + oj, 0.04, 0.64, "peinture_anthracite")
+			var ob: Vector3 = Vector3(dedans * (d_in - 0.25), -0.86, 0)
+			RemonteeKit.poutre(g, pa + ob, pb + ob, 0.22, 0.30, "peinture_anthracite")
+			if k % 3 == 1:
+				var q: Vector3 = pa.lerp(pb, 0.5)
+				RemonteeKit.galet(g, q + Vector3(0, -Y_TRACTEUR_TPH - 0.02 - 0.10, 0), 0.10)
+				RemonteeKit.boite_en(g, Vector3(d_in - 0.25 + xj, 0.16, 0.20), q + Vector3(dedans * (d_in - 0.25 - xj) * 0.5, -0.84, 0), "peinture_anthracite")
+		for kp in [0, int(round(n * (0.7 if long_int > 0.0 else 1.7 / (t1 - t0))))]:
+			var c: Vector3 = axe[kp]
+			var y_t: float = c.y + 1.9
+			for dx in [-dedans * 2.15, dedans * d_in]:
+				RemonteeKit.boite_en(g, Vector3(0.28, y_t, 0.28), Vector3(x0 + dx, y_t * 0.5, c.z), "peinture_anthracite")
+			RemonteeKit.boite_en(g, Vector3(2.15 + d_in + 0.28, 0.30, 0.28), Vector3(x0 + dedans * (d_in - 2.15) * 0.5, y_t, c.z), "peinture_anthracite")
+
+
 ## Gares : quai de béton à hauteur du plancher des cabines, deux baies.
 ## Aval (photos) : bâtiment à bardage gris, passerelle et escalier, grand
 ## portique en A au-dessus des baies ; amont : quai ouvert, portique en
@@ -1749,6 +1858,7 @@ func _gare_tph(aval: bool) -> void:
 		RemonteeKit.boite_en(g, Vector3(0.06, 1.0, lq), Vector3(sx * hx, 0.5, z0 + sg * lq * 0.5), "galva_pylone")
 	# gare déjà bâtie par la station (édifice : Aiguille du Midi…) : le quai seul, sans portique ni bâtiment en doublon
 	var batie: String = String(reglage("gare_batie", ""))
+	_sabots_nez(g, aval)
 	if batie == "les_deux" or batie == ("aval" if aval else "amont"):
 		MeshMerge.merge(g, [], "Gare")
 		return
@@ -2432,6 +2542,16 @@ func _collisions_tph() -> void:
 		boite.call(Vector3(2.0 * hx, 6.0, lq), Vector3(0, y0 - 3.0, z0 + sg * lq * 0.5))
 	for i in range(pylones.size()):
 		var d: float = float(pylones[i]["d"])
+		if String(reglage("pylones", "")) == "portiques":
+			# portique bas (PyloneTreillis._construire_portique) : ses deux poteaux et leurs massifs, au sol de chacun ; rien
+			# au milieu, où passent les nacelles (un bloc plein de 4 m y arrêtait le marcheur sans rien de visible)
+			for sx in [-1.0, 1.0]:
+				var xp: float = sx * (voie * 0.5 + 1.8)
+				var y_p: float = _sol(xp, -d)
+				var y_h: float = maxf(y_cable(d) + 1.1, y_p + 1.0)
+				boite.call(Vector3(0.4, y_h - y_p, 0.4), Vector3(xp, (y_h + y_p) * 0.5, -d))
+				boite.call(Vector3(1.2, 1.0, 1.2), Vector3(xp, y_p - 0.2, -d))
+			continue
 		var t: float = terrain(d)
 		var h: float = _tetes[i] - t - 3.0
 		boite.call(Vector3(clampf(h * 0.22, 4.0, 12.0), h, clampf(h * 0.22, 4.0, 12.0) * 0.6), Vector3(0, t + h * 0.5, -d))

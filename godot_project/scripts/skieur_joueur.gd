@@ -105,6 +105,15 @@ var _phase: float = 0.0
 var _chute: float = 0.0
 var dernier_sol: Vector3 = Vector3.ZERO
 var _depart_chute: Vector3 = Vector3.ZERO   # où la chute a commencé (repli si aucun sol sûr)
+## Dernière image où il était sur un quai à bord gardé (GareTcdModerne.Garde) : on ne s'y hisse sur rien — il passait
+## par-dessus la barrière, sur une cabine fermée (Grangettes, 21/12/2026).
+var quai_garde: int = -100
+
+
+func _sur_quai_garde() -> bool:
+	return Engine.get_process_frames() - quai_garde <= 2
+
+
 var grimpe: bool = false                 # posé par main : à pied hors des gares (tunnel, galerie, dehors)
 var _sol_stable: float = 0.0           # temps passé sur un sol fixe
 var _chutes: Array = []                # instants des derniers rattrapages
@@ -1165,7 +1174,7 @@ func obstacle_devant() -> bool:
 ## À pied, au sol : se hisse sur l'obstacle devant (là où il regarde), de la plus petite hauteur qui passe jusqu'à
 ## HISSER_MAX, gares comprises. Rien si le dessus n'est pas plat ou si la tête cogne. Vrai s'il est monté.
 func hisser(essai: bool = false) -> bool:
-	if chausse or embarque or assis or support != null or not is_on_floor():
+	if chausse or embarque or assis or support != null or not is_on_floor() or _sur_quai_garde():
 		return false
 	var av: Vector3 = Vector3(-sin(_cap), 0.0, -cos(_cap))
 	for h in [0.5, 0.8, 1.1, 1.4, 1.7, 2.0, HISSER_MAX]:
@@ -1365,7 +1374,7 @@ func _marcher_pas(delta: float, dir: Vector3, vite: bool) -> void:
 			velocity.x = v_cible.x
 			velocity.z = v_cible.z
 		if not monte \
-				and not (grimpe and support == null and not chausse and _monter_marche(voulu, GRIMPE_MAX, 0.6)):
+				and not (grimpe and not _sur_quai_garde() and support == null and not chausse and _monter_marche(voulu, GRIMPE_MAX, 0.6)):
 			# pas une marche : on glisse le long du mur (porte-skis abordé
 			# presque de face, contremarche, chambranle) — move_and_slide
 			# s'arrêtait net quand le mur était presque perpendiculaire à la
@@ -1899,6 +1908,9 @@ func _glisser(delta: float, cmd: Vector2, schuss: bool) -> void:
 	# neige et air ; chasse-neige
 	vit = v.length()
 	var dec: float = MU_NEIGE * G * n.y + (K_AIR_SCHUSS if schuss else K_AIR) * vit * vit
+	# (neige fraîche : le travail de tassement sous les skis, de l'enfoncement qui fait aussi la trace)
+	if chemin.is_empty():
+		dec += TracesNeige.deceleration
 	if cmd.y < -0.2:
 		dec += (DEC_DERAPAGE if expert else DEC_CHASSE) * minf(1.0, -cmd.y)
 	if vit > 1e-3:

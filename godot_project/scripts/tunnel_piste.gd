@@ -176,7 +176,7 @@ func amenagement_relief(rel: ReliefBuilder) -> Dictionary:
 				var pr_a: Vector2 = w3 + dir3 * 70.0
 				var pr_b: Vector2 = w3 + dir3 * 12.0
 				var y_ra: float = maxf(relief.hauteur(pr_a.x, pr_a.y), relief.hauteur_sol_fenetre(pr_a.x, pr_a.y))
-				rampes.append([Vector3(pr_a.x, y_ra, pr_a.y), Vector3(pr_b.x, y_seuil, pr_b.y), 16.0, 10.0])
+				rampes.append([Vector3(pr_a.x, y_ra, pr_a.y), Vector3(pr_b.x, y_seuil, pr_b.y), 16.0, 10.0, ligne_liee()])
 				print("[TunnelPiste] rampe du TKD du 3000 : %.1f → %.1f m sur 58 m" % [y_ra, y_seuil])
 		print("[TunnelPiste] accès à plat du TKD du 3000 : u %.0f..%.0f, travers %.0f..%.0f, sol %.2f" % [u0p, u1p, v0p, v1p, y_seuil])
 	# relief retiré au-dessus du tube près des têtes (là où le fondu du

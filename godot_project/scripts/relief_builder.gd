@@ -1342,10 +1342,10 @@ func _finition_pas() -> bool:
 			amenageurs.clear()
 			_rects_pieces.clear()
 			_rects_masque.clear()
-			# traces damées des TKD (couloirs le long de leur axe), hors des pièces des gares
+			# traces damées des TKD (couloirs le long de leur axe) ; dans les pièces des gares, c'est la pièce qui les porte
 			var t0_c: int = Time.get_ticks_usec()
 			couloirs = CouloirsTkd.new()
-			couloirs.preparer(self, amenagements.map(func(am0: Dictionary) -> Rect2: return am0["rect"]))
+			couloirs.preparer(self, amenagements)
 			_couloirs_us = Time.get_ticks_usec() - t0_c
 			_couloirs_pire_us = _couloirs_us
 			_k_fin = 0
@@ -1863,7 +1863,9 @@ func _raffiner_gares() -> void:
 		# bords tombaient en falaises et la ligne sur un autre sol (« avec tes doubles sols on skie quasiment en haut
 		# du pylône » à la Combe Folle, PWA, 28/11/2026)
 		if String(D["famille"]) == "perche_debrayable":
-			_marquer_raffine(w, a, b, CouloirsTkd.DEMI_TRACE + CouloirsTkd.TALUS + RAFFINE_PLEIN, exclus)
+			var axe: PackedVector2Array = RemonteesDomaine.axe_de(D)          # (virages compris)
+			for k in range(1, axe.size()):
+				_marquer_raffine(w, axe[k - 1], axe[k], CouloirsTkd.DEMI_TRACE + CouloirsTkd.TALUS + RAFFINE_PLEIN, exclus)
 		# sous la ligne : la ligne est calée sur le sol à 25 m (hauteur_ligne) ; là où le sol affiché à 50 m
 		# passe au-dessus, la cabine frôle le sol (3S : 1,70 m de garde au lieu de 3 m). Redécoupé là seulement.
 		var L: float = a.distance_to(b)
@@ -1872,8 +1874,10 @@ func _raffiner_gares() -> void:
 		var n_s: int = maxi(int(L / RAFFINE_ECHANT), 2)
 		var debut: Vector2 = Vector2.INF                # points consécutifs au-dessus : un seul segment
 		var fin: Vector2 = Vector2.INF
+		var coude: Array = RemonteesDomaine.coude_de(D)
 		for k in range(1, n_s + 1):
-			var c: Vector2 = a + u * (L * float(k) / float(n_s))
+			var dk: float = L * float(k) / float(n_s)
+			var c: Vector2 = a + u * dk + nrm * RemonteesDomaine._x_coude(coude, dk)
 			var au_dessus: bool = false
 			if k < n_s:
 				for off in [-bord, 0.0, bord]:
@@ -2232,6 +2236,9 @@ func _amenagements_arrets_trains() -> Dictionary:
 	return {}
 
 
+const FONDU_CRETE: float = 14.0         # m, raccord du replat au versant — ESTIMÉ (photos : talus raide au bord)
+
+
 func _amenagements_gares_plain_pied() -> Dictionary:
 	var hors: Dictionary = {}
 	# gare intermédiaire de deux lignes jumelées : une seule pièce, sous les deux gares dos à dos
@@ -2291,6 +2298,12 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 		var t1: float = maxf(lgg + 10.0, bq + ACCES_PLAIN_PIED)
 		var hln: float = float(D["voie"]) * 0.5 + 4.0                # emprise de la gare seule
 		var t1n: float = lgg + 10.0
+		# télésiège qui passe une crête : replat du sommet, comme une gare de plain-pied
+		var rs: Array = LigneRemontee.TelesiegeCrete.replat(D, a, b, _hauteur_tri)
+		if not rs.is_empty():
+			var bb_s: Rect2 = _bb_poly(rs[0]).grow(FONDU_CRETE + 6.0)
+			cands.append({"rect": bb_s, "plat": [rs[0], rs[1], FONDU_CRETE], "seul": true, "y_gare": rs[1], "replat": true, "rabot": [], "r_seule": bb_s,
+				"emprise": PackedVector2Array(), "point": rs[2], "nom": "%-26s sommet → %.1f m, raccord %.0f m" % [cle, rs[1], FONDU_CRETE]})
 		for aval in [true, false]:
 			if hors.has([cle, aval]):
 				continue
@@ -3170,8 +3183,19 @@ func _poser_masque_tkd() -> void:
 		if m.is_empty():
 			return
 		_masque_tkd = [ImageTexture.create_from_image(m[0]), m[1], m[2]]
-	var axes: Array = (_masque_tkd[1] as Array).duplicate()
-	var dims: Array = (_masque_tkd[2] as Array).duplicate()
+		if (m[1] as Array).size() > CouloirsTkd.MAX_TKD:
+			# (plus de traces que le nuanceur n'en reçoit : les plus proches du joueur, revues chaque seconde)
+			var tm: Timer = Timer.new()
+			tm.wait_time = 1.0
+			tm.autostart = true
+			tm.timeout.connect(_maj_traces_proches)
+			add_child(tm)
+	_traces_posees = _traces_proches()
+	var axes: Array = []
+	var dims: Array = []
+	for i in _traces_posees:
+		axes.append(_masque_tkd[1][i])
+		dims.append(_masque_tkd[2][i])
 	var n: int = axes.size()
 	while axes.size() < CouloirsTkd.MAX_TKD:
 		axes.append(Vector4.ZERO)
@@ -3179,11 +3203,27 @@ func _poser_masque_tkd() -> void:
 	var mats: Array = [_mat_terrain]
 	if fin != null and fin.anneaux != null:
 		mats.append_array(fin.anneaux.get("_mats"))
+	if fin != null and fin.get("_mat") != null:
+		mats.append(fin.get("_mat"))           # (la grille fine a sa copie du matériau, prise à sa création)
 	for mt in mats:
 		(mt as ShaderMaterial).set_shader_parameter("masque_tkd", _masque_tkd[0])
 		(mt as ShaderMaterial).set_shader_parameter("tkd_axe", axes)
 		(mt as ShaderMaterial).set_shader_parameter("tkd_dim", dims)
 		(mt as ShaderMaterial).set_shader_parameter("n_tkd", n)
+
+
+var _traces_posees: Array = []
+
+
+func _traces_proches() -> Array:
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	var p: Vector3 = cam.global_position if cam != null else Vector3.ZERO
+	return CouloirsTkd.proches(_masque_tkd[1], _masque_tkd[2], Vector2(p.x, p.z))
+
+
+func _maj_traces_proches() -> void:
+	if not _masque_tkd.is_empty() and _traces_proches() != _traces_posees:
+		_poser_masque_tkd()
 
 
 func _poser_trous() -> void:
@@ -3366,6 +3406,14 @@ func _piece_donnees(am: Dictionary, pause: Callable, boite: Array) -> void:
 					if h > rb[1]:
 						var w3: float = 1.0 - smoothstep(0.0, rb[2], _dist_poly(q, rb[0]))
 						h = lerpf(h, rb[1], w3)
+			# trace damée d'un TKD qui passe dans cette pièce : même hauteur que dehors ; elle est calculée sur ces plats et
+			# ne bouge rien à leur emprise (CouloirsTkd, « fixes »)
+			if couloirs != null:
+				var h_t: float = couloirs.hauteur(x, z, h)
+				if not is_nan(h_t):
+					if recal != null and k_bloc > 0.001:
+						recal["k"][-1] *= clampf(couloirs.hauteur(x, z, h + 1.0) - h_t, 0.0, 1.0)
+					h = h_t
 			verts.append(Vector3(x, h, z))
 			uvs.append(Vector2((x - ReliefDonnees.X_OUEST) / (ReliefDonnees.X_EST - ReliefDonnees.X_OUEST),
 				(z - ReliefDonnees.Z_NORD) / (ReliefDonnees.Z_SUD - ReliefDonnees.Z_NORD)))
@@ -3571,7 +3619,7 @@ func _shader(code: String) -> ShaderMaterial:
 	var sh: Shader = _shaders_code.get(code)
 	if sh == null:
 		sh = Shader.new()
-		sh.code = code
+		sh.code = TracesNeige.injecter(code)
 		_shaders_code[code] = sh
 	var m: ShaderMaterial = ShaderMaterial.new()
 	m.shader = sh
@@ -3680,9 +3728,12 @@ func _hiver_mat(m: ShaderMaterial, pistes_ok: bool) -> void:
 				var im_p: Image = DonneesStation.image("pistes_masque.png", "") if DonneesStation.chemin("pistes_masque.png", "") != "" else null
 				if im_p != null:
 					_tex_pistes = ImageTexture.create_from_image(im_p)
+					TracesNeige.garder_masque(im_p)
 			else:
 				_tex_pistes = load("res://textures/web/pistes_masque.png" if OS.has_feature("web")
 					else "res://textures/pistes_masque.png") as Texture2D
+				if _tex_pistes != null:
+					TracesNeige.garder_masque(_tex_pistes.get_image())
 		if _tex_pistes != null:
 			m.set_shader_parameter("pistes", _tex_pistes)
 			m.set_shader_parameter("avec_pistes", 1.0)

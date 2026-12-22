@@ -62,7 +62,7 @@ const SCHEMAS: Dictionary = {
 		"pas_galets": "f", "ea_tracteur": "f", "zeta_tracteur": "f", "places": "i", "places_cabine": "i",
 		"piques": ["d", "s", ["l", ["t", "s", "s"]]], "k_tracteur": "f", "a_tracteur": "f", "r_tracteur": "f",
 		"rouleaux_tracteur": ["l", ["t", "f", "f"]],
-		"modele_gares": "s", "son_ligne": "s", "groupe_son": "s",
+		"tapis_embarquement": "b", "crete": "f", "gare_alpha": "s", "modele_gares": "s", "son_ligne": "s", "groupe_son": "s",
 		"marche": ["rf", {"pts": ["l", ["t", "f", "f"]], "a_dem": "f", "a_frein": "f", "v_pas": "f", "d_pas": "f",
 			"v_pylone": "f", "garde_apres_pylone": "b"}]}]],
 }

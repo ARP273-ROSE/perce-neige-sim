@@ -29,7 +29,7 @@ const COULEURS: Dictionary = {
 	"caillebotis": [Color(0.55, 0.57, 0.58), 0.6, 0.7],
 	"blanc_plaque": [Color(0.94, 0.94, 0.92), 0.6, 0.0],
 	"cabine_rouge": [Color(0.72, 0.07, 0.10), 0.35, 0.35],
-	"matelas_piste": [Color(0.88, 0.24, 0.08), 0.85, 0.0],
+	"matelas_piste": [Color(0.70, 0.07, 0.07), 0.85, 0.0],
 	"cabine_noire": [Color(0.07, 0.07, 0.08), 0.35, 0.35],
 	"cabine_blanche": [Color(0.92, 0.93, 0.94), 0.35, 0.30],
 	"cabine_bleue": [Color(0.08, 0.28, 0.62), 0.35, 0.35],
@@ -73,6 +73,13 @@ const COULEURS: Dictionary = {
 	"crepi": [Color(0.86, 0.84, 0.79), 0.95, 0.0],
 	# téléskis (photos Commons : Poma, Doppelmayr, enrouleurs)
 	"orange_perche": [Color(0.95, 0.40, 0.06), 0.55, 0.05],
+	"jaune_perche": [Color(0.86, 0.62, 0.08), 0.50, 0.05],      # perche à rondelle des enrouleurs (photos)
+	"alu_boitier": [Color(0.46, 0.47, 0.48), 0.65, 0.35],       # fonte d'aluminium des enrouleurs
+	"gris_rondelle": [Color(0.09, 0.09, 0.10), 0.80, 0.0],
+	"rouge_rondelle": [Color(0.72, 0.13, 0.06), 0.70, 0.0],
+	"corde_brune": [Color(0.17, 0.07, 0.06), 0.90, 0.0],
+	"fonte_noire": [Color(0.10, 0.11, 0.13), 0.60, 0.45],       # levier et col de cygne des douilles
+	"ressort_brun": [Color(0.13, 0.085, 0.07), 0.65, 0.45],     # ressort à spires jointives, brun rouille
 	"vert_treillis": [Color(0.08, 0.36, 0.30), 0.55, 0.30],     # portiques Doppelmayr
 	"filet_bleu": [Color(0.12, 0.34, 0.82), 0.85, 0.0],
 	"filet_orange": [Color(0.93, 0.36, 0.12), 0.85, 0.0],      # filets de couloir des téléskis (photos du Signal, du Montet)

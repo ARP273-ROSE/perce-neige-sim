@@ -45,6 +45,7 @@ const PERIODE_LISTE: float = 3.0           # le panneau RÉSEAU ouvert redemande
 ## Commandes d'une remontée partagées avec tout le salon (retour d'utilisateur du 21/11/2026 : « mon frère a demandé un
 ## arrêt que je n'ai pas eu, et du coup on est désynchronisés ») : chacun les exécute chez lui, quel que soit le pilote.
 const ORDRES: Array = ["demarrer", "arreter", "urgence", "rearmer", "cran"]
+const K_USAGER: int = 9
 ## Ligne arrêtée (ou tout juste construite) dont les véhicules ne sont pas à la place de ceux du pilote : décalés d'un
 ## coup au premier état reçu (au-delà, la marche du temps s'en charge en roulant).
 const SAUT_CALAGE_M: float = 0.3
@@ -1168,6 +1169,9 @@ func _geste_ligne(lg: LigneRemontee, ordre: String = "", arg: Variant = null) ->
 	# la main n'est plus défait par l'état du pilote, et une ligne pas encore construite chez l'autre naît arrêtée)
 	if ordre in ORDRES and _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		var k: int = clampi(int(arg) if ordre == "cran" and arg != null else lg.cran, 0, 9)
+		# (bouton des usagers : « urgence » de cran K_USAGER, que le relais laisse passer tel quel)
+		if ordre == "urgence" and arg is String and arg == "usager":
+			k = K_USAGER
 		_envoyer_txt(JSON.stringify({"t": "cmd", "l": String(lg.name), "a": 2, "o": ordre, "k": k, "tc": maintenant()}), true)
 
 
@@ -1186,7 +1190,9 @@ func _executer_ordre(d: Dictionary) -> void:
 	if lg == null or not is_instance_valid(lg):
 		return
 	_ordre_distant = true
-	lg.exploitation().commande(o, int(d.get("k", lg.cran)) if o == "cran" else null)
+	var k: int = int(d.get("k", lg.cran))
+	var usager: bool = o == "urgence" and k == K_USAGER
+	lg.exploitation().commande(o, k if o == "cran" else ("usager_distant" if usager else null))
 	_ordre_distant = false
 
 

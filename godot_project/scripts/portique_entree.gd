@@ -128,6 +128,11 @@ static func construire(ent: Node3D, lg: LigneRemontee, la: float, pause: Callabl
 	var L: float = lg.longueur_h()
 	var alt0: float = lg.altitude_aval
 	var alt1: float = alt0 + lg.terrain(L) - lg.terrain(0.0)
+	if lg.d_crete > 0.0:
+		# (par-dessus une crête : on arrive au sommet, d'où que l'on parte)
+		alt1 = alt0 + lg.terrain(lg.d_crete) - lg.terrain(0.0)
+		if String(ent.get_parent().name) == "PortillonsAmont":
+			alt0 += lg.terrain(L) - lg.terrain(0.0)
 	var specs: String = "Alt. départ %d m · Alt. arrivée %d m · Débit %d pers/h · Vitesse %s m/s" % [
 		roundi(alt0), roundi(alt1), roundi(lg.debit / 100.0) * 100, String.num(lg.vitesse, 1).replace(".", ",")]
 	if lg.station.find("Val") >= 0:

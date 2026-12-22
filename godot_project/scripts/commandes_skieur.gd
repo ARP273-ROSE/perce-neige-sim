@@ -10,6 +10,7 @@ extends CanvasLayer
 const R_BASE: float = 92.0
 const R_BOUTON: float = 40.0
 
+const ArretUsager: GDScript = preload("res://scripts/arret_usager.gd")
 var skieur: SkieurJoueur = null
 var main: Node = null
 var poste: PosteRemontee = null
@@ -32,6 +33,8 @@ var _pos_vue: Vector2 = Vector2.ZERO
 var _bouton_pos: Vector2 = Vector2.ZERO
 var _pos_joy_defaut: Vector2 = Vector2.ZERO   # base du joystick au repos (bas à gauche)
 var _b_conduire: Button = null
+var _b_stop: Button = null              # arrêt d'urgence des usagers, à portée de main (ArretUsager)
+var _t_stop: float = 0.0
 var _b_courir: Button = null
 var _b_vue: Button = null
 var _b_vue_ligne: Button = null         # vues de la remontée (touche T), à bord seulement
@@ -134,6 +137,12 @@ func _ready() -> void:
 		if main != null:
 			main.piloter())
 	col.add_child(_b_conduire)
+	_b_stop = _bouton("STOP", "Arrêt d'urgence des usagers, devant le panneau vert à l'arrivée d'un téléski : la remontée s'arrête une minute ; appuyer à nouveau la prolonge (touche E)", "E")
+	_b_stop.visible = false
+	_b_stop.pressed.connect(func() -> void:
+		if main != null:
+			main.arret_usager())
+	col.add_child(_b_stop)
 	_b_evac = _bouton("ÉVACUER", "Rame arrêtée en tunnel : enlever les issues de secours de la face et descendre sur la voie (touche U)", "U")
 	_b_evac.visible = false
 	_b_evac.pressed.connect(func() -> void:
@@ -504,6 +513,10 @@ func _process(delta: float) -> void:
 func _process_corps(delta: float) -> void:
 	# poste de remontée : la remontée où l'on est, ou la plus proche (à
 	# moins de 400 m d'une gare) ; le pupitre suit quand on en change
+	_t_stop -= delta
+	if _t_stop <= 0.0 and _b_stop != null and main != null and skieur != null:
+		_t_stop = 0.25
+		_b_stop.visible = ArretUsager.du_skieur(main.get("remontees"), skieur) != null
 	_t_poste -= delta
 	if _t_poste <= 0.0 and _b_poste != null and main != null and skieur != null:
 		_t_poste = 0.5

@@ -103,8 +103,7 @@ func emprise() -> Rect2:
 		return _emprise
 	var pts: Array = []
 	for r in _remontees():
-		pts.append(r[1])
-		pts.append(r[2])
+		pts.append_array(r[3])
 	for t in _tapis():
 		pts.append(t[1])
 	# édifices et arrêts de train comptent aussi (retour d'utilisateur du 19/12/2026 : le décor prolongé jusqu'à
@@ -286,7 +285,8 @@ func _tapis() -> Array:
 	return out
 
 
-## Remontées posées dans le monde : [ligne, aval (x, z), amont (x, z)].
+## Remontées posées dans le monde : [ligne, aval (x, z), amont (x, z), axe (x, z)…]. L'axe suit les virages de la ligne
+## (retour d'utilisateur du 21/12/2026 : « des téléskis ont des virages et ces virages n'apparaissent pas sur le plan »).
 func _remontees() -> Array:
 	var out: Array = []
 	if main == null:
@@ -298,7 +298,10 @@ func _remontees() -> Array:
 		var lg: LigneRemontee = e[0]
 		var xf: Transform3D = lg.global_transform
 		var b: Vector3 = xf * Vector3(0, 0, -lg.longueur_h())
-		out.append([lg, Vector2(xf.origin.x, xf.origin.z), Vector2(b.x, b.z)])
+		var axe: Array = []
+		for q in RemonteesDomaine._axe_plan(lg):
+			axe.append(Vector2(q.x, q.y))
+		out.append([lg, Vector2(xf.origin.x, xf.origin.z), Vector2(b.x, b.z), axe])
 	return out
 
 
@@ -370,8 +373,9 @@ func remontee_sous(pos: Vector2) -> LigneRemontee:
 	var cands: Array = []
 	for r in _remontees():
 		var a: Vector2 = _carte(r[1], c, o)
-		var b: Vector2 = _carte(r[2], c, o)
-		var d: float = Geometry2D.get_closest_point_to_segment(pos, a, b).distance_to(pos)
+		var d: float = INF
+		for k in range(1, (r[3] as Array).size()):
+			d = minf(d, Geometry2D.get_closest_point_to_segment(pos, _carte(r[3][k - 1], c, o), _carte(r[3][k], c, o)).distance_to(pos))
 		d = minf(d, a.distance_to(pos) - 6.0)
 		if d < 18.0:
 			cands.append([d, r[0]])
@@ -486,11 +490,20 @@ func _refaire_fond(remontees: Array) -> void:
 	for r in remontees:
 		var a: Vector2 = r[1] * echelle
 		var b: Vector2 = r[2] * echelle
-		_ajouter_trait(v, cols, a, b, 4.5, Color(1, 1, 1, 0.8))
-		_ajouter_trait(v, cols, a, b, 2.5, Color(0.08, 0.08, 0.10, 0.95))
+		for t in [[4.5, Color(1, 1, 1, 0.8)], [2.5, Color(0.08, 0.08, 0.10, 0.95)]]:
+			for k in range(1, (r[3] as Array).size()):
+				_ajouter_trait(v, cols, r[3][k - 1] * echelle, r[3][k] * echelle, t[0], t[1])
+				if k < (r[3] as Array).size() - 1:
+					_ajouter_disque(v, cols, r[3][k] * echelle, float(t[0]) * 0.5, t[1])      # (coude sans encoche)
 		_ajouter_disque(v, cols, a, 6.5, Color(1, 1, 1, 0.95))
 		_ajouter_disque(v, cols, a, 5.0, Color(0.78, 0.06, 0.18, 1.0))
-		if String((r[0] as Node).name) in DonneesStation.table("DEUX_SENS"):
+		var d_som: float = (r[0] as LigneRemontee).d_crete
+		if d_som > 0.0:
+			# (télésiège qui passe une crête : le sommet, où tout le monde descend)
+			var som: Vector2 = a.lerp(b, d_som / maxf((r[0] as LigneRemontee).longueur_h(), 1.0))
+			_ajouter_disque(v, cols, som, 5.0, Color(1, 1, 1, 0.95))
+			_ajouter_disque(v, cols, som, 3.5, Color(0.08, 0.08, 0.10, 1.0))
+		if d_som > 0.0 or String((r[0] as Node).name) in DonneesStation.table("DEUX_SENS"):
 			# on embarque aux deux bouts (Leissières) : une gare de départ à chaque extrémité
 			_ajouter_disque(v, cols, b, 6.5, Color(1, 1, 1, 0.95))
 			_ajouter_disque(v, cols, b, 5.0, Color(0.78, 0.06, 0.18, 1.0))

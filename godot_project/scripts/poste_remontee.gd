@@ -368,6 +368,14 @@ func _texte_trajet() -> String:
 	var brin: bool = true if ligne.vaetvient() else montee
 	var fait: float = _longueur(brin, d)
 	var tout: float = _longueur(brin, L)
+	if ligne.d_crete > 0.0:
+		# (crête : le trajet finit au quai du sommet, des deux côtés)
+		if ab.is_empty() or ab[0] != ligne:
+			montee = d < ligne.d_crete
+		var som: float = _longueur(brin, ligne.d_crete + (-1.0 if montee else 1.0) * float(LigneRemontee.TelesiegeCrete.RECUL_QUAI))
+		if not montee:
+			fait -= som
+		tout = som if montee else tout - som
 	if not montee:
 		fait = tout - fait
 	var txt: String = "Parcouru %s · reste %s (sur %s)" % [_m(fait), _m(maxf(tout - fait, 0.0)), _m(tout)]

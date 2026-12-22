@@ -232,6 +232,76 @@ static func _x_coude(coude: Array, d: float) -> float:
 	return 0.0
 
 
+## Points [d, x] de l'axe d'une remontée coudée des données (pour _x_coude), vide si elle est droite.
+static func coude_de(D: Dictionary) -> Array:
+	if not bool(D.get("axe_coude", false)):
+		return []
+	var out: Array = [Vector2.ZERO]
+	for p in D["pylones"]:
+		out.append(Vector2(float(p["d"]), float((p as Dictionary).get("x", 0.0))))
+	out.append(Vector2(monde(float(D["aval"][0]), float(D["aval"][1])).distance_to(monde(float(D["amont"][0]), float(D["amont"][1]))), 0.0))
+	return out
+
+
+## Axe en plan (monde) d'une remontée des données : de la gare aval à la gare amont, par chaque pylône décalé d'une ligne
+## coudée ; ses deux gares sinon.
+static func axe_de(D: Dictionary) -> PackedVector2Array:
+	var a: Vector2 = monde(float(D["aval"][0]), float(D["aval"][1]))
+	var b: Vector2 = monde(float(D["amont"][0]), float(D["amont"][1]))
+	var out: PackedVector2Array = PackedVector2Array([a])
+	# (téléski dont seule la montée suit le virage, le retour allant droit : l'axe de la montée, où sont les skieurs)
+	var tk_x: bool = String(D["famille"]).begins_with("perche") and not (D["pylones"] as Array).is_empty() \
+			and (D["pylones"] as Array).all(func(p: Dictionary) -> bool: return p.has("x"))
+	if (bool(D.get("axe_coude", false)) or tk_x) and a.distance_to(b) > 1.0:
+		var u: Vector2 = (b - a).normalized()
+		for p in D["pylones"]:
+			out.append(a + u * float(p["d"]) + Vector2(-u.y, u.x) * float((p as Dictionary).get("x", 0.0)))
+	out.append(b)
+	return out
+
+
+## Distances à la gare aval posée en `a` (axe `dirh`, longueur L) des pylônes des données, dans leur ordre : à leur place au
+## sol, écartés des gares.
+static func distances_pylones(D: Dictionary, a: Vector2, dirh: Vector2, L: float) -> PackedFloat32Array:
+	var a0: Vector2 = monde(float(D["aval"][0]), float(D["aval"][1]))
+	var b0: Vector2 = monde(float(D["amont"][0]), float(D["amont"][1]))
+	var Ld: float = float(D["profil"][D["profil"].size() - 1][0])
+	var L0: float = (b0 - a0).length()
+	var u0: Vector2 = (b0 - a0) / maxf(L0, 1.0)
+	var ds: PackedFloat32Array = PackedFloat32Array()
+	var reportes_aval: int = 0
+	for p in D["pylones"]:
+		var w: Vector2 = a0 + u0 * (float(p["d"]) * L0 / maxf(Ld, 1.0))
+		var d: float = (w - a).dot(dirh)
+		# tombé dans une gare reportée : gardé juste au sortir de celle-ci, sinon le pylône manque et tout
+		# le schéma de la ligne glisse d'un cran (retour d'utilisateur, 04/11/2026 : P1 du Vallon)
+		if d < PYLONE_SORTIE_GARE:
+			d = PYLONE_SORTIE_GARE + 12.0 * reportes_aval
+			reportes_aval += 1
+		elif d > L - PYLONE_SORTIE_GARE:
+			d = L - PYLONE_SORTIE_GARE
+		ds.append(d)
+	# (plusieurs reportés côté amont : espacés depuis le dernier)
+	for ip in range(ds.size() - 2, -1, -1):
+		if ds[ip] > ds[ip + 1] - 12.0 and ds[ip + 1] >= L - PYLONE_SORTIE_GARE - 60.0:
+			ds[ip] = ds[ip + 1] - 12.0
+	return ds
+
+
+## Pylônes tels que _poser les met sur la ligne, ceux ajoutés compris : [[distance, rang dans les données ou −1], …], du bas
+## vers le haut. La trace damée des TKD s'appuie sur eux (CouloirsTkd) : même liste des deux côtés, sinon la ligne ne
+## reconnaît pas ses têtes (dernier pylône des Signal, pylônes ajoutés du 3000 — 21/12/2026).
+static func pylones_places(D: Dictionary, a: Vector2, dirh: Vector2, L: float) -> Array:
+	var out: Array = []
+	var ds: PackedFloat32Array = distances_pylones(D, a, dirh, L)
+	for kp in range(ds.size()):
+		out.append([ds[kp], kp])
+	for e_a in DonneesStation.table("PYLONES_AJOUTES").get(String(D["cle"]), []):
+		out.append([float(e_a["f"]) * L, -1])
+	out.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) < float(y[0]))
+	return out
+
+
 func _ligne_nommee(cle: String) -> LigneRemontee:
 	for e in lignes:
 		if (e[0] as Node).name == cle:
@@ -813,6 +883,11 @@ func _poser(D: Dictionary) -> void:
 				var q2: Vector2 = o + dirh * (t * float(bout[2])) + lat * x
 				haut = maxf(haut, relief.hauteur_ligne(q2.x, q2.y) - h0)
 			t += 3.0
+		# (TKD : le niveau que sa trace damée a prévu ; la trace d'un téléski voisin relevait la gare de 2 m)
+		if String(D["famille"]) == "perche_debrayable" and relief.couloirs != null and av <= 0.0 and rc <= 0.0:
+			var yg: float = relief.couloirs.gare(String(D["cle"]), bout[0] == 0)
+			if not is_nan(yg):
+				haut = yg - h0
 		prof[bout[0]] = Vector2(prof[bout[0]].x, haut)
 	# rampe d'accès derrière chaque gare (côté portillons) : jusqu'où faut-il
 	# aller, en descendant de 10 %, pour retrouver la piste ?
@@ -874,6 +949,9 @@ func _poser(D: Dictionary) -> void:
 	lg.sol_garde = func(x: float, z: float) -> float:
 		var w: Vector3 = xf0 * Vector3(x, 0.0, z)
 		return relief.hauteur_ligne(w.x, w.z) - h0
+	lg.tete_trace = func(z: float) -> float:
+		var w: Vector3 = xf0 * Vector3(0.0, 0.0, z)
+		return relief.couloirs.tete(lg.name, w.x, w.z) - h0 if relief.couloirs != null else NAN
 	# pylônes : à leur place au sol (distance des données ramenée à la longueur
 	# gare-à-gare des données), puis projetés sur la ligne posée. Avant, la
 	# distance était mise à l'échelle de la ligne posée : quand une gare était
@@ -884,6 +962,7 @@ func _poser(D: Dictionary) -> void:
 	var Ld: float = float(D["profil"][D["profil"].size() - 1][0])
 	var L0: float = (b0 - a0).length()
 	var u0: Vector2 = (b0 - a0) / maxf(L0, 1.0)
+	var places: PackedFloat32Array = distances_pylones(D, a, dirh, L)
 	var py: Array = []
 	# 4 galets au moins : télécabines et télésièges, sauf les fixes pour débutants ;
 	# téléskis non concernés (retour d'utilisateur, 02/11/2026)
@@ -897,7 +976,6 @@ func _poser(D: Dictionary) -> void:
 			fines[int(e_f["k"])] = float(e_f["h"])
 		else:
 			croisements_fins.append([float(e_f["croisement_d"]), float(e_f["h"])])
-	var reportes_aval: int = 0
 	for kp in range((D["pylones"] as Array).size()):
 		var p: Dictionary = D["pylones"][kp]
 		var q: Dictionary = p.duplicate()
@@ -928,20 +1006,8 @@ func _poser(D: Dictionary) -> void:
 			q.erase("compo_estimee")
 			q["montee"] = ((cv as Dictionary)["montee"] if cv is Dictionary else cv as Array).duplicate(true)
 			q["descente"] = ((cv as Dictionary)["descente"] if cv is Dictionary else cv as Array).duplicate(true)
-		var w: Vector2 = a0 + u0 * (float(p["d"]) * L0 / maxf(Ld, 1.0))
-		q["d"] = (w - a).dot(dirh)
-		# tombé dans une gare reportée : gardé juste au sortir de celle-ci, sinon le pylône manque et tout
-		# le schéma de la ligne glisse d'un cran (retour d'utilisateur, 04/11/2026 : P1 du Vallon)
-		if float(q["d"]) < PYLONE_SORTIE_GARE:
-			q["d"] = PYLONE_SORTIE_GARE + 12.0 * reportes_aval
-			reportes_aval += 1
-		elif float(q["d"]) > L - PYLONE_SORTIE_GARE:
-			q["d"] = L - PYLONE_SORTIE_GARE
+		q["d"] = places[kp]
 		py.append(q)
-	# (plusieurs reportés côté amont : espacés depuis le dernier)
-	for ip in range(py.size() - 2, -1, -1):
-		if float(py[ip]["d"]) > float(py[ip + 1]["d"]) - 12.0 and float(py[ip + 1]["d"]) >= L - PYLONE_SORTIE_GARE - 60.0:
-			py[ip]["d"] = float(py[ip + 1]["d"]) - 12.0
 	for e_a in DonneesStation.table("PYLONES_AJOUTES").get(cle_l, []):
 		var d_a: float = float(e_a["f"]) * L
 		var i_a: int = 0
@@ -990,6 +1056,12 @@ func _poser(D: Dictionary) -> void:
 	lg.quartier = String(D.get("quartier", ""))
 	lg.altitude_aval = float(D.get("altitude_aval", 0.0))
 	lg.debit = float(D.get("debit", 0.0))
+	# télésiège à un seul câble par-dessus une crête : le sommet, à sa place au sol comme les pylônes
+	if lg.fixe() and lg.reglages.has("crete"):
+		var ws: Vector2 = a0 + u0 * (float(lg.reglages["crete"]) * L0 / maxf(Ld, 1.0))
+		LigneRemontee.TelesiegeCrete.preparer(lg, (ws - a).dot(dirh), func(ds: float) -> float:
+			var qs: Vector2 = a + dirh * ds
+			return relief.hauteur_ligne(qs.x, qs.y) - h0)
 	# repère : origine au sol de la gare aval, −Z local vers l'amont
 	var fwd: Vector3 = Vector3(dirh.x, 0.0, dirh.y)
 	lg.transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), Vector3(a.x, h0, a.y))
@@ -1110,6 +1182,8 @@ func _portee_noeud(e: Array, file: Array) -> void:
 	# pneus qui tournent : de près (au-delà, PneusFixes ; la marge couvre la longueur du lanceur)
 	if c.has_meta("pneu_tourne"):
 		pn = minf(pn, LigneRemontee.PNEUS_JUSQUA + 30.0)
+	if c.has_meta("portee_max"):
+		pn = minf(pn, float(c.get_meta("portee_max")))
 	if n.has_meta("portillon_mobile"):
 		pn = minf(pn, LigneRemontee.PORTILLONS_MOBILES + 8.0)
 	# paires de galets des pylônes (un objet chacune, pour s'animer au
@@ -1749,6 +1823,10 @@ func _pres_des_gares(lg: LigneRemontee, p: Vector3, portee: float = PORTEE_GARES
 	var a: Vector3 = c[1]
 	var b: Vector3 = c[2]
 	var r2: float = portee * portee
+	if lg.d_crete > 0.0:
+		var s: Vector3 = g * Vector3(0, 0, -lg.d_crete)
+		if Vector2(p.x - s.x, p.z - s.z).length_squared() < r2:
+			return true
 	return Vector2(p.x - a.x, p.z - a.z).length_squared() < r2 or Vector2(p.x - b.x, p.z - b.z).length_squared() < r2
 var _t_loupe: float = -1000.0
 var _etat_bord: String = "marche"
@@ -1767,7 +1845,7 @@ static func vitesse_ligne(lg: LigneRemontee) -> float:
 
 
 static func _evt_exploitation(evt: String) -> bool:
-	return evt.begins_with("PANNE_") or evt in ["REPRISE", "SECOURS", "REMISE", "DEPANNAGE", "REFUS"]
+	return evt.begins_with("PANNE_") or evt in ["REPRISE", "SECOURS", "REMISE", "DEPANNAGE", "REFUS", "STOP_REPRISE"]
 
 
 func _piquer(evt: String, lg: LigneRemontee) -> void:
@@ -2162,7 +2240,8 @@ func _prendre_archet(lg: LigneRemontee, i: int) -> void:
 	lg.perche_joueur = i
 	_etat_bord = lg.etat
 	_perche_x = RECUL_PERCHE
-	_perche_vs = 0.0
+	_perche_prise = true
+	_perche_u = 2.0             # (archet déjà tendu par le compagnon)
 	_suivre_perche()
 	message.emit("Ensemble — %s" % lg.nom_ligne)
 
@@ -2281,7 +2360,7 @@ func _asseoir_siege(lg: LigneRemontee, i: int, k: int, aval: bool) -> void:
 		skieur.basculer_ski(true)
 		if evt == "" and not _depose_recente():
 			evt = "PIETON"
-	if evt == "" and not aval:
+	if evt == "" and not aval and lg.d_crete <= 0.0:        # (crête : la gare amont est au bas de l'autre versant)
 		evt = "RESTE" if not _arrivee_siege.is_empty() and _arrivee_siege[0] == lg \
 				and _t - float(_arrivee_siege[1]) < 90.0 else "DESCENTE"
 	_guet = []
@@ -2530,7 +2609,10 @@ func _asseoir_cabine(lg: LigneRemontee, i: int, k: int, zn: String, avant: bool)
 	var v: VehiculeRemontee = lg.vehicule(i)
 	# on monte en cabine à pied : chaussé, on déchausse et les skis vont
 	# au porte-skis, sur les vantaux des portes (retour d'utilisateur, 23/10/2026)
-	var skis: bool = skieur.chausse
+	# (télécabine moderne : déjà déchaussé au pied du quai, skis à la main — GareTcdModerne.Garde)
+	var skis: bool = skieur.chausse or skieur.has_meta("skis_main") and LigneRemontee.GareTcdModerne.ligne(lg)
+	if skieur.has_meta("skis_main"):
+		skieur.remove_meta("skis_main")
 	_guet = []
 	_etat_bord = lg.etat
 	# (à l'intermédiaire, le véhicule qui traverse garde son sens : LigneRemontee.monte_en_gare)
@@ -2539,7 +2621,7 @@ func _asseoir_cabine(lg: LigneRemontee, i: int, k: int, zn: String, avant: bool)
 	if not _reste_cabine.is_empty() and _reste_cabine[0] == lg and _reste_cabine[1] == i:
 		evt = "RESTE"
 	_reste_cabine = []
-	if skis:
+	if skieur.chausse:
 		skieur.basculer_ski()
 	v.porte_skis(skis)
 	a_bord = [lg, i, k, monte, avant]
@@ -2772,7 +2854,8 @@ func _attendre_perche() -> void:
 			lg.perche_joueur = i
 			_etat_bord = lg.etat
 			_perche_x = 0.3
-			_perche_vs = 0.0
+			_perche_prise = true
+			_perche_u = 0.0
 			_suivre_perche()
 			message.emit("Perche prise — %s" % lg.nom_ligne)
 			return
@@ -2824,13 +2907,10 @@ func _choisir_place_perche(lg: LigneRemontee, i: int) -> int:
 	return 0
 ## Départ à l'enrouleur (audit du 14/11/2026 : le skieur passait de 0 à la vitesse du câble en une
 ## image) : la corde se déroule, son ressort et le frein du tambour l'emmènent en ~2 s (1,6 m/s² au
-## plus), puis il se tient à RECUL_PERCHE derrière la pince, où le ressort équilibre la pente.
-## Ressort-amortisseur sur l'écart à cette place : x'' = −ω²·e − 2ζω·e', e = recul − RECUL_PERCHE.
-const PERCHE_W: float = 1.32
-const PERCHE_ZETA: float = 0.7
-const PERCHE_A_MAX: float = 1.6
+## plus), puis il se tient où la traction équilibre la pente, le frottement et l'élan (TractionTeleski).
 var _perche_x: float = RECUL_PERCHE     # recul du skieur derrière la pince (m)
-var _perche_vs: float = -1.0            # vitesse du skieur (m/s) ; < 0 : régime établi
+var _perche_prise: bool = false        # vient de prendre sa perche : départ arrêté
+var _perche_u: float = 0.0              # course de la pince depuis la prise (m)
 
 
 func _suivre_perche() -> void:
@@ -2847,25 +2927,15 @@ func _suivre_perche() -> void:
 	# du Montet, retour d'utilisateur, 25/10/2026 — il était presque sous le câble,
 	# perche verticale et archet devant lui)
 	var dt_p: float = get_process_delta_time()
-	# (TKD sous un câble haut : la perche à fond se redresse, la place d'équilibre se rapproche de la pince)
-	var y_sol_p: float = relief.hauteur_sol(pc.x + arriere.x * RECUL_PERCHE, pc.z + arriere.z * RECUL_PERCHE) if relief != null else pc.y - 5.0
-	var recul_c: float = lg.recul_perche(pc.y, y_sol_p)
-	if _perche_vs >= 0.0 and dt_p > 0.0:
-		var vc: float = maxf(lg.vitesse_reelle, 0.0)
-		var nsp: int = maxi(1, int(ceil(dt_p / 0.01)))
-		var hp: float = dt_p / nsp
-		for _k in range(nsp):
-			var a_s: float = PERCHE_W * PERCHE_W * (_perche_x - recul_c) + 2.0 * PERCHE_ZETA * PERCHE_W * (vc - _perche_vs)
-			a_s = clampf(a_s, -3.8, PERCHE_A_MAX)
-			if _perche_vs <= 0.0 and a_s < 0.0:
-				a_s = 0.0                   # (il ne recule pas sur la neige à l'arrêt)
-			_perche_vs += a_s * hp
-			_perche_x = clampf(_perche_x + (vc - _perche_vs) * hp, 0.0, 6.0)
-		if absf(_perche_x - recul_c) < 0.02 and absf(_perche_vs - vc) < 0.02:
-			_perche_vs = -1.0               # établi : on suit la pince
-			_perche_x = recul_c
-	elif _perche_vs < 0.0:
-		_perche_x = move_toward(_perche_x, recul_c, 1.0 * dt_p)     # établi : la place suit la hauteur du câble
+	# (écart et traction calculés : TractionTeleski, comme pour les skieurs dessinés ; prise : départ arrêté)
+	if _perche_prise:
+		_perche_prise = false
+		v.traction = TractionTeleski.new()
+		v.traction.partir(_perche_x)
+		v.traction.image = Engine.get_process_frames() - 1
+	var n_t: int = 2 if lg.famille == "perche_tbar" and lg.passagers(i, true) > 1 else 1
+	_perche_x = lg.suivre_traction(v, float(lg._vehicules[i][1]), relief, n_t, INF).x
+	_perche_u += maxf(lg.vitesse_reelle, 0.0) * dt_p
 	var pos: Vector3 = pc + arriere * _perche_x
 	# sa place sur l'archet biplace : de côté, en travers de la ligne
 	var travers: Vector3 = v.global_transform.basis.x
@@ -2891,7 +2961,10 @@ func _suivre_perche() -> void:
 	# archet sous les fesses, rondelle entre les jambes
 	# (l'archet reste au milieu des deux places : le manche ne suit pas le skieur sur le côté)
 	centre.y = pos.y
-	v.tendre_perche(v.to_local(centre + Vector3.UP * (0.62 if lg.famille == "perche_tbar" else 0.72)))
+	# (à la prise, l'appui part de sa place au repos)
+	var pris: float = smoothstep(0.0, 1.5, _perche_u)
+	v.tendre_perche(v.bout_perche_repos().lerp(v.to_local(centre + arriere * TractionTeleski.RETRAIT
+		+ Vector3.UP * TractionTeleski.HAUTEUR), pris), pris)
 	# en haut, on lâche la perche avant la poulie et l'on s'écarte en
 	# traversée lente, sans élan vers l'avant : lancé à 2 m/s vers l'avant, au
 	# 3000 il passait la crête et dévalait dans le vallon de l'Iseran sans
@@ -3224,6 +3297,16 @@ func lacher_perche() -> void:
 		_lacher_perche(true)
 
 
+## Descendu au sommet d'un télésiège de crête (TelesiegeCrete) ; `pique` : arrivée ordinaire, sans arrêt de la ligne.
+func descendu_au_sommet(lg: LigneRemontee, pique: bool) -> void:
+	_t_loupe = _t
+	if pique and randf() < 0.33:
+		_piquer("ARRIVEE", lg)
+	_arrivee_siege = [lg, _t]
+	a_bord = []
+	_repos = 6.0
+
+
 ## Pas fait à bord d'une grande cabine, depuis la place (repère du véhicule), et le véhicule où il vaut.
 var _bord_off: Vector3 = Vector3.ZERO
 var _bord_cle: String = ""
@@ -3312,6 +3395,8 @@ func _suivre_siege() -> void:
 	# arrivée à l'autre gare : il se lève sur la rampe, devant le siège ;
 	# en cabine, seulement portes ouvertes (il était éjecté avant —
 	# retour d'utilisateur, 23/10/2026)
+	if lg.crete != null and lg.crete.suivre(self, i, bool(a_bord[3])):
+		return
 	var arr: Array = lg.arrivee(i) if not v.cabine else lg.arrivee_cabine(i)
 	if arr.is_empty() and descente_inter and v.cabine and bool(a_bord[3]):
 		arr = lg.arrivee_intermediaire(i)

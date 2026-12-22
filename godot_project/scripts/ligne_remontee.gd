@@ -55,6 +55,9 @@ func fixe() -> bool:
 	return famille.begins_with("siege_fixe") or teleski()
 
 
+const PanneauxRemontees: GDScript = preload("res://scripts/panneaux_remontees.gd")
+const VirageTkd: GDScript = preload("res://scripts/virage_tkd.gd")
+var panneaux: Array = []              # [plaques posées, appels, triangles, arrêts d'urgence] (PanneauxRemontees)
 const L_FREIN: float = 18.0           # longueur du lanceur (freinage / accélération)
 var _boucle: PackedVector3Array = PackedVector3Array()   # chemin des véhicules
 var _cumul: PackedFloat32Array = PackedFloat32Array()
@@ -111,6 +114,9 @@ func demolir(poubelle: Array) -> void:
 	_pneus.clear()
 	_vider_pneus_conv()
 	_portillons_gares.clear()
+	tapis = null
+	alpha = null
+	crete = null
 	_ouv_portillons.clear()
 	_terrassements.clear()
 	_lointains.clear()             # (déjà à la poubelle : ne pas les libérer deux fois)
@@ -161,6 +167,9 @@ func construire() -> void:
 	_cales_vues.clear()
 	_corps.clear()
 	_portillons_gares.clear()
+	tapis = null
+	alpha = null
+	crete = null
 	_ouv_portillons.clear()
 	_pneus.clear()
 	_vider_pneus_conv()
@@ -182,6 +191,8 @@ func construire() -> void:
 		# leur longueur et se rentraient dedans en gare (retour d'utilisateur,
 		# 27/10/2026)
 		v_embarquement = V_EMBARQUEMENT_3S
+	elif famille.begins_with("cabine") and PinceCable.ligne_oeuf(self):
+		v_embarquement = GareOeuf.vitesse_contour(espacement / maxf(vitesse, 0.5))
 	if fixe():
 		v_embarquement = vitesse
 	contenu_prepare = false
@@ -191,6 +202,8 @@ func construire() -> void:
 	xf_monde = global_transform if is_inside_tree() else transform      # (bancs : ligne hors de la scène)
 	for jm in voisines():
 		jm.xf_monde = jm.global_transform if jm.is_inside_tree() else jm.transform
+	_xf_domaine = transform
+	_releve_voisinage(dom)
 	if construction_en_fond and progressif and _fil_possible():
 		# le contenu se construit d'un bloc sur un autre cœur, hors de la scène ;
 		# le fil principal le rattache ensuite par paquets (_fil_fini)
@@ -234,6 +247,25 @@ static var _image_rattaches: int = -1
 ## Repère monde de la ligne, relevé sur le fil principal (global_transform ne
 ## se lit pas depuis un autre fil ; les lignes ne bougent pas).
 var xf_monde: Transform3D = Transform3D.IDENTITY
+## Même relevé pour ce que la construction lit du voisinage (abords des pylônes de virage, matelas) :
+## repère de la ligne dans le domaine, domaine skiable de la scène, autres lignes [ligne, repère inverse].
+## Lus depuis le fil de construction, transform et get_children() rendaient l'identité et une liste vide
+## (PC, carte graphique — le NAS sans écran construit sur le fil principal et ne le voyait pas).
+var _xf_domaine: Transform3D = Transform3D.IDENTITY
+var _domaine_pistes: DomaineSkiable = null
+var autres_lignes: Array = []
+
+
+func _releve_voisinage(dom: Node) -> void:
+	_domaine_pistes = null
+	if is_inside_tree() and get_tree().current_scene != null:
+		_domaine_pistes = get_tree().current_scene.get("domaine") as DomaineSkiable
+	autres_lignes.clear()
+	if dom == null:
+		return
+	for o in dom.get_children():
+		if o != self and o is LigneRemontee:
+			autres_lignes.append([o, (o as LigneRemontee).transform.affine_inverse()])
 
 
 ## (Pas sans écran : le rendu factice des bancs ne crée pas de maillages
@@ -360,13 +392,18 @@ func _fil_fini() -> void:
 	fil_pire_fin_ms = maxf(fil_pire_fin_ms, (Time.get_ticks_usec() - t1) / 1000.0)
 
 
-## Siège d'après un modèle 3D acheté, choisi au nombre de places (consigne du 17/12/2026 : un modèle pour chaque
-## siège qui en a un) : 2 ou 3 places, la « goutte d'eau » ; 4 places, le siège 4 places (débrayable ou fixe), sauf
-## la bulle des Lanches (dessinée d'après la ligne) ; "" : le dessin (6 et 8 places).
+## Siège d'après un modèle 3D acheté, là où il ressemble au siège de la ligne (retour d'essai du 21/12/2026 : « le
+## nouveau modèle n'est pas forcément adapté pour tous »). Répartition ESTIMÉE d'après constructeur et année :
+## - 2 ou 3 places, la « goutte d'eau » : pinces fixes Poma d'avant 1995 ;
+## - 4 places, le siège du modèle (de type Leitner) : lignes Leitner, débrayables ou fixes ;
+## "" : le siège dessiné (tous les autres, dont ceux sans constructeur relevé).
 func _modele_siege() -> String:
+	var cons: String = constructeur.to_lower()
 	if famille in ["siege_fixe_2", "siege_fixe_3"]:
-		return "siege_goutte_%d" % (2 if famille == "siege_fixe_2" else 3)
-	if famille.begins_with("siege") and not famille.ends_with("_bulle") \
+		if cons.contains("poma") and annee > 0 and annee < 1995:
+			return "siege_goutte_%d" % (2 if famille == "siege_fixe_2" else 3)
+		return ""
+	if cons.contains("leitner") and famille.begins_with("siege") and not famille.ends_with("_bulle") \
 			and int((VehiculeRemontee.DESCRIPTIONS.get(famille, ["", 0]) as Array)[1]) == 4:
 		return "siege_4"
 	return ""
@@ -379,7 +416,9 @@ func _reglages_trace() -> void:
 		H_CABLE_GARE += VehiculeRemontee.HS_GOUTTE - 2.05      # (siège goutte : suspente du modèle, plus courte)
 	if famille.begins_with("cabine") and famille not in ["cabine_3s", "cabine_tph", "cabine_funitel"]:
 		# (suspente plus longue sur cette ligne : câble en gare relevé d'autant, plancher au niveau du quai)
-		H_CABLE_GARE += VehiculeRemontee.h_susp_cabine_ligne(String(name)) - VehiculeRemontee.H_SUSP_CABINE
+		H_CABLE_GARE += VehiculeRemontee.h_susp_cabine_ligne(String(name), famille, places_tc()) - VehiculeRemontee.H_SUSP_CABINE
+		if GareTcdModerne.ligne(self):
+			H_CABLE_GARE += GareTcdModerne.RELEVE      # (quai au-dessus de sa fosse)
 	l_gare = l_gare_pour(famille)
 	if jumelee != null and role == "bas" and not continu:
 		l_gare += ALLONGE_BAS            # double embarquement, puis le lanceur plus loin
@@ -454,6 +493,8 @@ func _geometrie() -> void:
 
 func _construire_corps() -> void:
 	await _geometrie()
+	if d_crete > 0.0:
+		crete = TelesiegeCrete.new(self)
 	if teleski() or tricable():
 		await _construire_boucle(true)       # (magasin, départ, quais du 3S se posent dessus)
 	await _gare(true)
@@ -480,6 +521,8 @@ func _construire_corps() -> void:
 		await _pause("charpente 3S")
 	await _cable()
 	await _pause("câble")
+	if crete != null:
+		await crete.construire()
 	await _lanceurs()
 	if not famille.begins_with("perche") and VehiculeRemontee.DESCRIPTIONS.get(famille, ["", 6, ""])[2] != "fixe" \
 			and famille != "cabine_3s" and famille != "cabine_tph" and not funitel():
@@ -523,6 +566,7 @@ func _construire_corps() -> void:
 		# les TC il n'y a pas l'arche d'accueil, comme aux TS »)
 		for aval in [true, false]:
 			await _arche_accueil(aval)
+	await PanneauxRemontees.poser(self)
 	if avec_collisions:
 		_collisions_fixes()
 		await _pause("collisions fixes")
@@ -586,6 +630,8 @@ func passagers(i: int, montee: bool) -> int:
 		var nz: String = String(zone(float(_vehicules[i][1]))[0])
 		if nz != "ligne" and traverse(i) and _lie_zone(nz):
 			montee = monte_en_gare(i, nz)
+	if crete != null:
+		return crete.passagers(i, montee)
 	var e: Array = _pax_veh.get(i, [])
 	if e.is_empty() or bool(e[0]) != montee:
 		var tour: int = (int(e[1]) + 1) if not e.is_empty() else int(OccupationRemontees.heure() * 6.0)
@@ -701,24 +747,66 @@ func course_amont(s: float) -> float:
 
 
 ## Point du rail de décrochage (repère de la ligne) à la fraction k : 0, aux hanches du skieur tiré au nez de la gare
-## (RECUL_PERCHE derrière la pince) ; 1, rondelle au repos sous la pince en fin de rail (articulation 0,45 m sous la
-## pince, corde rentrée 0,25 m, perche 1,15 m).
-func point_rail_lacher(k: float) -> Vector3:
+## (RECUL_PERCHE derrière la pince) ; 1, rondelle au repos sous la pince en fin de rail (perche rentrée dans la
+## goulotte de l'enrouleur : VehiculeRemontee.TKE_REPOS, puis la perche, TKE_PERCHE).
+func point_rail_lacher(k: float, recul: float = RemonteesDomaine.RECUL_PERCHE) -> Vector3:
 	var L: float = longueur_h()
 	var xm: float = _x_brin(true)
 	var lr: float = l_rail_lacher()
-	var za: float = -L + RemonteesDomaine.RECUL_PERCHE
-	var a: Vector3 = Vector3(xm, _sol(xm, za) + 0.02 + (0.62 if famille == "perche_tbar" else 0.72), za)
-	var b: Vector3 = Vector3(xm, terrain(L) + H_CABLE_GARE + pente_arrivee_tkd() * lr - 0.45 - 0.25 - 1.15, -L - lr)
+	var za: float = -L + recul + TractionTeleski.RETRAIT
+	var a: Vector3 = Vector3(xm, _sol(xm, za) + 0.02 + TractionTeleski.HAUTEUR, za)
+	var b: Vector3 = Vector3(xm, terrain(L) + H_CABLE_GARE + pente_arrivee_tkd() * lr - VehiculeRemontee.TKE_REPOS - VehiculeRemontee.TKE_PERCHE, -L - lr)
 	return a.lerp(b, clampf(k, 0.0, 1.0))
 
 
 ## Fraction du rail parcourue par la rondelle après une course w de la pince : elle rattrape la pince (écart R → 0),
 ## à la vitesse de la pince au début et à la fin du rail.
-func k_rail_lacher(w: float) -> float:
+func k_rail_lacher(w: float, r: float = RemonteesDomaine.RECUL_PERCHE) -> float:
 	var lr: float = l_rail_lacher()
-	var r: float = RemonteesDomaine.RECUL_PERCHE
 	return clampf((w + r * smoothstep(0.0, lr, w)) / (lr + r), 0.0, 1.0)
+
+
+func _sol_skieur(p: Vector3, relief: ReliefBuilder) -> float:
+	if relief != null:
+		return relief.hauteur_sol(p.x, p.z)
+	var loc: Vector3 = global_transform.affine_inverse() * p
+	return (global_transform * Vector3(loc.x, terrain(clampf(-loc.z, 0.0, longueur_h())), loc.z)).y
+
+
+## Skieur(s) tiré(s) par la perche `v` à l'abscisse s : état avancé une fois par image (skieurs dessinés, joueur). `u` :
+## course depuis la prise. Vue pour la première fois en pleine ligne : équilibre établi.
+func suivre_traction(v: VehiculeRemontee, s: float, relief: ReliefBuilder, n: int, u: float) -> TractionTeleski:
+	var tkd: bool = famille == "perche_debrayable"
+	var tr: TractionTeleski = v.traction
+	if tr == null:
+		tr = TractionTeleski.new()
+		v.traction = tr
+	var img: int = Engine.get_process_frames()
+	if tr.image == img:
+		return tr
+	if img - tr.image > 8:
+		tr.pret = false
+	tr.image = img
+	var arriere: Vector3 = v.global_transform.basis.z
+	arriere.y = 0.0
+	arriere = arriere.normalized()
+	var tg: Vector3 = (_point_cable(s)[1] as Vector3).normalized()
+	var vr: float = vitesse_en(s) * regime()
+	var vh: float = vr * Vector2(tg.x, tg.z).length()
+	var pc: Vector3 = v.global_position
+	var ha: float = TractionTeleski.HAUTEUR + 0.02
+	if not tr.pret:
+		var y0: float = _sol_skieur(pc, relief)
+		var pe: float = clampf((y0 - _sol_skieur(pc + arriere * 3.0, relief)) / 3.0, -0.6, 1.2)
+		if u < 6.0:
+			tr.partir(ecart_prise(u, RemonteesDomaine.RECUL_PERCHE))
+			tr.vs = vh * clampf(u / (2.0 * RemonteesDomaine.RECUL_PERCHE), 0.0, 1.0)
+		else:
+			tr.etablir(pc.y - y0 - ha, pe, vh, tkd, n)
+	var p: Vector3 = pc + arriere * tr.x
+	var pente: float = clampf((_sol_skieur(p - arriere * 0.8, relief) - _sol_skieur(p + arriere * 0.8, relief)) / 1.6, -0.6, 1.2)
+	tr.pas(get_process_delta_time(), vh, vr * tg.y, pc.y - _sol_skieur(p, relief) - ha, pente, tkd, n)
+	return tr
 
 
 func _maj_skieurs_perches() -> void:
@@ -742,6 +830,11 @@ func _maj_skieurs_perches() -> void:
 	tires_positions.clear()
 	tires_pinces.clear()
 	tires_indices.clear()
+	var autres: Dictionary = {}          # véhicule -> recul d'un autre joueur sur cette perche
+	if RemonteesDomaine.compagnons.is_valid():
+		for c in RemonteesDomaine.compagnons.call(self):
+			if float(c[2]) > 0.2:
+				autres[int(c[0])] = float(c[2])
 	for i in range(_vehicules.size()):
 		if i == perche_joueur:
 			continue
@@ -758,7 +851,9 @@ func _maj_skieurs_perches() -> void:
 			if z_s == "gare_amont" and _tires_tendues.has(i) and rail_lacher():
 				var w: float = course_amont(s)
 				if w >= 0.0 and w < l_rail_lacher():
-					v.tendre_perche(v.to_local(global_transform * point_rail_lacher(k_rail_lacher(w))))
+					var rl: float = v.traction.x if v.traction != null and v.traction.pret else RemonteesDomaine.RECUL_PERCHE
+					var kr: float = k_rail_lacher(w, rl)
+					v.tendre_perche(v.to_local(global_transform * point_rail_lacher(kr, rl)), 1.0 - smoothstep(0.0, 0.4, kr))
 					vues[i] = true
 			continue
 		# brin MONTANT seulement (retour d'utilisateur, 23/11/2026 : « des skieurs auto en descente de TKE et TKD,
@@ -772,6 +867,13 @@ func _maj_skieurs_perches() -> void:
 			continue
 		if not _au_magasin.is_empty() and float(_au_magasin[i]) >= 0.0:
 			continue
+		if autres.has(i):
+			# autre joueur du salon : son corps est dessiné par le réseau, la perche se tend jusque derrière lui
+			var pa: Vector3 = v.global_transform * Vector3(0, 0, float(autres[i]))
+			pa.y = _sol_skieur(pa, relief) + 0.02 + TractionTeleski.HAUTEUR
+			v.tendre_perche(v.to_local(pa) + Vector3(0, 0, TractionTeleski.RETRAIT))
+			vues[i] = true
+			continue
 		var n: int = passagers(i, true)
 		if n <= 0:
 			continue
@@ -779,28 +881,16 @@ func _maj_skieurs_perches() -> void:
 		var arriere: Vector3 = v.global_transform.basis.z
 		arriere.y = 0.0
 		arriere = arriere.normalized()
-		var pos: Vector3 = v.global_position + arriere * RemonteesDomaine.RECUL_PERCHE
-		var loc: Vector3 = global_transform.affine_inverse() * pos
-		pos.y = (global_transform * Vector3(loc.x, terrain(clampf(-loc.z, 0.0, longueur_h())), loc.z)).y
-		if relief != null:
-			pos.y = relief.hauteur_sol(pos.x, pos.z)
-		# (TKD sous un câble haut : perche redressée, skieur plus près sous la pince ; sous un câble bas, plus loin — la
-		# perche ne rentre pas sous sa longueur au repos, 3,65 m depuis le 01/12/2026)
-		var recul: float = recul_perche(v.global_position.y, pos.y)
-		# prise (retour d'essai du 17/12/2026 : la perche apparaissait déjà tendue, le skieur déjà à son recul) : au
-		# départ de la ligne, le skieur attend sous la pince, tire la perche à lui (la corde se déroule), puis
-		# l'enrouleur le met en marche : écart pince − skieur u − u²/4R sur 2R de course de la pince (accélération
-		# constante, de l'arrêt à la vitesse du câble), R = son recul
+		# écart et traction calculés (TractionTeleski) ; prise (retour d'essai du 17/12/2026) : au départ, le skieur attend
+		# sous la pince, tire la perche à lui, puis l'agrès le met en marche
 		var u: float = course_prise(s)
-		var ecart: float = ecart_prise(u, recul)
-		if absf(ecart - RemonteesDomaine.RECUL_PERCHE) > 0.01:
-			pos = v.global_position + arriere * ecart
-			pos.y = relief.hauteur_sol(pos.x, pos.z) if relief != null else pos.y
-		pos.y += 0.02
-		var cible: Vector3 = v.to_local(pos + Vector3.UP * (0.62 if tbar else 0.72))
-		# la rondelle (archet, assiette) part de sa place au repos : tirée jusqu'aux hanches sur les premiers mètres
-		cible = v.bout_perche_repos().lerp(cible, smoothstep(0.0, PRISE_TIRE * recul, u))
-		v.tendre_perche(cible)
+		var tr: TractionTeleski = suivre_traction(v, s, relief, n if tbar else 1, u)
+		var pos: Vector3 = v.global_position + arriere * tr.x
+		pos.y = _sol_skieur(pos, relief) + 0.02
+		var cible: Vector3 = v.to_local(pos + arriere * TractionTeleski.RETRAIT + Vector3.UP * TractionTeleski.HAUTEUR)
+		# (l'appui part de sa place au repos : tiré jusque sous les fesses sur les premiers mètres)
+		var pris: float = smoothstep(0.0, PRISE_TIRE * RemonteesDomaine.RECUL_PERCHE, u)
+		v.tendre_perche(v.bout_perche_repos().lerp(cible, pris), pris)
 		vues[i] = true
 		var cap: float = atan2(arriere.x, arriere.z)
 		var lat: Vector3 = Vector3(cos(cap), 0.0, -sin(cap))
@@ -892,7 +982,8 @@ func _maj_passagers_dessines(delta: float) -> void:
 			# (télésiège, en haut : assis jusqu'au point où l'on se lève — SkieursPistes._sortie_amont y pose les mêmes)
 			if montee and not famille.begins_with("cabine") and not vaetvient() and float(zone(float(_vehicules[i][1]))[1]) < x_debarquement(false):
 				n = passagers(i, true)
-		elif z == "gare_aval" and montee and not famille.begins_with("cabine") and not vaetvient():
+		elif ((z == "gare_aval" and montee) or (crete != null and z == "gare_amont" and not montee)) \
+				and not famille.begins_with("cabine") and not vaetvient():
 			# en bas : assis une fois la ligne d'arrêt passée, quand le rang de la file y arrive
 			var zv: Array = zone(float(_vehicules[i][1]))
 			if float(zv[1]) < x_arret(float(zv[2])):
@@ -1022,10 +1113,21 @@ func _maj_occupation(delta: float) -> void:
 	_occ_t = 0.0
 	var om: float = OccupationRemontees.taux(self, true)
 	var od: float = OccupationRemontees.taux(self, false)
+	if crete != null:
+		# (affluence d'une montée depuis chaque gare, sur la part du brin où l'on est assis)
+		od = om * crete.part(false)
+		om *= crete.part(true)
 	if absf(om - float(_occ[0])) < 0.005 and absf(od - float(_occ[1])) < 0.005:
 		return
 	_occ = [om, od]
 	_occupation_changee()
+
+
+## Part des places occupées à la distance d de la gare aval, sur ce brin (GareAlpha : longueur de câble prise par la charge).
+func occupation_en(d: float, montee: bool) -> float:
+	if crete == null:
+		return occupation(montee)
+	return occupation(montee) / maxf(crete.part(montee), 0.01) if crete.chargee_en(d, montee) else 0.0
 
 
 ## Nouvelle occupation moyenne : la flèche des brins (nuanceur du câble, pinces) et le noyau C++ (pendule,
@@ -1060,7 +1162,7 @@ func _w_charge() -> Array:
 		return [0.0, 0.0]
 	var k: float = OccupationRemontees.PAX_KG * places_vehicule() * 9.81 / maxf(espacement, 8.0)
 	var dwm: float = minf(k * (occupation(true) - OCCUPATION), float(_dw_max[0]))
-	var dwd: float = minf(k * occupation(false), float(_dw_max[1]))
+	var dwd: float = minf(k * (occupation(false) - (OCCUPATION if d_crete > 0.0 else 0.0)), float(_dw_max[1]))
 	# (comptée vers le HAUT dans _fleche, le nuanceur et le noyau : f = −w·(d − x1)(x2 − d)/2 ; un surcroît de
 	# charge relevait le câble au lieu de le creuser, 18/11/2026)
 	return [-dwm / _tension, -dwd / _tension]
@@ -1118,6 +1220,10 @@ func _forces_freinage() -> Array:
 	var dh: float = terrain(L) - terrain(0.0)
 	var sin_p: float = dh / maxf(sqrt(L * L + dh * dh), 1.0)
 	var pax_brin: float = OccupationRemontees.PAX_KG * places_vehicule() * _n_par_brin()      # kg, brin plein
+	if crete != null:
+		# (chaque versant chargé retient le câble : les deux dénivelés s'ajoutent)
+		var k: float = pax_brin * 9.81 * crete.denivele() / maxf(L, 1.0)
+		return [_masse_base() + pax_brin * OCCUPATION, k * OCCUPATION, k * (occupation(true) + occupation(false))]
 	return [_masse_base() + pax_brin * OCCUPATION, pax_brin * OCCUPATION * 9.81 * sin_p,
 		pax_brin * (occupation(true) - occupation(false)) * 9.81 * sin_p]
 
@@ -1473,6 +1579,12 @@ func _construire_table() -> void:
 		n += 1
 		if n % 1500 == 0:
 			await _pause("table de parcours")
+	# (le dernier pas, plus court que les autres, faisait sauter chaque véhicule de quelques cm par tour au raccord :
+	# boucle ramenée à un nombre entier de pas, au plus un pas — 5 à 30 cm — réparti sur tout le tour)
+	if s2 > 0.0:
+		var k: float = longueur_boucle / s2
+		for q in range(tab.size()):
+			tab[q] *= k
 	tab.append(longueur_boucle)
 	_tab_s = tab
 	if _noyau != null and _noyau.has_method("set_temps"):
@@ -1940,6 +2052,7 @@ func _construire_boucle(pauses: bool = false) -> void:
 		# brin retour : du nez (relevé : leve_retour_tkd) jusque sous la grande poulie de renvoi, dans le plan du brin,
 		# qui le remet dans le plan incliné de la roue
 		_retour_tkd_c = Vector2(NAN, NAN)
+		virages_tkd = {}
 		var a_in: float = atan(_pente_retour_tkd())
 		_ajouter(Vector3(_x_brin(false) + decalage_descente(0.0), y_cable(0.0, false), 0.0))
 		for k in range(0, 7):
@@ -1999,11 +2112,11 @@ func _boucle_ligne(pauses: bool, L: float, xm: float, xd: float, yb: float, R: f
 		var dm: PackedFloat64Array = _yc_boucle[0]
 		var ym: PackedFloat64Array = _yc_boucle[1]
 		for j in range(dm.size()):
-			_ajouter(Vector3(xm + decalage_montee(dm[j]), ym[j], -dm[j]))
+			_ajouter(VirageTkd.point(self, true, dm[j], Vector3(xm + decalage_montee(dm[j]), ym[j], -dm[j])))
 	else:
 		var n_m: int = 0
 		while d < L:
-			_ajouter(Vector3(xm + decalage_montee(d), y_cable(d), -d))
+			_ajouter(VirageTkd.point(self, true, d, Vector3(xm + decalage_montee(d), y_cable(d), -d)))
 			d += _pas_ligne(d)
 			n_m += 1
 			if pauses and n_m % 8 == 0:
@@ -2022,17 +2135,17 @@ func _boucle_ligne(pauses: bool, L: float, xm: float, xd: float, yb: float, R: f
 	_ajouter(Vector3(xd, yb, -L))
 	_zones.append([s1, _longueur(), "gare_amont"])
 	# 4. brin descente, jusqu'au nez de la gare aval (le point de départ)
-	d = L - _pas_ligne(L)
+	d = L - _pas_ligne(L, -1.0)
 	if _yc_boucle.size() == 4:
 		var dd: PackedFloat64Array = _yc_boucle[2]
 		var yd: PackedFloat64Array = _yc_boucle[3]
 		for j2 in range(dd.size()):
-			_ajouter(Vector3(xd + decalage_descente(dd[j2]) + decalage_axe(dd[j2]), yd[j2], -dd[j2]))
+			_ajouter(VirageTkd.point(self, false, dd[j2], Vector3(xd + decalage_descente(dd[j2]) + decalage_axe(dd[j2]), yd[j2], -dd[j2])))
 	else:
 		var n_d: int = 0
 		while d > 0.0:
-			_ajouter(Vector3(xd + decalage_descente(d) + decalage_axe(d), y_cable(d, false), -d))
-			d -= _pas_ligne(d)
+			_ajouter(VirageTkd.point(self, false, d, Vector3(xd + decalage_descente(d) + decalage_axe(d), y_cable(d, false), -d)))
+			d -= _pas_ligne(d, -1.0)
 			n_d += 1
 			if pauses and n_d % 8 == 0:
 				await _pause("boucle : tracé")
@@ -2046,6 +2159,7 @@ var _yc_boucle: Array = []
 
 func _precalculer_boucle() -> void:
 	_yc_boucle = []
+	virages_tkd = {}
 	var L: float = longueur_h()
 	var dm: PackedFloat64Array = PackedFloat64Array()
 	var ym: PackedFloat64Array = PackedFloat64Array()
@@ -2058,18 +2172,28 @@ func _precalculer_boucle() -> void:
 		d += _pas_ligne(d)
 		if ym.size() % 150 == 0:
 			await _pause("boucle")
-	d = L - _pas_ligne(L)
+	d = L - _pas_ligne(L, -1.0)
 	while d > 0.0:
 		dd.append(d)
 		yd.append(y_cable(d, false))
-		d -= _pas_ligne(d)
+		d -= _pas_ligne(d, -1.0)
 		if yd.size() % 150 == 0:
 			await _pause("boucle")
 	_yc_boucle = [dm, ym, dd, yd]
 
 
+## Poulies de virage des téléskis à perches débrayables (VirageTkd._table) : refaites à chaque tracé de la boucle.
+var virages_tkd: Dictionary = {}
+
+
+## Pas du tracé de la boucle ; `sens` +1 : en montant, −1 : en descendant (TKD : arrêté sur les points des poulies de virage).
+func _pas_ligne(d: float, sens: float = 1.0) -> float:
+	var p: float = _pas_ligne_ordinaire(d)
+	return VirageTkd.pas(self, d, sens, p) if famille == "perche_debrayable" else p
+
+
 ## Pas d'échantillonnage du câble en ligne : fin dans les raccords des nez.
-func _pas_ligne(d: float) -> float:
+func _pas_ligne_ordinaire(d: float) -> float:
 	var L: float = longueur_h()
 	if tricable():
 		if d < NEZ_3S + 1.0 or d > L - NEZ_3S - 1.0:
@@ -2401,6 +2525,8 @@ func _gare(aval: bool) -> void:
 	var R: float = voie * 0.5
 	# la roue tourne (nœud à part) ; arbre et bâti restent dans la gare
 	var cp: Vector3 = Vector3(x_poulie(aval), H_CABLE_GARE + (Y_HAUT_FUNITEL if funitel() else 0.0), zc)
+	if gare_oeuf() != null:
+		cp.y -= GareOeuf.CHUTE          # (câble plongé sous les pinces ouvertes)
 	var pivot: Node3D = g
 	var bas_roue: Basis = Basis.IDENTITY
 	if famille == "perche_debrayable":
@@ -2425,9 +2551,13 @@ func _gare(aval: bool) -> void:
 	var fixes: Array = roue.get_children().slice(_coupe_poulie)
 	for n in fixes:
 		roue.remove_child(n)
+		if alpha != null and alpha.aval == aval:
+			continue
 		pivot.add_child(n)
 		if pivot == g:
 			(n as Node3D).position += cp
+	if alpha != null and alpha.aval == aval:
+		alpha.prendre_poulie(roue, fixes)
 	MeshMerge.merge(roue, [], "Roue")
 	await _pause("gare : poulie")
 	# vitesse du câble en ligne, au rayon de la gorge ; sens de la boucle
@@ -2450,10 +2580,11 @@ func _gare(aval: bool) -> void:
 			var zd: float = znez + signf(dz) * (Z_DEVIATION + 0.7 * k)
 			# sous le câble, côté intérieur : là où il s'enroule (convexe)
 			var xd: float = sx * (_x_rentre(Z_DEVIATION + 0.7 * k, aval) - 0.21 - diametre_cable * 0.0005)
-			RemonteeKit.galet(g, Vector3(xd, H_CABLE_GARE, zd), 0.21)
+			var yd: float = H_CABLE_GARE - (GareOeuf.plongee(Z_DEVIATION + 0.7 * k) if gare_oeuf() != null else 0.0)
+			RemonteeKit.galet(g, Vector3(xd, yd, zd), 0.21)
 			(g.get_child(g.get_child_count() - 1) as Node3D).transform.basis = Basis(Vector3.FORWARD, 0.0).scaled(Vector3.ONE * 0.21 / RollerMesh.R_BANDE)
-			RemonteeKit.boite_en(g, Vector3(0.22, 0.04, 0.30), Vector3(xd, H_CABLE_GARE + 0.16, zd), "galva_pylone")
-			RemonteeKit.boite_en(g, Vector3(0.10, 1.4, 0.10), Vector3(xd, H_CABLE_GARE + 0.86, zd), "galva_pylone")
+			RemonteeKit.boite_en(g, Vector3(0.22, 0.04, 0.30), Vector3(xd, yd + 0.16, zd), "galva_pylone")
+			RemonteeKit.boite_en(g, Vector3(0.10, 1.4, 0.10), Vector3(xd, yd + 0.86, zd), "galva_pylone")
 	# ligne d'embarquement (bande jaune) côté montée en aval, côté descente en amont
 	if teleski():
 		# (et les poulies verticales des TKD, qui tournent : TeleskiGare._poulie_verticale)
@@ -2467,13 +2598,15 @@ func _gare(aval: bool) -> void:
 	var l_th: float = 2.0 * l_gare + PI * voie * 0.5
 	# (télésièges : plus de bande jaune, c'est le tapis et son « STOP » qui marquent l'arrêt — demande
 	# d'utilisateur du 06/11/2026)
-	if famille.begins_with("cabine"):
+	if famille.begins_with("cabine") and not GareTcdModerne.ligne(self):
 		RemonteeKit.boite_en(g, Vector3(voie * 0.5 + 0.8, 0.02, 0.12), Vector3(xb * 0.6, 0.01, znez + signf(dz) * (l_th - x_arret(l_th) + 0.5)), "jaune_securite")
 	# (funitel : la seconde poulie aussi hors de la fusion — fondue dans le maillage fixe de la gare, son nœud tournait
 	# à vide et elle restait immobile ; retour d'essai du 14/12/2026 : « il n'y en a qu'une qui tourne »)
 	var tournent: Array = [g.get_node("Inclinaison") if g.has_node("Inclinaison") else g.get_node("Poulie")]
 	if g.has_node("Poulie2"):
 		tournent.append(g.get_node("Poulie2"))
+	if g.has_node("ChariotAlpha"):
+		tournent.append(g.get_node("ChariotAlpha"))
 	MeshMerge.merge(g, tournent, "Gare")
 
 
@@ -2483,6 +2616,7 @@ func _gare(aval: bool) -> void:
 ## plancher des cabines, à l'EXTÉRIEUR de leur chemin (côté portes), de la fin du freinage au lanceur, autour du
 ## demi-tour compris ; nez jaune côté cabines, à QUAI_JEU de leur flanc.
 const QUAI_DEMI_CABINE: float = 1.10
+const GareTcdModerne: GDScript = preload("res://scripts/gare_tcd_moderne.gd")      # télécabines modernes : quai et fosse
 const QUAI_JEU: float = 0.15
 const QUAI_LARGEUR: float = 3.2
 const QUAI_NEZ: float = 0.30
@@ -2491,6 +2625,9 @@ const QUAI_NEZ: float = 0.30
 func _quais_cabine(g: Node3D, aval: bool) -> void:
 	if tricable() or famille == "cabine_tph" or famille == "cabine_funi":
 		return
+	if GareTcdModerne.ligne(self):
+		GareTcdModerne.quais(self, g, aval)
+		return
 	var s0: float = s_gare(aval, 0.0)
 	var l: float = longueur_zone(aval)
 	# (retour d'essai PC du 29/11/2026 : « le quai en gare, il faut qu'il soit en hauteur pour être au même niveau que
@@ -2498,7 +2635,7 @@ func _quais_cabine(g: Node3D, aval: bool) -> void:
 	# au plancher intérieur des cabines à quai (0,20 m au-dessus du bas de la caisse : 0,15 m ici, mesuré en jeu), nez
 	# vertical jaune côté cabines, dalles de caoutchouc noir à pastilles, flanc extérieur ; collisions (une marche que
 	# le pas franchit, SkieurJoueur.MARCHE_MAX)
-	var y: float = H_CABLE_GARE - (VehiculeRemontee.h_susp_cabine_ligne(String(name)) + 0.10 + 2.25) + 0.20
+	var y: float = H_CABLE_GARE - (VehiculeRemontee.h_susp_cabine_ligne(String(name), famille, places_tc()) + 0.10 + 2.25) + 0.20
 	var faces: PackedVector3Array = PackedVector3Array()
 	var bandes: Array = [[QUAI_DEMI_CABINE + QUAI_JEU, QUAI_DEMI_CABINE + QUAI_JEU + QUAI_NEZ, "jaune_securite"],
 		[QUAI_DEMI_CABINE + QUAI_JEU + QUAI_NEZ, QUAI_DEMI_CABINE + QUAI_JEU + QUAI_LARGEUR, "caoutchouc_pastilles"]]
@@ -2591,10 +2728,8 @@ var _terrassements: Dictionary = {}
 
 ## Le pied du pylône en d est-il sur une piste ? (faux hors du jeu : cuissons, bancs sans domaine)
 func _sur_une_piste(d: float, t: float) -> bool:
-	if not is_inside_tree() or get_tree().current_scene == null:
-		return false
-	var dom: Variant = get_tree().current_scene.get("domaine")
-	return dom != null and not (dom as DomaineSkiable).hors_piste(global_transform * Vector3(0, t, -d))
+	# (appelé pendant la construction, parfois sur un autre fil : domaine et repère relevés au lancement)
+	return _domaine_pistes != null and not _domaine_pistes.hors_piste(xf_monde * Vector3(0, t, -d))
 
 
 ## Terrassement d'une gare (triangles, repère de la ligne) : dessus du quai
@@ -3332,11 +3467,14 @@ func _charpente_3s(aval: bool) -> void:
 
 ## Cabine du conducteur en pierre (photos des deux gares) : à côté du quai
 ## d'embarquement, côté extérieur, toit à deux pans en bardeaux sombres.
-func _cabine_conducteur(g: Node3D, znez: float, dz: float, aval: bool) -> void:
-	var sg: float = signf(dz)
-	var xb: float = signf(_x_brin(aval))
-	var c: Vector3 = _pos_cabine_conducteur(aval) - Vector3(0, 0, 0)
+func _cabine_conducteur(g: Node3D, _znez: float, dz: float, aval: bool) -> void:
+	var c: Vector3 = _pos_cabine_conducteur(aval)
 	c.y = 0.0
+	_chalet(g, c, signf(_x_brin(aval)), signf(dz))
+
+
+## Chalet du conducteur (gares) ou du perchman (sommet d'un télésiège de crête) : vitre du côté opposé à xb.
+func _chalet(g: Node3D, c: Vector3, xb: float, sg: float) -> void:
 	# petit chalet de bois (retour d'utilisateur, 04/11/2026) : soubassement de pierre, bardage, toit à deux pans
 	const LX: float = 3.0
 	const LZ: float = 3.6
@@ -3532,10 +3670,14 @@ func _collisions_fixes() -> void:
 			continue
 		# colonnes du carénage et cabine du conducteur (téléski : portique
 		# hors de la trace, pas de colonne)
-		if not teleski():
+		if not teleski() and not (alpha != null and alpha.aval == aval):       # (gare alpha : rien sous la poulie)
 			boite.call(Vector3(1.0, H_CABLE_GARE, 1.0), Vector3(0, y0 + H_CABLE_GARE * 0.5, zc))
 			boite.call(Vector3(1.0, H_CABLE_GARE + Y_CAPOT, 1.0), Vector3(0, y0 + (H_CABLE_GARE + Y_CAPOT) * 0.5, GareCarenage.z_colonne(znez, zc)))
-		if famille.begins_with("cabine") and style_gare() != "bmf":
+		# (gare déjà bâtie par la station, réglage « gare_batie » : ni chalet ni cabine du conducteur n'y sont dessinés)
+		var batie: String = String(reglage("gare_batie", ""))
+		if batie == "les_deux" or batie == ("aval" if aval else "amont"):
+			pass
+		elif famille.begins_with("cabine") and style_gare() != "bmf":
 			var e: Array = GareCarenage.emprise_batiment(self, aval)
 			var t: Vector3 = e[1]
 			boite.call(Vector3(t.x, t.y + 4.0, t.z), (e[0] as Vector3) + Vector3(0, y0 + (t.y - 4.0) * 0.5, 0))
@@ -3543,6 +3685,9 @@ func _collisions_fixes() -> void:
 			boite.call(Vector3(3.0, 2.5, 3.6), _pos_cabine_conducteur(aval) + Vector3(0, 1.25, 0))
 		if not teleski():
 			boite.call(Vector3(2.2, 1.0, 2.6), Vector3(0, y0 + H_CABLE_GARE + 1.9, zc))
+		if alpha != null and alpha.aval == aval:
+			for q in alpha.collisions():
+				boite.call(q[0], (q[1] as Vector3) + Vector3(0, y0, 0))
 
 
 ## Corps de collision d'un véhicule : À PART du véhicule (qui peut être en
@@ -3582,6 +3727,11 @@ func _corps_vehicule(i: int) -> void:
 
 # --- portillons ---------------------------------------------------------------------
 
+const TelesiegeCrete: GDScript = preload("res://scripts/telesiege_crete.gd")
+const GareAlpha: GDScript = preload("res://scripts/gare_alpha.gd")
+var crete: RefCounted = null            # TelesiegeCrete : la ligne passe par-dessus une crête (d_crete)
+var alpha: RefCounted = null            # GareAlpha : motrice et tension sur un chariot (réglage « gare_alpha »)
+var tapis: TapisTsf = null              # tapis roulant d'embarquement de la gare aval (réglage « tapis_embarquement »)
 var _portillons_gares: Array = []      # [aval, [vantaux], [formes de collision], t depuis passage, x précédent]
 
 
@@ -3632,6 +3782,9 @@ func _portillons(aval: bool) -> void:
 	_enfant(g)
 	var places: int = VehiculeRemontee.DESCRIPTIONS.get(famille, ["", 6, ""])[1]
 	var W: float = 0.50 * places + 0.20
+	if TapisTsf.voulu(self, aval):
+		await TapisTsf.construire(self, g, places, W)
+		return
 	# un portillon par place (retour d'utilisateur, 24/10/2026), par paires : une
 	# borne tous les deux vantaux, l'un pivote à gauche, l'autre à droite
 	var n: int = maxi(1, places)
@@ -3814,6 +3967,9 @@ func _maj_portillons(delta: float) -> void:
 	for ip in range(_portillons_gares.size()):
 		var pg: Array = _portillons_gares[ip]
 		var aval: bool = pg[0]
+		if aval and tapis != null:
+			tapis.avancer(delta)
+			continue
 		var l: float = longueur_zone(aval)
 		# ouverts quand un siège termine son demi-tour (il est alors passé
 		# devant eux) : on traverse derrière lui jusqu'à la ligne d'arrêt
@@ -4135,6 +4291,11 @@ func point_embarquement(aval: bool) -> Vector3:
 	if teleski() and aval:
 		return point_depart_teleski()
 	var p: Vector3 = _point_cable(s_gare(aval, x_arret(longueur_zone(aval))))[0]
+	if GareTcdModerne.ligne(self):
+		# (sur le quai : le chemin des cabines passe au-dessus de la fosse)
+		p += _dehors(s_gare(aval, x_arret(longueur_zone(aval)))) * 2.1
+		p.y = terrain(0.0 if aval else longueur_h()) + 0.05
+		return p + Vector3(0, GareTcdModerne.hauteur(self, aval, p), 0)
 	return Vector3(p.x, terrain(0.0 if aval else longueur_h()) + 0.05, p.z)
 
 
@@ -4170,7 +4331,8 @@ var _poulies_3s: Array = []     # renvois et motrice du 3S (axe local Y)
 
 func _poulie(g: Node3D, c: Vector3, R: float, aval: bool) -> void:
 	# (retour suspendu d'un TKD, photo du 15/12/2026 : roue à rayons galvanisée, comme celle d'un TSF)
-	var rayons_tkd: bool = not aval and tkd_dessin_2026()
+	# (retour d'un téléski à enrouleurs : même roue, au bout de sa poutre — RetourTeleski)
+	var rayons_tkd: bool = not aval and (tkd_dessin_2026() or (teleski() and TeleskiGare.new(self).retour_photo(false)))
 	if not VehiculeRemontee.DESCRIPTIONS.get(famille, ["", 6, ""])[2] == "fixe" and not rayons_tkd:
 		_poulie_debrayable(g, c, R, aval)
 		return
@@ -4223,6 +4385,8 @@ func _poulie(g: Node3D, c: Vector3, R: float, aval: bool) -> void:
 		RemonteeKit.boite_en(g, Vector3(2.0, 0.9, 2.2), c + Vector3(0, 1.17, 0), "galva_pylone")
 	if teleski():
 		pass         # (TKD : moteur sur la charpente du départ, contrepoids au fût de l'arrivée — TeleskiGare)
+	elif GareAlpha.cote(self) != "":
+		pass         # (gare alpha : moteur et vérins sur son chariot ; à l'autre bout, simple renvoi)
 	elif aval:
 		# chariot de tension : glissières et vérin vers l'arrière de la gare
 		for sx in [-0.8, 0.8]:
@@ -4368,11 +4532,28 @@ static func galet_a108(t: float) -> Vector2:
 	return PinceCable.galet(t)
 
 
+## Rails, cames et guide propres à la pince des télécabines œuf ; null pour toutes les autres lignes.
+var _gare_oeuf: GareOeuf = null
+var _gare_oeuf_vu: bool = false
+
+
+func gare_oeuf() -> GareOeuf:
+	if not _gare_oeuf_vu:
+		_gare_oeuf_vu = true
+		if not fixe() and not teleski() and not tricable() and not vaetvient() and not pulsee() and PinceCable.ligne_oeuf(self) \
+				and PinceCable.geo_ligne(self).has("z_leviers"):
+			_gare_oeuf = GareOeuf.new(self)
+	return _gare_oeuf
+
+
 ## Rail d'ouverture des pinces : un fer plat au-dessus de la roue, à chaque bout du lanceur
 ## seulement : pente descendante (la roue descend, les ressorts se compriment, le mors
 ## s'ouvre), compression maximale au débrayage, puis pente inverse plus raide (le mors se
 ## referme à vide). Suspendu au carénage.
 func _rail_ouverture(aval: bool) -> void:
+	if gare_oeuf() != null:
+		gare_oeuf().dessiner(aval)
+		return
 	var s0: float = s_gare(aval, 0.0)
 	var l: float = longueur_zone(aval)
 	var r_node: Node3D = Node3D.new()
@@ -4595,7 +4776,8 @@ func _lanceurs() -> void:
 		var r_node: Node3D = Node3D.new()
 		r_node.name = "Rail" + ("Aval" if aval else "Amont")
 		_enfant(r_node)
-		RemonteeKit.tube(r_node, rail, 0.03 if tricable() else 0.045, "acier", 6)
+		if gare_oeuf() == null:
+			RemonteeKit.tube(r_node, rail, 0.03 if tricable() else 0.045, "acier", 6)
 		if tricable():
 			var rail2: PackedVector3Array = PackedVector3Array()
 			var ame1: PackedVector3Array = PackedVector3Array()
@@ -4617,7 +4799,7 @@ func _lanceurs() -> void:
 			if not _sous_cable_funitel(poutre_haut[k], aval):
 				RemonteeKit.barre(r_node, poutre_haut[k], poutre_haut[k] + Vector3(0, l_s, 0), 0.035, "galva_pylone", 6)
 			k += 6
-		if guide_psi():
+		if guide_psi() and gare_oeuf() == null:
 			await _pause("lanceurs : rails")
 			_guide_entonnoir(r_node, s0, -1.0)
 			_guide_entonnoir(r_node, s0 + l, 1.0)
@@ -4631,6 +4813,9 @@ func _lanceurs() -> void:
 		var pneus_zone: Array = []
 		x = 0.3
 		while x < l - 0.3:
+			if gare_oeuf() != null and x > l_gare and x < l - l_gare:
+				x += 0.62
+				continue          # (œufs : demi-tour à chaîne, GareOeuf)
 			var s2: float = s0 + x
 			var pt: Array = point(s2)
 			var p2: Vector3 = pt[0]
@@ -5074,8 +5259,10 @@ func _poser_pylones_teleski() -> void:
 					var pb: Vector3 = _point_brin(minf(d + 3.0, L), brin)
 					py.dirs_cable[brin] = [inv * (pm - pa), inv * (pb - pm)]
 			py.name = "P%d%s" % [i + 1, "" if cote == 0 else ("m" if cote == 1 else "d")]
+			VirageTkd.preparer(self, py, i)
 			_enfant(py)
 			py.construire()
+			VirageTkd.abords(self, py, d)
 			# roues et galets qui tournent hors de la fusion (retour du 27/11/2026 : « aucune poulie de TKD ne
 			# tourne » — fusionnées avec le pylône, elles restaient figées et leurs nœuds tournaient à vide)
 			var tournants: Array = []
@@ -5281,8 +5468,12 @@ func _cable() -> void:
 				if r.length() > 0.01:
 					r = r.normalized() * rayon_poulie(znez == 0.0)
 					q = Vector3(r.x, q.y, zc + r.z)
+		if gare_oeuf() != null:
+			q.y -= GareOeuf.plongee(maxf(q.z, -L - q.z))
 		pts.append(q)
 	pts.append(pts[0])
+	if gare_oeuf() != null:
+		gare_oeuf().cable = pts
 	var c: Node3D = Node3D.new()
 	c.name = "Cable"
 	_enfant(c)
@@ -5858,7 +6049,7 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 	v.famille = "cabine_3s" if funitel() else famille
 	v.ecart_funitel = E_FUNITEL if funitel() else 0.0
 	v.miroir = not sens_droite
-	v.h_susp_cabine = VehiculeRemontee.h_susp_cabine_ligne(String(name))
+	v.h_susp_cabine = VehiculeRemontee.h_susp_cabine_ligne(String(name), famille, places_tc())
 	v.livree = station
 	v.lieu = quartier if quartier != station else ""
 	v.teinte = DonneesStation.table("TEINTES_CABINES").get(String(name), "")
@@ -5873,6 +6064,8 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 	if famille == "cabine_omega4" and (cons.contains("doppelmayr") or cons.contains("garaventa")) and annee >= 2018 \
 			and places_tc() in [0, 10]:
 		v.modele_cabine = "telecabine_omega5"
+	if GareTcdModerne.ligne(self):
+		v.modele_cabine = GareTcdModerne.Cab.cle(places_tc())
 	# télécabines « œuf » 4 places des années 1960-1970 (Poma), d'après un modèle 3D s'il est là
 	if famille == "cabine_ancienne" and constructeur.to_lower().contains("poma") and annee > 0 and annee < 1980 \
 			and places_tc() <= 4:
@@ -6023,6 +6216,8 @@ func _process_corps(delta: float) -> void:
 		(pl[0] as Node3D).rotation.y = fposmod((pl[0] as Node3D).rotation.y + float(pl[1]) * regime() * delta, TAU)
 	for pl2 in _poulies_3s:
 		(pl2[0] as Node3D).rotate_object_local(Vector3.UP, float(pl2[1]) * regime() * delta)
+	if alpha != null:
+		alpha.avancer(delta)
 	# (après la pose des véhicules : la perche tendue vers un skieur dessiné n'est plus reprise par la ligne)
 	_maj_passagers_dessines(delta)
 
@@ -7209,7 +7404,7 @@ func _preparer_charges() -> void:
 	_appuis = PackedFloat32Array()
 	for p in _points_appui():
 		_appuis.append(float(p[0]))
-	if tricable() or sabots_tph():
+	if tricable() or (vaetvient() and not (self is Funival)):
 		# le porteur repose sur tout le sabot : pas de flèche sur sa longueur. Téléphériques aussi (audit
 		# du 14/11/2026 : appuyée au centre du pylône, la flèche passait le chariot 0,59 m sous le sabot et
 		# le chemin de la cabine y faisait un coude de 2P/H = 8,7°, 4-5° de balancement parasite)
@@ -7223,7 +7418,7 @@ func _preparer_charges() -> void:
 		for p2 in pylones:
 			# (3S : les bouts réels de la poutre, décentrée sur l'ouvrage — l_aval / l_amont ; centrés, les appuis
 			# laissaient un bout du sabot dans la portée, porteurs et tracteur creusés jusqu'à 0,48 m sous lui)
-			var bs2: Vector2 = bouts_sabot_3s(p2) if tricable() else Vector2(float(p2["d"]) - SABOT_TPH * 0.5, float(p2["d"]) + SABOT_TPH * 0.5)
+			var bs2: Vector2 = bouts_sabot_3s(p2) if tricable() else Vector2(float(p2["d"]) - sabot_vv() * 0.5, float(p2["d"]) + sabot_vv() * 0.5)
 			_appuis.append(bs2.x)
 			_appuis.append(bs2.y)
 		_appuis.append(longueur_h() - (NEZ_3S + 1.0 if tricable() else bout_sabot_nez(false)))
@@ -7331,6 +7526,8 @@ func _maj_sieges_vides(delta: float) -> void:
 	for i in range(_vehicules.size()):
 		var pc: Vector3 = _point_cable(float(_vehicules[i][1]))[0]
 		o[i] = 1 if passagers(i, _cote(pc) == xm) == 0 else 0
+		if crete != null and crete.avance(i, _cote(pc) == xm) > -TelesiegeCrete.LEVE_GARDE_CORPS:
+			o[i] = 1             # (relevé avant le quai du sommet ; vide ensuite)
 	_noyau.set_sieges_vides(o)
 
 
@@ -7661,6 +7858,8 @@ func zeta_cable() -> float:
 func motrice_aval() -> bool:
 	if teleski() or retour_en_potence():
 		return true
+	if GareAlpha.cote(self) != "":
+		return GareAlpha.ici(self, true)
 	var entr: String = String(reglage("entrainement", ""))
 	if entr.begins_with("cardan_"):
 		return entr == "cardan_aval"
@@ -8261,6 +8460,10 @@ func puissance_kw() -> float:
 	for c in _charges[1]:
 		pd += (c as Vector2).y * _tension
 	var n_brin: float = long_c / maxf(espacement, 8.0)
+	if crete != null:
+		# (les deux versants chargés montent ensemble : leurs dénivelés s'ajoutent, à la charge de leur part chargée)
+		var p_v: float = OccupationRemontees.PAX_KG * places_vehicule() * 9.81 / maxf(espacement, 8.0) * crete.denivele()
+		return (p_v * occupation_en(0.0, true) * vitesse_reelle + 0.1 * p_v * OCCUPATION * vitesse * regime()) / 1000.0
 	var p_nom: float = (_poids_vehicule(true) - _poids_vehicule(false)) * n_brin * dh / long_c * vitesse
 	# pertes : un dixième de la puissance nominale (charge de référence, OCCUPATION en montée), même à vide
 	var p_ref: float = OccupationRemontees.PAX_KG * places_vehicule() * OCCUPATION * 9.81 * n_brin * dh / long_c * vitesse
@@ -8294,7 +8497,6 @@ func _poser_pylones_treillis() -> void:
 			py.ecart_porteurs = VehiculeRemontee.E_PORTEURS_TPH
 			py.va_et_vient = true
 			py.dx_porteur = dx_porteur_tph()
-			py.l_sabot = SABOT_TPH
 			if String(reglage("pylones", "")) == "sombres":
 				py.matiere_fut = "peinture_anthracite"
 			var tm: Variant = reglage("tetes_pylones", null)
@@ -8307,7 +8509,7 @@ func _poser_pylones_treillis() -> void:
 					return _sol(x, -d + z) - t
 		# sabots : 7 m, plus longs sur un pylône à grande déviation (le P3
 		# de l'Olympique porte 40 galets par voie)
-		py.l_sabot = SABOT_TPH if vaetvient() else l_sabot_3s(p)
+		py.l_sabot = sabot_vv() if vaetvient() else l_sabot_3s(p)
 		if tricable():
 			var bs: Vector2 = bouts_sabot_3s(p)
 			py.forme = String(p.get("forme", "plots_bas"))
@@ -8586,6 +8788,9 @@ static func x_guide_tkd(dz: float) -> float:
 func ecart_guides_tkd(d: float, montee: bool) -> float:
 	if _pyl.is_empty():
 		return 0.0
+	var av: float = VirageTkd.attache(self, d, montee)
+	if not is_nan(av):
+		return av
 	# (calculée une fois les pylônes posés : les perches sont placées avant)
 	if _d_guides.size() != 3 or int(_d_guides[2]) != _pyl.size():
 		_d_guides = [[], [], _pyl.size()]
@@ -8604,7 +8809,8 @@ func ecart_guides_tkd(d: float, montee: bool) -> float:
 		return 0.0
 	var gx: float = x_guide_tkd(best) + 0.025
 	# levier : point (x0, −h) tourné de θ autour du câble → x = x0 cos θ + h sin θ ; θ le plus petit qui passe
-	var x0: float = VehiculeRemontee.TKD_X_ATTACHE
+	# (levier incliné : à cette hauteur sous le câble)
+	var x0: float = VehiculeRemontee.TKD_X_LEVIER
 	var h: float = float(GUIDE_TKD_Y[0])
 	if x0 >= gx:
 		return 0.0
@@ -8718,6 +8924,8 @@ func _placer(i: int) -> void:
 	# siège sans bulle : ce sont les passagers qui baissent le garde-corps — un siège vide monte et redescend
 	# garde-corps relevé (retour d'utilisateur du 24/11/2026 ; sièges à bulle inchangés : la bulle est automatique)
 	if not v.cabine and v._bulle == null and not teleski() and is_nan(v.psi0_joueur) and passagers(i, montee_v) == 0:
+		gc = 0.0
+	if crete != null and crete.avance(i, montee_v) > -TelesiegeCrete.LEVE_GARDE_CORPS:
 		gc = 0.0
 	v.ouvrir_pince(ouverture)
 	v.garde_corps(gc)

@@ -66,7 +66,8 @@ static func angle_portes(t: float) -> float:
 ## Centre du galet du levier de portes (repère du véhicule) pour une ouverture t.
 static func galet_portes(cmd: Dictionary, t: float) -> Vector3:
 	var e: Array = cmd["portes"]
-	var a: float = angle_portes(t)
+	# (télécabine œuf : levier debout sur le toit, e[3] = angle de repos ; la came pousse sa tête vers le dehors de la caisse)
+	var a: float = angle_portes(t) if e.size() < 4 else float(e[3]) + float(e[2]) * clampf(t, 0.0, 1.0)
 	return (e[0] as Vector3) + Vector3(cos(a), sin(a), 0.0) * float(e[1])
 
 
@@ -244,6 +245,9 @@ static func fers(l: LigneRemontee) -> Array:
 
 ## Cames et rampes dessinées dans les deux gares (après le peuplement de la ligne).
 static func rails(l: LigneRemontee) -> void:
+	if LigneRemontee.GareTcdModerne.ligne(l):
+		LigneRemontee.GareTcdModerne.rampes(l)      # (deux paires de rampes, levier à deux positions)
+		return
 	var fs: Array = fers(l)
 	if fs.is_empty():
 		return

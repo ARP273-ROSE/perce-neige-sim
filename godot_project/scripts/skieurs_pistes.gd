@@ -80,6 +80,7 @@ var _t_maj: float = 0.0
 var n_voulu: int = 0
 var _n_ids: int = 0
 var positions: PackedVector3Array = PackedVector3Array()     # pieds des skieurs dessinés (bancs)
+var a_terre: Array = []                 # pieds des skieurs tombés dessinés à cette image (ArretUsager)
 ## Tampons des MultiMesh (12 flottants de transformée + 4 de couleur par place), écrits d'un coup à chaque image :
 ## deux set_instance_transform par skieur pesaient autant que le reste (relevé du cœur, 17/11/2026).
 var _tampons: Array = []
@@ -323,7 +324,7 @@ func _relever_stations(c: Vector2) -> void:
 		var L: float = lg.longueur_h()
 		var av: Vector3 = lg.global_transform * Vector3(0, lg.terrain(0.0), 0)
 		var am: Vector3 = lg.global_transform * Vector3(0, lg.terrain(L), -L)
-		if Vector2(av.x, av.z).distance_to(c) > PORTEE * 2.0 and Vector2(am.x, am.z).distance_to(c) > PORTEE * 2.0:
+		if Vector2(av.x, av.z).distance_to(c) > PORTEE * 2.0 and Vector2(am.x, am.z).distance_to(c) > PORTEE * 2.0 and lg.d_crete <= 0.0:
 			continue
 		var deb: float = float(lg.places_vehicule()) * float(lg.vitesse) / maxf(float(lg.espacement), 1.0) * 3600.0
 		if lg.vaetvient():
@@ -331,6 +332,13 @@ func _relever_stations(c: Vector2) -> void:
 		var reg: float = clampf(lg.regime(), 0.0, 1.0)
 		_stations.append({"lg": lg, "aval": av, "amont": am, "debit": deb, "eff": deb * reg,
 			"marche": reg > 0.05})
+		if lg.d_crete > 0.0:
+			# (une ligne, deux versants : on part de chaque gare, tout le monde arrive au sommet)
+			var so: Vector3 = lg.global_transform * Vector3(0, lg.terrain(lg.d_crete), -lg.d_crete)
+			var st1: Dictionary = _stations[-1]
+			st1["amont"] = so
+			st1["versant"] = true
+			_stations.append(st1.merged({"aval": am, "versant": false}, true))
 
 
 ## Part du débit des remontées proches qui tourne (0,35 à 1) ; 1 sans remontée proche.
@@ -465,6 +473,12 @@ func _gares_sieges(delta: float, pc: Vector3, n_c: Array) -> void:
 					else:
 						_quai_cabines(lg, aval, n_c)
 			continue
+		if st0.has("versant"):
+			if (st0["aval"] as Vector3).distance_to(pc) < R_GARES:
+				_file_aval(lg, rangs_max, n_c, bool(st0["versant"]))
+			if (st0["amont"] as Vector3).distance_to(pc) < R_GARES and lg.crete != null:
+				_sortie_sommet(lg, bool(st0["versant"]))
+			continue
 		if lg.embarquement_ouvert(true) and (st0["aval"] as Vector3).distance_to(pc) < R_GARES:
 			_file_aval(lg, rangs_max, n_c)
 		if (st0["amont"] as Vector3).distance_to(pc) < R_GARES and lg.lien(false) == null:
@@ -509,7 +523,9 @@ func _gares_sieges(delta: float, pc: Vector3, n_c: Array) -> void:
 
 
 ## Passagers qu'aura le siège i à son prochain départ (même tirage que LigneRemontee.passagers, sans le déclencher).
-func _prevus(lg: LigneRemontee, i: int) -> int:
+func _prevus(lg: LigneRemontee, i: int, aval: bool = true) -> int:
+	if lg.crete != null:
+		return lg.crete.prevus(i, aval)
 	var e: Array = lg._pax_veh.get(i, [])
 	if not e.is_empty() and bool(e[0]):
 		return int(e[2])
@@ -517,15 +533,17 @@ func _prevus(lg: LigneRemontee, i: int) -> int:
 	return OccupationRemontees.occupants(lg, lg.places_vehicule(), i, tour, true)
 
 
-func _file_aval(lg: LigneRemontee, rangs_max: int, n_c: Array) -> void:
+## (`aval` faux : gare amont d'un télésiège de crête, au bas de l'autre versant.)
+func _file_aval(lg: LigneRemontee, rangs_max: int, n_c: Array, aval: bool = true) -> void:
 	if OccupationRemontees.taux(lg, true) <= 0.0:
 		return
-	var l: float = lg.longueur_zone(true)
+	var l: float = lg.longueur_zone(aval)
 	var xa: float = lg.x_arret(l)
-	var s_a: float = lg.s_gare(true, xa)
+	var s_a: float = lg.s_gare(aval, xa)
+	var arr: float = 1.0 if aval else -1.0          # derrière les portillons, en z
 	# sièges dans l'ordre où ils vont se présenter à la ligne d'arrêt
 	var ordre: Array = []
-	for i in _proches(lg, true):
+	for i in _proches(lg, aval):
 		if lg.role == "bas" and lg.contour_exterieur(i):
 			continue
 		var d: float = fposmod(s_a - float(lg._vehicules[i][1]), lg.longueur_boucle)
@@ -534,32 +552,60 @@ func _file_aval(lg: LigneRemontee, rangs_max: int, n_c: Array) -> void:
 	ordre.sort()
 	if ordre.is_empty():
 		return
-	var cle: int = lg.get_instance_id()
+	var cle: int = lg.get_instance_id() * (1 if aval else -1)
 	if int(_dernier_siege.get(cle, -1)) != int(ordre[0][1]):
 		if _dernier_siege.has(cle):
 			_rangs_passes[cle] = int(_rangs_passes.get(cle, 0)) + 1
 		_dernier_siege[cle] = int(ordre[0][1])
 	var u: float = clampf(1.0 - float(ordre[0][0]) / COURSE_RANG, 0.0, 1.0)
-	var p0: Vector3 = lg.position_portillons(true) + Vector3(0, 0, 0.7)
-	var p1: Vector3 = lg.point_embarquement(true)
-	var f: Vector3 = lg.global_transform.basis * Vector3(0, 0, -1)
+	var p0: Vector3 = lg.position_portillons(aval) + Vector3(0, 0, 0.7 * arr)
+	var p1: Vector3 = lg.point_embarquement(aval)
+	var f: Vector3 = lg.global_transform.basis * Vector3(0, 0, -arr)
 	var cap: float = atan2(-f.x, -f.z)
 	var passes: int = int(_rangs_passes.get(cle, 0))
+	if lg.tapis != null:
+		# (tapis roulant : chaque rang est là où la bande l'a porté, pieds à l'aplomb de sa place)
+		for e in lg.tapis.rangs(ordre, rangs_max):
+			var np: int = _prevus(lg, int(ordre[int(e[0])][1]))
+			for k in range(np):
+				var gt: Vector3 = lg.global_transform * Vector3(lg.tapis.x + (float(k) - 0.5 * float(np - 1)) * 0.50, 0, float(e[1]))
+				_dessiner(_profil_skieur(hash([cle, passes + int(e[0]), k])).merged({"n": Vector3.UP, "qn": Vector2(gt.x, gt.z)}), Vector2(gt.x, gt.z), cap, 0.0, n_c)
+		return
 	for r in range(mini(rangs_max + 1, ordre.size())):
-		var n: int = _prevus(lg, int(ordre[r][1]))
+		var n: int = _prevus(lg, int(ordre[r][1]), aval)
 		var centre: Vector3
 		if r == 0:
 			centre = p0.lerp(p1, u)
 		elif r < rangs_max:
-			centre = p0 + Vector3(0, 0, PAS_RANG * (float(r) - smoothstep(0.0, 1.0, u)))
+			centre = p0 + Vector3(0, 0, arr * PAS_RANG * (float(r) - smoothstep(0.0, 1.0, u)))
 		else:
 			# rang qui arrive, en patinant
-			centre = p0 + Vector3(0, 0, PAS_RANG * (float(r) - smoothstep(0.0, 1.0, u)) + RECUL_ARRIVEE * (1.0 - smoothstep(0.0, 1.0, u)))
+			centre = p0 + Vector3(0, 0, arr * (PAS_RANG * (float(r) - smoothstep(0.0, 1.0, u)) + RECUL_ARRIVEE * (1.0 - smoothstep(0.0, 1.0, u))))
 			if u <= 0.001:
 				continue
 		for k in range(n):
 			var g: Vector3 = lg.global_transform * (centre + Vector3((float(k) - 0.5 * float(n - 1)) * 0.62, 0, 0.18 * float(k % 2)))
 			_dessiner(_profil_skieur(hash([cle, passes + r, k])).merged({"n": Vector3.UP, "qn": Vector2(g.x, g.z)}), Vector2(g.x, g.z), cap, 0.0, n_c)
+
+
+## Sommet d'un télésiège de crête : ceux du siège qui passe le quai de ce brin se lèvent, tous.
+func _sortie_sommet(lg: LigneRemontee, montee: bool) -> void:
+	if _descendus.size() > PLACES_GARES / 2:
+		return
+	for i in range(lg.nombre_vehicules()):
+		var x: float = lg.crete.avance(i, montee)
+		var cle: Array = [lg.get_instance_id(), i]
+		if x < 0.0 or x > 20.0:
+			if x > 20.0 and x < 60.0:
+				_vus_haut.erase(cle)
+			continue
+		if _vus_haut.has(cle):
+			continue
+		_vus_haut[cle] = true
+		if x > 2.0:
+			continue          # (déjà passé quand on est arrivé)
+		var e: Array = lg._pax_veh.get(i, [])
+		_debarquer(lg.vehicule(i), int(e[2]) if not e.is_empty() and bool(e[0]) == montee else 0)
 
 
 func _sortie_amont(lg: LigneRemontee) -> void:
@@ -579,17 +625,21 @@ func _sortie_amont(lg: LigneRemontee) -> void:
 			continue          # (déjà passé quand on est arrivé)
 		var e: Array = lg._pax_veh.get(i, [])
 		var n: int = int(e[2]) if not e.is_empty() and bool(e[0]) else 0
-		var v: VehiculeRemontee = lg.vehicule(i)
-		var av: Vector3 = -v.global_transform.basis.z
-		var lat: Vector3 = v.global_transform.basis.x
-		for k in range(n):
-			var w: float = (float(k) - 0.5 * float(n - 1)) * 0.5
-			var p: Vector3 = v.global_position + lat * w + av * 0.9
-			_n_ids += 1
-			var d: Dictionary = _profil_skieur(_n_ids)
-			var dirv: Vector3 = av * 2.4 + lat * (signf(w) if absf(w) > 0.1 else 0.4) * (0.5 + 0.5 * absf(w))
-			d.merge({"q": Vector2(p.x, p.z), "v": Vector2(dirv.x, dirv.z), "t": 0.0, "e": 0.0})
-			_descendus.append(d)
+		_debarquer(lg.vehicule(i), n)
+
+
+## Les n passagers du siège v se lèvent et glissent devant lui en s'écartant.
+func _debarquer(v: VehiculeRemontee, n: int) -> void:
+	var av: Vector3 = -v.global_transform.basis.z
+	var lat: Vector3 = v.global_transform.basis.x
+	for k in range(n):
+		var w: float = (float(k) - 0.5 * float(n - 1)) * 0.5
+		var p: Vector3 = v.global_position + lat * w + av * 0.9
+		_n_ids += 1
+		var d: Dictionary = _profil_skieur(_n_ids)
+		var dirv: Vector3 = av * 2.4 + lat * (signf(w) if absf(w) > 0.1 else 0.4) * (0.5 + 0.5 * absf(w))
+		d.merge({"q": Vector2(p.x, p.z), "v": Vector2(dirv.x, dirv.z), "t": 0.0, "e": 0.0})
+		_descendus.append(d)
 
 
 # --- à pied : télécabines, 3S, téléphériques (demande du 02/12/2026) --------------------------------------------------
@@ -620,6 +670,9 @@ func _marcher(d: Dictionary, delta: float, n_c: Array) -> bool:
 			return true
 		var loc_f: Vector3 = lf.global_transform.affine_inverse() * Vector3(q.x, 0.0, q.y)
 		d["y"] = (lf.global_transform * Vector3(0, VehiculeFunival.y_plancher_monde(lf, clampf(-loc_f.z, 0.0, lf.longueur_h())), 0)).y
+	# (télécabine moderne : du quai au-dessus de sa fosse au sol, par le plan incliné)
+	if d.has("quai") and is_instance_valid(d["quai"][0]):
+		d["y"] = float(d["quai"][2]) + LigneRemontee.GareTcdModerne.haut_monde(d["quai"][0], d["quai"][1], Vector3(q.x, 0.0, q.y))
 	# (téléphérique : au fond du quai, on passe la porte du bâtiment ou l'escalier — hors de vue)
 	if d.has("tph") and float(d["e"]) > float(d["e1"]) + float(d["e_quai"]):
 		return true
@@ -665,6 +718,7 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 	var s_m: float = lg.s_gare(aval, m.y)
 	var L: float = lg.longueur_h()
 	var y: float = (lg.global_transform * Vector3(0, lg.terrain(0.0 if aval else L) + 0.05, 0)).y
+	var moderne: bool = LigneRemontee.GareTcdModerne.ligne(lg)
 	var bg: Basis = lg.global_transform.basis
 	var fond: Vector3 = bg * Vector3(0, 0, 1.0 if aval else -1.0)      # vers le bout de la gare, loin de la ligne
 	var ordre: Array = []
@@ -686,7 +740,10 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 			for k in range(int(_a_bord_prec[cle]) - n):
 				var p: Vector3 = v.global_position + o * 1.3
 				p.y = y
+				var n_d: int = _descendus.size()
 				_sortir_a_pied(p, o, fond, 1.6, 10.0, not aval or inter)
+				if moderne and _descendus.size() > n_d:
+					_descendus[-1]["quai"] = [lg, aval, y]
 		_a_bord_prec[cle] = n
 	ordre.sort()
 	# (à l'intermédiaire, on monte dans le sens de la cabine qui traverse : vers le haut au tronçon du dessous)
@@ -717,7 +774,7 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 				var vc: VehiculeRemontee = lg.vehicule(i2)
 				but = vc.global_position + bg * lg._dehors(float(lg._vehicules[i2][1])) * 0.9
 			var p2: Vector3 = base.lerp(but, u)
-			p2.y = y
+			p2.y = y + (LigneRemontee.GareTcdModerne.haut_monde(lg, aval, p2) if moderne else 0.0)
 			var f: Vector3 = (but - base) if u > 0.0 else -om
 			_dessiner_pied(_profil_skieur(hash([lg.get_instance_id(), i2, k, int(lg._pax_veh.get(i2, [0, 0])[1])])), p2,
 				atan2(-f.x, -f.z), u * base.distance_to(but), 1.0 if (u > 0.0 or (r == 1 and u0 > 0.0)) else 0.0, n_c)
@@ -1004,6 +1061,7 @@ func _process_corps(delta: float) -> void:
 	_cos_champ = cos(minf(atan(tan(deg_to_rad(cam.fov) * 0.5) * sqrt(1.0 + format * format)) + MARGE_CHAMP, PI))
 	_t_pique -= delta
 	positions.clear()
+	a_terre.clear()
 	var n_front: int = 0
 	var d_front: float = 160.0
 	var front_proche: int = -1
@@ -1486,6 +1544,8 @@ func _dessiner(ag2: Dictionary, p2: Vector2, cap: float, roll: float, n_c: Array
 	n_c[cle] += 1
 	n_c[4] += 1
 	positions.append(pos)
+	if tombe:
+		a_terre.append(pos)
 	return {"pos": pos, "tc": tc}
 
 ## Skieur à pied, skis à la main : ag {id, casque, fille, ech}, pieds en `pos` (monde), `allure` 0..1, `phase` (m).

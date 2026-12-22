@@ -22,10 +22,10 @@ const BLANC: Color = Color(0.95, 0.95, 0.93)
 const ALT_SOMMET: String = "3842 m"
 const ALT_PLAN: String = "2317 m"            # gare du Plan de l'Aiguille (altitude publiée)
 ## Caisse du modèle 3D (cabine_midi, vantaux mobiles sur la face x−, VehiculeRemontee) : vantail fermé de |z| = 0 à
-## 1,33 m, face extérieure à x = −1,308 ; caisse derrière les vantaux ouverts à x = −1,235 (mesuré dans le modèle).
+## 1,33 m, face extérieure à x = −1,308 ; caisse derrière les vantaux ouverts à x = −1,240 (cotes de m38_midi_propre.py).
 const Z_VANTAIL_MODELE: float = 1.33
 const X_VANTAIL_MODELE: float = 1.308 + 0.012
-const X_CAISSE_MODELE: float = 1.235 + 0.010
+const X_CAISSE_MODELE: float = 1.240 + 0.004
 
 static var _verrou: Mutex = Mutex.new()
 static var _tex_roche: ImageTexture = null
@@ -71,7 +71,7 @@ static func poser(cab: Node3D, vantaux: Dictionary, alt: PackedStringArray, miro
 		l.position = Vector3(0, Y_TEXTE, sz * Z_BOUT)
 		l.rotation.y = 0.0 if sz > 0.0 else PI
 		l.scale = Vector3((-1.0 if miroir else 1.0) / kx, 1, 1)
-	_decor(cab, vantaux)
+	_decor(cab, vantaux, not vantaux_modele.is_empty(), kx)
 
 
 ## Texte d'un flanc (face x = ±X_FLANC), centré à l'abscisse de lecture `t_c` (m, vers la droite du lecteur) : coupé
@@ -143,8 +143,18 @@ const Y_BAS_VANTAIL: float = -2.58
 const ECART: float = 0.012
 
 
-static func _decor(cab: Node3D, vantaux: Dictionary) -> void:
+## Caisse du modèle (jupe et dessous redessinés, Cimes-modeles/outils/m38_midi_propre.py) : le dessous seul, à ses cotes ;
+## les bandes de jupe de la caisse dessinée y passaient à travers les flancs.
+static func _decor(cab: Node3D, vantaux: Dictionary, modele: bool = false, kx: float = 1.0) -> void:
 	var mat: StandardMaterial3D = _materiau()
+	if modele:
+		var md: MeshInstance3D = MeshInstance3D.new()
+		md.name = "DecorRoche"
+		md.mesh = _maille_dessous()
+		md.scale.x = 1.0 / kx
+		md.material_override = mat
+		cab.add_child(md)
+		return
 	var mf: MeshInstance3D = MeshInstance3D.new()
 	mf.name = "DecorRoche"
 	mf.mesh = _maille("fixe", vantaux.is_empty())
@@ -157,6 +167,22 @@ static func _decor(cab: Node3D, vantaux: Dictionary) -> void:
 			mv.material_override = mat
 			mv.set_meta(MeshMerge.SANS_FUSION, true)
 			((vantaux[sz] as Array)[k] as Node3D).add_child(mv)
+
+
+static func _maille_dessous() -> ArrayMesh:
+	_verrou.lock()
+	var am: ArrayMesh = _mailles.get("dessous")
+	_verrou.unlock()
+	if am != null:
+		return am
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_quad(st, [Vector3(1.22, -2.706, -2.03), Vector3(-1.175, -2.706, -2.03), Vector3(-1.175, -2.706, 2.03), Vector3(1.22, -2.706, 2.03)], Vector3.DOWN)
+	am = st.commit()
+	_verrou.lock()
+	_mailles["dessous"] = am
+	_verrou.unlock()
+	return am
 
 
 static func _maille(cle: Variant, sans_vantaux: bool) -> ArrayMesh:
@@ -311,7 +337,7 @@ static func _texture_roche() -> ImageTexture:
 
 # --- intérieur de la caisse du modèle -------------------------------------------------------------
 
-## Intérieur de la caisse du modèle 3D (le modèle n'a que la coque et le plancher, à 2,58 m sous le toit) : main
+## Intérieur de la caisse du modèle 3D (coque et plancher, à 2,58 m sous le toit) : main
 ## courante le long des parois et des bouts à 1,05 m du plancher, deux barres de maintien sous le plafond dans le sens
 ## de la cabine, pupitre du cabinier dans un angle d'un bout (cabines photographiées : main courante sous les vitres,
 ## pupitre contre le bout). Cotes ESTIMÉES ; hors des places des passagers (VehiculeRemontee._places_passagers).
@@ -322,23 +348,28 @@ static func interieur(cab: Node3D, demi_l: float) -> void:
 	var n: Node3D = Node3D.new()
 	n.name = "Interieur"
 	cab.add_child(n)
-	var xi: float = demi_l - 0.13                # main courante : 7 cm devant la paroi intérieure
+	# main courante : 5 cm devant la paroi x+ (1,235 m), 10 cm devant la paroi x− (−1,205 m), interrompue dans la baie de porte
+	var xi: float = demi_l - 0.13
+	var xm: float = demi_l - 0.21
 	var y_mc: float = Y_PLANCHER + 1.05
 	var zi: float = 2.42
-	for sx in [-1.0, 1.0]:
-		RemonteeKit.barre(n, Vector3(sx * xi, y_mc, -zi), Vector3(sx * xi, y_mc, zi), 0.02, "acier", 8)
-		for z in [-zi, -0.8, 0.8, zi]:
-			RemonteeKit.barre(n, Vector3(sx * xi, y_mc, z), Vector3(sx * (xi + 0.07), y_mc, z), 0.012, "acier", 6)
+	RemonteeKit.barre(n, Vector3(xi, y_mc, -zi), Vector3(xi, y_mc, zi), 0.02, "acier", 12)
+	for z in [-zi, -0.8, 0.8, zi]:
+		RemonteeKit.barre(n, Vector3(xi, y_mc, z), Vector3(xi + 0.06, y_mc, z), 0.012, "acier", 8)
+	for s in [-1.0, 1.0]:
+		RemonteeKit.barre(n, Vector3(-xm, y_mc, s * 1.42), Vector3(-xm, y_mc, s * zi), 0.02, "acier", 12)
+		for z in [1.44, zi]:
+			RemonteeKit.barre(n, Vector3(-xm, y_mc, s * z), Vector3(-xm - 0.11, y_mc, s * z), 0.012, "acier", 8)
 	for sz in [-1.0, 1.0]:
-		RemonteeKit.barre(n, Vector3(-xi, y_mc, sz * zi), Vector3(xi, y_mc, sz * zi), 0.02, "acier", 8)
+		RemonteeKit.barre(n, Vector3(-xm, y_mc, sz * zi), Vector3(xi, y_mc, sz * zi), 0.02, "acier", 12)
 	# barres sous le plafond (y à 2,25 m du plancher), tenues par des pendards
 	for sx2 in [-0.45, 0.45]:
 		var y_b: float = Y_PLANCHER + 2.25
-		RemonteeKit.barre(n, Vector3(sx2, y_b, -2.1), Vector3(sx2, y_b, 2.1), 0.016, "acier", 8)
+		RemonteeKit.barre(n, Vector3(sx2, y_b, -2.1), Vector3(sx2, y_b, 2.1), 0.016, "acier", 12)
 		for z2 in [-2.0, 0.0, 2.0]:
-			RemonteeKit.barre(n, Vector3(sx2, y_b, z2), Vector3(sx2, -0.28, z2), 0.01, "acier", 6)
+			RemonteeKit.barre(n, Vector3(sx2, y_b, z2), Vector3(sx2, -0.02, z2), 0.01, "acier", 6)
 	# pupitre du cabinier : angle x−, bout z+ (contre le bout, hors des rangées de passagers)
-	var xp: float = -(demi_l - 0.21)
+	var xp: float = -(demi_l - 0.26)
 	RemonteeKit.boite_en(n, Vector3(0.26, 1.00, 0.24), Vector3(xp, Y_PLANCHER + 0.50, 2.47), "peinture_anthracite")
 	var pan: MeshInstance3D = RemonteeKit.boite_en(n, Vector3(0.30, 0.03, 0.30), Vector3(xp, Y_PLANCHER + 1.03, 2.42), "noir_mat")
 	pan.rotation.x = -0.45

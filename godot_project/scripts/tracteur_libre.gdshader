@@ -13,7 +13,7 @@ uniform float roughness_value : hint_range(0.0, 1.0) = 0.40;
 uniform float metallic_value : hint_range(0.0, 1.0) = 0.85;
 uniform float a_chainette = 1000.0;
 uniform int n_appuis = 0;
-uniform vec4 appuis[16];
+uniform vec4 appuis[32];
 
 float chainette(float x, float x1, float y1, float x2, float y2, float a) {
 	float l = max(x2 - x1, 0.01);
@@ -29,6 +29,16 @@ float chainette(float x, float x1, float y1, float x2, float y2, float a) {
 void vertex() {
 	if (n_appuis >= 2) {
 		float d = -VERTEX.z;
+		// anneau le plus proche glissé sur chaque appui : la brisure est sur l'attache du chariot et sur les galets, pas à
+		// l'anneau d'à côté (celles du chariot, « w », passent avant)
+		float dz = d;
+		for (int k = 0; k < n_appuis; k++) {
+			if (abs(appuis[k].x - dz) < 0.5) {
+				d = appuis[k].x;
+				if (appuis[k].w > 0.5) { break; }
+			}
+		}
+		VERTEX.z = -d;
 		vec4 p0 = appuis[0];
 		vec4 p1 = appuis[n_appuis - 1];
 		float y = d <= p0.x ? p0.y : p1.y;

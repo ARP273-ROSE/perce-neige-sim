@@ -16,6 +16,8 @@ extends Node
 ## d'attente […] et si on est dehors on entend l'air ».
 var ecoute: int = 0
 var physics: TrainPhysics = null
+## Niveau du vent dehors (dB) ; un autre script peut le régler selon l'allure et la météo (SonsSki).
+static var vent_db: float = -16.0
 var _souffle: AudioStreamPlayer = null
 var _vent: AudioStreamPlayer = null
 var _t_souffle: float = 4.0
@@ -59,7 +61,7 @@ func _process_corps(delta: float) -> void:
 			_vent.play()
 		# sous l'ambiance d'une remontée (à bord, au pied d'une gare), le vent
 		# s'efface (retour d'utilisateur, 27/10/2026)
-		var cible: float = lerpf(-16.0, -80.0, SonsRemontees.couverture) if dehors else -80.0
+		var cible: float = lerpf(vent_db, -80.0, SonsRemontees.couverture) if dehors else -80.0
 		_vent.volume_db = move_toward(_vent.volume_db, cible, delta * 40.0)
 		if not dehors and _vent.volume_db <= -79.0 and _vent.playing:
 			_vent.stop()

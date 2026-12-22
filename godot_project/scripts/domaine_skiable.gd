@@ -30,6 +30,8 @@ const ENFONCE: float = 1.2                # le poteau descend 1,2 m sous le sol 
 const R_DISQUE: float = 0.45
 var n_panneaux: int = 0
 var n_panneaux_directions: int = 0
+const PanneauxSecurite: GDScript = preload("res://scripts/panneaux_securite.gd")
+var n_panneaux_securite: Dictionary = {}      # genre → nombre
 const PanneauxDirections: GDScript = preload("res://scripts/panneaux_directions.gd")
 var _piquets: Dictionary = {}           # piste → [côté −, côté +] : [[pied, tangente de l'axe]…]
 const R_DEPART: float = 40.0
@@ -184,9 +186,18 @@ func construire(r: ReliefBuilder) -> void:
 	if _abandon:
 		return
 	# flèches indicatrices aux départs et aux croisements (photos du 15/12/2026)
-	await PanneauxDirections.new(self).construire()
+	var directions: RefCounted = PanneauxDirections.new(self)
+	await directions.construire()
 	if _abandon:
 		return
+	# croisements, téléskis qui traversent, ralentir, débutants, hors-piste (21/12/2026)
+	var securite: RefCounted = PanneauxSecurite.new(directions)
+	await securite.construire()
+	if _abandon:
+		return
+	n_panneaux_securite = securite.compte
+	set_meta("mats", directions.mats)             # (bancs)
+	set_meta("securite", securite.poses)
 	await _tranche()
 	if _abandon:
 		return
@@ -251,7 +262,7 @@ func construire(r: ReliefBuilder) -> void:
 	faune.preparer(relief)
 	add_child(faune)
 	faune.croise.connect(func(t: String) -> void: skieur_croise.emit(t))
-	print("[Domaine] %d jalons, %d panneaux, %d flèches indicatrices, %d fantômes" % [n, n_panneaux, n_panneaux_directions, FantomesDonnees.DESCENTES.size()])
+	print("[Domaine] %d jalons, %d panneaux, %d mâts de directions, sécurité %s, %d fantômes" % [n, n_panneaux, n_panneaux_directions, n_panneaux_securite, FantomesDonnees.DESCENTES.size()])
 	pret = true
 	# (graphe des itinéraires de la BOUCLE, en fond : il coûtait 80 ms d'un bloc au départ de la descente)
 	await _preparer_graphe()

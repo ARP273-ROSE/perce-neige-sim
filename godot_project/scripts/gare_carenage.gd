@@ -841,7 +841,11 @@ func _fixe(g: Node3D, znez: float, zc: float) -> void:
 		else:
 			_fixe_estacade(g, znez, zc)
 		return
-	if not aval and lg.retour_en_potence():
+	if LigneRemontee.GareAlpha.ici(lg, aval):
+		lg.alpha = LigneRemontee.GareAlpha.new(lg, aval)
+		lg.alpha.construire(g, znez, zc)
+		return
+	if (not aval and lg.retour_en_potence()) or LigneRemontee.GareAlpha.renvoi(lg, aval):
 		_fixe_potence(g, znez, zc)
 		return
 	var sg: float = signf(zc - znez)

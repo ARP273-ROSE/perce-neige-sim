@@ -841,7 +841,7 @@ func _conduire(dt: float) -> void:
 		sk.velocity = Vector3.ZERO
 	var cs: CommandesSkieur = main.get("commandes_skieur")
 	if cs != null:
-		cs.set_info("DAMEUSE  %d km/h · pente %d° · lame %s · fraise %s%s%s" % [roundi(absf(vitesse_vraie) * 3.6),
+		cs.set_info("DAMEUSE  %d km/h · %d m · pente %d° · lame %s · fraise %s%s%s" % [roundi(absf(vitesse_vraie) * 3.6), roundi((e["noeud"] as Node3D).global_position.y),
 			roundi(absf(pente_long)), "↑" if lame_levee else "↓", "↑" if fraise_levee else "↓",
 			" · TREUIL" if bool(e["treuil"]) else "", " · PATINE" if patine else ""])
 

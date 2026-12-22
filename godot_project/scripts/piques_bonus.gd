@@ -79,6 +79,14 @@ const BONUS: Dictionary = {
 		["Bouton d'arrêt. Personne ne l'a touché. Comme d'habitude.",
 		 "Stop button. Nobody touched it. As usual."],
 	],
+	"PANNE_NON_DEBARQUEMENT_COMMUN": [
+		["« Oh ! C'est marqué en rouge : OBLIGATOIRE. Il vous faut un dessin ? » Le perchman a déjà la pelle à la main.",
+		 "\"Hey! It says EVERYONE, in red. Need a drawing?\" The attendant is already holding his shovel."],
+		["Toute la ligne s'arrête, les deux versants vous regardent. Belle vue, non ? Descendez.",
+		 "The whole line stops, and both sides of the mountain are looking at you. Nice view? Off you get."],
+		["Redescendre de l'autre côté sans quitter le siège ? Le siège veut bien. Le perchman, non.",
+		 "Ride down the other side without leaving the chair? The chair is fine with it. The attendant isn't."],
+	],
 	"PANNE_CHUTE_DEBARQUEMENT_COMMUN": [
 		["Chute à l'arrivée. Le public du télésiège attribue un 6.",
 		 "Fall at the top. The chairlift audience gives it a 6."],

@@ -289,6 +289,71 @@ const PANNE_COMMUN: Array = [
 	["La machine a dit non. Poliment, mais non.", "The machine said no. Politely, but no."],
 	["Incident technique. Votre forfait, lui, continue de tourner.", "Technical incident. Your pass, however, keeps running."],
 ]
+## Bouton d'arrêt d'urgence des usagers, en haut des téléskis (ArretUsager, demande du 21/12/2026) : appui sans raison,
+## nouvel appui, abus à la chaîne, skieurs sur la ligne, ligne déjà arrêtée, appui justifié, redémarrage ; et ce que
+## voient les autres joueurs (PANNE_ARRET_USAGER).
+const STOP_ABUS_COMMUN: Array = [
+	["Personne par terre, personne en danger. Juste un gros bouton rouge et vous. Le bouton a gagné.", "Nobody down, nobody in danger. Just a big red button and you. The button won."],
+	["« Tout abus sera puni. » C'est écrit en cinq langues. Vous en parlez combien ?", "'Unwarranted use is punishable.' It's written in five languages. How many do you speak?"],
+	["Arrêt d'urgence. L'urgence, c'était quoi ? La curiosité ?", "Emergency stop. And the emergency was what, exactly? Curiosity?"],
+	["Une minute d'arrêt pour rien. La montagne vous remercie du silence.", "One minute's stop for nothing. The mountain thanks you for the silence."],
+	["Il est rouge, il est rond, il est tentant. Il est aussi pour les urgences.", "It's red, it's round, it's tempting. It's also for emergencies."],
+	["Bravo, il fonctionne. On le savait, il est contrôlé tous les matins.", "Well done, it works. We knew: it's tested every morning."],
+]
+const STOP_ENCORE_COMMUN: Array = [
+	["Encore ? La minute repart de zéro. Les minutes, ici, c'est vous qui les offrez.", "Again? The minute starts over. Minutes are on you today."],
+	["« Si le danger subsiste, appuyer à nouveau. » Le danger qui subsiste, c'est votre doigt.", "'If necessary, press again.' The persisting danger is your finger."],
+	["Une minute de plus. En bas, la file apprend votre nom.", "One more minute. Down below, the queue is asking for your name."],
+	["Rappuyer ne l'arrête pas davantage. Arrêté, c'est arrêté.", "Pressing again won't stop it any more. Stopped is stopped."],
+	["Deuxième service. Le câble commençait à peine à y croire.", "Second helping. The rope was just starting to believe."],
+	["La minute était presque finie. Presque.", "The minute was nearly over. Nearly."],
+]
+const STOP_CHAINE_COMMUN: Array = [
+	["Ce n'est plus un arrêt d'urgence, c'est un solo de batterie.", "That's no longer an emergency stop, it's a drum solo."],
+	["Le bouton demande une protection. Contre vous.", "The button is asking for protection. From you."],
+	["À ce rythme, on le remplace par un paillasson.", "At this rate we'll replace it with a doormat."],
+	["Tout abus sera puni. On en est au chapitre « récidive ».", "Unwarranted use is punishable. We've reached the 'repeat offender' chapter."],
+	["Le perchman monte à pied vous parler. Il a tout son temps : plus rien ne tourne.", "The attendant is walking up for a word. No rush: nothing is running."],
+	["Félicitations : le téléski a passé plus de temps arrêté qu'en marche.", "Congratulations: the lift has now spent more time stopped than running."],
+]
+const STOP_SKIEURS_COMMUN: Array = [
+	["Derrière vous, toute une ligne de skieurs immobiles dans la pente. Ils vous voient très bien.", "Behind you, a whole line of skiers stuck on the slope. They can see you perfectly."],
+	["Ils étaient au milieu du raide. Ils y sont toujours.", "They were halfway up the steep bit. They still are."],
+	["Tenir debout sur une perche arrêtée : le sport que vous venez d'offrir à tout le monde.", "Standing still on a stopped drag lift: the sport you've just given everyone."],
+	["Une perche, une pente, plus de traction. Écoutez bien, on vous nomme.", "A pole, a slope, no pull. Listen closely, they're talking about you."],
+	["Le premier de la ligne vous fait signe. Ce n'est pas bonjour.", "The first one down the line is waving. It isn't hello."],
+	["Vous êtes arrivé, vous. Les autres apprennent la patience à trente degrés.", "You made it up. The others are learning patience at thirty degrees."],
+]
+const STOP_DEJA_COMMUN: Array = [
+	["Elle était déjà arrêtée. Votre contribution a été notée.", "It was already stopped. Your contribution has been noted."],
+	["Arrêter une remontée arrêtée : le travail le mieux fait de la journée.", "Stopping a stopped lift: the finest work of the day."],
+	["En panne, et maintenant en arrêt d'urgence. Elle collectionne.", "Broken down, and now on emergency stop. It's collecting them."],
+	["On n'achève pas les remontées, on les répare.", "We don't put lifts down, we repair them."],
+	["Rien ne bougeait. Maintenant, rien ne bouge officiellement.", "Nothing was moving. Now nothing is moving officially."],
+	["Le technicien cherchait la panne. Il en a deux.", "The technician was looking for the fault. Now there are two."],
+]
+const STOP_JUSTE_COMMUN: Array = [
+	["Skieur à terre, arrêt immédiat : bien vu, bien fait.", "Skier down, lift stopped at once: well spotted, well done."],
+	["Voilà un bouton rouge utilisé pour ce qu'il est. Merci pour lui.", "That's a red button used for what it's for. Thank you from the one on the ground."],
+	["Bon réflexe. La minute est à lui, le temps de se relever.", "Good reflex. The minute is theirs, to get back up."],
+	["Zone de lâcher occupée, ligne arrêtée. Du travail de professionnel.", "Release area blocked, lift stopped. A professional's work."],
+	["Vous avez regardé derrière vous. C'est rare, et ça vient de servir.", "You looked behind you. That's rare, and it just mattered."],
+	["Appui justifié. Aucun sarcasme en stock pour ça : bravo.", "Justified. We have no sarcasm in stock for that: bravo."],
+]
+const STOP_REPRISE_COMMUN: Array = [
+	["La minute est passée. Ça repart. Mains dans les poches, merci.", "The minute's up. Off we go. Hands in your pockets, please."],
+	["Redémarrage. Tout le monde reprend sa perche, et vous, vos distances avec le bouton.", "Restarting. Everyone takes up the pull, and you take a step back from the button."],
+	["Sonnerie, tension, départ. Le bouton rouge se repose.", "Buzzer, tension, go. The red button is resting."],
+	["Ça tourne à nouveau. On vous surveille du coin du câble.", "Running again. The rope is keeping an eye on you."],
+	["Une minute, montre en main. Le téléski, lui, tient ses promesses.", "One minute exactly. The lift, at least, keeps its word."],
+	["Reprise. Ceux d'en bas ont vieilli, mais ils arrivent.", "Resuming. The ones below have aged, but they're coming."],
+]
+const PANNE_ARRET_USAGER_COMMUN: Array = [
+	["Quelqu'un, en haut, a appuyé sur le bouton rouge. Une minute de recueillement.", "Someone up top pressed the red button. A minute's silence."],
+	["Arrêt d'urgence demandé par un usager. Un héros ou un curieux, on le saura en haut.", "Emergency stop pressed by a passenger. Hero or meddler, we'll find out at the top."],
+	["Le bouton d'en haut a parlé. On repart dans une minute, s'il se tait.", "The button up top has spoken. We restart in a minute, if it stays quiet."],
+	["Arrêt d'une minute. Restez sur vos skis, dans la trace, et gardez la perche.", "One-minute stop. Stay on your skis, in the track, and keep hold of the pole."],
+]
 const PANNE_VENT_FORT_COMMUN: Array = [
 	["Vent fort : on roule à moitié. Deux fois plus de temps pour avoir deux fois plus froid.", "Strong wind: half speed. Twice the time to get twice as cold."],
 	["Ça souffle. La ligne ralentit, vos convictions aussi.", "It's blowing. The line slows down, and so does your resolve."],
@@ -566,7 +631,7 @@ const ATTENTE_COMMUN: Array = [
 	["Prenez votre temps. Non, je plaisante : ils ont un horaire.", "Take your time. Just kidding: they have a timetable."],
 	["Le véhicule patiente. Vous êtes officiellement « le client qu'on attend ».", "The vehicle is waiting. You are officially 'that passenger'."],
 ]
-const EVENEMENTS_EXPLOITATION: Array = ["PANNE", "REPRISE", "SECOURS", "REMISE", "DEPANNAGE", "REFUS", "INTERVENTION", "EVACUATION", "HORS_SERVICE", "CORDE", "CORDE_SOL", "ATTENTE",
+const EVENEMENTS_EXPLOITATION: Array = ["PANNE", "REPRISE", "SECOURS", "REMISE", "DEPANNAGE", "REFUS", "INTERVENTION", "EVACUATION", "HORS_SERVICE", "STOP_ABUS", "STOP_ENCORE", "STOP_CHAINE", "STOP_SKIEURS", "STOP_DEJA", "STOP_JUSTE", "STOP_REPRISE", "CORDE", "CORDE_SOL", "ATTENTE",
 	"CORDE_BALANCE", "CORDE_TOURNE", "CORDE_REBOND", "CORDE_VENT", "CORDE_LONG"]
 const EVENEMENTS: Array = ["ARRET", "FRAUDE", "CHAUSSE", "PIETON", "LOUPE", "SAUT", "DESCENTE", "ARRIVEE", "RESTE", "ARRIVEE_BAS"]
 

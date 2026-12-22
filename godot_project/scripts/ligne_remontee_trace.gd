@@ -212,7 +212,8 @@ func _parametres_chainette() -> void:
 	# 70 % d'occupation en montée, comme le pendule et la puissance (audit du 14/11/2026 : 100 % ici)
 	# (Funival : câble sur galets, géométrie calée telle quelle — inchangé)
 	var occ: float = 1.0 if self is Funival else OCCUPATION
-	var w_mont: float = w_desc + 80.0 * places * occ * g / e
+	# (téléski : la neige porte le skieur ; le câble ne reprend que la part verticale de la traction)
+	var w_mont: float = w_desc + (CHARGE_TIRE if teleski() else 80.0) * places * occ * g / e
 	var H: float = tension_h()
 	if tricable():
 		# les véhicules roulent sur les porteurs (57 mm, 2 par voie) ; leur poids est compté à part, en
@@ -220,10 +221,12 @@ func _parametres_chainette() -> void:
 		w_desc = 2.0 * 0.0039 * 57.0 * 57.0 * g
 		w_mont = w_desc
 	_a_montee = H / w_mont
-	_a_descente = H / w_desc
+	# (par-dessus une crête, chaque brin monte chargé d'un côté et redescend vide de l'autre : charge de référence partout)
+	_a_descente = H / (w_mont if d_crete > 0.0 else w_desc)
 
 
 ## Masse d'un véhicule à vide (kg), pince ou chariot compris.
+const CHARGE_TIRE: float = 25.0        # kg par skieur tiré : 220 à 370 N de traction moyenne calculée, à 45° (ESTIMÉ)
 const OCCUPATION: float = 0.7          # passagers en montée, part des places : référence de la géométrie précalculée
 
 ## Réglages propres à l'appareil, lus dans les données de la station (DonneesStation, table REGLAGES : clé de la
@@ -442,6 +445,18 @@ func _relever_inconnues() -> void:
 			break
 const GARDE_MANQUE_AJOUT: float = 0.5     # (m) manque de garde à partir duquel un pylône est intercalé
 const ECART_AJOUT: float = 25.0           # (m) d'un pylône ou d'un nez de gare, au moins
+## Télésiège qui passe par-dessus une crête (TelesiegeCrete) : distance du sommet depuis la gare aval, < 0 ailleurs. Le
+## câble y redescend à hauteur de quai, sur DEMI_CRETE m de part et d'autre, comme aux gares.
+const DEMI_CRETE: float = 13.0
+var d_crete: float = -1.0
+
+
+## Distance de d à l'endroit le plus proche où le câble est à hauteur de quai (gares, sommet).
+func _d_quai(d: float) -> float:
+	var m: float = minf(d, longueur_h() - d)
+	return m if d_crete <= 0.0 else minf(m, maxf(absf(d - d_crete) - DEMI_CRETE, 0.0))
+
+
 const APPROCHE_GARE: float = 30.0         # (m) du nez : en deçà, le câble descend vers le quai, pas de garde à tenir
 
 
@@ -474,7 +489,7 @@ func _intercaler_pour_garde(final: bool = false, cible: Array = []) -> bool:
 			while d <= minf(xs[i + 1] - 10.0, L - APPROCHE_GARE):
 				var sol_f: float = maxf(terrain(d), maxf(_sol_ligne(voie * 0.5 + decalage_axe(d), -d), _sol_ligne(-voie * 0.5 + decalage_axe(d), -d)))
 				var manque_f: float = sol_f + _garde_exigee(d) - _y_chainette(d, true)
-				if manque_f > pire:
+				if manque_f > pire and _d_quai(d) >= APPROCHE_GARE:
 					pire = manque_f
 					d_pire = clampf(d, d_bas, d_haut)
 				d += GARDE_PAS_FIN
@@ -589,7 +604,9 @@ const GARDE_TELESKI: float = 3.8
 ## (17/11/2026 ; avant, câble jusqu'à 9 m et perche de 10,4 m).
 const H_TKD: float = 4.6
 const GARDE_TKD: float = 3.0
-const PLAFOND_TKD: float = 6.5
+## Plafond : ce que la perche tirée à fond (5,97 m, plus l'attache) atteint sans se redresser contre le corps du skieur
+## (TractionTeleski.COT_CONTACT, 51°), appui à 0,66 m : 5,6 m au lieu de 6,5 (essai du 21/12/2026).
+const PLAFOND_TKD: float = 5.6
 const MIN_TKD: float = 4.0
 ## Brin retour d'un TKD au-dessus de son sol : perche au repos (articulation et perche) et 0,3 m (3,6 m avant les
 ## perches allongées du 01/12/2026).
@@ -604,6 +621,13 @@ func _plafond_teleski() -> float:
 	return PLAFOND_TKD if famille == "perche_debrayable" else 9.0
 
 
+## Plafond au droit de d : pour les TKD, il baisse avec la pente, le skieur tiré étant 4 m derrière la pince, donc plus bas.
+func _plafond_tk(d: float) -> float:
+	if famille != "perche_debrayable":
+		return _plafond_teleski()
+	return CouloirsTkd.plafond((sol_montee_tkd(d) - sol_montee_tkd(maxf(d - 4.0, 0.0))) / 4.0)
+
+
 func _garde_teleski() -> float:
 	return GARDE_TKD if famille == "perche_debrayable" else GARDE_TELESKI
 
@@ -614,6 +638,8 @@ func _tetes_teleski() -> void:
 	# (TKD : aucun pylône intercalé, la trace damée terrassée tient le câble — retour d'utilisateur du 18/11/2026)
 	var n_ajouts: int = 0 if famille == "perche_debrayable" else 6
 	for ajout in range(n_ajouts + 1):
+		if _tetes_de_la_trace():
+			return
 		await _relever_tetes_teleski()
 		if ajout == n_ajouts:
 			break               # (têtes refaites après le dernier pylône intercalé : autant de têtes que de pylônes)
@@ -666,15 +692,35 @@ func _tetes_teleski() -> void:
 		pylones.insert(j, nv)
 	for i in range(_tetes.size()):
 		var t: float = _base_tete_tk(float(pylones[i]["d"]))
-		_tetes[i] = clampf(_tetes[i], t + (MIN_TKD if famille == "perche_debrayable" else 4.5), t + _plafond_teleski())
+		var pl: float = _plafond_tk(float(pylones[i]["d"]))
+		_tetes[i] = clampf(_tetes[i], t + minf(MIN_TKD if famille == "perche_debrayable" else 4.5, pl), t + pl)
 
 
 ## Têtes des pylônes de téléski à _h_teleski() au-dessus du sol, relevées (jusqu'au plafond) là où le câble chargé
 ## passe sous la garde.
+## TKD : têtes fixées par la trace damée, terrassée pour elles (CouloirsTkd.tete) ; false sans trace.
+var tetes_trace: bool = false
+
+
+func _tetes_de_la_trace() -> bool:
+	tetes_trace = false
+	if famille != "perche_debrayable" or not tete_trace.is_valid():
+		return false
+	_tetes.clear()
+	for p in pylones:
+		var y: float = tete_trace.call(-float(p["d"]))
+		if is_nan(y):
+			_tetes.clear()
+			return false
+		_tetes.append(y)
+	tetes_trace = true
+	return true
+
+
 func _relever_tetes_teleski() -> void:
 	_tetes.clear()
 	for p in pylones:
-		_tetes.append(_base_tete_tk(float(p["d"])) + _h_teleski())
+		_tetes.append(_base_tete_tk(float(p["d"])) + minf(_h_teleski(), _plafond_tk(float(p["d"]))))
 	for it in range(15):
 		# (une pause par passe : jusqu'à 15 ms d'un bloc au Col du Palet, relevé du 12/11/2026)
 		await _pause("têtes des pylônes")
@@ -685,7 +731,7 @@ func _relever_tetes_teleski() -> void:
 			if r[0] > 0.05:
 				for i in [k - 1, k]:
 					if i >= 0 and i < _tetes.size():
-						var plafond: float = _base_tete_tk(float(pylones[i]["d"])) + _plafond_teleski()
+						var plafond: float = _base_tete_tk(float(pylones[i]["d"])) + _plafond_tk(float(pylones[i]["d"]))
 						if _tetes[i] < plafond - 0.01:
 							_tetes[i] = minf(_tetes[i] + r[0] + 0.1, plafond)
 							bouge = true
@@ -802,7 +848,7 @@ var _garde_sol_seul: bool = false
 
 func _garde_exigee(d: float) -> float:
 	var gm: float = _garde_mesuree(d)
-	var pres_gare: float = smoothstep(0.0, 40.0, minf(d, longueur_h() - d))
+	var pres_gare: float = smoothstep(0.0, 40.0, _d_quai(d))
 	if gm > 0.0 and _garde_sol_seul:
 		return lerpf(H_CABLE_GARE - 0.5, GARDE_VEHICULE, pres_gare)
 	if gm > 0.0:
@@ -914,6 +960,10 @@ var _garde_fine: bool = false             # (dernière passe de la construction 
 ## compression n'est pas relevée (sa ligne doit rester creuse), c'est
 ## l'autre bout de la portée qui l'est. Renvoie vrai si une tête a bougé.
 func _garde_au_sol(proteger_c: bool = false) -> bool:
+	# (téléskis : leur garde et leur plafond sont ceux de _tetes_teleski ; celle des sièges relevait les pylônes des lignes
+	# déduites des cartes jusqu'à 9 m, hors de portée des perches — essai du 21/12/2026)
+	if teleski():
+		return false
 	var a_bouge: bool = false
 	# (sol et garde exigée aux points d'échantillonnage : ils ne dépendent que des abscisses des appuis, pas des
 	# têtes — relevés une fois par portée, pas à chacune des 80 passes ; ~1 ms par appel au Vallon de l'Iseran)
@@ -934,7 +984,7 @@ func _garde_au_sol(proteger_c: bool = false) -> bool:
 						or (j == 0 and _nez_par_pylone[0]) or (j == pylones.size() - 1 and _nez_par_pylone[1]):
 					continue
 				var dj: float = float(pylones[j]["d"])
-				if minf(dj, L_f - dj) < APPROCHE_GARE:
+				if _d_quai(dj) < APPROCHE_GARE:
 					continue
 				if not bas_pylone.has(j):
 					bas_pylone[j] = maxf(terrain(dj), maxf(_sol_ligne(voie * 0.5 + decalage_axe(dj), -dj), _sol_ligne(-voie * 0.5 + decalage_axe(dj), -dj))) + _garde_exigee(dj)
@@ -968,7 +1018,7 @@ func _garde_au_sol(proteger_c: bool = false) -> bool:
 				var g_f: PackedFloat64Array = PackedFloat64Array()
 				for k0 in range(1, n_f):
 					var d0: float = lerpf(a[0], b[0], float(k0) / float(n_f))
-					if minf(d0, L_f - d0) < APPROCHE_GARE:
+					if _d_quai(d0) < APPROCHE_GARE:
 						g_f.append(-INF)
 						continue
 					g_f.append(maxf(terrain(d0), maxf(_sol_ligne(voie * 0.5 + decalage_axe(d0), -d0), _sol_ligne(-voie * 0.5 + decalage_axe(d0), -d0))) + _garde_exigee(d0))
@@ -1143,7 +1193,7 @@ func _marge_fine(k: int) -> float:
 	var m: float = INF
 	var x: float = float(a[0])
 	while x <= float(b[0]):
-		if minf(x, L - x) >= APPROCHE_GARE:
+		if _d_quai(x) >= APPROCHE_GARE:
 			var sol: float = maxf(terrain(x), maxf(_sol_ligne(voie * 0.5 + decalage_axe(x), -x), _sol_ligne(-voie * 0.5 + decalage_axe(x), -x)))
 			m = minf(m, a_p * cosh((x - float(xc[0])) / a_p) + float(xc[1]) - sol - _garde_exigee(x))
 		x += GARDE_PAS_FIN
@@ -2096,6 +2146,10 @@ func _galets_nez_tsf() -> void:
 func _imposer_tetes() -> void:
 	if teleski() and _tetes.size() == pylones.size():
 		for it in range(pylones.size()):
+			# (tête fixée par la trace : la hauteur minimale y est déjà comptée au-dessus du relief d'origine, et la neige
+			# remontée d'autant ; comptée une seconde fois au-dessus de la trace, elle met le câble hors de portée)
+			if tetes_trace and not bool((pylones[it] as Dictionary).get("croisement", false)):
+				continue
 			if (pylones[it] as Dictionary).has("h_min"):
 				_tetes[it] = maxf(_tetes[it], _sol_teleski(float(pylones[it]["d"])) + float(pylones[it]["h_min"]))
 	var imp: Dictionary = DonneesStation.table("TETES_IMPOSEES").get(String(name), {})
@@ -2143,8 +2197,17 @@ func _demi_batterie(dev: float) -> float:
 func _pente_nez(aval: bool, montee: bool) -> float:
 	var L: float = longueur_h()
 	if aval:
-		return (_y_chainette(_h_nez[0] + 0.5, montee) - (terrain(0.0) + H_CABLE_GARE)) / 0.5
-	return (_y_chainette(L - _h_nez[1] - 0.5, montee) - (terrain(L) + H_CABLE_GARE)) / 0.5
+		return (_y_chainette(_h_nez[0] + 0.5, montee) - _y_nez(true)) / 0.5
+	return (_y_chainette(L - _h_nez[1] - 0.5, montee) - _y_nez(false)) / 0.5
+
+
+## Hauteur du câble au nez d'une gare : à hauteur de quai, plus la levée d'un sabot cintré placé DANS la gare
+## (téléphériques, Telepherique._preparer_nez) ; 0 ailleurs.
+var _leve_nez: Array = [0.0, 0.0]
+
+
+func _y_nez(aval: bool) -> float:
+	return terrain(0.0 if aval else longueur_h()) + H_CABLE_GARE + float(_leve_nez[0 if aval else 1])
 
 
 # --- 3S : câbles raccordés sur les sabots et aux nez des gares ---------------------
@@ -2300,6 +2363,16 @@ static func _y_arc(d: float, a: Array) -> float:
 ## Hauteur du câble (chaînette) à la distance d, brin montée ou descente ;
 ## aux nez, raccord parabolique sur 2 h (l'arc de la batterie de galets).
 const SABOT_TPH: float = 16.0   # sabot de pylône des va-et-vient (photo de profil de la Grande Motte : ~17 m)
+const SABOT_PORTIQUE: float = 2.4   # portiques bas (PyloneTreillis._construire_portique) : balancier à deux galets
+var _sabot_vv: float = 0.0
+
+
+## Longueur du sabot des pylônes de cette ligne à va-et-vient : le câble n'y est courbé que là où il est vraiment porté (sur
+## les portiques de la ligne de service, l'arc de 16 m d'un grand sabot flottait de part et d'autre de deux galets).
+func sabot_vv() -> float:
+	if _sabot_vv <= 0.0:
+		_sabot_vv = SABOT_PORTIQUE if String(reglage("pylones", "")) == "portiques" else SABOT_TPH
+	return _sabot_vv
 
 
 func y_cable(d: float, montee: bool = true) -> float:
@@ -2338,11 +2411,12 @@ func _y_cable_brut(d: float, montee: bool = true) -> float:
 	if vaetvient():
 		for p in pylones:
 			var a_p: float = float(p["d"])
-			if absf(d - a_p) < SABOT_TPH * 0.5:
-				var d0: float = a_p - SABOT_TPH * 0.5
-				var d1: float = a_p + SABOT_TPH * 0.5
-				return _hermite((d - d0) / SABOT_TPH, _y_chainette(d0, montee), _y_chainette(d1, montee),
-					_pente_chainette(d0 - 0.3, montee), _pente_chainette(d1 + 0.3, montee), SABOT_TPH)
+			var ls: float = sabot_vv()
+			if absf(d - a_p) < ls * 0.5:
+				var d0: float = a_p - ls * 0.5
+				var d1: float = a_p + ls * 0.5
+				return _hermite((d - d0) / ls, _y_chainette(d0, montee), _y_chainette(d1, montee),
+					_pente_chainette(d0 - 0.3, montee), _pente_chainette(d1 + 0.3, montee), ls)
 	for r in _raccords[0 if montee else 1]:
 		if d < r[0] - r[1]:
 			break
@@ -2482,7 +2556,7 @@ var _ligne_moy: Vector2 = Vector2.ZERO        # cos de la pente moyenne, altitud
 func _y_chainette(d: float, montee: bool = true) -> float:
 	var n: int = pylones.size()
 	var xa: float = _h_nez[0]
-	var ya: float = terrain(0.0) + H_CABLE_GARE
+	var ya: float = _y_nez(true)
 	for i in range(n + 1):
 		if i < n and not montee and _retour_libre.has(i):
 			continue
@@ -2499,7 +2573,7 @@ func _y_chainette(d: float, montee: bool = true) -> float:
 		else:
 			var L: float = longueur_h()
 			xb = L - _h_nez[1]
-			yb = terrain(L) + H_CABLE_GARE
+			yb = _y_nez(false)
 		if d <= xb or i == n:
 			return chainette(clampf(d, xa, xb), xa, ya, xb, yb, _a_portee(xa, ya, xb, yb, montee))
 		if i < n:
@@ -2519,7 +2593,7 @@ func _y_chainette_directe(d: float, montee: bool, xs: PackedFloat64Array, k: int
 	while k < n and d > xs[k]:
 		k += 1
 	var xa: float = xs[k - 1] if k > 0 else float(_h_nez[0])
-	var ya: float = float(_tetes[k - 1]) if k > 0 else terrain(0.0) + H_CABLE_GARE
+	var ya: float = float(_tetes[k - 1]) if k > 0 else _y_nez(true)
 	var xb: float
 	var yb: float
 	if k < n:
@@ -2528,7 +2602,7 @@ func _y_chainette_directe(d: float, montee: bool, xs: PackedFloat64Array, k: int
 	else:
 		var L: float = longueur_h()
 		xb = L - _h_nez[1]
-		yb = terrain(L) + H_CABLE_GARE
+		yb = _y_nez(false)
 	return chainette(clampf(d, xa, xb), xa, ya, xb, yb, _a_portee(xa, ya, xb, yb, montee))
 
 
@@ -2765,6 +2839,8 @@ var axe_coude: bool = false
 var sol_local: Callable = Callable()
 ## Sol de calcul de la ligne (voir ReliefBuilder.hauteur_ligne) ; _sol : le sol affiché.
 var sol_garde: Callable = Callable()
+## TKD : tête du pylône posé en z (repère de la ligne), fixée par sa trace damée (CouloirsTkd.tete) ou NAN.
+var tete_trace: Callable = Callable()
 
 
 func _sol_ligne(x: float, z: float) -> float:

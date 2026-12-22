@@ -31,6 +31,7 @@ var _mats_sol: Array = []     # matériau de l'anneau au sol (caché par le déc
 var _bords: Array = []        # indicateurs hors champ (Control)
 var _calque: CanvasLayer = null
 var positions: Array = []     # pieds dessinés (bancs)
+var a_terre: Array = []                 # pieds des skieurs tombés dessinés à cette image (ArretUsager)
 var hors_champ: Array = []    # places dont l'indicateur de bord est affiché (bancs)
 
 
@@ -187,6 +188,7 @@ func poser(liste: Array) -> void:
 		return
 	var n: Array = [0, 0, 0, 0, 0]
 	positions.clear()
+	a_terre.clear()
 	hors_champ.clear()
 	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 	var taille: Vector2 = get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1, 1)
@@ -196,6 +198,8 @@ func poser(liste: Array) -> void:
 		var b: Basis = Basis(Vector3.UP, float(e[1]))
 		var po: int = int(e[2])
 		var c: Color = e[3]
+		if po == 4:
+			a_terre.append(p)
 		var graine: Color = graine_joueur(c)
 		var quoi: Array = [0, 1] if po == 0 or po == 4 else ([2] if po == 1 or po == 5 else ([3] if po == 2 else [4]))
 		for q in quoi:

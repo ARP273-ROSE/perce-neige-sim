@@ -11,6 +11,7 @@ const PHYSICS_DT: float = 1.0 / PHYSICS_HZ
 # Disponible à la demande via le bouton ANNONCES.
 const AUTO_EXIT_ANNOUNCE: bool = false
 
+const ArretUsager: GDScript = preload("res://scripts/arret_usager.gd")
 ## Le funiculaire : son état et ses fonctions sont dans Funiculaire ; les noms ci-dessous y renvoient.
 var funi: Funiculaire = Funiculaire.new()
 var physics: TrainPhysics:
@@ -132,9 +133,11 @@ var avec_funiculaire: bool = String((DonneesStation.table("FUNICULAIRE") as Dict
 ## vue 3D embarquée dans le PC : sons du quai et du dehors (le PC joue ceux
 ## de la rame), dernier état du skieur envoyé au PC
 var sons_skieur: SonsSkieur = null
+var sons_ski: SonsSki = null             # skis sur la neige, vent de dehors selon l'allure
 ## pistes balisées, fantôme des descentes d'un utilisateur (à ski)
 var domaine: DomaineSkiable = null
 var remontees: RemonteesDomaine = null    # remontées mécaniques posées sur le domaine
+var traces_neige: TracesNeige = null     # neige fraîche : couloirs du décor, trace des skis
 var _skiertest: int = 0                    # --skiertest : 1 = attendre le relief, 2 = fait
 ## la boucle toute seule (bouton AUTO du skieur, touche X)
 var skieur_auto: SkieurAuto = null
@@ -1774,6 +1777,8 @@ func agir() -> void:
 	if remontees != null and remontees.sur_perche():
 		basculer_ski()
 		return
+	if arret_usager():
+		return
 	var cs: CommandesSkieur = commandes_skieur
 	if cs != null and cs.pilotage_possible():
 		piloter()
@@ -1792,6 +1797,19 @@ func agir() -> void:
 		dameuse_pilote.monter()
 		return
 	basculer_ski()
+
+
+## Bouton d'arrêt d'urgence des usagers, s'il est à portée (touche E, bouton STOP).
+func arret_usager() -> bool:
+	var lg: LigneRemontee = ArretUsager.du_skieur(remontees, skieur)
+	if lg == null:
+		return false
+	var m: String = ArretUsager.appuyer(lg, [
+		domaine.skieurs.a_terre if domaine != null and domaine.skieurs != null else [],
+		reseau.dessin.a_terre if reseau != null and reseau.dessin != null else []])
+	if commandes_skieur != null:
+		commandes_skieur.message(m, 4.0)
+	return true
 
 
 ## PILOTER : prendre les commandes — au poste du Perce-Neige, on s'y assoit et on conduit ; à bord d'un va-et-vient
@@ -1975,6 +1993,8 @@ func _poser_domaine() -> void:
 	domaine = DomaineSkiable.new()
 	domaine.name = "DomaineSkiable"
 	add_child(domaine)
+	if sons_ski != null:
+		sons_ski.domaine = domaine
 	# piques quand on croise un moniteur ESF et ses élèves, un compétiteur, un débutant, un skieur à terre
 	domaine.skieur_croise.connect(func(t: String) -> void:
 		if not mode_skieur or commandes_skieur == null:
@@ -2010,6 +2030,14 @@ func _creer_skieur() -> void:
 	skieur.name = "Skieur"
 	add_child(skieur)
 	skieur.relief = relief
+	sons_ski = SonsSki.new()
+	sons_ski.name = "SonsSki"
+	sons_ski.skieur = skieur
+	sons_ski.domaine = domaine
+	add_child(sons_ski)
+	traces_neige = TracesNeige.new()
+	traces_neige.preparer(self)
+	add_child(traces_neige)
 	skieur.conduite_demandee.connect(_skieur_conduit)
 	skieur.chute.connect(func() -> void:
 		if commandes_skieur != null:
@@ -2224,10 +2252,10 @@ func _pique_choc(_v: float) -> void:
 			if not is_instance_valid(lg) or not lg.pret:
 				continue
 			var l: Vector3 = lg.to_local(p)
-			if absf(l.x) > 30.0 or -l.z < -40.0 or -l.z > lg.longueur_h() + 40.0:
+			if absf(l.x - lg.decalage_axe(-l.z)) > 30.0 or -l.z < -40.0 or -l.z > lg.longueur_h() + 40.0:
 				continue
 			for py in lg.pylones:
-				if absf(-l.z - float(py["d"])) < 4.0 and absf(l.x) < 4.0:
+				if absf(-l.z - float(py["d"])) < 4.0 and absf(l.x - float((py as Dictionary).get("x", 0.0))) < 4.0:
 					cle = "choc_pylone"
 			if cle == "choc" and not lg.vaetvient():
 				for aval in [true, false]:
@@ -2293,7 +2321,8 @@ func _poser_remontees() -> void:
 		if paire.is_empty():
 			return
 		var lang: String = challenge.lang if challenge != null else "fr"
-		if not commandes_skieur.pique(String(paire[1]) if lang == "en" else String(paire[0])):
+		# (« STOP_… » : réponse à un appui du joueur sur le bouton d'arrêt d'urgence, dite sans attendre le délai des piques)
+		if not commandes_skieur.pique(String(paire[1]) if lang == "en" else String(paire[0]), 6.0, evt.begins_with("STOP_") and evt != "STOP_REPRISE"):
 			return
 		# le pupitre du PC l'affiche aussi, dans sa langue (les deux sont envoyées)
 		if state_receiver != null and state_receiver.has_method("envoyer"):
@@ -3095,6 +3124,8 @@ func _maj_nuit(delta: float, dehors: bool) -> void:
 					var lg: LigneRemontee = e[0]
 					if is_instance_valid(lg) and lg.is_inside_tree():
 						l.append(lg.global_transform * Vector3(0, lg.terrain(0.0), 0))
+						if lg.d_crete > 0.0:
+							l.append(lg.global_transform * Vector3(0, lg.terrain(lg.d_crete), -lg.d_crete))
 						l.append(lg.global_transform * Vector3(0, lg.terrain(lg.longueur_h()), -lg.longueur_h()))
 				return l
 	# frontale du joueur : la nuit, à l'air libre

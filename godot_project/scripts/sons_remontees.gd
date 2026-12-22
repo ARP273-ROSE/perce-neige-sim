@@ -70,7 +70,14 @@ const NOMS: Array = ["gare_debrayable", "gare_fixe", "lanceur", "ligne_siege", "
 	"tph_quai", "tph_ligne", "tph_croisement", "tph_arrivee", "tph_gare_marche", "tph_gare_ralenti", "tph_gm_ligne",
 	"skis_teleski", "perche_retour",
 	# Panoramic Mont-Blanc : prises réelles (cabine en ligne, machinerie de Helbronner, passage du pylône vu de la cabine)
-	"pano_ligne", "pano_gare", "pano_pyl_s"]
+	"pano_ligne", "pano_gare", "pano_pyl_s",
+	# Télécabine débrayable moderne : prises réelles (outils/sons_telecabine_moderne.py)
+	"tcdm_gare", "tcdm_ligne", "tcdm_gare_dehors", "tcdm_gare_effort", "tcdm_cabine_a", "tcdm_cabine_b",
+	"tcdm_lanceur_acc", "tcdm_lanceur_dec", "tcdm_portes_ouvre", "tcdm_portes_ferme",
+	# 3S : la gare depuis le quai et une cabine qui arrive (outils/sons_gare_3s.py)
+	"3s_gare_dehors", "3s_cabine_a", "3s_cabine_b",
+	# Télésiège fixe à tapis : prises réelles, portillons adaptés (outils/sons_tapis_tsf.py)
+	"tsft_forfait", "tsft_gare", "tsft_motrice", "tsft_galets", "tsft_portillon_ouvre", "tsft_portillon_ferme"]
 
 
 ## Chargement d'avance, en tâche de fond, dès le démarrage (PC) : à l'entrée en skieur, load() les trouve prêts
@@ -88,7 +95,7 @@ func _ready() -> void:
 		if st is AudioStreamWAV and nom in ["gare_debrayable", "gare_fixe", "lanceur", "ligne_siege", "ligne_cabine",
 				"ligne_3s", "teleski", "3s_gare", "3s_ligne", "3s_motrice", "tcd_gare", "tcd_ligne", "tkd_gare", "tkd_ligne", "tsf_motrice", "tsf_arrivee", "tsf_ligne", "tsf_ruisseau",
 				"tsd_gare", "tsd_ligne", "tsd_arrete", "tsd_gare_haut", "boisses_gare", "boisses_ligne", "tke_gare", "tke_ligne", "tph_quai", "tph_ligne", "tph_gare_marche", "tph_gm_ligne", "skis_teleski",
-				"pano_ligne", "pano_gare"]:
+				"pano_ligne", "pano_gare", "tcdm_gare", "tcdm_ligne", "tcdm_gare_dehors", "tcdm_gare_effort", "3s_gare_dehors", "tsft_gare", "tsft_motrice"]:
 			var w: AudioStreamWAV = (st as AudioStreamWAV).duplicate()
 			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			w.loop_begin = 0
@@ -119,6 +126,9 @@ func _ready() -> void:
 	_reglage_web3d(_repos)
 	add_child(_repos)
 	_repos.stream = _sons["funi_machines_repos"]
+	_tapis_tsf = SonsTapisTsf.new()
+	_tapis_tsf.sons = self
+	add_child(_tapis_tsf)
 	_ligne = _joueur()
 	_lanceur = _joueur()
 	_lanceur.stream = _sons["lanceur"]
@@ -138,6 +148,10 @@ func _ready() -> void:
 		_reglage_web3d(p3)
 		add_child(p3)
 		_coups3d.append(p3)
+	for k in range(N_CABINES3D):
+		_cab3d.append([_joueur_gare(4.0, PORTEE_CABINES), null, -1, 1.0])
+	for k in range(N_GARES):
+		_efforts.append(_joueur_gare(9.0, 220.0))
 	for nom_b in ["buzzer_lower", "buzzer_upper"]:
 		_sons[nom_b] = load("res://sounds/%s.wav" % nom_b)
 	for k in range(N_SONNERIES):
@@ -208,7 +222,9 @@ func _process_corps(delta: float) -> void:
 	_portiques(sk)
 	_retours_perches(sk)
 	_sonneries(sk)
+	_cabines_en_gare(sk, delta)
 	_a_bord(delta)
+	_tapis_tsf.maj(delta, sk)
 	_pylone_proche()
 	_arrets()
 	_jouer_file()
@@ -277,9 +293,16 @@ func _tout_couper() -> void:
 		(e_s[0] as AudioStreamPlayer3D).stop()
 	for e in _gares:
 		(e[0] as AudioStreamPlayer3D).stop()
+	for pe in _efforts:
+		(pe as AudioStreamPlayer3D).stop()
+	for ec in _cab3d:
+		(ec[0] as AudioStreamPlayer3D).stop()
+		ec[1] = null
+	_cab_x.clear()
 	_ligne.stop()
 	_lanceur.stop()
 	_skis.stop()
+	_tapis_tsf.couper()
 
 
 # --- gares ------------------------------------------------------------------------------
@@ -307,7 +330,9 @@ func _choisir_gares(sk: Vector3) -> void:
 		var lg2: LigneRemontee = cand[k][1]
 		var son: String = "gare_fixe" if (lg2.fixe() or lg2.vaetvient()) else "gare_debrayable"
 		if _prises(lg2) == "tsf":
-			son = "tsf_motrice" if bool(cand[k][3]) else "tsf_arrivee"
+			# (gare alpha : le moteur est du côté que donne la fiche ; sinon la prise d'origine, motrice en bas)
+			var mot: bool = bool(cand[k][3]) == (lg2.motrice_aval() if lg2.reglages.has("gare_alpha") else true)
+			son = SonsTapisTsf.ambiance(lg2, bool(cand[k][3]), "tsf_motrice" if mot else "tsf_arrivee")
 		elif _prises(lg2) == "tph":
 			son = "tph_gare_marche"
 		elif _prises(lg2) == "funi":
@@ -322,6 +347,8 @@ func _choisir_gares(sk: Vector3) -> void:
 			son = "tsd_gare" if bool(cand[k][3]) else "tsd_gare_haut"
 		elif _prises(lg2) == "boisses":
 			son = "tcd_gare"             # (gares des Boisses : l'ambiance des Brévières ; voir PREF_GARE)
+		elif _prises(lg2) in PREFS_QUAI:
+			son = _prises(lg2) + "_gare_dehors"
 		elif _prises(lg2) != "":
 			son = _prises(lg2) + "_gare"
 		if p3.stream != _sons[son]:
@@ -384,6 +411,7 @@ func _maj_repos(delta: float) -> void:
 
 func _maj_gares(delta: float) -> void:
 	_maj_repos(delta)
+	_maj_efforts(delta)
 	for e in _gares:
 		var p3: AudioStreamPlayer3D = e[0]
 		if e[1] != null and not is_instance_valid(e[1]):
@@ -417,6 +445,8 @@ func _maj_gares(delta: float) -> void:
 					continue          # (la prise finit à l'arrêt)
 				p3.stream = _sons["tph_gare_marche"]
 		var cible: float = -60.0 if r < 0.02 else -8.0 + GAIN_AMBIANCE + 20.0 * log(maxf(r, 0.05)) / log(10.0)
+		if _gare_quai(p3) and r >= 0.02:
+			cible = -8.0 + GAIN_AMBIANCE + float(accord("tcdm_gare_dehors", r)[0]) - 5.0 * _part_effort(_gares.find(e)) - _etouffe()
 		if not p3.playing and r > 0.02:
 			p3.volume_db = -60.0
 			p3.play(randf() * 4.0)
@@ -424,8 +454,210 @@ func _maj_gares(delta: float) -> void:
 		# (Funival, en haut : la hauteur du son EST la vitesse — mesuré sur la vidéo : 8 m/s au croisement = 2/3 de la hauteur)
 		if p3.stream == _sons["funi_quai_haut"] or p3.stream == _sons["funi_machines_pleine"]:
 			p3.pitch_scale = clampf(r, 0.12, 1.1)
+		elif _gare_quai(p3):
+			p3.pitch_scale = float(accord("tcdm_gare_dehors", r)[1])
+		elif p3.stream == _sons["tsft_gare"]:
+			p3.pitch_scale = float(accord("tsft_gare", r)[1])
 		else:
 			p3.pitch_scale = lerpf(0.55, 1.0, r)
+
+
+# --- télécabine débrayable moderne (demande d'utilisateur du 21/12/2026, sur ses propres prises) --------------------
+## Dehors : la gare monte et descend avec la vitesse du câble, plus présente tant qu'elle accélère ou freine ; chaque
+## cabine qui entre ou sort s'entend là où elle est, et ses portes avec elle. À bord : gare portes ouvertes, gare
+## portes fermées, ligne, lanceurs ; passages de pylône inchangés (tcd_pyl_*).
+const ANNEE_TCD_MODERNE: int = 2010      # ESTIMÉ : grandes cabines récentes ; les autres gardent les prises « tcd »
+const PLACES_TCD_MODERNE: int = 8
+const N_CABINES3D: int = 5
+const PORTEE_CABINES: float = 70.0
+const T_CLAQUEMENT: float = 0.32         # instant du claquement dans tcdm_portes_ferme (crête de la prise)
+var _cab3d: Array = []                   # [joueur, ligne, véhicule, hauteur] : une prise qui suit sa cabine
+var _cab_x: Dictionary = {}              # ligne → {véhicule : [zone, x, ouverture des portes]} au dernier pas
+var _efforts: Array = []                 # par gare entendue : la prise « en accélération »
+var _part: PackedFloat32Array = PackedFloat32Array()
+var _r_gare: Dictionary = {}             # ligne → régime au dernier pas
+var _t_cab: float = 0.0
+var _portes_bord: float = 0.0
+var _portes_dit: int = 0                 # 0 : rien de dit, 1 : ouverture dite, 2 : fermeture dite
+var _tapis_tsf: SonsTapisTsf = null      # télésièges fixes à tapis roulant
+static var journal: Array = []           # bancs : [t, son, ligne, véhicule, x, longueur de zone]
+static var journaliser: bool = false
+
+
+func _joueur_gare(taille: float, portee: float) -> AudioStreamPlayer3D:
+	var p: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
+	p.unit_size = taille
+	p.max_distance = portee
+	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	_reglage_web3d(p)
+	add_child(p)
+	return p
+
+
+const PREFS_QUAI: Array = ["tcdm", "3s"]     # appareils dont la gare a sa prise faite depuis le quai
+const ETOUFFE_PORTES: float = 14.0           # dB : la gare entendue portes fermées (ESTIMÉ)
+
+
+func _gare_quai(p3: AudioStreamPlayer3D) -> bool:
+	return p3.stream == _sons["tcdm_gare_dehors"] or p3.stream == _sons["3s_gare_dehors"]
+
+
+## Atténuation (dB) des gares quand on est dans une cabine de ces appareils, portes fermées.
+func _etouffe() -> float:
+	var bord: Array = _a_bord_ou_funival()
+	if bord.is_empty() or not is_instance_valid(bord[0]) or not (_prises(bord[0]) in PREFS_QUAI):
+		return 0.0
+	return ETOUFFE_PORTES * (1.0 - _portes_bord)
+
+
+func _part_effort(k: int) -> float:
+	return _part[k] if k >= 0 and k < _part.size() else 0.0
+
+
+## La prise en accélération, redressée à note constante : fondue avec la marche tant que le câble change de vitesse,
+## à la hauteur de la vitesse du moment. Au freinage la même prise, la note descend.
+func _maj_efforts(delta: float) -> void:
+	_part.resize(N_GARES)
+	var vus: Dictionary = {}
+	for k in range(N_GARES):
+		var lg: LigneRemontee = _gares[k][1] if is_instance_valid(_gares[k][1]) else null
+		var p: AudioStreamPlayer3D = _efforts[k]
+		var voulu: float = 0.0
+		var r: float = 0.0
+		if lg != null and lg.roule and _prises(lg) == "tcdm":
+			r = clampf(_regime(lg), 0.0, 1.0)
+			if not vus.has(lg):
+				vus[lg] = absf(r - float(_r_gare.get(lg, r))) / maxf(delta, 0.001)
+			voulu = clampf(float(vus[lg]) / 0.015, 0.0, 1.0) if r > 0.02 else 0.0
+		_part[k] = move_toward(_part[k], voulu, delta * 0.8)
+		if _part[k] < 0.01:
+			if p.playing:
+				p.stop()
+			continue
+		p.global_position = (_gares[k][0] as AudioStreamPlayer3D).global_position
+		var ac: Array = accord("tcdm_gare_effort", r)
+		p.volume_db = -8.0 + GAIN_AMBIANCE + float(ac[0]) + 20.0 * log(_part[k]) / log(10.0) - _etouffe()
+		p.pitch_scale = float(ac[1])
+		if not p.playing:
+			p.stream = _sons["tcdm_gare_effort"]
+			p.play(randf() * 8.0)
+	for lg2 in vus:
+		_r_gare[lg2] = clampf(_regime(lg2), 0.0, 1.0)
+
+
+## Ouverture des portes (0 à 1) à l'abscisse x d'une gare de longueur l : la loi de LigneRemontee, terminus.
+static func ouverture_portes(x: float, l: float) -> float:
+	return clampf((minf(x, l - x) - LigneRemontee.L_FREIN) / 2.0, 0.0, 1.0)
+
+
+func _noter(son: String, lg: LigneRemontee, i: int, x: float, l: float) -> void:
+	if journaliser:
+		journal.append([_t, son, String(lg.name), i, x, l])
+
+
+func _cabine_dit(lg: LigneRemontee, i: int, son: String, vol: float, hauteur: float) -> void:
+	var libre: Array = []
+	for e in _cab3d:
+		if not (e[0] as AudioStreamPlayer3D).playing:
+			libre = e
+			break
+	if libre.is_empty():
+		libre = _cab3d.pop_front()          # (la plus ancienne cède la place)
+		_cab3d.append(libre)
+	var p: AudioStreamPlayer3D = libre[0]
+	libre[1] = lg
+	libre[2] = i
+	p.stream = _sons[son]
+	p.volume_db = vol
+	p.pitch_scale = hauteur
+	p.global_position = lg.global_transform * (lg.point(lg._vehicules[i][1])[0] as Vector3)
+	p.play()
+
+
+func _cabines_en_gare(sk: Vector3, delta: float) -> void:
+	for e in _cab3d:
+		var p: AudioStreamPlayer3D = e[0]
+		if p.playing and is_instance_valid(e[1]) and int(e[2]) < (e[1] as LigneRemontee).nombre_vehicules():
+			var lge: LigneRemontee = e[1]
+			p.global_position = lge.global_transform * (lge.point(lge._vehicules[int(e[2])][1])[0] as Vector3)
+	_t_cab -= delta
+	if _t_cab > 0.0:
+		return
+	_t_cab = 0.05
+	var vues: Dictionary = {}
+	var bord: Array = _a_bord_ou_funival()
+	for eg in _gares:
+		var lg: LigneRemontee = eg[1] if is_instance_valid(eg[1]) else null
+		if lg == null or vues.has(lg) or not (_prises(lg) in PREFS_QUAI) \
+				or (eg[0] as AudioStreamPlayer3D).global_position.distance_to(sk) > PORTEE_CABINES + lg.l_gare:
+			continue
+		vues[lg] = true
+		var pg: String = _prises(lg)
+		var avant: Dictionary = _cab_x.get(lg, {})
+		var ici: Dictionary = {}
+		var r: float = clampf(_regime(lg), 0.0, 1.0)
+		for i in range(lg.nombre_vehicules()):
+			var z: Array = lg.zone(lg._vehicules[i][1])
+			var en_ligne: bool = z[0] == "ligne"
+			if en_ligne and not avant.has(i):
+				ici[i] = ["ligne", 0.0, 0.0]
+				continue
+			var x: float = z[1]
+			var l: float = z[2]
+			var po: float = 0.0 if en_ligne else ouverture_portes(x, l)
+			ici[i] = [z[0], x, po]
+			if not avant.has(i) or en_ligne or r < 0.05:
+				continue
+			var a: Array = avant[i]
+			var moi: bool = not bord.is_empty() and bord[0] == lg and int(bord[1]) == i
+			if moi:
+				continue                    # (à bord : prises de l'intérieur)
+			var xs: float = l - LigneRemontee.L_FREIN - lg.avance_lanceur(String(z[0]), l)
+			if a[0] == "ligne":
+				_cabine_dit(lg, i, pg + "_cabine_a", -5.0, clampf(r, 0.6, 1.0))
+				_noter("entre", lg, i, x, l)
+			elif float(a[1]) < xs and x >= xs:
+				_cabine_dit(lg, i, pg + "_cabine_b", -5.0, clampf(r, 0.6, 1.0))
+				_noter("sort", lg, i, x, l)
+			if lg.traverse(i) or pg != "tcdm":
+				continue                    # (3S : aucune prise de ses portes)
+			if float(a[2]) <= 0.0 and po > 0.0 and x < l * 0.5:
+				_cabine_dit(lg, i, "tcdm_portes_ouvre", -4.0, 1.0)
+				_noter("ouvre", lg, i, x, l)
+			var vq: float = maxf(_v_vehicule(lg, i), 0.05)
+			var tf: float = (l - LigneRemontee.L_FREIN - x) / vq
+			var tf0: float = (l - LigneRemontee.L_FREIN - float(a[1])) / vq
+			if x > l * 0.5 and tf <= T_CLAQUEMENT and tf0 > T_CLAQUEMENT:
+				_cabine_dit(lg, i, "tcdm_portes_ferme", -4.0, 1.0)
+				_noter("ferme", lg, i, x, l)
+		_cab_x[lg] = ici
+	for lg3 in _cab_x.keys():
+		if not vues.has(lg3):
+			_cab_x.erase(lg3)
+
+
+## Les portes de la cabine où l'on est : ouverture quand elles commencent à s'ouvrir, claquement calé sur la fermeture.
+func _portes_a_bord(lg: LigneRemontee, z: Array, v: float, bruit: bool) -> void:
+	if z[0] == "ligne":
+		_portes_bord = 0.0
+		_portes_dit = 0
+		return
+	var x: float = z[1]
+	var l: float = z[2]
+	var po: float = ouverture_portes(x, l)
+	if not bruit:
+		_portes_bord = po
+		return
+	if x < l * 0.5:
+		if po > 0.0 and _portes_dit == 0:
+			_portes_dit = 1
+			_coup(lg, "tcdm_portes_ouvre")
+			_noter("bord_ouvre", lg, -1, x, l)
+	elif _portes_dit != 2 and v > 0.05 and (l - LigneRemontee.L_FREIN - x) / v <= T_CLAQUEMENT and x < l - LigneRemontee.L_FREIN + 1.0:
+		_portes_dit = 2
+		_coup(lg, "tcdm_portes_ferme")
+		_noter("bord_ferme", lg, -1, x, l)
+	_portes_bord = po
 
 
 # --- portiques et portillons --------------------------------------------------------
@@ -446,7 +678,7 @@ func _portiques(sk: Vector3) -> void:
 		for n in domaine._portiques(lg):          # (en cache : find_children à chaque image coûtait 3 ms)
 			var c: Vector3 = (n as Node3D).global_position
 			if Vector2(sk.x - c.x, sk.z - c.z).length() < 1.6 and absf(sk.y - c.y) < 3.0:
-				_une_fois(n, "tsd_forfait", 8.0)
+				_une_fois(n, "tsft_forfait" if lg.tapis != null else "tsd_forfait", 8.0)
 		if _prises(lg) == "tsd":
 			for aval in [true, false]:
 				var q: Vector3 = lg.global_transform * lg.position_portillons(aval)
@@ -635,6 +867,9 @@ func _prises(lg: LigneRemontee) -> String:
 	if lg.vaetvient():
 		return "tph"
 	if lg.famille.begins_with("cabine") and not lg.vaetvient():
+		if not lg.fixe() and not lg.pulsee() and not lg.funitel() and lg.annee >= ANNEE_TCD_MODERNE \
+				and lg.places_tc() >= PLACES_TCD_MODERNE:
+			return "tcdm"
 		return "tcd"
 	return ""
 
@@ -744,8 +979,14 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 		_coup(lg, pg + "_lanceur_acc")
 	_x3s_prec = x
 	_zone3s = zone
+	if pref in PREFS_QUAI:
+		_portes_a_bord(lg, z, v, pref == "tcdm")
 	# boucle d'ambiance : changement de prise en fondu ; abaissée pendant les coups
 	var son: String = (pg if zone != "ligne" else pref) + "_" + zone
+	if pref in PREFS_QUAI and zone != "ligne" and _portes_bord > 0.5:
+		# portes ouvertes : on entend la gare elle-même (son 3D, le même qu'à pied : pas de saut à l'assise)
+		_sans_ambiance(delta)
+		return
 	var cible: float = -4.0 + GAIN_AMBIANCE
 	if _coup3s.playing or _coup3s_b.playing:
 		cible = -18.0 + GAIN_AMBIANCE
@@ -1053,6 +1294,9 @@ func _ambiance(delta: float, lg: LigneRemontee, son: String, base: float) -> voi
 ## gares : plus grave (jusqu'à 0,6) et plus faible (20·log du régime) ; en ligne : un peu plus grave, un peu plus
 ## faible (vent, câble). [décalage de volume (dB), hauteur]
 func _accord_vitesse(lg: LigneRemontee, son: String) -> Array:
+	# (gare d'une télécabine moderne : ses mécanismes tournent à la vitesse du câble, pas à celle de la cabine au contour)
+	if son.begins_with("tcdm_gare") or son == "3s_gare_dehors":
+		return accord(son, clampf(_regime(lg), 0.0, 1.0))
 	return accord(son, clampf(_r_de(lg), 0.0, 1.0))
 
 
@@ -1068,6 +1312,12 @@ static func accord(son: String, r: float) -> Array:
 		return [maxf(20.0 * log(maxf(r, 0.02)) / log(10.0), -26.0), lerpf(0.55, 1.05, r)]
 	if son == "pano_gare":
 		return [maxf(20.0 * log(maxf(r, 0.05)) / log(10.0), -26.0), lerpf(0.5, 1.0, r)]
+	if son.begins_with("tcdm_gare") or son == "3s_gare_dehors":
+		# (mesuré sur la prise en accélération : la note suit la vitesse, 340 → 750 Hz ; le niveau change peu. Pente ESTIMÉE)
+		return [maxf(10.0 * log(maxf(r, 0.02)) / log(10.0), -17.0), clampf(r, 0.15, 1.1)]
+	if son.begins_with("tsft_"):
+		# (raies de la prise toutes multiples de 39,8 Hz : hauteur proportionnelle à la vitesse ; niveau ESTIMÉ)
+		return [maxf(10.0 * log(maxf(r, 0.02)) / log(10.0), -17.0), clampf(r, 0.15, 1.1)]
 	if son.begins_with("funi_"):
 		# (mesuré sur la vidéo, du freinage à l'arrêt : 20·log(v), −5 dB à 7 m/s, −9 à 4,5 m/s)
 		return [maxf(20.0 * log(maxf(r, 0.02)) / log(10.0), -26.0), lerpf(0.8, 1.0, r)]
