@@ -226,7 +226,7 @@ static func fers(l: LigneRemontee) -> Array:
 			var g_p: Callable = func(x: float) -> Vector3: return _monde(l, s0, x, galet_portes(cmd, f_p.call(x)))
 			var o_p: Callable = func(x: float) -> Vector3: return _monde(l, s0, x, galet_portes(cmd, minf(f_p.call(x) + 0.1, 1.0)))
 			var xs: Array = _abscisses(lf - 0.4, lz - lf + 0.4, [[lf, lf + 2.0], [lz - lf - 2.0, lz - lf]])
-			out.append([aval] + _fer(l, s0, xs, g_p, o_p))
+			out.append([aval] + _fer(l, s0, xs, g_p, o_p) + [true])       # (true : portes — dessiné en deux rampes)
 		if cmd.has("gc"):
 			var xh: float = lf - 2.0
 			var xb: float = lz - lf
@@ -257,9 +257,64 @@ static func rails(l: LigneRemontee) -> void:
 		l._enfant(nd)
 		var y_toit: float = l.terrain(0.0 if aval else l.longueur_h()) + l.H_CABLE_GARE + LigneRemontee.Y_CAPOT
 		for f in fs:
-			if bool(f[0]) == aval:
+			if bool(f[0]) != aval:
+				continue
+			if (f as Array).size() > 3:
+				_poser_rampes_portes(nd, f[1], y_toit)
+			else:
 				_poser_fer(nd, f[1], f[2], y_toit)
 		MeshMerge.merge(nd, [], "Commandes")
+
+
+## Portes : pas de fer continu d'un bout à l'autre de la gare, mais DEUX rampes courtes sous le carénage — une qui ouvre à
+## l'arrivée, une qui referme avant le lanceur (retour d'utilisateur du 23/12/2026, photos d'une gare de télécabine de
+## 10 places : « le système d'ouverture comme sur mes photos, pas une barre continue »). Entre les deux, le levier de la
+## cabine tient sa position seul. Chaque rampe : une lame de 2,9 m le long du passage du galet (le début et la fin du
+## fer de came, mêmes points), pendue par deux bras articulés à une traverse fixée au carénage par deux potences, un
+## vérin à ressort en diagonale (la lame s'efface si un levier force). Cotes ESTIMÉES d'après les photos.
+const L_RAMPE_PORTES: float = 2.9
+
+
+static func _poser_rampes_portes(nd: Node3D, pts: PackedVector3Array, y_toit: float) -> void:
+	if pts.size() < 4:
+		return
+	for bout in [false, true]:
+		var lame: PackedVector3Array = PackedVector3Array()
+		var cumul: float = 0.0
+		var n: int = pts.size()
+		for k in range(n):
+			var q: Vector3 = pts[n - 1 - k] if bout else pts[k]
+			if k > 0:
+				cumul += q.distance_to(lame[lame.size() - 1])
+			lame.append(q)
+			if cumul >= L_RAMPE_PORTES:
+				break
+		if lame.size() < 2:
+			continue
+		RemonteeKit.tube(nd, lame, R_FER, "acier", 6)
+		var a: Vector3 = lame[0]
+		var b: Vector3 = lame[lame.size() - 1]
+		var tg: Vector3 = (b - a).normalized()
+		# (articulations au quart et aux trois quarts de la lame, bras couchés vers l'entrée de la rampe)
+		var haut: Array = []
+		for fr in [0.25, 0.75]:
+			var h: Vector3 = a.lerp(b, fr)
+			var best: float = INF
+			for q2 in lame:
+				if q2.distance_to(a.lerp(b, fr)) < best:
+					best = q2.distance_to(a.lerp(b, fr))
+					h = q2
+			var piv: Vector3 = h + Vector3(0, 0.34, 0) - tg * 0.30
+			RemonteeKit.barre(nd, h, piv, 0.016, "blanc_plaque", 6)
+			RemonteeKit.barre(nd, h + Vector3(0, -0.03, 0), h + Vector3(0, 0.05, 0), 0.03, "galva_pylone", 6)
+			RemonteeKit.barre(nd, piv, Vector3(piv.x, y_toit, piv.z), 0.022, "galva_pylone", 6)
+			RemonteeKit.boite_en(nd, Vector3(0.16, 0.02, 0.16), Vector3(piv.x, y_toit - 0.01, piv.z), "galva_pylone")
+			haut.append(piv)
+		RemonteeKit.barre(nd, haut[0], haut[1], 0.02, "galva_pylone", 6)
+		# vérin à ressort : de la traverse à la lame, en diagonale
+		var pied: Vector3 = a.lerp(b, 0.55)
+		RemonteeKit.barre(nd, (haut[0] as Vector3).lerp(haut[1], 0.15), pied + Vector3(0, 0.03, 0), 0.011, "acier", 6)
+		RemonteeKit.barre(nd, (haut[0] as Vector3).lerp(haut[1], 0.15), ((haut[0] as Vector3).lerp(haut[1], 0.15)).lerp(pied + Vector3(0, 0.03, 0), 0.55), 0.02, "blanc_plaque", 6)
 
 
 ## Un fer de came (tube) et ses suspentes jusqu'au carénage : bras horizontal vers le dehors, puis montant (hors du

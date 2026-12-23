@@ -424,8 +424,8 @@ func _build() -> void:
 	# iPad il n'y a pas de clavier : c'est le seul moyen de changer de mode
 	# sans relancer la page.
 	_b_mode = _mk_button("PARTIE\nNORMALE",
-		"Changer de mode : NORMAL (exploitation), DEFI (conduite notee), " +
-		"PANNES (incidents a gerer)")
+		"Changer de mode : NORMAL (exploitation), DÉFI (conduite notée), " +
+		"PANNES (incidents à gérer)")
 	_b_mode.custom_minimum_size = Vector2(126, 62)
 	_b_mode.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_b_mode.position = Vector2(16, 88)   # sous le panneau status

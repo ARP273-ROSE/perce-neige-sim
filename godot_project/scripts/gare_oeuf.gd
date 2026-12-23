@@ -7,9 +7,11 @@ extends RefCounted
 ## Repère d'un point de la voie : x vers le dehors de la boucle, y au-dessus du câble des pinces, u le long de la zone de
 ## gare. Tout vient du gabarit de la pince (PinceCable.geo) :
 ##   - deux fers plats sous les galets : quatre galets contre le câble, deux au bout des barillets ;
-##   - came au-dessus des galets de levier : son profil est la trajectoire du galet pour l'ouverture voulue ;
-##   - les leviers n'ont AUCUNE animation : chacun prend l'angle où son galet touche la came (suivre), l'un après l'autre ;
-##     son mors suit. Sans came au-dessus, le ressort le tient fermé ;
+##   - rampe SOUS les galets de levier (les deux leviers sont sous la pince, vers le câble : la rampe les pousse vers le
+##     haut pour ouvrir — retour d'utilisateur du 23/12/2026 ; avant, bras vers le dehors et came au-dessus) : son profil
+##     est la trajectoire du galet pour l'ouverture voulue ;
+##   - les leviers n'ont AUCUNE animation : chacun prend l'angle où son galet touche la rampe (suivre), l'un après
+##     l'autre ; son mors suit. Sans rampe dessous, le ressort le tient fermé ;
 ##   - mors ouverts, le câble plonge sous la gorge du sabot avant de s'écarter vers la poulie, et remonte à la sortie.
 ## Demi-tour à chaîne (pas de pneus), fers sur caisson bleu, tubes de guidage au sol sous les caisses : d'après des photos
 ## d'une gare de ce type. La chaîne porte sur le dos du sabot, comme les pneus des lignes droites, et l'entraîne.
@@ -85,19 +87,20 @@ static func chute_bout(d: float) -> float:
 	return 0.045 * smoothstep(-D_POSE, L_BOUT - D_POSE, -d)
 
 
-## Dessous de la came en u, au-dessus de la voie ; INF : pas de came.
+## Dessus de la rampe en u (elle porte le galet de levier) ; INF : pas de rampe.
 func y_came(u: float, lz: float) -> float:
 	var p: Array = profil(u, lz)
 	if not p[2]:
 		return INF
 	var a: float = float(g["angle_max"]) * float(p[0])
-	return pv.y + bras.y * cos(a) - bras.x * sin(a) + r_came + float(p[1])
+	return pv.y + bras.y * cos(a) - bras.x * sin(a) - r_came - float(p[1])
 
 
-## Angle du levier dont le galet touche une came à `h` au-dessus de son pivot (0 : mors serré, galet libre dessous).
+## Angle du levier dont le galet roule sur une rampe à `h` par rapport à son pivot (0 : mors serré, galet libre au-dessus).
+## Bras vers le câble (x < 0) : le galet monte quand le levier tourne dans le sens d'ouverture.
 func angle_contact(h: float) -> float:
 	var ro: float = bras.length()
-	return clampf(atan2(bras.y, bras.x) - asin(clampf((h - r_came) / ro, -1.0, 1.0)), 0.0, 0.25)
+	return clampf(wrapf(atan2(bras.y, bras.x) + PI + asin(clampf((h + r_came) / ro, -1.0, 1.0)), -PI, PI), 0.0, 0.25)
 
 
 ## Leviers menés par la came : à chaque image, après la pose des véhicules (`ds` : course de l'image, m).
@@ -282,9 +285,10 @@ func _tubes_sol(n: Node3D, s0: float, lz: float) -> void:
 				RemonteeKit.barre(n, q, q - Vector3(0, 0.12, 0), 0.02, "galva", 6)
 
 
-## Came : fer plat au-dessus des galets de levier, à chaque bout du lanceur, bouts relevés.
+## Rampe : fer plat sous les galets de levier, à chaque bout du lanceur, bouts abaissés ; portée par des potences qui
+## passent sous le câble jusqu'aux montants du dedans de la boucle.
 func _cames(n: Node3D, aval: bool, s0: float, lz: float, y_toit: float) -> void:
-	var x_c: float = pv.x + bras.x - 0.020            # (le galet rentre de 4 cm en descendant)
+	var x_c: float = pv.x + bras.x - 0.008            # (le galet rentre de 1,7 cm en montant)
 	var fin: float = U_REFERME + L_REFERME + 0.4
 	for bout in [false, true]:
 		var pts: PackedVector3Array = PackedVector3Array()
@@ -293,14 +297,22 @@ func _cames(n: Node3D, aval: bool, s0: float, lz: float, y_toit: float) -> void:
 			var u: float = lz - d if bout else d
 			pts.append((l.point(s0 + u)[0] as Vector3) + l._dehors(s0 + u) * x_c + Vector3(0, y_came(u, lz), 0))
 			if k > 0:
-				RemonteeKit.poutre(n, pts[k - 1] + Vector3(0, 0.0125, 0), pts[k] + Vector3(0, 0.0125, 0), 0.08, 0.025, "acier")
-			if k % 11 == 3:
-				var o: Vector3 = l._dehors(s0 + u) * 0.025
-				RemonteeKit.barre(n, pts[k] + o + Vector3(0, 0.02, 0), Vector3(pts[k].x + o.x, y_toit, pts[k].z + o.z), 0.018, "galva_pylone", 6)
+				RemonteeKit.poutre(n, pts[k - 1] - Vector3(0, 0.0125, 0), pts[k] - Vector3(0, 0.0125, 0), 0.08, 0.025, "acier")
+			if k % 11 == 3 and absf(_x_cable(u, lz, aval) - X_MONTANT) > 0.11:
+				var bas: Vector3 = pts[k] - Vector3(0, 0.075, 0)
+				var pied: Vector3 = bas + l._dehors(s0 + u) * (X_MONTANT - x_c)
+				RemonteeKit.barre(n, pts[k] - Vector3(0, 0.02, 0), bas, 0.016, "galva_pylone", 6)
+				RemonteeKit.barre(n, bas, pied, 0.016, "galva_pylone", 6)
+				RemonteeKit.barre(n, pied, Vector3(pied.x, y_toit, pied.z), 0.02, "galva_pylone", 6)
 		cames.append(pts)
 		if bout:
 			# contrôle du serrage : le galet relâché quitte la came, mors sur le câble
-			PinceCable.rampe_controle(n, PackedVector3Array([pts[17], pts[14], pts[11]]), y_toit)
+			# (capteurs au pied des potences, du côté des montants : au-dessus de la rampe passent les leviers)
+			var dc: Array = []
+			for kc in [17, 14, 11]:
+				var uc: float = lz - lerpf(-0.59, fin - 0.01, kc / 47.0)
+				dc.append(pts[kc] + l._dehors(s0 + uc) * (X_MONTANT - x_c) - Vector3(0, 0.135, 0))
+			PinceCable.rampe_controle(n, PackedVector3Array(dc), y_toit)
 
 
 ## Galets qui font plonger le câble : un dessous au début de la pente, un dessus à la fin, là où le câble s'est déjà

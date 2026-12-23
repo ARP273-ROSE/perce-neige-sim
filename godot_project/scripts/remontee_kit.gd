@@ -95,6 +95,7 @@ const COULEURS: Dictionary = {
 	"bois_fonce": [Color(0.36, 0.22, 0.14), 0.85, 0.0],
 	"bois_grise": [Color(0.47, 0.44, 0.40), 0.85, 0.0],       # bardage de mélèze vieilli (Fornet amont)
 	"bleu_ardoise": [Color(0.30, 0.36, 0.43), 0.60, 0.35],     # charpente des sabots de gare (Fornet amont)
+	"rouge_poulie": [Color(0.76, 0.07, 0.08), 0.30, 0.25],     # roue de demi-tour ajourée (photos du 22/12/2026)
 	"orange_sabot": [Color(0.78, 0.33, 0.18), 0.70, 0.10],     # garnitures des sabots de porteurs
 	"panneau_solaire": [Color(0.08, 0.10, 0.16), 0.25, 0.6],
 }
@@ -385,6 +386,125 @@ static func cylindre(parent: Node3D, r_bas: float, r_haut: float, h: float, xf: 
 		c = MeshMerge.maillage_retenu(MeshMerge.arrays_cylindre(r_bas, r_haut, h, seg), mat(m))
 		_retenir_primitive(cle, c)
 	return _mi(parent, c, xf, m)
+
+
+## Roue de demi-tour ajourée (photos d'une poulie de retour de télésiège, 22/12/2026) : disque épais de rayon r_ext
+## et de hauteur h, axe Y, percé de dix fenêtres identiques en trapèze aux angles arrondis, entre dix rayons
+## égaux à bords parallèles. Les parois des fenêtres et le chant font partie de la pièce.
+const N_RAYONS_ROUE: int = 10       # compté sur la photo (22/12/2026)
+
+
+static func roue_ajouree(parent: Node3D, r_ext: float, h: float, xf: Transform3D, m: String) -> MeshInstance3D:
+	r_ext = snappedf(r_ext, 0.001)
+	h = snappedf(h, 0.001)
+	var cle: String = "RA%.3f|%.3f|%s" % [r_ext, h, m]
+	verrou.lock()
+	var c: ArrayMesh = _primitives.get(cle)
+	verrou.unlock()
+	if c == null:
+		c = _maillage_roue_ajouree(r_ext, h)
+		if c.get_surface_count() > 0:
+			c.surface_set_material(0, mat(m))
+		_retenir_primitive(cle, c)
+	return _mi(parent, c, xf, m)
+
+
+## Fenêtres de la roue ajourée (plan de la roue, centre à l'origine) : dix fenêtres identiques, une tous les 36°,
+## entre dix rayons de même largeur à bords parallèles (ESTIMÉ sur photo : proportions rapportées au rayon).
+static func fenetres_roue_ajouree(r_ext: float) -> Array:
+	var out: Array = []
+	var r_in: float = r_ext * 0.30
+	var r_out: float = r_ext * 0.80
+	var conge: float = r_ext * 0.022
+	for k in range(N_RAYONS_ROUE):
+		var w0: float = r_ext * 0.066
+		var w1: float = w0
+		var t0: float = TAU * k / float(N_RAYONS_ROUE)
+		var t1: float = TAU * (k + 1) / float(N_RAYONS_ROUE)
+		var pts: PackedVector2Array = PackedVector2Array()
+		for i in range(7):            # bord extérieur, de t0 vers t1
+			var a: float = lerpf(t0 + asin(w0 / r_out), t1 - asin(w1 / r_out), i / 6.0)
+			pts.append(Vector2(cos(a), sin(a)) * r_out)
+		for i in range(3):            # bord intérieur, retour
+			var a2: float = lerpf(t1 - asin(w1 / r_in), t0 + asin(w0 / r_in), i / 2.0)
+			pts.append(Vector2(cos(a2), sin(a2)) * r_in)
+		# angles arrondis : on rentre du congé, puis on ressort en arrondi
+		var arrondi: PackedVector2Array = pts
+		var dedans: Array = Geometry2D.offset_polygon(pts, -conge)
+		if dedans.size() == 1:
+			var dehors: Array = Geometry2D.offset_polygon(dedans[0], conge, Geometry2D.JOIN_ROUND)
+			if dehors.size() == 1:
+				arrondi = dehors[0]
+		out.append(arrondi)
+	return out
+
+
+static func _maillage_roue_ajouree(r_ext: float, h: float) -> ArrayMesh:
+	var fen: Array = fenetres_roue_ajouree(r_ext)
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var y: float = h * 0.5
+	# triangle orienté pour que sa face avant regarde vers n (Godot : faces avant dans le sens horaire)
+	var tri = func(a: Vector3, b: Vector3, c: Vector3, n: Vector3) -> void:
+		if (c - a).cross(b - a).dot(n) < 0.0:
+			var t: Vector3 = b
+			b = c
+			c = t
+		for p in [a, b, c]:
+			st.set_normal(n)
+			st.add_vertex(p)
+	# flasques : une part de 36° autour de chaque rayon, entre les axes de deux fenêtres, moins ces deux fenêtres
+	# (aucune part n'a de trou : chaque fenêtre mord son bord)
+	var pas: int = 6
+	var bord: PackedVector2Array = PackedVector2Array()
+	for k in range(N_RAYONS_ROUE):
+		var part: PackedVector2Array = PackedVector2Array([Vector2.ZERO])
+		for i in range(pas + 1):
+			var a: float = TAU * (k - 0.5 + float(i) / pas) / float(N_RAYONS_ROUE)
+			part.append(Vector2(cos(a), sin(a)) * r_ext)
+			if i < pas:
+				bord.append(Vector2(cos(a), sin(a)) * r_ext)
+		var restes: Array = [part]
+		for f in [fen[(k + N_RAYONS_ROUE - 1) % N_RAYONS_ROUE], fen[k]]:
+			var suite: Array = []
+			for q in restes:
+				for r in Geometry2D.clip_polygons(q, f):
+					if not Geometry2D.is_polygon_clockwise(r):
+						suite.append(r)
+			restes = suite
+		for q in restes:
+			var poly: PackedVector2Array = q
+			var idx: PackedInt32Array = Geometry2D.triangulate_polygon(poly)
+			for i in range(0, idx.size() - 2, 3):
+				for sy in [1.0, -1.0]:
+					tri.call(Vector3(poly[idx[i]].x, sy * y, poly[idx[i]].y), Vector3(poly[idx[i + 1]].x, sy * y, poly[idx[i + 1]].y),
+						Vector3(poly[idx[i + 2]].x, sy * y, poly[idx[i + 2]].y), Vector3(0, sy, 0))
+	# parois : chant extérieur (vers le dehors) et tour de chaque fenêtre (vers son centre)
+	var contours: Array = [[bord, false]]
+	for f in fen:
+		contours.append([f, true])
+	for ct in contours:
+		var poly2: PackedVector2Array = ct[0]
+		var centre: Vector2 = Vector2.ZERO
+		for p in poly2:
+			centre += p / float(poly2.size())
+		for i in range(poly2.size()):
+			var p0: Vector2 = poly2[i]
+			var p1: Vector2 = poly2[(i + 1) % poly2.size()]
+			if p0.distance_to(p1) < 0.0005:
+				continue
+			var n2: Vector2 = (p1 - p0).orthogonal().normalized()
+			var vers_centre: bool = n2.dot(centre - (p0 + p1) * 0.5) > 0.0
+			if vers_centre != bool(ct[1]):
+				n2 = -n2
+			var n3: Vector3 = Vector3(n2.x, 0, n2.y)
+			var a3: Vector3 = Vector3(p0.x, -y, p0.y)
+			var b3: Vector3 = Vector3(p1.x, -y, p1.y)
+			var c3: Vector3 = Vector3(p1.x, y, p1.y)
+			var d3: Vector3 = Vector3(p0.x, y, p0.y)
+			tri.call(a3, b3, c3, n3)
+			tri.call(a3, c3, d3, n3)
+	return MeshMerge.valider(st)
 
 
 ## Barre cylindrique de a à b (repère du parent).

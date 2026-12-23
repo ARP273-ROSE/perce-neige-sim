@@ -1343,7 +1343,7 @@ func basculer_skieur_auto() -> void:
 			auto_operator.toggle()
 		skieur_auto = SkieurAuto.new()
 		skieur_auto.demarrer(self)
-		commandes_skieur.message("AUTO : il fait la boucle tout seul (AUTO pour reprendre la main)", 4.0)
+		commandes_skieur.message("BOUCLE : il fait la boucle tout seul (touche B pour reprendre la main)", 4.0)
 	else:
 		skieur_auto.arreter()
 		skieur_auto = null

@@ -439,7 +439,7 @@ func monter(en: Dictionary = {}) -> bool:
 	_dist0 = sk.cam_dist
 	_cam.make_current()
 	_regler_vitres()
-	_msg("Aux commandes de la dameuse — Z/S Q/D, L lame, F fraise, T treuil, G gyrophare, H phares, K canon à neige, E descendre", 5.0)
+	_msg("Aux commandes de la dameuse — Z/S Q/D conduire, E descendre ; toutes les touches : bouton AIDE", 5.0)
 	return true
 
 
@@ -527,12 +527,9 @@ func touche(kc: int) -> bool:
 		KEY_K:
 			commande("canon")
 		KEY_V:
-			# (V passe déjà par le funiculaire quand la station en a un : CommandesSkieur.basculer_vue)
-			if bool(main.get("avec_funiculaire")) and is_instance_valid(main.get("funi")):
-				return false
-			var cs: CommandesSkieur = main.get("commandes_skieur")
-			if cs != null:
-				cs.basculer_vue()
+			# (V est déjà lue à chaque image par Funiculaire._handle_continuous_input, avec ou sans funiculaire : la
+			# traiter aussi ici changeait la caméra deux fois, donc pas du tout — banc_aide, 22/12/2026)
+			return false
 		_:
 			return false
 	return true
@@ -1202,7 +1199,7 @@ func _maj_boutons(delta: float) -> void:
 				monter())
 		cs._col.add_child(_b_monter)
 		for d in [["LAME", "Monter ou baisser la lame avant (touche L)", "L", "lame"],
-				["FRAISE", "Monter ou baisser la fraise arrière (touche F)", "F", "fraise"],
+				["FRAISE", "Monter ou baisser la fraise arrière ; elle se relève d'office en marche arrière (touche F)", "F", "fraise"],
 				["TREUIL", "Accrocher le treuil à l'ancrage le plus proche en amont, ou le décrocher (touche T)", "T", "treuil"],
 				["GYROPHARE", "Gyrophare (touche G)", "G", "gyro"],
 				["PHARES", "Phares (touche H)", "H", "phares"]]:

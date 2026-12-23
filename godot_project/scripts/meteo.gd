@@ -37,7 +37,7 @@ const DENSITE_VIS: float = 4.6
 ## Aiguilles Rouges vues des Grands Montets dans une brume blanche) ; à 120 km il en reste les trois quarts.
 const VIS_CLAIR: float = 120000.0
 const MODES: Array = ["reelle", "beau", "neige"]
-const LIBELLES: Dictionary = {"reelle": "METEO REELLE", "beau": "GRAND BEAU", "neige": "JOUR DE NEIGE"}
+const LIBELLES: Dictionary = {"reelle": "MÉTÉO RÉELLE", "beau": "GRAND BEAU", "neige": "JOUR DE NEIGE"}
 
 static var mode: String = "reelle"
 static var actif: bool = true                   # faux : bancs sans écran (vent d'avant, pas d'effets)
@@ -270,7 +270,7 @@ static func bandeau() -> String:
 	var tr: float = Time.get_unix_time_from_system()
 	var dr: Dictionary = Time.get_datetime_dict_from_unix_time(int(tr) + HeureJeu.decalage_paris(tr))
 	var dj: Dictionary = HeureJeu.maintenant()
-	var s: String = "Reel %02d:%02d   Jeu %02d:%02d" % [dr["hour"], dr["minute"], dj["hour"], dj["minute"]]
+	var s: String = "Réel %02d:%02d   Jeu %02d:%02d" % [dr["hour"], dr["minute"], dj["hour"], dj["minute"]]
 	if HeureJeu.choisie and (dj["day"] != dr["day"] or dj["month"] != dr["month"]):
 		s += " (%02d/%02d)" % [dj["day"], dj["month"]]
 	var ciel: String = "neige" if float(cond.get("neige", 0.0)) > 0.05 else (

@@ -65,6 +65,7 @@ var _chausse: bool = false
 var _b_carte: Button = null
 var _b_rejoindre: Button = null
 const Rejoindre = preload("res://scripts/rejoindre_joueur.gd")
+const Aide = preload("res://scripts/panneau_aide.gd")
 
 
 ## Touche P, bouton REJOINDRE (RejoindreJoueur).
@@ -103,6 +104,8 @@ func _ready() -> void:
 	_racine.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_racine.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_racine)
+	# (captures du manuel : l'image seule, sans boutons ni textes)
+	_racine.visible = not "--sans-commandes" in OS.get_cmdline_user_args()
 	_joy = Control.new()
 	_joy.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_joy.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -131,7 +134,7 @@ func _ready() -> void:
 	col.add_theme_constant_override("h_separation", 14)
 	_racine.add_child(col)
 	_col = col
-	_b_conduire = _bouton("PILOTER", "Prendre les commandes : au poste du Perce-Neige, s'asseoir et conduire ; à bord du Funival ou d'un téléphérique, son pupitre en manuel (touche E)", "E")
+	_b_conduire = _bouton("PILOTER", "Prendre les commandes : au poste du funiculaire, s'asseoir et conduire ; à bord d'un téléphérique ou d'un funiculaire en marche, son pupitre en manuel (touche E)", "E")
 	_b_conduire.visible = false
 	_b_conduire.pressed.connect(func() -> void:
 		if main != null:
@@ -149,7 +152,7 @@ func _ready() -> void:
 		if main != null:
 			main.evacuer())
 	col.add_child(_b_evac)
-	_b_corde = _bouton("CORDE", "Évacuation : remontée à l'arrêt en ligne, descendre à la corde du siège ou de la cabine jusqu'au sol")
+	_b_corde = _bouton("CORDE", "Évacuation : remontée à l'arrêt en ligne, descendre à la corde du siège ou de la cabine jusqu'au sol (touche E)", "E")
 	_b_corde.visible = false
 	_b_corde.pressed.connect(func() -> void:
 		var rm_c: RemonteesDomaine = main.get("remontees") if main != null else null
@@ -187,7 +190,7 @@ func _ready() -> void:
 		carte.offset_bottom = 96.0 + CartePistes.TAILLE.y
 	col.resized.connect(placer_carte)
 	placer_carte.call()
-	_b_carte = _bouton("CARTE", "Carte des pistes autour de soi : + / − ou molette pour zoomer ; toucher une remontée pour y aller", "M")
+	_b_carte = _bouton("CARTE", "Carte des pistes autour de soi : + / − ou molette pour zoomer, glisser pour la déplacer ; toucher une remontée pour y aller (touche M)", "M")
 	_b_carte.toggle_mode = true
 	_b_carte.button_pressed = true
 	_b_carte.visible = false
@@ -198,7 +201,7 @@ func _ready() -> void:
 			_carte_a_pied = on
 		_maj_carte())
 	col.add_child(_b_carte)
-	_b_ski = _bouton("CHAUSSER", "Chausser ou déchausser les skis, dehors sur la neige ; sur une perche de téléski, la lâcher (touche E)", "E")
+	_b_ski = _bouton("CHAUSSER", "Chausser ou déchausser les skis, dehors sur la neige ; sur une perche de téléski, la lâcher ; dans une cabine à quai, en ressortir tant que les portes sont ouvertes (touche E)", "E")
 	_b_ski.pressed.connect(func() -> void:
 		if main != null:
 			# (SORTIR : assis dans une cabine à quai, comme la touche E)
@@ -208,7 +211,7 @@ func _ready() -> void:
 			else:
 				main.basculer_ski())
 	col.add_child(_b_ski)
-	_b_echelle = _bouton("GRIMPER", "Monter à l'échelle du pylône, déchaussé ; de nouveau pour repartir dans l'autre sens (touche G ; joystick : haut, bas)", "G")
+	_b_echelle = _bouton("GRIMPER", "Monter à l'échelle du pylône, déchaussé ; de nouveau pour repartir dans l'autre sens ; à bord d'un téléphérique, monter sur le toit ou en redescendre (touche G ; joystick : haut, bas)", "G")
 	_b_echelle.visible = false
 	_b_echelle.pressed.connect(func() -> void:
 		if main != null:
@@ -302,6 +305,12 @@ func _ready() -> void:
 		if main != null:
 			main.basculer_vue_ligne())
 	col.add_child(_b_vue_ligne)
+	# toutes les commandes, par rubriques (sur tablette, les info-bulles ne se voient pas)
+	var b_aide: Button = _bouton("AIDE", "Toutes les commandes : à pied, à ski, remontées, dameuse, carte, jeu à plusieurs")
+	b_aide.pressed.connect(func() -> void:
+		if get_node_or_null(Aide.NOM) == null:
+			Aide.ouvrir(self, "", main != null and bool(main.get("avec_funiculaire"))))
+	col.add_child(b_aide)
 	# station Cimes lancée seule (sans le pupitre du programme PC) : ce bouton ferme le jeu et rend la main au lanceur
 	# (retour d'utilisateur du 10/12/2026 : « il faut un bouton quitter pour revenir au panneau de lancement »)
 	var porte: Node = get_tree().root.get_node_or_null("CimesPorte") if is_inside_tree() else null
@@ -707,7 +716,7 @@ func _sur_un_bouton(p: Vector2) -> bool:
 	# faisait naître le joystick et le bouton ou le champ dessous ne recevait rien (21/11/2026 : « impossible de rentrer
 	# le code »)
 	for c in get_children():
-		if c is CanvasLayer and (c.name == "PanneauReseau" or c.name == "ReglageHeure"):
+		if c is CanvasLayer and (c.name == "PanneauReseau" or c.name == "ReglageHeure" or c.name == Aide.NOM):
 			return true
 	# la carte se glisse au doigt : elle ne doit pas tourner la vue en même temps
 	if carte != null and carte.is_visible_in_tree() and carte.get_global_rect().has_point(p):

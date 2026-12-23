@@ -40,6 +40,14 @@ def test_etat_dameuse():
             S.valider(_etat(dam=faux))
 
 
+def test_etat_passager_dameuse():
+    # passager d'une dameuse (DameusePilote.etat_passager, 22/12/2026) : la « ligne » dameuse_<id du conducteur>, sa place,
+    # ses pieds dans le repère de la dameuse, assis — passe le relais tel quel (pas de changement du relais), même avec
+    # un identifiant de conducteur au-delà de la borne de « i »
+    m = S.valider(_etat(po=2, l="dameuse_123456", i=1, s=0.0, o=[-0.62, 1.19, -1.55]))
+    assert m["l"] == "dameuse_123456" and m["i"] == 1 and m["po"] == 2 and m["o"] == [-0.62, 1.19, -1.55]
+
+
 def test_trop_gros_et_types():
     with pytest.raises(S.Refus):
         S.valider("x" * (S.TAILLE_MAX + 1))
@@ -175,7 +183,8 @@ def test_liste_des_salons():
     for i in range(S.JOUEURS_MAX):
         plein.entrer(10 + i, "p", [0, 0, 0], None, hote=(i == 0))
     li = r.ouverts()
-    assert li == [{"code": b.code, "hote": "Frere", "n": 2}, {"code": a.code, "hote": "Kev", "n": 1}]
+    assert li == [{"code": b.code, "hote": "Frere", "n": 2, "station": ""},
+                  {"code": a.code, "hote": "Kev", "n": 1, "station": ""}]
     assert vide.code not in [e["code"] for e in li] and plein.code not in [e["code"] for e in li]
     for _ in range(S.LISTE_MAX + 5):
         r.creer().entrer(99, "x", [0, 0, 0], None, hote=True)
@@ -282,7 +291,7 @@ def test_echange_reel(monkeypatch):
                 bh = json.loads(await recv(h1))
                 await g.send(json.dumps({"t": "liste"}))
                 li = json.loads(await recv(g))
-                assert li["t"] == "liste" and {"code": bh["code"], "hote": "Hote", "n": 1} in li["d"]
+                assert li["t"] == "liste" and {"code": bh["code"], "hote": "Hote", "n": 1, "station": ""} in li["d"]
                 await g.send(json.dumps({"t": "liste"}))
                 assert json.loads(await recv(g))["t"] == "liste"
                 await g.send(json.dumps({"t": "rejoindre", "code": li["d"][0]["code"], "nom": "Invite"}))
@@ -326,3 +335,89 @@ def test_echange_reel(monkeypatch):
         boucle.run_until_complete(asyncio.wait_for(scenario(), 25))
     finally:
         boucle.close()
+
+
+@pytest.mark.timeout(30)
+def test_client_qui_ne_lit_plus_est_coupe(monkeypatch):
+    """Les envois vers un client qui ne lit plus ne s'empilent pas sans fin : passé ATTENTE_MAX, il est coupé une
+    fois, et les messages suivants ne lui sont plus destinés."""
+    pytest.importorskip("websockets")
+    import asyncio
+    import time as _time
+    monkeypatch.setattr(_time, "monotonic", _time.perf_counter)
+    R = _module("relais")
+
+    class Sourd:
+        def __init__(self):
+            self.fermetures, self.envois, self.verrou = [], 0, asyncio.Event()
+
+        async def send(self, texte):
+            self.envois += 1
+            await self.verrou.wait()
+
+        async def close(self, code, raison):
+            self.fermetures.append((code, raison))
+
+    async def essai():
+        sourd = Sourd()
+        for _ in range(R.ATTENTE_MAX + 50):
+            R._diffuser([sourd], "x")
+        await asyncio.sleep(0.05)
+        assert sourd.envois == R.ATTENTE_MAX and sourd.fermetures == [(1008, "lent")]
+        assert R.COMPTEURS["coupures_lenteur"] == 1
+        sourd.verrou.set()
+        await asyncio.sleep(0.05)
+        assert sourd not in R._en_attente or R._en_attente[sourd] <= 1
+
+    asyncio.run(essai())
+
+
+def test_salon_lie_a_sa_station():
+    # deux stations ne partagent pas un salon : on se verrait sur un autre relief (11/12/2026)
+    assert S.valider(json.dumps({"t": "creer", "nom": "A", "station": "les-3-vallees"}))["station"] == "les-3-vallees"
+    assert S.valider(json.dumps({"t": "creer", "nom": "A"}))["station"] == ""
+    with pytest.raises(S.Refus):
+        S.valider(json.dumps({"t": "creer", "nom": "A", "station": "../etc"}))
+    r = S.Registre(b"k" * 32)
+    s3v = r.creer("les-3-vallees")
+    s3v.entrer(1, "A", [1, 0, 0], None, hote=True)
+    assert r.trouver(s3v.code, "les-3-vallees") is s3v
+    with pytest.raises(S.Refus):
+        r.trouver(s3v.code, "vallee-de-chamonix")
+    with pytest.raises(S.Refus):
+        r.trouver(s3v.code, "")
+    assert r.ouverts()[0]["station"] == "les-3-vallees"
+
+
+def test_liste_filtree_par_station():
+    # vingt salons d'une autre station ne masquent plus ceux de la sienne ; sans station demandée : tous (anciens clients)
+    assert S.valider(json.dumps({"t": "liste"})) == {"t": "liste"}
+    assert S.valider(json.dumps({"t": "liste", "station": "praz-de-lys"})) == {"t": "liste", "station": "praz-de-lys"}
+    assert S.valider(json.dumps({"t": "liste", "station": ""})) == {"t": "liste", "station": ""}
+    with pytest.raises(S.Refus):
+        S.valider(json.dumps({"t": "liste", "station": "../x"}))
+    r = S.Registre(b"k" * 32)
+    for k in range(S.LISTE_MAX + 5):
+        s = r.creer("les-3-vallees")
+        s.entrer(k + 1, "A", [1, 0, 0], None, hote=True)
+    mien = r.creer("praz-de-lys")
+    mien.entrer(100, "B", [1, 0, 0], None, hote=True)
+    # (le plus récent d'abord : on le vieillit pour qu'il sorte du lot des vingt)
+    mien.cree -= 1000.0
+    assert mien.code not in [e["code"] for e in r.ouverts()]
+    assert [e["code"] for e in r.ouverts("praz-de-lys")] == [mien.code]
+    assert len(r.ouverts("les-3-vallees")) == S.LISTE_MAX
+    assert r.ouverts("") == []
+
+
+def test_creations_limitees_par_origine():
+    t = [0.0]
+    r = S.Registre(b"k" * 32, horloge=lambda: t[0])
+    for _ in range(S.CREATIONS_PAR_ORIGINE):
+        r.creer("", "a")
+    with pytest.raises(S.Refus):
+        r.creer("", "a")
+    r.creer("", "b")                       # une autre adresse n'est pas gênée
+    t[0] += S.CREATIONS_FENETRE_S + 1.0
+    r.creer("", "a")                       # la fenêtre passée, elle peut de nouveau
+    assert list(r.creations) == ["a"]      # les adresses anciennes sont oubliées

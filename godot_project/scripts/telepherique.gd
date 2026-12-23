@@ -1426,8 +1426,11 @@ func _maj_lest() -> void:
 ## 1,4 ms par voie, banc_porte_a_faux du 12/12/2026). Plus de plancher au sol affiché : le tracteur suit sa chaînette.
 ## Hauteur et pente des deux chariots tels que posés (_placer).
 var _chariots: Array = [Vector2(NAN, 0.0), Vector2(NAN, 0.0)]
-## Attaches du tracteur, aux deux bouts du chariot (m du milieu ; trompettes et modèle du chariot).
-const Z_ATTACHE_TR: float = 1.95
+## Attache du tracteur : au MILIEU du chariot, et chaque brin prend aussitôt sa chaînette (retour d'utilisateur du
+## 23/12/2026 : « il part parallèle au chariot, puis prend sa forme une fois le chariot quitté : un angle fantôme ; lui
+## faire prendre sa bonne forme tout de suite, au point d'attache ») — avant, deux attaches à ±1,95 m et un tronçon droit
+## de 3,9 m à la pente du chariot entre les deux. Demi-écart des deux brins à l'attache (m).
+const Z_ATTACHE_TR: float = 0.02
 const N_APPUIS_TR: int = 32          # (uniforme « appuis » de tracteur_libre.gdshader)
 var _tract: Array = []               # [MeshInstance3D, montée ?, d au dernier calcul, ShaderMaterial, appuis]
 const PAS_TUBE_TRACTEUR: float = 1.0

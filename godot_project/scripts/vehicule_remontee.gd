@@ -529,7 +529,7 @@ func _a_garder() -> Array:
 			garder.append(n)
 	for r in _ressorts + _machoires:
 		garder.append(r)
-	# (pince des œufs : les galets de levier roulent sous la came, GareOeuf)
+	# (pince des œufs : les galets de levier roulent sur la rampe, GareOeuf)
 	for m in _machoires + [_machoire]:
 		if m != null and (m as Node3D).get_meta("geo", {}).has("z_leviers") and m.has_node("GaletCame"):
 			garder.append(m.get_node("GaletCame"))
@@ -3132,18 +3132,51 @@ static func _jour_vantail(m: Mesh, sz: float) -> float:
 
 
 static func _vantail_glb(mm: Dictionary, sz: float) -> Mesh:
-	for k in ["porte_m", "porte_p"]:
-		var m: Mesh = mm.get(k)
-		if m != null and signf(m.get_aabb().get_center().z) == signf(sz):
-			return m
-	return mm.get("porte_m" if sz < 0 else "porte_p")
+	# (le plus du côté sz : avec une boîte englobante centrée — pièces rapportées qui gardaient tous les sommets de la
+	# caisse —, le repli par le nom donnait le vantail d'en face : les deux vantaux se CROISAIENT à l'ouverture et la
+	# porte paraissait fermée en gare ; retour d'utilisateur du 23/12/2026)
+	var a: Mesh = mm.get("porte_m")
+	var b: Mesh = mm.get("porte_p")
+	if a == null or b == null:
+		return a if a != null else b
+	return a if (a.get_aabb().get_center().z - b.get_aabb().get_center().z) * sz > 0.0 else b
+
+
+## Tableaux d'une surface réduits aux sommets des triangles `idx` (boîte englobante juste, rien d'inutile en mémoire).
+static func _tableaux_reduits(a: Array, idx: PackedInt32Array) -> Array:
+	var nouveau: Dictionary = {}
+	var ordre: PackedInt32Array = PackedInt32Array()
+	var j2: PackedInt32Array = PackedInt32Array()
+	for i in idx:
+		if not nouveau.has(i):
+			nouveau[i] = ordre.size()
+			ordre.append(i)
+		j2.append(nouveau[i])
+	var n0: int = (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	var b: Array = []
+	b.resize(Mesh.ARRAY_MAX)
+	for k in range(Mesh.ARRAY_MAX):
+		var t: Variant = a[k]
+		if t == null or k == Mesh.ARRAY_INDEX:
+			continue
+		var pas: int = int(t.size() / n0)          # (tangentes : 4 flottants par sommet)
+		var r: Variant = t.duplicate()
+		r.resize(ordre.size() * pas)
+		for q in range(ordre.size()):
+			for c in range(pas):
+				r[q * pas + c] = t[ordre[q] * pas + c]
+		b[k] = r
+	b[Mesh.ARRAY_INDEX] = j2
+	return b
 
 
 ## Omega V (modèle) : le bas du vantail court dans le rail du seuil (lèvre extérieure à 2,5 cm du vantail fermé) ;
 ## déboîté de 6,4 cm, il passe entre la lèvre et la caisse ; ouvert de 0,42 m (baie de 0,90 m : 3 cm de vantail
 ## restent dans la baie de chaque côté) : au-delà, le coin bas du vantail atteint le bas de caisse évasé.
-const PORTE_OMEGA_DEBOITE: float = 0.064
-const PORTE_OMEGA_COURSE: float = 0.42
+## Depuis le 23/12/2026 (photo d'utilisateur d'une cabine de cette génération, portes ouvertes en gare) : les vantaux
+## s'écartent nettement de la caisse (bras pivotants en haut et en bas) et dégagent toute la baie — 14 cm, 0,46 m.
+const PORTE_OMEGA_DEBOITE: float = 0.14
+const PORTE_OMEGA_COURSE: float = 0.46
 
 
 func _caisse_glb(nom: String, hs: float) -> void:
@@ -3466,14 +3499,17 @@ static func _omega5_sans_porte_skis(res: Dictionary, src: Dictionary) -> void:
 	var ca: ArrayMesh = res["caisse"]
 	var sc: Mesh = src["caisse"]
 	var neuve: ArrayMesh = ArrayMesh.new()
-	var vers_porte: Dictionary = {}          # signe de z → [arrays, matière]
+	var vers_porte: Dictionary = {-1.0: [], 1.0: []}          # signe de z → [[arrays, matière]…]
 	for si in range(ca.get_surface_count()):
 		var m0: Material = sc.surface_get_material(si)
 		var nom_m: String = m0.resource_name if m0 != null else ""
 		if nom_m == "acier":
 			continue
 		var a: Array = ca.surface_get_arrays(si)
-		if nom_m == "caisse":
+		# (cadres, joints et liserés des VANTAUX : pièces entières du côté des portes, d'un seul côté du joint central et
+		# dans la largeur d'un vantail — elles restaient sur la caisse, seules les vitres coulissaient et la porte
+		# paraissait fermée en gare ; retour d'utilisateur du 23/12/2026, « les portes des cabines rondes restent fermées »)
+		if nom_m in ["caisse", "cadre", "liseré", "noir_mat"]:
 			var V: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 			var I: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(V.size()))
 			var J: PackedInt32Array = PackedInt32Array()
@@ -3494,9 +3530,11 @@ static func _omega5_sans_porte_skis(res: Dictionary, src: Dictionary) -> void:
 				var z1: float = maxf(absf(bx.position.z), absf(bx.end.z))
 				if signf(bx.position.z) != signf(bx.end.z):
 					continue
-				if bx.position.x > 0.995 and bx.end.x < 1.19 and bx.position.y > -0.905 and bx.end.y < -0.27 and z0 > 0.04 and z1 < 0.425:
+				if nom_m == "caisse" and bx.position.x > 0.995 and bx.end.x < 1.19 and bx.position.y > -0.905 and bx.end.y < -0.27 and z0 > 0.04 and z1 < 0.425:
 					sorte[g] = 1
-				elif bx.position.x > 0.955 and bx.end.x < 1.015 and bx.position.y > -0.30 and bx.end.y < -0.25 and z0 > 0.075 and z1 < 0.39:
+				elif nom_m == "caisse" and bx.position.x > 0.955 and bx.end.x < 1.015 and bx.position.y > -0.30 and bx.end.y < -0.25 and z0 > 0.075 and z1 < 0.39:
+					sorte[g] = 2
+				elif bx.position.x > 0.90 and z1 < 0.456 and bx.position.y > -2.10 and bx.end.y < -0.16:
 					sorte[g] = 2
 			for t in range(0, I.size() - 2, 3):
 				var so: int = sorte.get(comp[t / 3], 0)
@@ -3512,9 +3550,7 @@ static func _omega5_sans_porte_skis(res: Dictionary, src: Dictionary) -> void:
 					J.append_array(tri)
 			for e2 in [[-1.0, j_m], [1.0, j_p]]:
 				if not (e2[1] as PackedInt32Array).is_empty():
-					var b: Array = a.duplicate()
-					b[Mesh.ARRAY_INDEX] = e2[1]
-					vers_porte[e2[0]] = [b, ca.surface_get_material(si)]
+					(vers_porte[e2[0]] as Array).append([_tableaux_reduits(a, e2[1]), ca.surface_get_material(si)])
 			a[Mesh.ARRAY_INDEX] = J
 		neuve.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		neuve.surface_set_material(neuve.get_surface_count() - 1, ca.surface_get_material(si))
@@ -3523,12 +3559,13 @@ static func _omega5_sans_porte_skis(res: Dictionary, src: Dictionary) -> void:
 		var pm: ArrayMesh = res.get(k)
 		if pm == null:
 			continue
-		var e: Array = vers_porte.get(signf(pm.get_aabb().get_center().z), [])
-		if e.is_empty():
+		var es: Array = vers_porte.get(signf(pm.get_aabb().get_center().z), [])
+		if es.is_empty():
 			continue
 		var p2: ArrayMesh = pm.duplicate() as ArrayMesh
-		p2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, e[0])
-		p2.surface_set_material(p2.get_surface_count() - 1, e[1])
+		for e in es:
+			p2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, e[0])
+			p2.surface_set_material(p2.get_surface_count() - 1, e[1])
 		res[k] = p2
 	var leger: bool = OS.has_feature("web") or PerfManager.allege
 	res["skis"] = CabineModerne._paire(leger)
@@ -5457,9 +5494,18 @@ func tendre_perche(cible: Vector3, guidage: float = 1.0) -> void:
 	var el: float = atan2(-v.y, absf(v.z))
 	var ep: float = lerpf(el, minf(el, ELEV_PERCHE), clampf(guidage, 0.0, 1.0))
 	var tete: Vector3 = Vector3(0.0, v.y + TKE_PERCHE * sin(ep), v.z - (1.0 if v.z >= 0.0 else -1.0) * TKE_PERCHE * cos(ep))
-	var ab: float = -atan2(tete.z, -tete.y)
+	# la corde vise le HAUT de la poignée, TKE_H_POIGNEE au-dessus de l'attache dans l'axe de la perche : visée sur
+	# l'attache, elle s'arrêtait dans le vide dès que la perche tenue par le skieur quittait son axe, poignée 0,3 m à
+	# côté (« perche coupée en deux », capture d'écran du 23/12/2026)
+	var hp: float = PercheDessin.TKE_H_POIGNEE
+	var haut: Vector3 = tete + (tete - Vector3(0.0, v.y, v.z)).normalized() * hp
+	var ab: float = -atan2(haut.z, -haut.y)
 	_bras.rotation = Vector3(ab, 0.0, 0.0)
-	deroule_longueur(clampf(Vector2(tete.y, tete.z).length(), TKE_REPOS, TKE_REPOS + TractionTeleski.CORDE_TKE + 0.3))
+	var l_c: float = Vector2(haut.y, haut.z).length() + hp
+	var l_b: float = clampf(l_c, TKE_REPOS, TKE_REPOS + TractionTeleski.CORDE_TKE + 0.3)
+	deroule_longueur(l_b)
+	if is_equal_approx(l_b, l_c):
+		_perche_tige.position = Basis(Vector3.RIGHT, ab).inverse() * tete
 	_perche_tige.rotation = Vector3(-atan2(v.z - tete.z, tete.y - v.y) - ab, 0.0, 0.0)
 
 

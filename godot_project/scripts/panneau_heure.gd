@@ -1,7 +1,7 @@
 ## Réglage de l'heure de jeu (HeureJeu) : HEURE RÉELLE ou CHOISIE (jour, mois, année, heure, minute, accélération).
 ## Dans l'écran de choix du scénario, et en jeu (bouton HEURE du skieur, retour d'essai du 19/11/2026 : sur iPad, pas
 ## de clavier pour Page haut / Page bas) : PanneauHeure.ouvrir(parent) affiche un panneau avec −1 h / +1 h,
-## APPLIQUER et FERMER. Tout en ASCII sûr (police par défaut des mobiles).
+## APPLIQUER et FERMER.
 class_name PanneauHeure
 extends VBoxContainer
 
@@ -60,7 +60,7 @@ func _init() -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 14)
 	add_child(row)
-	_b_reelle = bouton("HEURE REELLE")
+	_b_reelle = bouton("HEURE RÉELLE")
 	_b_choisie = bouton("CHOISIE")
 	_b_reelle.toggled.connect(func(on: bool) -> void: choisir(not on))
 	_b_choisie.toggled.connect(func(on: bool) -> void: choisir(on))
@@ -93,7 +93,7 @@ func _init() -> void:
 	_ligne.add_child(_acc)
 	# météo du jeu (Meteo) : réelle, grand beau, jour de neige — appliquée tout de suite
 	Meteo._init_une_fois()
-	add_child(etiquette("METEO (vent, ciel, visibilite, neige)", 14))
+	add_child(etiquette("MÉTÉO (vent, ciel, visibilité, neige)", 14))
 	var rm: HBoxContainer = HBoxContainer.new()
 	rm.alignment = BoxContainer.ALIGNMENT_CENTER
 	rm.add_theme_constant_override("separation", 14)

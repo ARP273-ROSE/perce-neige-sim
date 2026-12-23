@@ -851,8 +851,8 @@ func _handle_continuous_input(delta: float) -> void:
 		# la conduite ; V bascule 1re / 3e personne
 		if Input.is_action_just_pressed("toggle_view") and main.commandes_skieur != null:
 			main.commandes_skieur.basculer_vue()
-		if Input.is_action_just_pressed("pause"):
-			_paused = not _paused
+		# (pas de pause ici : P y est REJOINDRE, et le jeu mis en pause ne lisait plus aucune touche — il restait figé ;
+		# banc_aide, 22/12/2026)
 		return
 	if Input.is_action_pressed("speed_up"):
 		physics.speed_cmd = clampf(physics.speed_cmd + main.speed_cmd_rate * delta, 0.0, 1.0)
@@ -1188,6 +1188,9 @@ func _avancer_funiculaire(delta: float) -> bool:
 	_piques_survitesse()
 	_maj_souterrain(delta)
 	if _paused:
+		# (P encore : la touche n'était plus lue une fois en pause, on n'en sortait pas ; banc_aide, 22/12/2026)
+		if not main.client_mode and Input.is_action_just_pressed("pause"):
+			_paused = false
 		return false
 
 	# Inputs continus (désactivés en mode client : Python pilote)

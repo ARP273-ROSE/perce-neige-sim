@@ -20,6 +20,8 @@ LONGUEUR_CODE = 8
 JOUEURS_MAX = 8
 SALONS_MAX = 200
 EXPIRATION_VIDE_S = 600.0
+CREATIONS_PAR_ORIGINE = 6      # salons créés par une même adresse…
+CREATIONS_FENETRE_S = 600.0    # … sur cette durée
 TAILLE_MAX = 1024              # octets par message
 DEBIT_PAR_S = 20.0             # messages par seconde (seau de jetons)
 RAFALE = 30.0
@@ -87,6 +89,19 @@ def nom_propre(v) -> str:
 
 def couleur(v) -> list:
     return _vec3(v, 0.0, 1.0)
+
+
+_RE_STATION = re.compile(r"^[a-z0-9-]{0,48}$")
+
+
+def station_propre(v) -> str:
+    """Station du salon (« les-3-vallees »… ; vide : le domaine d'origine) : un salon ne mêle pas deux stations — les
+    joueurs se verraient sur un autre relief (retour d'utilisateur du 11/12/2026)."""
+    if v in (None, ""):
+        return ""
+    if not isinstance(v, str) or not _RE_STATION.match(v):
+        raise Refus("station invalide")
+    return v
 
 
 def valider(brut: str | bytes) -> dict:
@@ -207,7 +222,8 @@ def valider(brut: str | bytes) -> dict:
             raise Refus("file invalide")
         return {"t": "file", "l": ligne, "d": [int(_nombre(v, 0, 1e9)) for v in d]}
     if t == "creer":
-        return {"t": "creer", "nom": nom_propre(m.get("nom", "")), "c": couleur(m.get("c", [0.8, 0.2, 0.2]))}
+        return {"t": "creer", "nom": nom_propre(m.get("nom", "")), "c": couleur(m.get("c", [0.8, 0.2, 0.2])),
+                "station": station_propre(m.get("station", ""))}
     if t == "rejoindre":
         code = m.get("code")
         if not isinstance(code, str):
@@ -216,7 +232,7 @@ def valider(brut: str | bytes) -> dict:
         if not _RE_CODE.match(code):
             raise Refus("code invalide")
         o = {"t": "rejoindre", "code": code, "nom": nom_propre(m.get("nom", "")),
-             "c": couleur(m.get("c", [0.8, 0.2, 0.2]))}
+             "c": couleur(m.get("c", [0.8, 0.2, 0.2])), "station": station_propre(m.get("station", ""))}
         j = m.get("jeton")
         if isinstance(j, str) and _RE_JETON.match(j):
             o["jeton"] = j
@@ -226,7 +242,12 @@ def valider(brut: str | bytes) -> dict:
     if t == "liste":
         # salons ouverts (avant d'entrer) : rejoindre d'un bouton, sans taper de code (retour d'utilisateur du
         # 21/11/2026 : « impossible de rentrer le code, fais un truc simple »)
-        return {"t": "liste"}
+        # (avec sa station : seuls les salons de celle-ci — vingt salons d'autres stations masquaient les siens ;
+        # sans : tous, comme avant)
+        o = {"t": "liste"}
+        if m.get("station") is not None:
+            o["station"] = station_propre(m["station"])
+        return o
     raise Refus("type inconnu")
 
 
@@ -251,8 +272,9 @@ class Seau:
 
 
 class Salon:
-    def __init__(self, code: str, horloge=time.monotonic):
+    def __init__(self, code: str, horloge=time.monotonic, station: str = ""):
         self.code = code
+        self.station = station
         self.membres: dict = {}        # id → {"nom", "c", "envoi"}
         self.ordre: list = []          # ids par ordre d'arrivée (le premier est l'hôte)
         self.h = horloge
@@ -294,34 +316,48 @@ class Registre:
         self.cle = cle
         self.h = horloge
         self.salons: dict = {}
+        self.creations: dict = {}      # origine → instants de ses dernières créations
 
-    def creer(self) -> Salon:
+    def creer(self, station: str = "", origine: str = "") -> Salon:
         self.purger()
+        # (une même origine ne remplit pas le registre en ouvrant puis fermant des salons : un salon vide vit
+        # EXPIRATION_VIDE_S, et la limite par adresse du relais ne compte que les connexions simultanées)
+        if origine:
+            t = self.h()
+            for o in [o for o, l in self.creations.items() if l[-1] < t - CREATIONS_FENETRE_S]:
+                del self.creations[o]
+            recents = [x for x in self.creations.get(origine, []) if x >= t - CREATIONS_FENETRE_S]
+            if len(recents) >= CREATIONS_PAR_ORIGINE:
+                raise Refus("trop de salons")
+            self.creations[origine] = recents + [t]
         if len(self.salons) >= SALONS_MAX:
             raise Refus("trop de salons")
         for _ in range(20):
             code = nouveau_code()
             if code not in self.salons:
-                s = Salon(code, self.h)
+                s = Salon(code, self.h, station)
                 self.salons[code] = s
                 return s
         raise Refus("aucun code libre")
 
-    def trouver(self, code: str) -> Salon:
+    def trouver(self, code: str, station: str | None = None) -> Salon:
         self.purger()
         s = self.salons.get(code)
         if s is None:
             raise Refus("salon inconnu")
+        if station is not None and s.station != station:
+            raise Refus("autre station")
         return s
 
-    def ouverts(self) -> list:
+    def ouverts(self, station: str | None = None) -> list:
         """Salons où l'on peut entrer (au moins un joueur, pas pleins), les plus récents d'abord : code, nom de
-        l'hôte, nombre de joueurs — rien d'autre."""
+        l'hôte, nombre de joueurs — rien d'autre. Station donnée : ceux de cette station seulement."""
         self.purger()
-        out = [s for s in self.salons.values() if s.membres and len(s.membres) < JOUEURS_MAX]
+        out = [s for s in self.salons.values() if s.membres and len(s.membres) < JOUEURS_MAX
+               and (station is None or s.station == station)]
         out.sort(key=lambda s: s.cree, reverse=True)
         return [{"code": s.code, "hote": s.membres[s.hote]["nom"] if s.hote in s.membres else "?",
-                 "n": len(s.membres)} for s in out[:LISTE_MAX]]
+                 "n": len(s.membres), "station": s.station} for s in out[:LISTE_MAX]]
 
     def purger(self) -> int:
         now = self.h()

@@ -448,6 +448,10 @@ static func forme_ok(d: Dictionary) -> bool:
 		return false
 	if t == "corde" and int(d["ph"]) == 1 and not _suit(d, FORME_CORDE_TIREE):
 		return false
+	# (« d » se parcourt : toujours une liste, courte — un relais hostile, atteint par une adresse changée à la main,
+	# ne fige pas le jeu avec un nombre géant ; le relais officiel borne déjà ces listes)
+	if d.has("d") and not (d["d"] is Array and (d["d"] as Array).size() <= 64):
+		return false
 	if t == "bienvenue":
 		if d.has("membres") and not d["membres"] is Array:
 			return false
@@ -1024,6 +1028,8 @@ func _caler(d: Dictionary, id: int) -> void:
 	var tl: float = temps_local()
 	var age: float = maintenant() - tc
 	for e in d.get("d", []):
+		if not (e is Array and (e as Array).size() >= 8 and e[0] is String and e[7] is Array):
+			continue
 		var n: String = String(e[0])
 		if n == PN_CMD:
 			_recevoir_drapeaux(id, int(e[1]), int(e[5]))

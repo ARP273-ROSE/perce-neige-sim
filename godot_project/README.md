@@ -1,5 +1,8 @@
 # Perce-Neige Simulator 3D
 
+> Texte d'origine du simulateur Perce-Neige, dont ce moteur est repris (`ORIGINE`). Les chemins en `../` y désignent
+> des fichiers de cet autre dépôt, absents d'ici. Pour Cimes : `../README.md` et `../docs/MANUEL.md`.
+
 Le projet Godot 4.6 du simulateur Perce-Neige. Il sert à deux choses :
 
 - **la version Web** (PWA) : <https://funiculaire.giff.re>, tactile (iPad,
@@ -50,7 +53,7 @@ départ, `D` portes, `I` inverser, `H` phares, `C` cabine, `J` tunnel,
 `V` / `O` vue, `M` mode, `F` choix de panne, `R` nouveau voyage (après un
 accident ou une panne grave), `F1` panne au hasard, `F2` effacer la panne,
 `F3` exploitation automatique, `K` skieur. En skieur : `ZQSD` (ou flèches),
-`Maj` pour courir, `V` 1re / 3e personne, `E` chausser ; à ski, `Q` / `D`
+`Maj` pour marcher (on court par défaut), `V` 1re / 3e personne, `E` chausser ; à ski, `Q` / `D`
 tourner, `Z` pousser, `S` chasse-neige, `Maj` schuss.
 
 ## Développer
