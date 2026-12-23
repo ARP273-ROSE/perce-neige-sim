@@ -5,6 +5,30 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.92.5 — 23 décembre 2026
+
+- **Même moteur que Cimes 0.2.28.**
+- **Aide dans le jeu** : bouton AIDE, avec ses rubriques en français et en anglais ; infobulles complétées.
+- **Pause** : la pause par P se lève de nouveau, et P à ski ne fige plus le jeu ; V agit aussi dans la dameuse
+  des stations sans funiculaire.
+- **Roues de demi-tour** d'après photos : roue rouge ajourée à dix fenêtres sur les télésièges et télécabines,
+  roue à rayons plats en V sur les téléskis débrayables, roue galvanisée à huit rayons sur les téléskis à
+  enrouleurs.
+- **Télécabines** : vantaux des cabines rondes qui s'écartent de la caisse ; pince des œufs avec ses leviers et la
+  rampe de gare qui les soulève ; deux rampes de portes articulées par gare.
+- **Téléphérique** : câble tracteur en chaînette depuis le milieu du chariot.
+- **Téléskis** : corde de la perche des enrouleurs jusqu'à la poignée ; pylônes de Raffort et des Contrebandiers
+  replacés.
+- **Sons** : chocs des galets calés sur le passage des pylônes ; son réel du téléski à enrouleurs ; plus de son de
+  synthèse au croisement des téléphériques.
+- **Jeu à plusieurs** : le relais limite les créations de salon par adresse, coupe un client qui ne lit plus, et
+  sépare les salons par station.
+- **Rapports d'erreurs** : plus de gel de l'interface en lisant le nom du processeur sous Windows ; une exception
+  que Windows rattrape ou un glisser-déposer ne sont plus pris pour un plantage ou un gel ; la version Web ne
+  signale plus les coupures de réseau comme des plantages.
+- **Vérifié** : 116 bancs 3D (dont les commandes en réseau, rejouées au calme), 172 scripts et 29 modèles chargés,
+  fils 67/67, empreinte du Funival inchangée, 39 fichiers de tests Python, test de confidentialité.
+
 ## 1.92.4 — 22 décembre 2026
 
 - **Moteur de Cimes 0.2.27** (les 0.2.25 et 0.2.26 sont comprises).
