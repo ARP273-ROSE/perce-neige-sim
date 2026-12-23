@@ -100,6 +100,28 @@ def init(data_dir, application=None, version=None) -> None:
     except Exception:
         log.warning("File d'attente des rapports indisponible", exc_info=True)
     _reglages = _lire_reglages()
+    # platform.processor() et platform.uname() interrogent WMI sous Windows
+    # (jusqu'à 15 s au premier appel) : on remplit leurs caches hors du fil
+    # graphique, pour qu'un rapport envoyé depuis l'interface ne la gèle pas.
+    threading.Thread(target=_prechauffer, name='rapports-machine', daemon=True).start()
+
+
+def _processeur() -> str:
+    """Nom du processeur, sans passer par WMI sous Windows."""
+    if sys.platform == 'win32':
+        return (os.environ.get('PROCESSOR_IDENTIFIER') or '')[:60]
+    try:
+        return (platform.processor() or '')[:60]
+    except Exception:
+        return ''
+
+
+def _prechauffer() -> None:
+    try:
+        platform.uname()
+        _processeur()
+    except Exception:
+        pass
 
 
 def _lire_kit() -> dict:
@@ -285,7 +307,7 @@ def _machine() -> dict:
         'os_detail': platform.version(),
         'arch': platform.machine(),
         'python': platform.python_version(),
-        'processeur': (platform.processor() or '')[:60],
+        'processeur': _processeur(),
         'coeurs': os.cpu_count() or 0,
         'memoire_go': _memoire_vive_go(),
     }
