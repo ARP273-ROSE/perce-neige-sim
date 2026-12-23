@@ -30,3 +30,41 @@ def test_melange_envoye(tmp_path, monkeypatch):
     t = "Windows fatal exception: code 0x8001010d\n\nWindows fatal exception: code 0xc0000005\n"
     r, envois = _relever(tmp_path, t, monkeypatch)
     assert r is True and envois == ['crash_natif']
+
+
+def _vigie_figee(monkeypatch):
+    import time
+    envois = []
+    monkeypatch.setattr(reporting, 'envoyer', lambda genre, **c: envois.append(genre))
+    v = reporting.Vigie(seuil=0.2, periode=0.05)
+    v.battre()
+    return v, envois, time
+
+
+def test_vigie_signale_un_vrai_gel(monkeypatch):
+    v, envois, time = _vigie_figee(monkeypatch)
+    v.demarrer()
+    time.sleep(0.6)
+    v.arreter()
+    assert 'gel' in envois
+
+
+def test_vigie_en_pause_se_tait(monkeypatch):
+    v, envois, time = _vigie_figee(monkeypatch)
+    v.demarrer()
+    with v.pause():
+        time.sleep(0.6)
+    v.arreter()
+    assert envois == []
+
+
+def test_vigie_ignore_le_glisser_deposer(monkeypatch):
+    v, envois, time = _vigie_figee(monkeypatch)
+
+    def startDrag():
+        time.sleep(0.6)
+
+    v.demarrer()
+    startDrag()
+    v.arreter()
+    assert envois == []

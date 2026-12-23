@@ -32,6 +32,7 @@ avant que l'un ou l'autre ne soit prêt, et pendant qu'ils meurent.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -686,6 +687,35 @@ class Vigie:
         # quand le blocage est natif (Simulateur Perce-Neige : fenêtre 3D
         # embarquée qui ne répond plus). Elle ne doit pas toucher à Qt.
         self.contexte = None
+        # Opérations longues mais voulues (glisser-déposer : boucle modale de
+        # Windows pendant laquelle le minuteur ne bat plus) : pas de gel.
+        self._pauses = 0
+
+    @contextlib.contextmanager
+    def pause(self):
+        """with vigie.pause(): … — suspend la détection des gels."""
+        self._pauses += 1
+        try:
+            yield
+        finally:
+            self._pauses -= 1
+            self._dernier = time.monotonic()
+
+    def _glisser_en_cours(self) -> bool:
+        """Vrai si le fil graphique est dans un glisser-déposer."""
+        try:
+            cadre = sys._current_frames().get(self._fil_gui)
+        except Exception:
+            return False
+        if cadre is None:
+            return False
+        for fs in traceback.extract_stack(cadre)[-3:]:
+            if fs.name in ('startDrag', 'start_drag', 'demarrer_glisser'):
+                return True
+            ligne = (fs.line or '').lower()
+            if 'drag' in ligne and '.exec' in ligne:
+                return True
+        return False
 
     def battre(self) -> None:
         """À appeler depuis le fil graphique, à intervalle régulier."""
@@ -721,6 +751,10 @@ class Vigie:
                     log.warning(
                         "Vigie sans battement : aucun appel a battre() depuis "
                         "le fil graphique. Surveillance des gels inactive.")
+                continue
+            if retard >= self.seuil and not self._signale and (
+                    self._pauses or self._glisser_en_cours()):
+                self._dernier = time.monotonic()
                 continue
             if retard >= self.seuil and not self._signale:
                 self._signale = True
