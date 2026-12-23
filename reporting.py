@@ -36,6 +36,7 @@ import json
 import logging
 import os
 import platform
+import re
 import sys
 import threading
 import time
@@ -589,6 +590,25 @@ def signaler_plantage(tb_texte: str, **champs) -> dict:
     return envoyer('plantage', traceback=tb_texte, resume=resume, **champs)
 
 
+# Exceptions que Windows lève puis rattrape lui-même : faulthandler les écrit,
+# mais l'application continue. 0x8001010d = RPC_E_CANTCALLOUT_ININPUTSYNCCALL
+# (appel COM pendant un message d'entrée).
+_EXCEPTIONS_RATTRAPEES = {'0x8001010d'}
+_MOTS_VRAI_CRASH = ('fatal python error', 'segmentation fault', 'access violation',
+                    'stack overflow')
+
+
+def _seulement_exceptions_rattrapees(texte: str) -> bool:
+    """Vrai si la trace ne contient que des exceptions rattrapées par Windows."""
+    codes = re.findall(r'Windows fatal exception: code (0x[0-9a-fA-F]+)', texte)
+    if not codes:
+        return False
+    bas = texte.lower()
+    if any(m in bas for m in _MOTS_VRAI_CRASH):
+        return False
+    return all(c.lower() in _EXCEPTIONS_RATTRAPEES for c in codes)
+
+
 def relever_crash_natif(chemin_faulthandler) -> bool:
     """Ramasse la trace laissée par un crash côté C/Qt, s'il y en a une.
 
@@ -609,6 +629,9 @@ def relever_crash_natif(chemin_faulthandler) -> bool:
     except Exception:
         pass
     if not texte.strip():
+        return False
+    if _seulement_exceptions_rattrapees(texte):
+        log.info("Trace faulthandler ignorée : exceptions rattrapées par Windows")
         return False
     envoyer('crash_natif', trace=anonymiser(texte)[:8000],
             resume=texte.strip().splitlines()[0][:200])
