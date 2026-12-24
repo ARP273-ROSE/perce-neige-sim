@@ -6,11 +6,16 @@ extends RefCounted
 
 const FICHIER: String = "res://data/station/fiches_info.json"
 static var _d: Dictionary = {}
+static var _lu: String = "?"
 
 
+## (24/12/2026 : relue quand la station change — la table restait celle de la première station ouverte.)
 static func fiche(cle: String) -> Dictionary:
-	if _d.is_empty():
-		var f: FileAccess = FileAccess.open(DonneesStation.chemin("fiches_info.json", FICHIER), FileAccess.READ)
+	var chemin: String = DonneesStation.chemin("fiches_info.json", FICHIER)
+	if chemin != _lu:
+		_lu = chemin
+		_d = {}
+		var f: FileAccess = FileAccess.open(chemin, FileAccess.READ) if chemin != "" else null
 		if f != null:
 			var j: Variant = JSON.parse_string(f.get_as_text())
 			if j is Dictionary:
@@ -28,15 +33,28 @@ static func _nb(x: Variant) -> String:
 static func texte(lg: LigneRemontee) -> String:
 	var d: Dictionary = fiche(String(lg.name))
 	if d.is_empty():
-		return "Pas de fiche pour cette remontée."
+		# (24/12/2026, retour d'utilisateur : « plein de fiches manquent ») sans fiche dans la station, ce que la ligne
+		# sait d'elle-même plutôt que rien
+		var m: PackedStringArray = PackedStringArray()
+		if lg.constructeur != "":
+			m.append("Constructeur : %s" % lg.constructeur)
+		if lg.annee > 0:
+			m.append("Année : %d" % lg.annee)
+		m.append("Longueur : %s m" % _nb(roundf(lg.longueur_h())))
+		m.append("Vitesse : %s m/s" % _nb(lg.vitesse))
+		if lg.pret and lg.nombre_vehicules() > 0:
+			m.append("Nombre de véhicules : %d dans le jeu" % lg.nombre_vehicules())
+		return "\n".join(m)
 	var l: PackedStringArray = PackedStringArray()
 	for e in [["type", "Type"], ["constructeur", "Constructeur"], ["annee", "Année"], ["secteur", "Secteur"]]:
 		if d.has(e[0]):
 			l.append("%s : %s" % [e[1], str(int(d[e[0]])) if d[e[0]] is float else str(d[e[0]])])
 	for e2 in [["longueur", "Longueur", "m"], ["denivele", "Dénivelé", "m"], ["z_aval", "Altitude du bas", "m"], ["z_amont", "Altitude du haut", "m"],
-			["debit", "Débit", "personnes/h"], ["vitesse", "Vitesse", "m/s"]]:
+			["debit", "Débit", "personnes/h"], ["vitesse", "Vitesse", "m/s"], ["capacite", "Places par véhicule", ""]]:
 		if d.has(e2[0]) and (d[e2[0]] is float or str(d[e2[0]]).is_valid_float()):
-			l.append("%s : %s %s" % [e2[1], _nb(float(d[e2[0]])), e2[2]])
+			l.append(("%s : %s %s" % [e2[1], _nb(float(d[e2[0]])), e2[2]]).strip_edges())
+	if not d.has("vitesse"):
+		l.append("Vitesse : non trouvée (%s m/s dans le jeu)" % _nb(lg.vitesse))
 	if d.has("duree") and str(d["duree"]).is_valid_float():
 		var s: int = int(float(d["duree"]))
 		l.append("Durée : %d min %02d" % [s / 60, s % 60])

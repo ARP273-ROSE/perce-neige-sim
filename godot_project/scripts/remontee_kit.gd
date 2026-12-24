@@ -137,6 +137,35 @@ static func _mat(nom: String) -> StandardMaterial3D:
 		m.uv1_scale = Vector3(20.0, 20.0, 20.0)
 		m.roughness = 0.85
 		m.metallic = 0.0
+	elif nom == "vitre_chalet":
+		# vitres du chalet d'opérateur : intérieur de bois éclairé, lueur chaude de jour comme de nuit (photo)
+		m.albedo_color = Color(0.42, 0.33, 0.22)
+		m.roughness = 0.10
+		m.metallic = 0.0
+		m.emission_enabled = true
+		m.emission = Color(1.0, 0.80, 0.52)
+		m.emission_energy_multiplier = 0.55
+	elif nom == "bardage_clair":
+		# bardage de mélèze clair à lames verticales de 14 cm (chalet d'opérateur récent, d'après photo d'utilisateur du
+		# 23/12/2026) : quatre lames par carreau de 56 cm, teintes légèrement inégales, joint sombre ; triplanaire en
+		# repère de la pièce, les lames restent verticales sur les quatre murs
+		var nb: int = 64
+		var ib: Image = Image.create(nb, 4, false, Image.FORMAT_RGB8)
+		var tons: Array = [1.0, 0.93, 1.05, 0.97]
+		for xb in range(nb):
+			var k: float = float(tons[(xb * 4) / nb])
+			if xb % (nb / 4) == 0:
+				k = 0.50
+			elif xb % (nb / 4) == 1:
+				k *= 0.86
+			for yb in range(4):
+				ib.set_pixel(xb, yb, Color(0.74 * k, 0.60 * k, 0.44 * k))
+		ib.generate_mipmaps()
+		m.albedo_texture = ImageTexture.create_from_image(ib)
+		m.uv1_triplanar = true
+		m.uv1_scale = Vector3(1.0 / 0.56, 1.0 / 0.56, 1.0 / 0.56)
+		m.roughness = 0.85
+		m.metallic = 0.0
 	elif nom == "vitre":
 		m.albedo_color = Color(0.55, 0.68, 0.74, 0.35)
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

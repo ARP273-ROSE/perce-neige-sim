@@ -2730,7 +2730,12 @@ func _gare(aval: bool) -> void:
 		if famille.begins_with("cabine"):
 			# (intermédiaire d'une ligne continue : un seul bâtiment, celui du tronçon du dessous)
 			if not (continu and aval and lien(true) != null):
-				gc.batiment(g, aval)          # le bâtiment de la gare remplace la cabine du conducteur
+				if chalet_moderne():
+					# (23/12/2026, demande d'utilisateur : « tu remplaces nos trucs par ce bâtiment, haut et bas, TCD
+					# et TSD modernes ») le chalet contemporain remplace le grand chalet de gare
+					_cabine_conducteur(g, znez, dz, aval)
+				else:
+					gc.batiment(g, aval)          # le bâtiment de la gare remplace la cabine du conducteur
 		else:
 			_cabine_conducteur(g, znez, dz, aval)
 	if tricable():
@@ -3693,7 +3698,113 @@ func _charpente_3s(aval: bool) -> void:
 func _cabine_conducteur(g: Node3D, _znez: float, dz: float, aval: bool) -> void:
 	var c: Vector3 = _pos_cabine_conducteur(aval)
 	c.y = 0.0
-	_chalet(g, c, signf(_x_brin(aval)), signf(dz))
+	if chalet_moderne():
+		_chalet_moderne(g, c, signf(_x_brin(aval)), signf(dz))
+	else:
+		_chalet(g, c, signf(_x_brin(aval)), signf(dz))
+
+
+## Installation récente (année connue, 2005 ou après) : chalet d'opérateur contemporain, aux deux gares des télésièges
+## et des télécabines ; sinon le petit chalet à deux pans (télésièges) ou le grand chalet de gare (télécabines). Année
+## inconnue : l'ancien.
+const ANNEE_CHALET_MODERNE: int = 2005
+const CHALET_MODERNE: Vector3 = Vector3(3.2, 2.75, 5.4)       # profondeur, hauteur des murs, longueur (m)
+
+
+func chalet_moderne() -> bool:
+	return annee >= ANNEE_CHALET_MODERNE
+
+
+## Chalet d'opérateur contemporain, d'après photo d'utilisateur (23/12/2026, « joli chalet de remontée mécanique ») :
+## bardage de mélèze clair à lames verticales, toit plat débordant à rive anthracite qui se retourne en arrondi sur un
+## pignon et descend jusqu'au sol, auvent à chevrons apparents de l'autre côté (porte dessous), bandeau vitré d'angle
+## vers le quai (intérieur éclairé : « vitre_chalet »), corbeaux de bois sous la rive, projecteur, totem noir au nom
+## de la remontée, neige sur le toit. Vitre du côté opposé à xb ; auvent vers la poulie (sg), totem vers l'arrivée.
+func _chalet_moderne(g: Node3D, c: Vector3, xb: float, sg: float) -> void:
+	const LX: float = CHALET_MODERNE.x
+	const H: float = CHALET_MODERNE.y
+	const LZ: float = CHALET_MODERNE.z
+	const DEB: float = 0.30          # débord de la rive, devant et derrière
+	const AUV: float = 1.5           # auvent
+	const E_TOIT: float = 0.24
+	const R: float = 0.45            # rayon intérieur du retour arrondi
+	const E_PEAU: float = 0.14
+	var gris: String = "peinture_anthracite"
+	var f: float = -xb
+	c += Vector3(xb * 0.1, 0, 0)
+	var lt: float = LX + 2.0 * DEB
+	RemonteeKit.boite_en(g, Vector3(LX + 0.04, 0.12, LZ + 0.04), c + Vector3(0, 0.06, 0), gris)
+	RemonteeKit.boite_en(g, Vector3(LX, H - 0.12, LZ), c + Vector3(0, 0.12 + (H - 0.12) * 0.5, 0), "bardage_clair")
+	# toit plat, de l'arrondi au bout de l'auvent ; sous-face et chevrons de l'auvent en bois
+	var z0: float = -sg * (LZ * 0.5 - R)
+	var z1: float = sg * (LZ * 0.5 + AUV)
+	RemonteeKit.boite_en(g, Vector3(lt, E_TOIT, absf(z1 - z0)), c + Vector3(0, H + E_TOIT * 0.5, (z0 + z1) * 0.5), gris)
+	RemonteeKit.boite_en(g, Vector3(lt - 0.10, 0.04, AUV - 0.05), c + Vector3(0, H - 0.02, sg * (LZ * 0.5 + AUV * 0.5)), "bardage_clair")
+	for i in range(7):
+		var xc: float = -lt * 0.5 + 0.12 + (lt - 0.24) * i / 6.0
+		RemonteeKit.boite_en(g, Vector3(0.08, 0.16, AUV - 0.10 - 0.05 * absf(i - 3.0)), c + Vector3(xc, H - 0.12, sg * (LZ * 0.5 + AUV * 0.5 - 0.03 * absf(i - 3.0))), "bois_meleze")
+	# retour arrondi de la rive sur le pignon côté arrivée, puis peau jusqu'au sol
+	var ro: float = R + E_PEAU
+	var yc: float = H + E_TOIT - ro
+	const N_ARC: int = 6
+	for i in range(N_ARC):
+		var a: float = (i + 0.5) * PI * 0.5 / N_ARC
+		var p: Vector3 = c + Vector3(0, yc + cos(a) * (ro - E_PEAU * 0.5), z0 - sg * sin(a) * (ro - E_PEAU * 0.5))
+		RemonteeKit.boite(g, Vector3(lt, E_PEAU, ro * PI * 0.5 / N_ARC * 1.06), Transform3D(Basis(Vector3.RIGHT, -sg * a), p), gris)
+	RemonteeKit.boite_en(g, Vector3(lt, yc, E_PEAU), c + Vector3(0, yc * 0.5, z0 - sg * (ro - E_PEAU * 0.5)), gris)
+	# neige sur le toit
+	RemonteeKit.coussin(g, Vector3(lt - 0.06, 0.34, absf(z1 - z0) + 0.30), Transform3D(Basis.IDENTITY, c + Vector3(0, H + E_TOIT + 0.16, (z0 + z1) * 0.5 - sg * 0.12)), "neige_damee", 0.15)
+	# corbeaux de bois sous la rive, côté quai
+	for i in range(4):
+		RemonteeKit.boite_en(g, Vector3(0.20, 0.24, 0.14), c + Vector3(f * (LX * 0.5 + 0.10), H - 0.12, -sg * (LZ * 0.5 - 0.9) + sg * i * 1.15), "bois_meleze")
+	# bandeau vitré d'angle : façade côté quai, retour sur le pignon de l'auvent
+	const Y_V: float = 1.55
+	const H_V: float = 1.15
+	const L_V: float = 3.5
+	const L_RET: float = 1.1
+	var zv: float = sg * (LZ * 0.5 - L_V * 0.5)
+	var xf_: float = f * LX * 0.5
+	RemonteeKit.boite_en(g, Vector3(0.06, H_V + 0.14, L_V + 0.06), c + Vector3(xf_ + f * 0.02, Y_V, zv + sg * 0.03), gris)
+	RemonteeKit.boite_en(g, Vector3(0.03, H_V, L_V - 0.08), c + Vector3(xf_ + f * 0.045, Y_V, zv), "vitre_chalet")
+	for k in [-0.5, 0.5, 1.5]:
+		RemonteeKit.boite_en(g, Vector3(0.05, H_V, 0.07), c + Vector3(xf_ + f * 0.055, Y_V, zv + sg * (k - 0.5) * (L_V / 3.0) + sg * L_V / 6.0), gris)
+	RemonteeKit.boite_en(g, Vector3(0.12, 0.05, L_V + 0.16), c + Vector3(xf_ + f * 0.05, Y_V - H_V * 0.5 - 0.09, zv), "bois_meleze")
+	var zp: float = sg * LZ * 0.5
+	RemonteeKit.boite_en(g, Vector3(L_RET + 0.06, H_V + 0.14, 0.06), c + Vector3(xf_ - f * L_RET * 0.5 + f * 0.03, Y_V, zp + sg * 0.02), gris)
+	RemonteeKit.boite_en(g, Vector3(L_RET - 0.08, H_V, 0.03), c + Vector3(xf_ - f * L_RET * 0.5, Y_V, zp + sg * 0.045), "vitre_chalet")
+	RemonteeKit.boite_en(g, Vector3(0.09, H_V + 0.14, 0.09), c + Vector3(xf_ + f * 0.03, Y_V, zp + sg * 0.03), gris)
+	# porte sous l'auvent
+	RemonteeKit.boite_en(g, Vector3(1.02, 2.12, 0.04), c + Vector3(-f * 0.75, 0.12 + 1.06, zp + sg * 0.02), gris)
+	RemonteeKit.boite_en(g, Vector3(0.88, 2.02, 0.05), c + Vector3(-f * 0.75, 0.12 + 1.03, zp + sg * 0.03), "bois_meleze")
+	RemonteeKit.boite_en(g, Vector3(0.03, 0.03, 0.12), c + Vector3(-f * 0.42, 1.15, zp + sg * 0.09), "acier")
+	# projecteur au-dessus du bandeau vitré
+	RemonteeKit.boite_en(g, Vector3(0.07, 0.16, 0.22), c + Vector3(xf_ + f * 0.06, Y_V + H_V * 0.5 + 0.22, zv - sg * 0.6), gris)
+	# totem noir au nom de la remontée, contre la façade, vers l'arrivée
+	const H_TOT: float = 2.3
+	const L_TOT: float = 0.82
+	var pt: Vector3 = c + Vector3(xf_ + f * 0.10, 0.25 + H_TOT * 0.5, -sg * (LZ * 0.5 - 0.75))
+	RemonteeKit.boite_en(g, Vector3(0.07, H_TOT, L_TOT), pt, "noir_mat")
+	RemonteeKit.boite_en(g, Vector3(0.02, 0.10, 0.20), pt + Vector3(f * 0.036, 0.42, sg * 0.13), "vert_sol_machine")
+	RemonteeKit.boite_en(g, Vector3(0.02, 0.10, 0.20), pt + Vector3(f * 0.036, 0.42, -sg * 0.13), "rouge_val")
+	var mots: PackedStringArray = nom_ligne.to_upper().split(" ", false)
+	var lignes_t: Array = []
+	var cour: String = ""
+	for mot in mots:
+		if cour != "" and (cour + " " + mot).length() > 12:
+			lignes_t.append(cour)
+			cour = mot
+		else:
+			cour = mot if cour == "" else cour + " " + mot
+	if cour != "":
+		lignes_t.append(cour)
+	lignes_t = lignes_t.slice(0, 3)
+	var plus_long: int = 1
+	for t in lignes_t:
+		plus_long = maxi(plus_long, String(t).length())
+	var px: float = minf(0.0020, (L_TOT - 0.12) / (plus_long * 64.0 * 0.62))
+	for i in range(lignes_t.size()):
+		var tx: MeshInstance3D = RemonteeKit.texte_fige(g, String(lignes_t[i]), 64, px, Color(0.95, 0.95, 0.95), HORIZONTAL_ALIGNMENT_CENTER, true)
+		tx.transform = Transform3D(Basis(Vector3.UP, f * PI * 0.5), pt + Vector3(f * 0.04, 0.78 - i * px * 64.0 * 1.25, 0))
 
 
 ## Chalet du conducteur (gares) ou du perchman (sommet d'un télésiège de crête) : vitre du côté opposé à xb.
@@ -3767,7 +3878,9 @@ func _pos_cabine_conducteur(aval: bool) -> Vector3:
 	var znez: float = 0.0 if aval else -L
 	var sg: float = 1.0 if aval else -1.0
 	var xb: float = signf(_x_brin(aval))
-	return Vector3(xb * (voie * 0.5 + D_CAPOT + 1.8 + elargissement(aval)), terrain(0.0 if aval else L), znez + sg * (minf(L_FREIN, l_gare * 0.4) + 3.0))
+	# télécabine : à 4,5 m du capot, comme son ancien bâtiment de gare (le quai reste libre le long des cabines)
+	var ecart: float = 4.5 + CHALET_MODERNE.x * 0.5 if famille.begins_with("cabine") and style_gare() != "bmf" else 1.8
+	return Vector3(xb * (voie * 0.5 + D_CAPOT + ecart + elargissement(aval)), terrain(0.0 if aval else L), znez + sg * (minf(L_FREIN, l_gare * 0.4) + 3.0))
 
 
 ## Collisions fixes : pylônes (massif, fût, traverse) et gares (dalle,
@@ -3900,12 +4013,16 @@ func _collisions_fixes() -> void:
 		var batie: String = String(reglage("gare_batie", ""))
 		if batie == "les_deux" or batie == ("aval" if aval else "amont"):
 			pass
-		elif famille.begins_with("cabine") and style_gare() != "bmf":
+		elif famille.begins_with("cabine") and style_gare() != "bmf" and not chalet_moderne():
 			var e: Array = GareCarenage.emprise_batiment(self, aval)
 			var t: Vector3 = e[1]
 			boite.call(Vector3(t.x, t.y + 4.0, t.z), (e[0] as Vector3) + Vector3(0, y0 + (t.y - 4.0) * 0.5, 0))
 		else:
-			boite.call(Vector3(3.0, 2.5, 3.6), _pos_cabine_conducteur(aval) + Vector3(0, 1.25, 0))
+			if chalet_moderne():
+				boite.call(Vector3(CHALET_MODERNE.x, CHALET_MODERNE.y + 0.3, CHALET_MODERNE.z),
+						_pos_cabine_conducteur(aval) + Vector3(signf(_x_brin(aval)) * 0.1, CHALET_MODERNE.y * 0.5, 0))
+			else:
+				boite.call(Vector3(3.0, 2.5, 3.6), _pos_cabine_conducteur(aval) + Vector3(0, 1.25, 0))
 		if not teleski():
 			boite.call(Vector3(2.2, 1.0, 2.6), Vector3(0, y0 + H_CABLE_GARE + 1.9, zc))
 		if alpha != null and alpha.aval == aval:

@@ -100,11 +100,15 @@ func _draw() -> void:
 		y_max = maxf(y_max, maxf(sol[k], cable[k]))
 	var L: float = _d["L"]
 	var m: float = 14.0
-	var ex: float = (size.x - 2.0 * m) / L
-	var ey: float = (size.y - 2.0 * m - 12.0) / maxf(y_max - y_min, 1.0)
-	var pt := func(d: float, y: float) -> Vector2: return Vector2(m + d * ex, size.y - m - (y - y_min) * ey)
+	# même échelle pour la longueur et l'altitude (24/12/2026, question d'utilisateur : « c'est 1:1 entre la longueur et
+	# l'altitude ? » — non : la hauteur était étirée pour remplir le cadre, les pentes paraissaient plus raides) ; le
+	# profil est centré dans la largeur quand c'est la hauteur qui limite
+	var ex: float = minf((size.x - 2.0 * m) / L, (size.y - 2.0 * m - 12.0) / maxf(y_max - y_min, 1.0))
+	var ey: float = ex
+	var x0: float = m + (size.x - 2.0 * m - L * ex) * 0.5
+	var pt := func(d: float, y: float) -> Vector2: return Vector2(x0 + d * ex, size.y - m - (y - y_min) * ey)
 	# neige
-	var poly: PackedVector2Array = PackedVector2Array([Vector2(m, size.y - 4.0)])
+	var poly: PackedVector2Array = PackedVector2Array([Vector2(x0, size.y - 4.0)])
 	var l_sol: PackedVector2Array = PackedVector2Array()
 	var l_cab: PackedVector2Array = PackedVector2Array()
 	for k2 in range(N + 1):
@@ -112,7 +116,7 @@ func _draw() -> void:
 		poly.append(pt.call(d2, sol[k2]))
 		l_sol.append(pt.call(d2, sol[k2]))
 		l_cab.append(pt.call(d2, cable[k2]))
-	poly.append(Vector2(size.x - m, size.y - 4.0))
+	poly.append(Vector2(x0 + L * ex, size.y - 4.0))
 	if not Geometry2D.triangulate_polygon(poly).is_empty():
 		draw_colored_polygon(poly, Color(0.80, 0.86, 0.93, 0.35))
 	draw_polyline(l_sol, Color(0.92, 0.96, 1.0), 1.5)
