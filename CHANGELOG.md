@@ -5,6 +5,22 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.92.6 — 24 décembre 2026
+
+- **Même moteur que Cimes 0.2.29.**
+- **Chalet d'opérateur contemporain** pour les remontées construites depuis 2005 : bardage clair, toit plat, grandes
+  vitres ; il remplace aussi le grand chalet aux deux gares des télécabines récentes.
+- **Profil de la ligne** au pupitre : même échelle en longueur et en altitude, les pentes y sont vraies.
+- **Fiches des remontées** générées de la même façon pour tous les domaines.
+- **Tests Python réparés** : depuis le 1er décembre, la fenêtre du poste arme en se fermant un filet de sortie qui
+  tue le processus 4 s plus tard ; dans la suite de tests, il arrêtait pytest au milieu, avec le code 0 et sans
+  résumé. Une partie des tests ne tournait donc pas, et les « tests Python » annoncés de la 1.85.2 à la 1.92.5
+  étaient faux. Les minuteurs sont maintenant annulés après chaque test, et l'horloge figée par certains modules
+  est rétablie à leur fin.
+- **Vérifié** : 116 bancs 3D, 172 scripts et 29 modèles chargés, fils 67/67, empreinte du Funival inchangée ;
+  tests Python 252 réussis et 1 ignoré (sortie audio absente), sur 253, comptés test par test ; test de
+  confidentialité.
+
 ## 1.92.5 — 23 décembre 2026
 
 - **Même moteur que Cimes 0.2.28.**
@@ -27,7 +43,8 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
   que Windows rattrape ou un glisser-déposer ne sont plus pris pour un plantage ou un gel ; la version Web ne
   signale plus les coupures de réseau comme des plantages.
 - **Vérifié** : 116 bancs 3D (dont les commandes en réseau, rejouées au calme), 172 scripts et 29 modèles chargés,
-  fils 67/67, empreinte du Funival inchangée, 39 fichiers de tests Python, test de confidentialité.
+  fils 67/67, empreinte du Funival inchangée, test de confidentialité (tests Python interrompus en
+  cours de route sans le dire : voir 1.92.6).
 
 ## 1.92.4 — 22 décembre 2026
 
