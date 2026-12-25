@@ -10,10 +10,12 @@ extends RefCounted
 
 const Cab: GDScript = preload("res://scripts/cabine_moderne.gd")
 
-## Quai au-dessus du fond de la fosse (m). ESTIMÉ sur photos, fourchette 0,40 à 0,50 : la seule cote à changer si une
-## mesure est donnée.
-const H_QUAI: float = 0.45
-const Y_DALLE: float = 0.02                  # dessus de la dalle de la fosse au-dessus du sol de la gare
+## Quai au-dessus du fond de la fosse (m) : 0,60, cote donnée par l'utilisateur le 24/12/2026 (« un quai à 60 cm de
+## haut ») — d'abord 0,45, ESTIMÉ sur photos.
+const H_QUAI: float = 0.60
+## Dessus de la dalle de la fosse au-dessus du sol de la gare : 6 cm, flanc fermé (à 2 cm du relief nivelé, les deux
+## surfaces se disputaient l'affichage sur 30 à 90 m² par gare, vues de loin — banc_sols_gares, 25/12/2026).
+const Y_DALLE: float = 0.06
 const Y_QUAI_AVANT: float = 0.15             # quai des autres télécabines (LigneRemontee._quais_cabine)
 const RELEVE: float = H_QUAI + Y_DALLE - Y_QUAI_AVANT
 
@@ -37,6 +39,22 @@ const E_RAMPE: float = 0.035
 
 static func ligne(l: LigneRemontee) -> bool:
 	return Cab.ligne(l)
+
+
+## Quai relevé à 0,60 m au-dessus d'une fosse : toutes les télécabines débrayables (demande d'utilisateur du 24/12/2026 :
+## « tous les quais des 3S et TCD à 60 cm »), cabine moderne ou non ; les rampes de portes et le modèle de cabine
+## restent ceux de `ligne`. Restent au quai bas : petites cabines anciennes (œufs), lignes pulsées ou à pinces fixes.
+## Cabines de 6 places et moins laissées sur quai bas : au banc (25/12/2026, Mont Chéry, Plan Maison), le piéton qui longe
+## le quai y passe le bord entre deux cabines.
+const PLACES_QUAI_BAS: int = 6
+
+
+static func quai_releve(l: LigneRemontee) -> bool:
+	if Cab.ligne(l):
+		return true
+	return l.famille.begins_with("cabine") and not l.fixe() and not l.pulsee() \
+		and l.famille not in ["cabine_3s", "cabine_tph", "cabine_funitel", "cabine_funi", "cabine_ancienne"] \
+		and not (String(l.name) in VehiculeRemontee.OEUF_LIGNES) and l.places_vehicule() > PLACES_QUAI_BAS
 
 
 static func y_quai() -> float:
@@ -140,7 +158,7 @@ static func quais(l: LigneRemontee, g: Node3D, aval: bool) -> void:
 			for b in bandes:
 				var k: int = b[0]
 				pl.quad(b[1], prec[k], prec[k + 1], sec[k + 1], sec[k], b[2])
-				if k != 6 and k != 1 and k != 2:
+				if k != 1 and k != 2:
 					faces.append_array([prec[k], prec[k + 1], sec[k + 1], prec[k], sec[k + 1], sec[k]])
 			faces.append_array([prec[1], prec[2], sec[2], prec[1], sec[2], sec[1], prec[2], prec[3], sec[3], prec[2], sec[3], sec[2]])
 			pl.profile("noir_mat", [prec_g, gd])
@@ -154,6 +172,8 @@ static func quais(l: LigneRemontee, g: Node3D, aval: bool) -> void:
 			var q: Vector3 = l._point_cable(s0 + x + (0.5 if i == 0 else -0.5))[0]
 			tg *= -1.0 if tg.dot(q - c) > 0.0 else 1.0
 			pl.quad("beton", sec[0], sec[2], sec[4], pt.call(E_PLAT, 0.0), tg)
+			# (flanc de la dalle de la fosse, du bord du quai à l'axe de la boucle, jusque sous le sol)
+			pl.quad("beton", sec[6], sec[7], (sec[7] as Vector3) - Vector3(0, Y_DALLE + 0.25, 0), (sec[6] as Vector3) - Vector3(0, Y_DALLE + 0.25, 0), tg)
 			pl.tri("beton", [pt.call(E_PLAT, 0.0), sec[4], sec[5]], [tg, tg, tg])
 			faces.append_array([sec[0], sec[2], sec[4], sec[0], sec[4], pt.call(E_PLAT, 0.0), pt.call(E_PLAT, 0.0), sec[4], sec[5]])
 			pl.quad("noir_mat", gd[0], gd[1], gd[2], gd[3], tg)
@@ -314,6 +334,20 @@ class Garde extends Node3D:
 				sk.dernier_sol = q
 		else:
 			_t_fosse = 0.0
+
+	## Une cabine aux portes ouvertes se trouve au droit de `p` (repère de la ligne).
+	func devant_une_porte(p: Vector3) -> bool:
+		for i in range(lg.nombre_vehicules()):
+			var s: float = float(lg._vehicules[i][1])
+			if String(lg.zone(s)[0]) != ("gare_aval" if aval else "gare_amont"):
+				continue
+			var v: VehiculeRemontee = lg.vehicule(i)
+			if v == null or v._etat_anim[3] < 0.7:
+				continue
+			var loc: Vector3 = v.transform.affine_inverse() * Vector3(p.x, v.position.y, p.z)
+			if absf(loc.z) <= DEMI_PORTE + 0.15 and absf(loc.x) < 2.6:
+				return true
+		return false
 
 	func va_a_la_porte(p: Vector3, sk: SkieurJoueur) -> bool:
 		for i in range(lg.nombre_vehicules()):

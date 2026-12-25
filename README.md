@@ -387,6 +387,10 @@ portage PyQt6 et Godot 2026).
   « Meiringen-Reuti », chaîne Gondelbahn Monde (<https://youtu.be/bahA1ftSevs>), utilisés avec l'autorisation
   de l'auteur (découpés, filtrés, mis en boucle ; `godot_project/modeles_prives/sons/`, hors dépôt ; sinon le
   son synthétisé du quai).
+- **Sons de train à crémaillère** (`godot_project/sounds/trains/prises/train_cremaillere.ogg`,
+  `train_cremaillere_tres_lent.ogg`) : extraits de la piste son d'une vidéo en cabine de conduite, descente du
+  Jungfraujoch, chaîne lorirocks777 (<https://youtu.be/XgqSIz25HUw>), utilisés avec l'autorisation de l'auteur
+  (découpés, mis en boucle, ramenés à la vitesse de référence).
 - **Police des textes 3D** : Liberation Sans (© Red Hat, Google, SIL Open
   Font License 1.1), dans `godot_project/fonts/` avec sa licence.
 - **Police des panneaux de piste** : Nunito (© The Nunito Project Authors, SIL Open Font License 1.1),

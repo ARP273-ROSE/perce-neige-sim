@@ -924,7 +924,9 @@ func _poser(D: Dictionary) -> void:
 	var lg: LigneRemontee = null
 	if String(D["famille"]) == "cabine_funi":
 		# (funiculaire tout souterrain : réglage « souterrain » de la ligne, données de la station)
-		lg = FuniSouterrain.new() if bool(LigneRemontee.reglages_de(String(D["cle"])).get("souterrain", false)) else Funival.new()
+		# (funiculaire à l'air libre sur tracé courbe : réglage « air_libre »)
+		var regl_f: Dictionary = LigneRemontee.reglages_de(String(D["cle"]))
+		lg = FuniSouterrain.new() if bool(regl_f.get("souterrain", false)) else (FuniAirLibre.new() if bool(regl_f.get("air_libre", false)) else Funival.new())
 		(lg as Funival).portail_d = float(D.get("portail_d", 496.2))
 	else:
 		lg = Telepherique.new() if String(D["famille"]) == "cabine_tph" else LigneRemontee.new()
@@ -2584,6 +2586,7 @@ func _entrer_cabine(lg: LigneRemontee, p: Vector3) -> bool:
 			continue
 		var v: VehiculeRemontee = lg.vehicule(i)
 		var loc: Vector3 = v.global_transform.affine_inverse() * p
+		v.choisir_niveau(loc.y)            # (cabine à deux niveaux : le niveau où il marche)
 		var y_pl: float = v.place_assise(0).y
 		var lim: Vector2 = lg.demi_interieur()
 		# (marche pulsée : on monte dans le train arrêté à quai, pas dans une cabine qui traverse la gare)
@@ -2611,7 +2614,7 @@ func _asseoir_cabine(lg: LigneRemontee, i: int, k: int, zn: String, avant: bool)
 	# on monte en cabine à pied : chaussé, on déchausse et les skis vont
 	# au porte-skis, sur les vantaux des portes (retour d'utilisateur, 23/10/2026)
 	# (télécabine moderne : déjà déchaussé au pied du quai, skis à la main — GareTcdModerne.Garde)
-	var skis: bool = skieur.chausse or skieur.has_meta("skis_main") and LigneRemontee.GareTcdModerne.ligne(lg)
+	var skis: bool = skieur.chausse or skieur.has_meta("skis_main") and LigneRemontee.GareTcdModerne.quai_releve(lg)
 	if skieur.has_meta("skis_main"):
 		skieur.remove_meta("skis_main")
 	_guet = []
@@ -2705,7 +2708,7 @@ func ressortir_cabine() -> String:
 	skieur.velocity = Vector3.ZERO
 	skieur.support = null
 	skieur._skis.visible = true
-	if _skis_cabine and LigneRemontee.GareTcdModerne.ligne(lg):
+	if _skis_cabine and LigneRemontee.GareTcdModerne.quai_releve(lg):
 		skieur.set_meta("skis_main", true)
 	_skis_cabine = false
 	var pied: Vector3 = skieur.global_position if lg.vaetvient() else p_place + Vector3(0, 0.05, 0)

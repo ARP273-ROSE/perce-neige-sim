@@ -34,6 +34,16 @@ var noeuds_pente: Array = []      # [[d, pente]] : forme du profil entre les gar
 var sortie_amont: float = 1.0     # galerie amont : +1 à droite en montant, −1 à gauche, 0 dans l'axe
 var livree: String = "facettes"
 var ecart_voie: float = 1.0       # écartement (m)
+## Salle des machines (réglage « machinerie ») : "amont" — la machinerie du Funival (poulies de déviation, quatre
+## poulies motrices, réducteurs, moteurs, freins) sous le palier de la gare amont et derrière son fond vitré, vue par
+## la fosse ouverte du palier et par la baie ; "" — aucune.
+var machinerie: String = ""
+## Fosse du palier amont sur les poulies de déviation : ±FOSSE_MX, de FOSSE_MD0 à FOSSE_MD1 au-delà du bout de la voie.
+const FOSSE_MX: float = 1.2
+const FOSSE_MD0: float = 0.7
+const FOSSE_MD1: float = 4.8
+const BAIE_X: float = 2.8         # baie vitrée du fond du palier amont : demi-largeur, hauteur
+const BAIE_H: float = 2.6
 var couverture_min: float = INF   # roche au-dessus des rails, au plus juste entre les gares (m), et où (d)
 var d_couverture_min: float = 0.0
 var pente_maxi_voie: float = 0.0
@@ -60,6 +70,7 @@ func _lire_reglages() -> void:
 	sortie_amont = float(reglage("sortie_amont", sortie_amont))
 	livree = String(reglage("livree", livree))
 	ecart_voie = float(reglage("ecartement", ecart_voie))
+	machinerie = String(reglage("machinerie", machinerie))
 
 
 var _v_fiche: float = 0.0
@@ -202,6 +213,9 @@ func _construire_corps() -> void:
 	_galeries()
 	_salles()
 	await _pause("funiculaire souterrain : gares")
+	if _machinerie_en_haut():
+		_machinerie_amont()
+		await _pause("funiculaire souterrain : machinerie")
 	_amenager_relief.call_deferred()
 	_habiller(_chantier if _chantier != null else self)
 	for k in range(2):
@@ -500,6 +514,9 @@ func _salles() -> void:
 	_anneau(st, _coupe_salle(), _rect(DEMI_GAL, _y_pal[0] - y_a, _y_pal[0] - y_a + H_GAL), Transform3D(Basis.IDENTITY, Vector3(0, y_a, L_PALIER)))
 	if sg == 0.0:
 		_anneau(st, _coupe_salle(), _rect(DEMI_GAL, _y_pal[1] - y_m, _y_pal[1] - y_m + H_GAL), Transform3D(Basis.IDENTITY, Vector3(0, y_m, -(L + L_PALIER))))
+	elif _machinerie_en_haut():
+		# fond vitré sur la salle des machines (la baie est fermée par _salle_machinerie)
+		_anneau(st, _coupe_salle(), _rect(BAIE_X, _y_pal[1] - y_m, _y_pal[1] - y_m + BAIE_H), Transform3D(Basis.IDENTITY, Vector3(0, y_m, -(L + L_PALIER))))
 	else:
 		_anneau(st, _coupe_salle(), PackedVector2Array(), Transform3D(Basis.IDENTITY, Vector3(0, y_m, -(L + L_PALIER))))
 	for bout in [_salle_aval_fin(), _salle_amont_debut()]:
@@ -552,7 +569,12 @@ func _salles() -> void:
 			RemonteeKit.barre(g, Vector3(sx4 * (hx - 0.08), ya, -d0), Vector3(sx4 * (hx - 0.08), yb2, -d1), 0.025, "acier", 8)
 	# butoirs
 	RemonteeKit.boite_en(g, Vector3(1.6, 0.9, 0.7), Vector3(0, y_voie(0.3) + 0.45, -0.3), "jaune_securite")
-	RemonteeKit.boite_en(g, Vector3(1.6, 0.9, 0.7), Vector3(0, y_voie(L - 0.3) + 0.45, -(L - 0.3)), "jaune_securite")
+	if _machinerie_en_haut():
+		# (deux tampons : les brins du câble passent entre eux vers les poulies de déviation)
+		for sxb in [-1.0, 1.0]:
+			RemonteeKit.boite_en(g, Vector3(0.5, 0.9, 0.7), Vector3(sxb * 0.55, y_voie(L - 0.3) + 0.45, -(L - 0.3)), "jaune_securite")
+	else:
+		RemonteeKit.boite_en(g, Vector3(1.6, 0.9, 0.7), Vector3(0, y_voie(L - 0.3) + 0.45, -(L - 0.3)), "jaune_securite")
 	# lampes : bandeau lumineux sous la clé de voûte des salles et des galeries
 	var lampes: SurfaceTool = SurfaceTool.new()
 	lampes.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -635,14 +657,23 @@ func _anneau(st: SurfaceTool, ext: PackedVector2Array, trou: PackedVector2Array,
 
 
 ## Sols plats [taille, centre] : paliers des bouts, fond de la fosse des salles (sous les rails), galeries.
-func _sols() -> Array:
+## Palier amont au-dessus de la machinerie : dalle de 0,3 m ouverte sur la fosse des poulies de déviation ; `pleins`
+## (collisions) : le bloc plein, comme au Funival (on ne tombe pas dans la fosse, fermée par son garde-corps).
+func _sols(pleins: bool = false) -> Array:
 	var L: float = longueur_h()
 	var hx: float = _hx()
 	var r: Array = []
 	var y_a: float = y_voie(0.0)
 	r.append([Vector3(2.0 * hx, _y_pal[0] - (y_a + BAS_SALLE), L_PALIER - 0.5), Vector3(0, (_y_pal[0] + y_a + BAS_SALLE) * 0.5, (L_PALIER - 0.5) * 0.5 + 0.5)])
 	var y_m: float = y_voie(L)
-	r.append([Vector3(2.0 * hx, _y_pal[1] - (y_m + BAS_SALLE), L_PALIER - 0.5), Vector3(0, (_y_pal[1] + y_m + BAS_SALLE) * 0.5, -(L + 0.5 + (L_PALIER - 0.5) * 0.5))])
+	if _machinerie_en_haut() and not pleins:
+		var yd: float = _y_pal[1] - 0.15
+		for m in [[-hx, -FOSSE_MX, 0.5, L_PALIER], [FOSSE_MX, hx, 0.5, L_PALIER], [-FOSSE_MX, FOSSE_MX, 0.5, FOSSE_MD0],
+				[-FOSSE_MX, FOSSE_MX, FOSSE_MD1, L_PALIER]]:
+			r.append([Vector3(float(m[1]) - float(m[0]), 0.3, float(m[3]) - float(m[2])),
+				Vector3((float(m[0]) + float(m[1])) * 0.5, yd, -(L + (float(m[2]) + float(m[3])) * 0.5))])
+	else:
+		r.append([Vector3(2.0 * hx, _y_pal[1] - (y_m + BAS_SALLE), L_PALIER - 0.5), Vector3(0, (_y_pal[1] + y_m + BAS_SALLE) * 0.5, -(L + 0.5 + (L_PALIER - 0.5) * 0.5))])
 	for gl in _gal:
 		var u: Vector3 = gl[1]
 		var lg: float = float(gl[4]) + 1.0 if float(gl[2]) - float(gl[4]) > 0.5 else float(gl[2]) + 2.0
@@ -711,6 +742,137 @@ func _gradins_s(sx: float, aval: bool, rampes: bool) -> Array:
 	return r
 
 
+# --- salle des machines ---------------------------------------------------------------------
+
+func _machinerie_en_haut() -> bool:
+	return machinerie == "amont"
+
+
+## Le câble défile à la vitesse de la rame LE LONG des rails (les poulies tournent à la vitesse vraie du câble).
+func _s_cable_machinerie() -> float:
+	return s_de_d(_s) if not _s_par_m.is_empty() else _s
+
+
+## Lisses du garde-corps de la fosse du palier amont [emprise au sol (x, 0, z), pied (repère de la ligne)].
+func _garde_corps_fosse() -> Array:
+	if not _machinerie_en_haut():
+		return []
+	var L: float = longueur_h()
+	var y: float = _y_pal[1]
+	var lf: float = FOSSE_MD1 - FOSSE_MD0
+	var zc: float = -(L + (FOSSE_MD0 + FOSSE_MD1) * 0.5)
+	return [[Vector3(0.04, 0, lf), Vector3(-FOSSE_MX, y, zc)], [Vector3(0.04, 0, lf), Vector3(FOSSE_MX, y, zc)],
+		[Vector3(2.0 * FOSSE_MX, 0, 0.04), Vector3(0, y, -(L + FOSSE_MD0))], [Vector3(2.0 * FOSSE_MX, 0, 0.04), Vector3(0, y, -(L + FOSSE_MD1))]]
+
+
+## Étendue de la salle des machines (repère de la ligne) : [demi-largeur, d du mur de face, d du mur du fond].
+func etendue_machinerie(c_h: Dictionary = {}) -> Array:
+	var L: float = longueur_h()
+	# (centres des poulies horizontales, comme Funival._machinerie_amont les pose)
+	var q: float = sqrt(0.5)
+	var xh: float = X_DEV_MACH + R_MOT_MACH * q + L_HORIZ_MACH * q - R_MOT_MACH * q
+	var dh: float = L + 2.4 + R_DEV_MACH + R_MOT_MACH * q + L_HORIZ_MACH * q + R_MOT_MACH * q
+	if c_h.has(1):
+		xh = absf((c_h[1] as Vector3).x)
+		dh = -(c_h[1] as Vector3).z
+	return [maxf(xh + R_MOT_MACH + 2.0, 6.0), L + 0.7, dh + R_MOT_MACH + 2.2]
+
+
+## Salle des machines de la gare amont, sous le palier et derrière son fond : sol vert, murs blancs à soubassement
+## rouge (ceux du Funival — même constructeur de rame, salle réelle non relevée : ESTIMÉ), plafond bas sous le palier et
+## la galerie, haut derrière la baie vitrée (sortie de côté) ; garde-corps de la fosse, vitrage de la baie, néons.
+func _salle_machinerie(g: Node3D, c_h: Dictionary, y_sol: float) -> void:
+	var L: float = longueur_h()
+	var yr: float = y_voie(L)
+	var yp: float = _y_pal[1]
+	var hx: float = _hx()
+	var et: Array = etendue_machinerie(c_h)
+	var hxm: float = et[0]
+	var d0: float = et[1]
+	var d1: float = et[2]
+	var dv: float = L + L_PALIER
+	var haute: bool = absf(sortie_amont) > 0.5
+	var y_bas: float = yp - 0.45
+	var y_haut: float = yr + H_MUR + 0.5 if haute else y_bas
+	var lz: float = d1 - d0
+	var zm: float = -(d0 + d1) * 0.5
+	RemonteeKit.boite_en(g, Vector3(2.0 * hxm, 0.2, lz), Vector3(0, y_sol - 0.1, zm), "vert_sol_machine")
+	# triangle blanc au sol entre les poulies à 45°
+	var tri: SurfaceTool = SurfaceTool.new()
+	tri.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var zv0: float = -(L + 2.4 + R_DEV_MACH)
+	for v in [Vector3(-0.3, y_sol + 0.01, zv0), Vector3(-2.6, y_sol + 0.01, zv0 - 2.4), Vector3(2.6, y_sol + 0.01, zv0 - 2.4),
+			Vector3(-0.3, y_sol + 0.01, zv0), Vector3(2.6, y_sol + 0.01, zv0 - 2.4), Vector3(0.3, y_sol + 0.01, zv0)]:
+		tri.set_normal(Vector3.UP)
+		tri.add_vertex(v)
+	var mi_t: MeshInstance3D = MeshInstance3D.new()
+	mi_t.mesh = tri.commit()
+	mi_t.material_override = RemonteeKit.mat("cabine_blanche")
+	g.add_child(mi_t)
+	# murs de côté et du fond : soubassement rouge de 1,6 m, blanc au-dessus (plafond bas, puis haut derrière la baie)
+	for sx in [-1.0, 1.0]:
+		var xm: float = sx * (hxm + 0.15)
+		RemonteeKit.boite_en(g, Vector3(0.3, 1.6, lz), Vector3(xm, y_sol + 0.8, zm), "rouge_val")
+		RemonteeKit.boite_en(g, Vector3(0.3, y_bas - y_sol - 1.6, lz), Vector3(xm, (y_bas + y_sol + 1.6) * 0.5, zm), "crepi")
+		if haute:
+			RemonteeKit.boite_en(g, Vector3(0.3, y_haut - y_bas, d1 - dv), Vector3(xm, (y_haut + y_bas) * 0.5, -(dv + d1) * 0.5), "crepi")
+			# retombée entre le plafond bas et le plafond haut, de part et d'autre du fond du palier
+			RemonteeKit.boite_en(g, Vector3(hxm - hx, y_haut - y_bas, 0.3), Vector3(sx * (hxm + hx) * 0.5, (y_haut + y_bas) * 0.5, -(dv + 0.15)), "crepi")
+		# plafond bas, hors de l'emprise du palier (dessous de la galerie)
+		RemonteeKit.boite_en(g, Vector3(hxm - hx, 0.15, (dv if haute else d1) - d0), Vector3(sx * (hxm + hx) * 0.5, y_bas + 0.075, -(d0 + (dv if haute else d1)) * 0.5), "crepi")
+	RemonteeKit.boite_en(g, Vector3(2.0 * hxm, 1.6, 0.3), Vector3(0, y_sol + 0.8, -(d1 + 0.15)), "rouge_val")
+	RemonteeKit.boite_en(g, Vector3(2.0 * hxm, y_haut - y_sol - 1.6, 0.3), Vector3(0, (y_haut + y_sol + 1.6) * 0.5, -(d1 + 0.15)), "crepi")
+	if haute:
+		RemonteeKit.boite_en(g, Vector3(2.0 * hxm, 0.15, d1 - dv), Vector3(0, y_haut + 0.075, -(dv + d1) * 0.5), "crepi")
+	else:
+		RemonteeKit.boite_en(g, Vector3(2.0 * hx, 0.15, d1 - dv), Vector3(0, y_bas + 0.075, -(dv + d1) * 0.5), "crepi")
+	# mur de face, sous le bout de la voie : jusque sous les brins du câble au milieu, sous la dalle du palier ailleurs
+	RemonteeKit.boite_en(g, Vector3(2.0 * FOSSE_MX, yr + 0.1 - y_sol, 0.2), Vector3(0, (yr + 0.1 + y_sol) * 0.5, -(d0 - 0.1)), "beton")
+	for sx2 in [-1.0, 1.0]:
+		RemonteeKit.boite_en(g, Vector3(hxm - FOSSE_MX, y_bas - y_sol, 0.2), Vector3(sx2 * (hxm + FOSSE_MX) * 0.5, (y_bas + y_sol) * 0.5, -(d0 - 0.1)), "beton")
+	# garde-corps galvanisé de la fosse : poteaux, lisse et sous-lisse
+	for gc in _garde_corps_fosse():
+		var t: Vector3 = gc[0]
+		var c: Vector3 = gc[1]
+		for h in [0.55, 1.05]:
+			RemonteeKit.boite_en(g, Vector3(maxf(t.x, 0.05), 0.05, maxf(t.z, 0.05)), c + Vector3(0, h, 0), "galva")
+		var lg: float = maxf(t.x, t.z)
+		var np: int = maxi(int(ceil(lg / 1.4)), 1)
+		for k in range(np + 1):
+			var f: float = float(k) / float(np) - 0.5
+			RemonteeKit.boite_en(g, Vector3(0.05, 1.05, 0.05), c + Vector3(f * t.x if t.x > t.z else 0.0, 0.525, f * t.z if t.z >= t.x else 0.0), "galva")
+	# baie vitrée du fond du palier : montants, traverses, verre
+	if haute:
+		var zb: float = -(dv + 0.02)
+		for k2 in range(5):
+			RemonteeKit.boite_en(g, Vector3(0.08, BAIE_H, 0.12), Vector3(lerpf(-BAIE_X, BAIE_X, float(k2) / 4.0), yp + BAIE_H * 0.5, zb), "acier_noir")
+		for yt in [0.04, 1.05, BAIE_H - 0.04]:
+			RemonteeKit.boite_en(g, Vector3(2.0 * BAIE_X, 0.08, 0.10), Vector3(0, yp + yt, zb), "acier_noir")
+		RemonteeKit.boite_en(g, Vector3(2.0 * BAIE_X, BAIE_H, 0.02), Vector3(0, yp + BAIE_H * 0.5, zb), "vitre")
+	# néons (bandeaux lumineux) sous les plafonds ; vraies lumières sur PC
+	var lampes: SurfaceTool = SurfaceTool.new()
+	lampes.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts_l: Array = []
+	for sx3 in [-1.0, 1.0]:
+		pts_l.append(Vector3(sx3 * (hx + hxm) * 0.5, y_bas - 0.04, -(d0 + dv) * 0.5))
+		pts_l.append(Vector3(sx3 * hxm * 0.5, y_haut - 0.04, -(dv + d1) * 0.5))
+	for pl in pts_l:
+		_boite_st(lampes, Vector3(0.25, 0.06, 2.4), pl)
+	var ml: MeshInstance3D = _maillage(lampes, mat_funi("lampe"), "LampesMachines", false)
+	ml.reparent(g, false)
+	if EclairagesNuit.lumieres_max() > 0:
+		for pl2 in [Vector3(0, y_bas - 1.2, -(d0 + dv) * 0.5 - 1.0), Vector3(0, (y_haut + y_sol) * 0.5 + 1.0, -(dv + d1) * 0.5)]:
+			var o: OmniLight3D = OmniLight3D.new()
+			o.name = "LumiereMachines"
+			o.light_color = Color(1.0, 0.96, 0.88)
+			o.light_energy = 1.6
+			o.omni_range = 16.0
+			o.shadow_enabled = false
+			o.position = pl2
+			g.add_child(o)
+	print("FUNI_SOUTERRAIN %s : salle des machines amont, %.1f × %.1f m, sol %.1f m sous les rails, %d poulies" % [name, 2.0 * hxm, lz, yr - y_sol, _roues_mach.size()])
+
+
 # --- relief -------------------------------------------------------------------------------
 
 func _volumes_bouches() -> Array:
@@ -738,7 +900,9 @@ func _amenager_relief() -> void:
 	var rel: ReliefBuilder = relief_trous
 	if rel == null or not is_instance_valid(rel) or not is_inside_tree() or _gal.is_empty():
 		return
-	rel.percer_volume("%s_bouches" % name, _volumes_bouches())
+	# (sans_sol : le relief ne porte plus dans les tranchées — sinon le piéton marchait dessus, invisible, au-dessus de
+	# la rampe, et butait sur le mur de tête du portail : banc de marche du 25/12/2026)
+	rel.percer_volume("%s_bouches" % name, _volumes_bouches(), true)
 
 
 func _reboucher_fosses() -> void:
@@ -774,8 +938,11 @@ func _collisions_funi() -> void:
 		for aval in [true, false]:
 			for e in _gradins_s(sx, aval, true):
 				boite.call(corps, e[0], Transform3D(Basis(Vector3.RIGHT, float(e[2])) if (e as Array).size() > 2 else Basis.IDENTITY, e[1] as Vector3))
-	for b in _sols():
+	for b in _sols(true):
 		boite.call(corps, b[0], Transform3D(Basis.IDENTITY, b[1] as Vector3))
+	# garde-corps de la fosse de la machinerie
+	for gc in _garde_corps_fosse():
+		boite.call(corps, Vector3((gc[0] as Vector3).x + 0.08, 1.1, (gc[0] as Vector3).z + 0.08), Transform3D(Basis.IDENTITY, (gc[1] as Vector3) + Vector3(0, 0.55, 0)))
 	for rp in _rampes_gal():
 		boite.call(corps, rp[0], rp[1])
 	# fond de la fosse et radier de la voie, du palier aval au palier amont ; dans le tube, parois et voûte
@@ -866,6 +1033,12 @@ func souterrain(p: Vector3) -> bool:
 			return true
 	for gl in _gal:
 		if _dans_galerie(loc, gl, 0.6):
+			return true
+	if _machinerie_en_haut():
+		# salle des machines (on la voit du palier ; une caméra peut y être posée)
+		var et: Array = etendue_machinerie()
+		if absf(loc.x) < float(et[0]) + 0.5 and d > float(et[1]) - 0.5 and d < float(et[2]) + 0.5 \
+				and loc.y > y_voie(L) - 7.7 and loc.y < y_voie(L) + H_MUR + 1.0:
 			return true
 	return false
 

@@ -347,7 +347,10 @@ func _preparer_hd(r: ReliefBuilder, h0: PackedFloat32Array, h_retouche: PackedFl
 		b += u * RACCORD_BOUT
 		var r0: float = float(D["voie"]) * 0.5 + RACCORD_R0
 		var fam: String = String(D["famille"])
-		if fam == "cabine_tph" or fam == "cabine_3s":
+		# (télécabine à très longues portées, câble haut de même — marche pulsée du genre de la Meije, 25/12/2026 : le
+		# couloir lissait et déboisait un éperon rocheux que le câble survole)
+		var portee_moy: float = a.distance_to(b) / float((D["pylones"] as Array).size() + 1)
+		if fam == "cabine_tph" or fam == "cabine_3s" or (fam.begins_with("cabine") and portee_moy > PORTEE_HAUTE):
 			# câble haut au-dessus du sol : le sol réglé aux gares et aux pieds des pylônes seulement (retour
 			# d'utilisateur du 24/11/2026 : « une grosse zone en élévation sous le tracé du TPH de la Grande Motte » —
 			# le glacier a fondu de 6 m en moyenne, jusqu'à 16 m, entre la grille à 5 m et le relevé LiDAR)
@@ -442,6 +445,7 @@ const RACCORD_LARGEUR: float = 16.0   # raccord vers le relevé
 const RACCORD_GARE: float = 30.0      # abords des gares du funiculaire (rampes, terrasses, au ras du sol)
 const RACCORD_BOUT: float = 60.0      # couloir prolongé derrière chaque gare (rampes)
 const GARE_HAUTE: float = 60.0        # téléphériques et 3S : sol réglé devant chaque gare, puis le relevé
+const PORTEE_HAUTE: float = 300.0          # m : portée moyenne au-delà de laquelle le câble passe haut (ESTIMÉ)
 const PIED_PYLONE: float = 14.0       # téléphériques et 3S : sol réglé au pied de chaque pylône
 const TRONCON: float = 40.0          # couloir des autres lignes, par tronçons
 const R0_TRACE: float = 4.0           # téléskis : trace, au-delà de la demi-voie, hors des gares

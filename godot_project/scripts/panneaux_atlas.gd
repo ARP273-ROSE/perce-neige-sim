@@ -12,11 +12,11 @@ const CASES: Array = ["bande_a", "bande_b", "unis", "0", "1", "2", "3", "4", "5"
 	"attendez", "stop_vert", "fleche_g", "fleche_d", "interdit", "sens_interdit", "virage_g", "virage_d", "par1", "par2",
 	"par3", "par4", "par5", "par6", "par8", "chevron", "danger", "croisement", "croisement_tk", "avalanche",
 	"hors_piste", "forte_pente", "petits_noirs",
-	"stop_en", "stop_de", "stop_es", "stop_fr", "stop_it"]
+	"stop_en", "stop_de", "stop_es", "stop_fr", "stop_it", "file", "difficile", "prise", "go"]
 ## Petits caractères, quatre par rang dans une case (« petits_… ») : valeurs écrites sur les plaques.
 const PETITS: String = "0123456789m"
 const COL: int = 10
-const LIG: int = 6
+const LIG: int = 7
 const UNITE: Vector2 = Vector2(96, 128)
 ## Panneau d'arrêt d'urgence (photo) : consignes en cinq langues, cinq lignes et la petite ligne du bas.
 const STOP_TEXTES: Dictionary = {
@@ -27,6 +27,7 @@ const STOP_TEXTES: Dictionary = {
 	"stop_it": ["IN CASO DI PERICOLO,", "SPINGERE PER UNA", "FERMATA DI 1 MN.", "SE È NECESSARIO,", "SPINGERE DI NUOVO.", "OGNI ABUSO SARÀ PUNITO."]}
 const BLANC: Color = Color(0.95, 0.95, 0.94)
 const BLEU: Color = Color(0.04, 0.16, 0.50)
+const BLEU_FILE: Color = Color(0.03, 0.33, 0.66)
 const ROUGE: Color = Color(0.80, 0.07, 0.07)
 const JAUNE: Color = Color(0.98, 0.80, 0.08)
 const NOIR: Color = Color(0.05, 0.05, 0.06)
@@ -309,17 +310,93 @@ func _case(nom: String) -> void:
 			_texte("NE PAS SE LEVER", 107, 13, NOIR)
 			_texte("NE PAS SAUTER", 121, 13, NOIR)
 		"batons":
+			# (photo) deux bâtons serrés dans une main, dragonnes pendantes ; ni barre ni texte
 			_rond_bleu()
-			# deux bâtons serrés dans une main
-			_l([Vector2(41, 16), Vector2(48, 82)], BLANC, 3.6)
-			_l([Vector2(57, 16), Vector2(50, 82)], BLANC, 3.6)
-			_l([Vector2(38, 14), Vector2(43, 30)], BLANC, 7.0)
-			_l([Vector2(60, 14), Vector2(55, 30)], BLANC, 7.0)
+			for m in [-1.0, 1.0]:
+				_l([Vector2(48 + m * 9, 15), Vector2(48 + m * 1.5, 50)], BLANC, 2.6)
+				_l([Vector2(48 + m * 9 - 4, 14), Vector2(48 + m * 9 + 4, 14)], BLANC, 3.0)
+				_l([Vector2(48 + m * 9, 16), Vector2(48 + m * 13, 28), Vector2(48 + m * 11, 36), Vector2(48 + m * 6, 34), Vector2(48 + m * 7, 24), Vector2(48 + m * 9, 16)], BLANC, 1.8)
+				_l([Vector2(48 + m * 1.5, 66), Vector2(48 + m * 8, 88)], BLANC, 2.6)
+			_l([Vector2(41, 56), Vector2(15, 60)], BLANC, 13.0)
 			for k in range(4):
-				_l([Vector2(42, 45 + k * 6.2), Vector2(58, 45 + k * 6.2)], BLANC, 5.4)
-			_l([Vector2(40, 56), Vector2(18, 62)], BLANC, 13.0)
+				_l([Vector2(42, 48 + k * 6.2), Vector2(56, 47 + k * 6.2)], BLANC, 5.2)
 			_texte("BÂTONS DANS", 107, 13, NOIR)
 			_texte("UNE MAIN", 121, 13, NOIR)
+		"file":
+			# (photo) un par un, en file : silhouette pleine, deux autres au trait derrière elle
+			draw_rect(Rect2(0, 0, 96, 128), BLEU_FILE)
+			for k in [2, 1, 0]:
+				var o: Vector2 = Vector2(38 + k * 11, 64 - k * 5)
+				for passe in ([[BLANC, 1.8], [BLEU_FILE, 0.0]] if k > 0 else [[BLANC, 0.0]]):
+					var c: Color = passe[0]
+					var w: float = passe[1]
+					draw_circle(o + Vector2(0, -34), 7.5 + w, c)
+					_l([o + Vector2(-4, -18), o + Vector2(-4, 6)], c, 10.0 + w * 2.0)
+					_l([o + Vector2(4, -18), o + Vector2(4, 6)], c, 10.0 + w * 2.0)
+					_l([o + Vector2(-10, -18), o + Vector2(-14, 4)], c, 5.0 + w * 2.0)
+					_l([o + Vector2(10, -18), o + Vector2(13, 4)], c, 5.0 + w * 2.0)
+					_l([o + Vector2(-5, 8), o + Vector2(-7, 38), o + Vector2(-12, 40)], c, 7.0 + w * 2.0)
+					_l([o + Vector2(5, 8), o + Vector2(5, 40)], c, 7.0 + w * 2.0)
+		"go":
+			# (photo) avancer sur la planche de départ, puis partir avec la perche
+			_fond(NUIT.lerp(BLEU, 0.75), BLANC)
+			_texte("GO", 24, 15, BLANC, 58.0, 30.0)
+			for k in range(2):
+				var y: float = 52.0 + k * 50.0
+				var x: float = 34.0 + k * 22.0
+				_l([Vector2(10, y - 3), Vector2(52, y - 3), Vector2(86, y + 9)], BLANC, 1.3)
+				draw_circle(Vector2(x, y - 30), 3.6, BLANC)
+				_l([Vector2(x, y - 24), Vector2(x - 1, y - 14), Vector2(x + 2, y - 5)], BLANC, 4.0)
+				_l([Vector2(x + 1, y - 23), Vector2(x + 10, y - 19)], BLANC, 1.8)
+				_l([Vector2(x - 9, y - 4), Vector2(x + 12, y - 4 + k * 5)], BLANC, 1.8)
+				var xp: float = 78.0 if k == 0 else x + 11.0
+				_l([Vector2(xp, y - 42), Vector2(xp - 2, y - 2)], BLANC, 1.0)
+				_l([Vector2(xp - 5, y - 1), Vector2(xp + 1, y - 1)], BLANC, 2.6)
+				_fleche(Vector2(x + 12, y - 12) if k == 0 else Vector2(x - 26, y - 18), Vector2(x + 26, y - 12) if k == 0 else Vector2(x - 12, y - 18), BLANC, 3.6, 7.0)
+				if k == 1:
+					_fleche(Vector2(x + 16, y - 18), Vector2(x + 30, y - 18), BLANC, 3.6, 7.0)
+		"difficile":
+			# (photo) triangle à liseré, coin noir pointe en bas et skieur tiré ; bandeau dessous
+			draw_rect(Rect2(0, 0, 96, 128), JAUNE)
+			_l([Vector2(48, 12), Vector2(81, 82), Vector2(15, 82), Vector2(48, 12)], NOIR, 2.6)
+			draw_colored_polygon(PackedVector2Array([Vector2(26, 46), Vector2(70, 46), Vector2(48, 79)]), NOIR)
+			draw_circle(Vector2(41, 50.5), 2.5, JAUNE)
+			_l([Vector2(42.5, 55), Vector2(45, 62)], JAUNE, 3.0)
+			_l([Vector2(45, 62), Vector2(50.5, 62), Vector2(50, 67.5)], JAUNE, 1.9)
+			_l([Vector2(42.5, 55.5), Vector2(51, 55.5)], JAUNE, 1.5)
+			_l([Vector2(55, 47.5), Vector2(48.5, 61)], JAUNE, 0.9)
+			_l([Vector2(43, 71), Vector2(57.5, 64.5)], JAUNE, 1.3)
+			_l([Vector2(9, 91), Vector2(87, 91), Vector2(87, 107), Vector2(9, 107), Vector2(9, 91)], NOIR, 1.4)
+			_texte("TÉLÉSKI DIFFICILE", 103, 11, NOIR, 48.0, 74.0)
+		"prise":
+			# (photo) mode d'emploi : une main prend la perche au magasin, l'autre tient les bâtons, départ au feu vert
+			_fond(BLANC, NUIT)
+			draw_rect(Rect2(0, 116, 96, 12), NUIT)
+			for k in range(8):
+				_l([Vector2(17 + k * 3.6, 9), Vector2(11 + k * 3.6, 56)], NUIT, 1.1)
+			_l([Vector2(6, 92), Vector2(9, 62), Vector2(30, 58)], NUIT, 1.6)
+			for k in range(3):
+				draw_arc(Vector2(13 + k * 6, 66), 3.4, 0, TAU, 16, NUIT, 1.4, true)
+			_l([Vector2(63, 8), Vector2(58, 36)], NUIT, 1.6)
+			draw_circle(Vector2(57, 39), 4.2, JAUNE.darkened(0.25))
+			_fleche(Vector2(47, 15), Vector2(57, 15), NUIT, 3.0, 6.0)
+			draw_circle(Vector2(47, 36), 7.0, JAUNE)
+			_l([Vector2(47, 51), Vector2(46, 70)], JAUNE, 13.0)
+			_l([Vector2(41, 49), Vector2(31, 58), Vector2(24, 63)], JAUNE, 5.0)
+			_l([Vector2(53, 49), Vector2(61, 60), Vector2(68, 66)], JAUNE, 5.0)
+			_l([Vector2(43, 74), Vector2(40, 100)], JAUNE, 6.0)
+			_l([Vector2(50, 74), Vector2(50, 97)], JAUNE, 6.0)
+			_l([Vector2(30, 111), Vector2(50, 100)], JAUNE, 4.0)
+			_l([Vector2(40, 112), Vector2(62, 97)], JAUNE, 4.0)
+			_l([Vector2(76, 58), Vector2(54, 82)], NUIT, 1.5)
+			_l([Vector2(79, 61), Vector2(57, 85)], NUIT, 1.5)
+			_l([Vector2(84, 92), Vector2(84, 24)], JAUNE, 2.4)
+			draw_rect(Rect2(76, 20, 14, 28), JAUNE)
+			draw_circle(Vector2(83, 27), 4.0, NUIT)
+			for k in range(8):
+				var a: float = k * TAU / 8.0
+				_l([Vector2(83, 40), Vector2(83, 40) + Vector2(cos(a), sin(a)) * 9.0], BLANC, 2.0)
+			draw_circle(Vector2(83, 40), 5.0, Color(0.05, 0.60, 0.25))
 		"abaisser", "relever":
 			_rond_bleu()
 			_siege(Vector2(44, 58), BLANC, 0.0, 12.0 if nom == "abaisser" else -28.0)

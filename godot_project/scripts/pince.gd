@@ -401,14 +401,230 @@ static func _debrayable_reel(p: Node3D, g: Dictionary, geo_f: Dictionary) -> Arr
 			poser_ressort(r, 0.0)
 			ressorts.append(r)
 	var galets: Array = []
+	# (pince des « œufs » : galets hauts bleu-gris, galet blanc du bout, boulons des flasques, barillets rouille)
+	var po: Dictionary = pieces_oeuf(geo_f) if String(geo_f.get("famille", "")) == "d" else {}
 	for c in geo_f["galets"]:
 		var gr: Node3D = Node3D.new()
 		gr.position = Vector3(float(c[0]), float(c[1]), float(c[2]))
-		gr.set_meta("r", float(geo_f["r_galet"]))
+		gr.set_meta("r", r_galet(geo_f, float(c[0])))
 		p.add_child(gr)
-		_piece(gr, g["galet_roulement"], Transform3D.IDENTITY)
+		if not po.is_empty() and float(c[0]) > D_X_HAUT:
+			_piece(gr, po["galet_haut"], Transform3D.IDENTITY)
+		elif not po.is_empty() and galets.is_empty():
+			_piece(gr, po["galet_blanc"], Transform3D.IDENTITY)
+		else:
+			_piece(gr, g["galet_roulement"], Transform3D.IDENTITY)
+			if po.has("boulons"):
+				_piece_pres(gr, po["boulons"])
 		galets.append(gr)
+	if po.has("barillets"):
+		_piece_pres(p, po["barillets"])
 	return [mach, ressorts, galets, autres]
+
+
+# --- pince des télécabines « œuf » : habillage d'après photos (24/12/2026) -------------------------------------------
+## Le modèle (pince_d) donne l'architecture et le mécanisme ; le moteur y ajoute ce que montrent des photos d'une
+## pince de ce type en ligne, vue de dessous et de côté. Cotes ESTIMÉES à l'échelle du câble (49 mm) :
+##  - les deux galets du bout des barillets : bandage bleu-gris, flasques et moyeu de métal clair, Ø 136 × 56 mm
+##    (ils étaient deux grands disques noirs de Ø 248 mm) ; le rail extérieur des gares monte d'autant (r_galet) ;
+##  - les barillets : brun rouille mat (fourreau posé sur ceux du modèle) ;
+##  - les flasques rondes au bord du câble : boulonnées, six boulons traversants ; le galet du bout de la poutre :
+##    bandage blanc, jante claire ;
+##  - la suspente : tête en tube carré ouvert en haut, traversée par l'axe rond, tube galvanisé, deux étriers en
+##    travers et un catadioptre rouge au-dessus du coude.
+const D_X_HAUT: float = 0.4
+const D_R_HAUT: float = 0.068
+const D_L_HAUT: float = 0.056
+static var _oeuf: Dictionary = {}
+
+
+## Rayon du galet de roulement de la file d'abscisse `x` (gabarit `g`) : celui du gabarit, sauf les galets hauts de la
+## pince des œufs.
+static func r_galet(g: Dictionary, x: float) -> float:
+	return D_R_HAUT if String(g.get("famille", "")) == "d" and x > D_X_HAUT else float(g["r_galet"])
+
+
+## Pièces de révolution et boîtes rangées par matière, puis un seul ArrayMesh partagé (matières de RemonteeKit).
+class Tour:
+	var s: Dictionary = {}
+
+	func tri(m: String, p: Array, n: Array) -> void:
+		var c: Vector3 = ((p[1] as Vector3) - p[0]).cross((p[2] as Vector3) - p[0])
+		if c.length_squared() < 1e-14:
+			return
+		if not s.has(m):
+			s[m] = [[], []]
+		var nm: Vector3 = (n[0] as Vector3) + (n[1] as Vector3) + (n[2] as Vector3)
+		for k in ([0, 1, 2] if c.dot(nm) < 0.0 else [0, 2, 1]):
+			(s[m][0] as Array).append(p[k])
+			(s[m][1] as Array).append((n[k] as Vector3).normalized())
+
+	## Révolution autour de l'axe `axe` passant par `c` : profil de points (abscisse le long de l'axe, rayon), parcouru
+	## dans le sens de l'axe, la matière à gauche (un flasque fermé part de l'axe et y revient).
+	func rev(m: String, c: Vector3, axe: Vector3, prof: Array, n: int = 16) -> void:
+		var a: Vector3 = axe.normalized()
+		var u: Vector3 = a.cross(Vector3.UP if absf(a.y) < 0.9 else Vector3.RIGHT).normalized()
+		var w: Vector3 = a.cross(u)
+		for i in range(prof.size() - 1):
+			var p0: Vector2 = prof[i]
+			var p1: Vector2 = prof[i + 1]
+			if p0.distance_to(p1) < 1e-6:
+				continue
+			var nn: Vector2 = Vector2(p0.y - p1.y, p1.x - p0.x).normalized()
+			for j in range(n):
+				var q: Array = []
+				var nq: Array = []
+				for e in [[p0, j], [p1, j], [p1, j + 1], [p0, j + 1]]:
+					var rad: Vector3 = u * cos(TAU * int(e[1]) / n) + w * sin(TAU * int(e[1]) / n)
+					q.append(c + a * (e[0] as Vector2).x + rad * (e[0] as Vector2).y)
+					nq.append(a * nn.x + rad * nn.y)
+				tri(m, [q[0], q[1], q[2]], [nq[0], nq[1], nq[2]])
+				tri(m, [q[0], q[2], q[3]], [nq[0], nq[2], nq[3]])
+
+	func boite(m: String, t: Vector3, c: Vector3, b: Basis = Basis.IDENTITY) -> void:
+		for ax in range(3):
+			var u: Vector3 = Vector3.ZERO
+			var v: Vector3 = Vector3.ZERO
+			u[(ax + 1) % 3] = t[(ax + 1) % 3] * 0.5
+			v[(ax + 2) % 3] = t[(ax + 2) % 3] * 0.5
+			for sg in [-1.0, 1.0]:
+				var o: Vector3 = Vector3.ZERO
+				o[ax] = sg * t[ax] * 0.5
+				var q: Array = [c + b * (o - u - v), c + b * (o + u - v), c + b * (o + u + v), c + b * (o - u + v)]
+				var nb: Vector3 = (b * o).normalized()
+				tri(m, [q[0], q[1], q[2]], [nb, nb, nb])
+				tri(m, [q[0], q[2], q[3]], [nb, nb, nb])
+
+	func maillage() -> ArrayMesh:
+		var out: ArrayMesh = ArrayMesh.new()
+		for m in s:
+			var a: Array = []
+			a.resize(Mesh.ARRAY_MAX)
+			a[Mesh.ARRAY_VERTEX] = PackedVector3Array(s[m][0])
+			a[Mesh.ARRAY_NORMAL] = PackedVector3Array(s[m][1])
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+			var i: int = out.get_surface_count() - 1
+			MeshMerge.retenir(out, i, a)
+			out.surface_set_material(i, RemonteeKit.mat(m))
+		return out
+
+
+## Pièce de détail : de près seulement (comme le corps détaillé du modèle).
+static func _piece_pres(parent: Node3D, m: Mesh, xf: Transform3D = Transform3D.IDENTITY) -> MeshInstance3D:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = m
+	mi.transform = xf
+	mi.visibility_range_end = PORTEE_DETAIL
+	parent.add_child(mi)
+	return mi
+
+
+## {galet_haut, galet_blanc, boulons, barillets, tete_suspente} : maillages partagés par toutes les pinces des œufs
+## (version allégée : moins de facettes, ni boulons ni étriers).
+static func pieces_oeuf(g: Dictionary) -> Dictionary:
+	var leger: bool = OS.has_feature("web") or PerfManager.allege
+	_mod_verrou.lock()
+	var deja: Dictionary = _oeuf.get(leger, {})
+	_mod_verrou.unlock()
+	if not deja.is_empty():
+		return deja
+	var n: int = 10 if leger else 20
+	var ax: Vector3 = Vector3.RIGHT
+	var res: Dictionary = {}
+	# galet haut (axe x, centre à l'origine) : bandage bombé, flasques, moyeu, trois boulons qui montrent la rotation
+	var t: Tour = Tour.new()
+	var e: float = D_L_HAUT * 0.5
+	var r: float = D_R_HAUT
+	t.rev("bandage_bleu", Vector3.ZERO, ax, [Vector2(-e, r - 0.018), Vector2(-e, r - 0.005), Vector2(-e * 0.7, r), Vector2(e * 0.7, r),
+		Vector2(e, r - 0.005), Vector2(e, r - 0.018)], n)
+	t.rev("moyeu", Vector3.ZERO, ax, [Vector2(-e - 0.003, 0), Vector2(-e - 0.003, r - 0.016), Vector2(e + 0.003, r - 0.016), Vector2(e + 0.003, 0)], n)
+	t.rev("acier_noir", Vector3.ZERO, ax, [Vector2(-e - 0.009, 0), Vector2(-e - 0.009, 0.020), Vector2(e + 0.009, 0.020), Vector2(e + 0.009, 0)], n / 2)
+	if not leger:
+		for i in range(3):
+			var c3: Vector3 = Vector3(0, cos(TAU * i / 3.0), sin(TAU * i / 3.0)) * 0.036
+			t.rev("acier", c3, ax, [Vector2(-e - 0.007, 0), Vector2(-e - 0.007, 0.006), Vector2(e + 0.007, 0.006), Vector2(e + 0.007, 0)], 6)
+	res["galet_haut"] = t.maillage()
+	# galet blanc du bout de la poutre : au rayon et à la largeur des galets du modèle (il roule sur le même rail)
+	t = Tour.new()
+	r = float(g["r_galet"])
+	e = 0.0225
+	t.rev("polyurethane", Vector3.ZERO, ax, [Vector2(-e, r * 0.60), Vector2(-e, r - 0.011), Vector2(-e * 0.7, r), Vector2(e * 0.7, r),
+		Vector2(e, r - 0.011), Vector2(e, r * 0.60)], n + 4)
+	t.rev("moyeu", Vector3.ZERO, ax, [Vector2(-e - 0.002, 0), Vector2(-e - 0.002, r * 0.62), Vector2(e + 0.002, r * 0.62), Vector2(e + 0.002, 0)], n)
+	t.rev("acier", Vector3.ZERO, ax, [Vector2(-e - 0.007, 0), Vector2(-e - 0.007, 0.034), Vector2(e + 0.007, 0.034), Vector2(e + 0.007, 0)], n / 2)
+	t.boite("noir_mat", Vector3(2.0 * e + 0.018, 0.012, 0.060), Vector3.ZERO)
+	res["galet_blanc"] = t.maillage()
+	if not leger:
+		# boulons traversants des flasques (écrous des deux côtés)
+		t = Tour.new()
+		for i in range(6):
+			var c6: Vector3 = Vector3(0, cos(TAU * i / 6.0), sin(TAU * i / 6.0)) * (r * 0.70)
+			t.rev("acier", c6, ax, [Vector2(-e - 0.011, 0), Vector2(-e - 0.011, 0.011), Vector2(e + 0.011, 0.011), Vector2(e + 0.011, 0)], 6)
+		res["boulons"] = t.maillage()
+	# fourreaux des barillets (repère de la pince) : cylindre puis cône, 2 mm hors de ceux du modèle
+	t = Tour.new()
+	for z in g.get("z_leviers", []):
+		t.rev("rouille_mate", Vector3(0, float(g["y_galet"]), float(z)), ax, [Vector2(0.2235, 0.105), Vector2(0.2235, 0.1134), Vector2(0.4984, 0.1134),
+			Vector2(0.6424, 0.063), Vector2(0.6424, 0.045)], n)
+	res["barillets"] = t.maillage()
+	res["tete_suspente"] = _tete_suspente(leger)
+	_mod_verrou.lock()
+	if not _oeuf.has(leger):
+		_oeuf[leger] = res
+	res = _oeuf[leger]
+	_mod_verrou.unlock()
+	return res
+
+
+## Tête et accessoires de la suspente des œufs, dans le repère du bras du modèle (suspente_oeuf : câble à l'origine,
+## douille de l'axe en (0,523 ; 0,020), fibre du tube relevée dans le maillage). ESTIMÉ sur photos.
+static func _tete_suspente(leger: bool) -> ArrayMesh:
+	var t: Tour = Tour.new()
+	# tube carré de 160 mm, ouvert en haut : quatre parois le long du tube rond, de 9 cm au-dessus de l'axe à 40 cm dessous
+	var a: Vector3 = Vector3(0.514, 0.110, 0)
+	var b: Vector3 = Vector3(0.566, -0.400, 0)
+	var d: Vector3 = (b - a).normalized()
+	var bs: Basis = Basis((-d).cross(Vector3.BACK), -d, Vector3.BACK)
+	var l: float = a.distance_to(b)
+	var c: float = 0.160
+	var ep: float = 0.007
+	var o: Vector3 = (a + b) * 0.5
+	for sg in [-1.0, 1.0]:
+		t.boite("galva", Vector3(ep, l, c), o + bs.x * sg * (c - ep) * 0.5, bs)
+		t.boite("galva", Vector3(c, l, ep), o + bs.z * sg * (c - ep) * 0.5, bs)
+	t.boite("galva", Vector3(c, 0.010, c), b, bs)                       # fond : le tube rond en sort
+	t.boite("acier_noir", Vector3(c - 2.0 * ep, 0.004, c - 2.0 * ep), a - bs.y * 0.20, bs)     # (intérieur sombre sous l'axe)
+	if leger:
+		return t.maillage()
+	# étrier du haut : collier et deux ailettes plates en travers (le long du câble)
+	var p1: Vector3 = Vector3(0.581, -0.600, 0)
+	t.rev("acier", p1 + Vector3(0, -0.018, 0), Vector3.UP, [Vector2(0, 0.056), Vector2(0, 0.061), Vector2(0.036, 0.061), Vector2(0.036, 0.056)], 12)
+	for sz in [-1.0, 1.0]:
+		t.boite("galva", Vector3(0.050, 0.008, 0.15), p1 + Vector3(0, -0.012, sz * 0.132), Basis(Vector3.RIGHT, sz * 0.16))
+		t.boite("galva", Vector3(0.008, 0.030, 0.15), p1 + Vector3(0, 0.0, sz * 0.132), Basis(Vector3.RIGHT, sz * 0.16))
+	# étrier du bas, au-dessus du coude : collier, barreau rond en travers à bouts ronds, catadioptre rouge
+	var p2: Vector3 = Vector3(0.553, -0.800, 0)
+	var d2: Vector3 = Vector3(0.073, 0.20, 0).normalized()
+	t.rev("acier", p2 - d2 * 0.020, d2, [Vector2(0, 0.056), Vector2(0, 0.062), Vector2(0.040, 0.062), Vector2(0.040, 0.056)], 12)
+	var pb: Vector3 = p2 + Vector3(0.072, 0, 0)
+	t.rev("galva", pb, Vector3.BACK, [Vector2(-0.215, 0), Vector2(-0.215, 0.020), Vector2(-0.205, 0.020), Vector2(-0.205, 0.010), Vector2(0.205, 0.010),
+		Vector2(0.205, 0.020), Vector2(0.215, 0.020), Vector2(0.215, 0)], 8)
+	t.boite("catadioptre", Vector3(0.010, 0.062, 0.036), p2 + Vector3(0.030, 0.012, 0.088))
+	t.boite("acier", Vector3(0.006, 0.070, 0.016), p2 + Vector3(0.024, 0.012, 0.070))
+	return t.maillage()
+
+
+## Suspente des œufs (`bk` : le bras du modèle) : tube galvanisé au lieu de peint, tête carrée, étriers et catadioptre.
+static func habiller_suspente_oeuf(v: VehiculeRemontee, bk: MeshInstance3D) -> void:
+	var g: Dictionary = geo(v.cle_pince())
+	if String(g.get("famille", "")) != "d" or bk.mesh == null:
+		return
+	var peint: Color = RemonteeKit.mat("peinture_gris").albedo_color
+	for i in range(bk.mesh.get_surface_count()):
+		var m0: StandardMaterial3D = bk.mesh.surface_get_material(i) as StandardMaterial3D
+		if m0 != null and m0.albedo_color.is_equal_approx(peint):
+			bk.set_surface_override_material(i, RemonteeKit.mat("galva"))
+	_piece_pres(bk, pieces_oeuf(g)["tete_suspente"])
 
 
 ## Pince débrayable d'après le modèle à pièces : rend [pièce mobile, ressorts, galets de roulement], ou [] sans le

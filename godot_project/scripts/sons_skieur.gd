@@ -18,6 +18,9 @@ var ecoute: int = 0
 var physics: TrainPhysics = null
 ## Niveau du vent dehors (dB) ; un autre script peut le régler selon l'allure et la météo (SonsSki).
 static var vent_db: float = -16.0
+## Niveau du vent à rafales de la météo (dB) ; −80 : air calme (SonsSki, d'après le vent là où est le skieur).
+static var rafales_db: float = -80.0
+var _rafales: AudioStreamPlayer = null
 var _souffle: AudioStreamPlayer = null
 var _vent: AudioStreamPlayer = null
 var _t_souffle: float = 4.0
@@ -26,6 +29,7 @@ var _t_souffle: float = 4.0
 func _ready() -> void:
 	_souffle = _player("res://sounds/souffle_tunnel.wav", -10.0, false)
 	_vent = _player("res://sounds/vent_dehors.wav", -80.0, true)
+	_rafales = _player("res://sounds/vent_rafales.wav", -80.0, true)
 
 
 func _player(path: String, vol_db: float, boucle: bool) -> AudioStreamPlayer:
@@ -65,6 +69,14 @@ func _process_corps(delta: float) -> void:
 		_vent.volume_db = move_toward(_vent.volume_db, cible, delta * 40.0)
 		if not dehors and _vent.volume_db <= -79.0 and _vent.playing:
 			_vent.stop()
+	if _rafales != null and _rafales.stream != null:
+		var dehors_r: bool = ecoute == 2 and rafales_db > -79.0
+		if dehors_r and not _rafales.playing:
+			_rafales.play()
+		var cible_r: float = lerpf(rafales_db, -80.0, SonsRemontees.couverture) if dehors_r else -80.0
+		_rafales.volume_db = move_toward(_rafales.volume_db, cible_r, delta * 20.0)
+		if not dehors_r and _rafales.volume_db <= -79.0 and _rafales.playing:
+			_rafales.stop()
 	if _souffle == null or _souffle.stream == null or not (ecoute == 1 or ecoute == 4) \
 			or physics == null:
 		return

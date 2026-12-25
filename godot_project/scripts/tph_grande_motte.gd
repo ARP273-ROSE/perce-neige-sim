@@ -189,11 +189,30 @@ static func plan_quai(aval: bool, xs: Array, z_cab: float, db: float = DEMI_BAIE
 		"W": W, "bi": bi, "be": be, "z_nez": z_nez, "z_fond": z_fond}
 
 
+## Quai à fleur de sol : sol à moins de GARDE_FLEUR sous le quai quelque part sous la dalle ; dessus du platelage
+## REHAUT_FLEUR au-dessus du niveau du quai (plancher des cabines : 2 cm). Cotes ESTIMÉES.
+const GARDE_FLEUR: float = 0.30
+const REHAUT_FLEUR: float = 0.04
+
+
 ## Dessin d'un quai d'après son plan : planchers en caillebotis sur poutres, poteaux et croix sous le
 ## plancher, garde-corps, barrières de baie, escaliers vers le sol.
 static func _quai_dessin(g: Node3D, P: Dictionary, sol: Callable) -> void:
 	for r in P["dalles"]:
 		var rc: Rect2 = r
+		# quai à fleur de sol (gare posée au niveau d'un sol plat : celui d'une gare voisine de plain-pied, Saulire) : le
+		# caillebotis, au millimètre du relief sur toute la dalle, lui disputait l'affichage (sol qui clignote, vu de
+		# loin surtout — banc_sols_gares, 25/12/2026). Là, un platelage épais posé sur le sol, dessus REHAUT_FLEUR plus
+		# haut, flancs fermés jusque sous le sol ; ni poutres ni poteaux (ils étaient dans la neige).
+		var haut_sol: float = -INF
+		for cx0 in [rc.position.x + 0.2, rc.get_center().x, rc.end.x - 0.2]:
+			for cz0 in [rc.position.y + 0.2, rc.get_center().y, rc.end.y - 0.2]:
+				haut_sol = maxf(haut_sol, float(sol.call(cx0, cz0)))
+		if haut_sol > -GARDE_FLEUR:
+			var y_bas: float = minf(haut_sol, 0.0) - GARDE_FLEUR
+			RemonteeKit.boite_en(g, Vector3(rc.size.x, REHAUT_FLEUR - y_bas, rc.size.y),
+				Vector3(rc.get_center().x, (REHAUT_FLEUR + y_bas) * 0.5, rc.get_center().y), "caillebotis")
+			continue
 		_plancher(g, rc.position.x, rc.end.x, rc.position.y, rc.end.y, 0.0)
 		for cx in [rc.position.x + 0.2, rc.end.x - 0.2]:
 			for cz in [rc.position.y + 0.2, rc.end.y - 0.2]:

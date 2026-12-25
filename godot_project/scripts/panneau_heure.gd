@@ -108,7 +108,38 @@ func _init() -> void:
 			for k in _b_meteo:
 				(_b_meteo[k] as Button).set_pressed_no_signal(k == mm))
 		rm.add_child(bm)
+	_versions()
 	relire()
+
+
+## Remontées en plusieurs versions (VersionsRemontees) : un choix par groupe, pris en compte à la relance.
+func _versions() -> void:
+	if VersionsRemontees.groupes.is_empty():
+		return
+	add_child(etiquette("VERSIONS DES REMONTÉES (au prochain chargement)", 14))
+	var relance: Button = bouton("RELANCER LE JEU", Vector2(230, 50))
+	relance.toggle_mode = false
+	relance.visible = VersionsRemontees.a_relancer()
+	relance.pressed.connect(func() -> void: VersionsRemontees.relancer(get_tree()))
+	for g in VersionsRemontees.groupes:
+		var rv: HBoxContainer = HBoxContainer.new()
+		rv.alignment = BoxContainer.ALIGNMENT_CENTER
+		rv.add_theme_constant_override("separation", 14)
+		add_child(rv)
+		var boutons: Dictionary = {}
+		var gg: String = g
+		for e in VersionsRemontees.groupes[g]:
+			var cle: String = e["cle"]
+			var b: Button = bouton(String(e["nom"]), Vector2(300, 50))
+			b.set_pressed_no_signal(VersionsRemontees.choisie(gg) == cle)
+			boutons[cle] = b
+			b.pressed.connect(func() -> void:
+				VersionsRemontees.choisir(gg, cle)
+				for k in boutons:
+					(boutons[k] as Button).set_pressed_no_signal(k == cle)
+				relance.visible = VersionsRemontees.a_relancer())
+			rv.add_child(b)
+	add_child(relance)
 
 
 ## Reprend l'heure de jeu courante dans les champs.

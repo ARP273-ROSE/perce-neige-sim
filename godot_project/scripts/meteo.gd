@@ -19,13 +19,51 @@ const DEMANDE: String = "&current=temperature_2m,weather_code,cloud_cover,wind_s
 	+ "&wind_speed_unit=ms&timezone="
 
 
-static func url() -> String:
+## Points relevés : [[latitude, longitude, altitude]…] — le point de la station, puis la gare la plus haute et la plus
+## basse de ses remontées (demande d'utilisateur du 25/12/2026 : « tu récupères les valeurs sur les sommets aussi ? » ;
+## avant, un seul point, et la température des sommets n'était que déduite du gradient). Une gare à moins de
+## ECART_POINTS m d'altitude d'un point déjà pris n'en fait pas un de plus.
+const ECART_POINTS: float = 150.0
+
+
+static func points() -> Array:
 	var lieu: Dictionary = DonneesStation.table("LIEU")
 	if lieu.is_empty():
+		return []
+	var out: Array = [[float(lieu["meteo_latitude"]), float(lieu["meteo_longitude"]), float(lieu["meteo_altitude"])]]
+	var haut: Array = []
+	var bas: Array = []
+	for D in RemonteesDonnees.LIGNES:
+		var pr: Array = D.get("profil", [])
+		if pr.is_empty():
+			continue
+		var y0: float = float(D["altitude_aval"])
+		var y1: float = y0 + float(pr[pr.size() - 1][1])
+		for g in [[D["aval"], y0], [D["amont"], y1]]:
+			var pt: Array = [float(g[0][0]), float(g[0][1]), float(g[1])]
+			if haut.is_empty() or float(pt[2]) > float(haut[2]):
+				haut = pt
+			if bas.is_empty() or float(pt[2]) < float(bas[2]):
+				bas = pt
+	for c in [haut, bas]:
+		if not c.is_empty() and out.all(func(o: Array) -> bool: return absf(float(o[2]) - float(c[2])) >= ECART_POINTS):
+			out.append(c)
+	return out
+
+
+static func url() -> String:
+	var pts: Array = points()
+	if pts.is_empty():
 		return ""
-	return "%s?latitude=%s&longitude=%s&elevation=%s%s%s" % [SERVICE, String.num(float(lieu["meteo_latitude"]), 4),
-		String.num(float(lieu["meteo_longitude"]), 4), String.num(float(lieu["meteo_altitude"]), 0), DEMANDE,
-		String(lieu["fuseau"]).uri_encode()]
+	var la: PackedStringArray = PackedStringArray()
+	var lo: PackedStringArray = PackedStringArray()
+	var al: PackedStringArray = PackedStringArray()
+	for p in pts:
+		la.append(String.num(float(p[0]), 4))
+		lo.append(String.num(float(p[1]), 4))
+		al.append(String.num(float(p[2]), 0))
+	return "%s?latitude=%s&longitude=%s&elevation=%s%s%s" % [SERVICE, ",".join(la), ",".join(lo), ",".join(al), DEMANDE,
+		String(DonneesStation.table("LIEU")["fuseau"]).uri_encode()]
 
 const PERIODE_S: float = 900.0
 ## Taille au-delà de laquelle la réponse du service météo est refusée (octets).
@@ -137,13 +175,34 @@ func _demander() -> void:
 func _recu(result: int, code: int, _entetes: PackedStringArray, corps: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		return
-	var j: Variant = JSON.parse_string(corps.get_string_from_utf8())
-	if not (j is Dictionary) or not ((j as Dictionary).get("current") is Dictionary):
-		return
-	var c: Dictionary = j["current"]
+	if lire(JSON.parse_string(corps.get_string_from_utf8())) and mode == "reelle":
+		_calculer()
+
+
+## Réponse du service : un relevé par point demandé (un objet seul s'il n'y en a qu'un). Vrai si elle est lisible.
+static func lire(j: Variant) -> bool:
+	var liste: Array = j if j is Array else [j]
+	var etages: Array = []
+	for r in liste.slice(0, 3):
+		if not (r is Dictionary) or not ((r as Dictionary).get("current") is Dictionary):
+			return false
+		var c: Dictionary = _conditions(r["current"])
+		c["alt"] = float((r as Dictionary).get("elevation", NAN))
+		if is_nan(float(c["alt"])):
+			return false
+		etages.append(c)
+	if etages.is_empty():
+		return false
+	_reel = (etages[0] as Dictionary).duplicate()
+	etages.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["alt"]) < float(b["alt"]))
+	_reel["etages"] = etages
+	return true
+
+
+static func _conditions(c: Dictionary) -> Dictionary:
 	var heure: String = String(c.get("time", ""))
 	heure = heure.substr(heure.length() - 5) if heure.length() >= 5 else heure
-	_reel = {"temp": float(c.get("temperature_2m", 0.0)), "vent": float(c.get("wind_speed_10m", 0.0)),
+	var o: Dictionary = {"temp": float(c.get("temperature_2m", 0.0)), "vent": float(c.get("wind_speed_10m", 0.0)),
 		"rafales": maxf(float(c.get("wind_gusts_10m", 0.0)), float(c.get("wind_speed_10m", 0.0))),
 		"dir": float(c.get("wind_direction_10m", 0.0)), "nuages": clampf(float(c.get("cloud_cover", 0.0)) / 100.0, 0.0, 1.0),
 		# (la visibilité des modèles plafonne vers 24 km : au-delà de 20 km relevés, c'est l'air clair — 60 km)
@@ -151,11 +210,28 @@ func _recu(result: int, code: int, _entetes: PackedStringArray, corps: PackedByt
 		"code": int(c.get("weather_code", 0)), "source": "réelle %s" % heure,
 		"hr": clampf(float(c.get("relative_humidity_2m", 80.0)), 1.0, 100.0)}
 	# (des flocons sans cumul : codes WMO 71-77 et 85-86, neige faible)
-	var wmo: int = int(_reel["code"])
-	if float(_reel["neige"]) <= 0.0 and ((wmo >= 71 and wmo <= 77) or wmo == 85 or wmo == 86):
-		_reel["neige"] = 0.3 if wmo in [71, 77, 85] else 1.0
-	if mode == "reelle":
-		_calculer()
+	var wmo: int = int(o["code"])
+	if float(o["neige"]) <= 0.0 and ((wmo >= 71 and wmo <= 77) or wmo == 85 or wmo == 86):
+		o["neige"] = 0.3 if wmo in [71, 77, 85] else 1.0
+	return o
+
+
+## Condition `nom` (vent, rafales, nuages, neige, visibilite, hr…) à cette altitude : entre deux relevés, à proportion de
+## l'altitude ; au-delà du plus haut ou du plus bas, sa valeur. Sans relevés étagés (beau, neige, hors ligne) : la même partout.
+static func a_altitude(nom: String, altitude: float, defaut: float = 0.0) -> float:
+	_init_une_fois()
+	var et: Array = cond.get("etages", [])
+	if et.size() < 2 or is_nan(altitude):
+		return float(cond.get(nom, defaut))
+	for k in range(et.size() - 1):
+		var a: Dictionary = et[k]
+		var b: Dictionary = et[k + 1]
+		if altitude <= float(b["alt"]) or k == et.size() - 2:
+			var u: float = clampf((altitude - float(a["alt"])) / maxf(float(b["alt"]) - float(a["alt"]), 1.0), 0.0, 1.0)
+			if nom == "dir":
+				return fposmod(rad_to_deg(lerp_angle(deg_to_rad(float(a["dir"])), deg_to_rad(float(b["dir"])), u)), 360.0)
+			return lerpf(float(a.get(nom, defaut)), float(b.get(nom, defaut)), u)
+	return float(cond.get(nom, defaut))
 
 
 ## Altitude à laquelle les conditions sont données (celle du relevé de la station), et altitude de la vue du moment
@@ -178,6 +254,11 @@ static func gradient() -> float:
 ## « la température a l'air fixe alors qu'elle varie avec l'altitude »). Écart d'altitude borné à ±3 000 m.
 static func temperature_a(altitude: float) -> float:
 	_init_une_fois()
+	var et: Array = cond.get("etages", [])
+	if et.size() >= 2 and not is_nan(altitude):
+		# (relevés à plusieurs altitudes : entre eux, la vraie variation, inversion comprise ; au-delà, le gradient)
+		var bord: float = clampf(altitude, float(et[0]["alt"]), float(et[et.size() - 1]["alt"]))
+		return a_altitude("temp", altitude) + gradient() * clampf(altitude - bord, -3000.0, 3000.0)
 	var t0: float = float(cond.get("temp", 0.0))
 	var ref: float = altitude_reference()
 	if is_nan(ref) or is_nan(altitude):
@@ -197,14 +278,15 @@ static func ressenti(temp: float, v_air: float) -> float:
 
 ## Vent au sol (m/s, vers où il souffle) à l'instant t : vent moyen et rafales du moment, en sommes de sinus (sans
 ## hasard : mêmes images d'une partie à l'autre) ; la direction flotte de ±15°.
-static func vent_monde(t: float) -> Vector3:
+## `altitude` : celle où l'on est (défaut : celle de la vue).
+static func vent_monde(t: float, altitude: float = altitude_vue) -> Vector3:
 	_init_une_fois()
-	var v0: float = float(cond.get("vent", 0.0))
-	var g: float = maxf(float(cond.get("rafales", v0)), v0)
+	var v0: float = a_altitude("vent", altitude)
+	var g: float = maxf(a_altitude("rafales", altitude, v0), v0)
 	var v: float = v0 * (1.0 + 0.25 * sin(0.13 * t)) + (g - v0) * (0.55 * maxf(sin(0.71 * t + 1.0), 0.0)
 		+ 0.45 * maxf(sin(1.9 * t + 2.0), 0.0))
 	# « vient du » nord (0°) : souffle vers le sud (+z) ; repère du jeu : x vers l'est, −z vers le nord
-	var vers: float = deg_to_rad(float(cond.get("dir", 0.0)) + 180.0 + 15.0 * sin(0.021 * t))
+	var vers: float = deg_to_rad(a_altitude("dir", altitude) + 180.0 + 15.0 * sin(0.021 * t))
 	return Vector3(sin(vers), 0.0, -cos(vers)) * maxf(v, 0.0)
 
 
@@ -214,7 +296,7 @@ static func modifier_etat(e: Dictionary) -> void:
 	_init_une_fois()
 	if not actif:
 		return
-	var n: float = clampf(float(cond.get("nuages", 0.0)), 0.0, 1.0)
+	var n: float = clampf(a_altitude("nuages", altitude_vue), 0.0, 1.0)
 	if n <= 0.01:
 		return
 	var k: float = n * n * (3.0 - 2.0 * n)
@@ -235,7 +317,7 @@ static func couverture() -> float:
 	_init_une_fois()
 	if not actif:
 		return 0.0
-	var n: float = clampf(float(cond.get("nuages", 0.0)), 0.0, 1.0)
+	var n: float = clampf(a_altitude("nuages", altitude_vue), 0.0, 1.0)
 	return n * n * (3.0 - 2.0 * n)
 
 
@@ -253,7 +335,7 @@ static func densite_voile() -> float:
 
 static func visibilite() -> float:
 	_init_une_fois()
-	return clampf(float(cond.get("visibilite", VIS_CLAIR)), 80.0, VIS_CLAIR)
+	return clampf(a_altitude("visibilite", altitude_vue, VIS_CLAIR), 80.0, VIS_CLAIR)
 
 
 ## Intensité des flocons (0..1) : 2 cm/h et plus = forte.
@@ -261,7 +343,7 @@ static func flocons() -> float:
 	_init_une_fois()
 	if not actif:
 		return 0.0
-	return clampf(float(cond.get("neige", 0.0)) / 2.0, 0.0, 1.0)
+	return clampf(a_altitude("neige", altitude_vue) / 2.0, 0.0, 1.0)
 
 
 ## Ligne du bandeau permanent : heure réelle à Tignes, heure de jeu, météo (ASCII sûr : polices des mobiles).
@@ -273,9 +355,9 @@ static func bandeau() -> String:
 	var s: String = "Réel %02d:%02d   Jeu %02d:%02d" % [dr["hour"], dr["minute"], dj["hour"], dj["minute"]]
 	if HeureJeu.choisie and (dj["day"] != dr["day"] or dj["month"] != dr["month"]):
 		s += " (%02d/%02d)" % [dj["day"], dj["month"]]
-	var ciel: String = "neige" if float(cond.get("neige", 0.0)) > 0.05 else (
-		"couvert" if float(cond.get("nuages", 0.0)) > 0.75 else ("nuageux" if float(cond.get("nuages", 0.0)) > 0.3 else "beau"))
-	s += "   |   %s %+.0f C, vent %.0f km/h (raf. %.0f)" % [ciel, temperature_a(altitude_vue), float(cond.get("vent", 0.0)) * 3.6,
-		float(cond.get("rafales", 0.0)) * 3.6]
+	var ciel: String = "neige" if a_altitude("neige", altitude_vue) > 0.05 else (
+		"couvert" if a_altitude("nuages", altitude_vue) > 0.75 else ("nuageux" if a_altitude("nuages", altitude_vue) > 0.3 else "beau"))
+	s += "   |   %s %+.0f C, vent %.0f km/h (raf. %.0f)" % [ciel, temperature_a(altitude_vue), a_altitude("vent", altitude_vue) * 3.6,
+		a_altitude("rafales", altitude_vue) * 3.6]
 	s += "   [%s]" % ("reelle" if mode == "reelle" else ("grand beau" if mode == "beau" else "jour de neige"))
 	return s

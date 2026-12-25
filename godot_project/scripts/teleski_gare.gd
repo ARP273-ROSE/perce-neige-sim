@@ -333,31 +333,14 @@ func _collisions_escalier(y0: float, zc: float) -> Array:
 ## TKD_X_ATTACHE du câble) et se prolongent le long des deux brins ; suspentes jusqu'à la charpente.
 func _guides_tkd(g: Node3D, zc: float) -> void:
 	var H: float = lg.H_CABLE_GARE
-	var Rp: float = LigneRemontee.R_POULIE_TKD
-	var cx: float = lg.x_poulie(true)
-	var sm: float = signf(lg._x_brin(true))
-	var th: float = atan(LigneRemontee.PENTE_TKD)
-	var b: Basis = Basis(Vector3.RIGHT, -th)
-	var c0: Vector3 = Vector3(cx, H + lg.dz_roue_tkd(), zc)
-	var r: float = Rp + VehiculeRemontee.TKD_X_ATTACHE + 0.22
-	var ex: Vector3 = b * Vector3.RIGHT
-	var ez: Vector3 = b * Vector3.BACK
 	for niv in [0.7, 1.4]:
-		var c: Vector3 = c0 - b * Vector3.UP * niv
-		var pts: PackedVector3Array = PackedVector3Array()
-		# brin montée (côté sm) : 1,5 m le long du brin ; demi-cercle derrière la roue ; brin retour : 3 m
-		# (tube du bas : goulotte noire tout le long du magasin, tenue par le poteau côté piste)
-		var l_m: float = 1.5 if niv < 1.0 else zc - DepartTeleski.Z_AVANT + 0.6
-		var l_d: float = 3.0
-		pts.append(c + ex * (sm * r) - ez * l_m)
-		var n: int = 16
-		for k in range(n + 1):
-			var a: float = PI * float(k) / float(n)
-			pts.append(c + ex * (sm * r * cos(a)) + ez * (r * sin(a)))
-		pts.append(c - ex * (sm * r) - ez * l_d)
+		var pts: PackedVector3Array = tube_guide(lg, zc, niv)
+		var n: int = pts.size() - 3
+		# (photos : tube noir le long du magasin et du retour, gaine bleue dans l'arrondi)
 		RemonteeKit.tube(g, pts, 0.035, "noir_mat", 8)
+		RemonteeKit.tube(g, pts.slice(1, n + 2), 0.041, "bleu_ressort", 8)
 		# suspentes : aux bouts et au sommet du U, jusqu'au niveau du câble + 0,3 (charpente)
-		for q in [pts[0], pts[n / 2 + 1], pts[pts.size() - 1]]:
+		for q in [pts[0], pts[pts.size() - 1]]:
 			var qq: Vector3 = q
 			if niv > 1.0 and qq == pts[0]:
 				for po in DepartTeleski.poteaux(lg, zc):
@@ -366,6 +349,81 @@ func _guides_tkd(g: Node3D, zc: float) -> void:
 					RemonteeKit.barre(g, qp, Vector3((po as Vector2).x, qp.y, zp), 0.018, "galva", 6)
 				continue
 			RemonteeKit.barre(g, qq, Vector3(qq.x, H + lg.dz_roue_tkd() * 0.5 + 0.3, qq.z), 0.018, "galva", 6)
+	# guide du bas (photos) : il ramène le pied des perches dans l'alignement du paquet ; gaine bleue dans l'arrondi
+	var bas: PackedVector3Array = tube_bas(lg, zc)
+	RemonteeKit.tube(g, bas, 0.035, "noir_mat", 8)
+	RemonteeKit.tube(g, bas.slice(6, 23), 0.041, "bleu_ressort", 8)
+	for po2 in DepartTeleski.poteaux(lg, zc):
+		var zb: float = (po2 as Vector2).y
+		var qb: Vector3 = bas[22].lerp(bas[23], clampf((bas[22].z - zb) / maxf(bas[22].z - bas[23].z, 0.01), 0.0, 1.0))
+		RemonteeKit.barre(g, qb, Vector3((po2 as Vector2).x, qb.y, zb), 0.018, "galva", 6)
+	# (bout du retour pendu au tube du dessus)
+	RemonteeKit.barre(g, bas[1], tube_guide(lg, zc, 1.4)[18], 0.018, "galva", 6)
+	# potence coudée derrière la roue (photos) : elle descend jusqu'au guide du bas et tient les autres par des chaînes
+	var dos: Vector3 = bas[14]
+	var y_p: float = H + lg.dz_roue_tkd() + 0.45
+	var zp2: float = dos.z + 0.38
+	RemonteeKit.tube(g, PackedVector3Array([Vector3(dos.x, y_p, zc + 0.2), Vector3(dos.x, y_p, zp2 - 0.30), Vector3(dos.x, y_p - 0.04, zp2 - 0.14),
+		Vector3(dos.x, y_p - 0.14, zp2 - 0.04), Vector3(dos.x, y_p - 0.30, zp2), Vector3(dos.x, dos.y + 0.12, zp2)]), 0.032, "galva", 8)
+	for niv in [0.7, 1.4, NIV_BAS]:
+		var q2: Vector3 = tube_guide(lg, zc, niv)[9] if niv < NIV_BAS else dos
+		RemonteeKit.tube(g, PackedVector3Array([Vector3(dos.x, q2.y + 0.16, zp2), Vector3(dos.x, q2.y + 0.05, (zp2 + q2.z) * 0.5), q2]), 0.009, "acier", 4)
+
+
+## Guide du bas : à NIV_BAS sous le câble. `q` : chemin de la perche depuis l'entrée de l'arrondi (négatif : brin retour).
+## Il s'évase sur le brin retour pour cueillir une perche qui se balance, la serre dans l'arrondi, puis longe le paquet.
+const NIV_BAS: float = 2.6               # (photo de profil : juste au-dessus des têtes, aux 58 % de la perche)
+const EVASE_BAS: float = 3.0
+
+
+static func jeu_guide_bas(q: float) -> float:
+	var arc: float = PI * LigneRemontee.R_POULIE_TKD
+	if q < 0.0:
+		return lerpf(0.22, 0.61, smoothstep(0.0, 1.0, clampf(-q / EVASE_BAS, 0.0, 1.0)))
+	return lerpf(0.22, 0.10, smoothstep(0.0, 1.0, clampf((q / arc - 0.6) / 0.4, 0.0, 1.0)))
+
+
+## Écart maximal (rad) d'une perche contre le guide du bas : jeu moins les rayons du tube et de la perche, à
+## NIV_BAS − 0,45 m sous l'articulation.
+static func plafond_guide_bas(q: float) -> float:
+	return minf(LigneRemontee.PLAFOND_GUIDE_TKD, atan((jeu_guide_bas(q) - 0.055) / (NIV_BAS - VehiculeRemontee.TKD_ATTACHE)))
+
+
+## 24 points, du brin retour (0 à 5) à l'arrondi (6 à 22) et au bout du magasin (23), repère de la gare.
+static func tube_bas(l: LigneRemontee, zc: float) -> PackedVector3Array:
+	var sm: float = signf(l._x_brin(true))
+	var b: Basis = Basis(Vector3.RIGHT, -atan(LigneRemontee.PENTE_TKD))
+	var c: Vector3 = Vector3(l.x_poulie(true), l.H_CABLE_GARE + l.dz_roue_tkd(), zc) - b * Vector3.UP * NIV_BAS
+	var r0: float = LigneRemontee.R_POULIE_TKD + VehiculeRemontee.TKD_X_ATTACHE
+	var ex: Vector3 = b * Vector3.RIGHT * sm
+	var ez: Vector3 = b * Vector3.BACK
+	var pts: PackedVector3Array = PackedVector3Array()
+	for k in range(6):
+		var d: float = EVASE_BAS * (1.0 - k / 6.0)
+		pts.append(c - ex * (r0 + jeu_guide_bas(-d)) - ez * d)
+	for k in range(17):
+		var a: float = PI * k / 16.0
+		var r: float = r0 + jeu_guide_bas(a * LigneRemontee.R_POULIE_TKD)
+		pts.append(c - ex * (r * cos(a)) + ez * (r * sin(a)))
+	pts.append(c + ex * (r0 + jeu_guide_bas(1.0e3)) - ez * (zc - DepartTeleski.Z_AVANT + 0.6))
+	return pts
+
+
+## Tube de guidage à `niv` m sous la roue (repère de la gare) : brin montée, demi-cercle derrière la roue, brin retour (3 m).
+## Celui du bas (1,4) est la goulotte noire tout le long du magasin, tenue par le poteau côté piste.
+static func tube_guide(l: LigneRemontee, zc: float, niv: float) -> PackedVector3Array:
+	var sm: float = signf(l._x_brin(true))
+	var b: Basis = Basis(Vector3.RIGHT, -atan(LigneRemontee.PENTE_TKD))
+	var c: Vector3 = Vector3(l.x_poulie(true), l.H_CABLE_GARE + l.dz_roue_tkd(), zc) - b * Vector3.UP * niv
+	var r: float = LigneRemontee.R_POULIE_TKD + VehiculeRemontee.TKD_X_ATTACHE + 0.22
+	var ex: Vector3 = b * Vector3.RIGHT
+	var ez: Vector3 = b * Vector3.BACK
+	var pts: PackedVector3Array = PackedVector3Array([c + ex * (sm * r) - ez * (1.5 if niv < 1.0 else zc - DepartTeleski.Z_AVANT + 0.6)])
+	for k in range(17):
+		var a: float = PI * float(k) / 16.0
+		pts.append(c + ex * (sm * r * cos(a)) + ez * (r * sin(a)))
+	pts.append(c - ex * (sm * r) - ez * 3.0)
+	return pts
 
 
 ## Point de la glissière à u (0 : débrayage, à la sortie de la roue ; 1 : déclencheur), repère de la ligne. Elle

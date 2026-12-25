@@ -411,9 +411,12 @@ func _gare_aval_teleski() -> void:
 	for e in [[c_int - _s * 0.10, "pas_lacher"], [c_ext + _s * 0.75, "paralleles"]]:
 		var o: Vector3 = lg.vers_ligne_aval(Vector3(e[0], 0, q.z + 9.4))
 		var y: float = lg._sol(o.x, o.z)
-		_poteau(l, o.x, o.z, y + 2.42)
-		_plaque(l, "batons", Transform3D(Basis.IDENTITY, Vector3(o.x, y + 2.12, o.z + 0.032)), L_TK, true)
+		_poteau(l, o.x, o.z, y + (1.82 if tkd else 2.42))
+		if not tkd:
+			_plaque(l, "batons", Transform3D(Basis.IDENTITY, Vector3(o.x, y + 2.12, o.z + 0.032)), L_TK, true)
 		_plaque(l, String(e[1]), Transform3D(Basis.IDENTITY, Vector3(o.x, y + 1.52, o.z + 0.032)), L_TK, true)
+	if tkd:
+		_panneaux_magasin(l)
 	# banderole bleue à chevrons, prolongeant le bord de la file jusqu'à l'aire d'attente
 	var v: Vector3 = Vector3.INF
 	for k in range(6):
@@ -434,6 +437,46 @@ func _gare_aval_teleski() -> void:
 				l.quad(b, Atlas.rang("chevron"), Rect2(0, 0, 96, 128), a0.distance_to(b0) / m, 0.45)
 				l.quad(Transform3D(b.basis * Basis(Vector3.UP, PI), c0), Atlas.rang("chevron"), Rect2(96, 0, -96, 128), a0.distance_to(b0) / m, 0.45)
 		v = p
+
+
+## Perches débrayables (photos) : panneaux fixés sur le tube du bas, le long du magasin, tournés vers la file ; « téléski
+## difficile » si la trace a un passage raide.
+func _panneaux_magasin(l: RefCounted) -> void:
+	var bas: PackedVector3Array = TeleskiGare.tube_bas(lg, lg.l_gare)
+	var pts: PackedVector3Array = PackedVector3Array([bas[23], bas[22]])
+	var lt: float = pts[0].distance_to(pts[1])
+	var u: Vector3 = (pts[0] - pts[1]) / lt
+	var raide: bool = not passages_raides(lg.terrain, d_lacher()).is_empty()
+	var h: float = L_TK * 4.0 / 3.0
+	# (au-delà du poteau arrière du magasin, vu de la file ; entre la roue et lui si la gare est trop courte)
+	var d2: float = DepartTeleski.RECUL_ARRIERE + 1.15
+	if d2 > lt - 1.0:
+		d2 = DepartTeleski.RECUL_ARRIERE - 0.45
+	# deux dispositions photographiées ; laquelle sur quelle ligne : ESTIMÉ (tirée du nom, toujours la même)
+	var groupes: Array = [[0.35, ["file", "difficile"] if raide else ["file"]], [d2, ["batons", "prise"]]]
+	if lg.nom_ligne.hash() % 2 == 1:
+		groupes = [[0.45, ["batons", "file", "go"]]]
+		if raide:
+			groupes.append([d2, ["difficile"]])
+	for e in groupes:
+		var p: Vector3 = lg.vers_ligne_aval(pts[1] + u * float(e[0]))
+		var b: Transform3D = Transform3D(Basis(Vector3.UP, _s * PI * 0.5), p + Vector3(_s * 0.055, -0.22, 0))
+		var y: float = 0.0
+		var dx: Vector3 = b.basis.x
+		var genres: Array = e[1]
+		genres.reverse()                  # (du tube vers le haut)
+		for g in genres:
+			var hg: float = L_PENTE * Atlas.Lot.HAUT_PENTE / 96.0 if g == "difficile" else h
+			var bg: Transform3D = b * Transform3D(Basis.IDENTITY, Vector3(0, y + hg * 0.5, 0))
+			if g == "difficile":
+				l.plaque_pente(bg, Atlas.rang("difficile"), L_PENTE)
+				_noter("difficile", bg, L_PENTE, hg, NAN, true, 3)
+			else:
+				_plaque(l, String(g), bg, L_TK, true)
+			y += hg + 0.03
+		# montant derrière les plaques, bridé au tube
+		l.barre(b * Vector3(0, 0.05, -0.012), b * Vector3(0, y - 0.08, -0.012), 0.045, 0.018, 5, dx)
+		l.barre(b * Vector3(-0.06, 0.22, -0.055), b * Vector3(0.06, 0.22, -0.055), 0.09, 0.09, 5, Vector3.UP)
 
 
 ## Arrêt d'urgence à la disposition des usagers, à l'arrivée des téléskis (photos) : panneau à liseré et carré verts, consignes en cinq langues, bouton

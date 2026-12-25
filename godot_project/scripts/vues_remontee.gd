@@ -83,6 +83,9 @@ func _porteur() -> Array:
 
 ## Vues proposées pour la ligne. Funival : orbite rapprochée, tunnel, gare ; dehors, aussi travelling et drone.
 func _vues_possibles(lg: LigneRemontee) -> Array:
+	if lg.has_method("vues_air_libre"):
+		# (funiculaire à l'air libre, voie courbe : ni vue de tunnel ni vue de gare, tirées du repère droit du Funival)
+		return [SKIEUR, ORBITE, TRAVELLING, DRONE]
 	if lg is Funival:
 		var vf: Array = [SKIEUR, ORBITE, TUNNEL, GARE]
 		if skieur != null and not _sous_terre(skieur.global_position):

@@ -194,7 +194,7 @@ class Pile:
 			a.resize(Mesh.ARRAY_MAX)
 			a[Mesh.ARRAY_VERTEX] = PackedVector3Array(s[m][0])
 			a[Mesh.ARRAY_NORMAL] = PackedVector3Array(s[m][1])
-			if m in ["larmee", "caoutchouc_pastilles", "vitre"]:
+			if m in ["larmee", "caoutchouc_pastilles", "vitre", "pictos"]:
 				a[Mesh.ARRAY_TEX_UV] = PackedVector2Array(s[m][2])
 			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 			var i: int = out.get_surface_count() - 1
@@ -248,6 +248,8 @@ static func matiere(m: String, fam: String = "", teinte: String = "") -> Materia
 			return _mat_vitre(fam, teinte)
 		"larmee":
 			return mat_larmee()
+		"pictos":
+			return mat_pictos()
 	var neuf: StandardMaterial3D = null
 	if not _mats.has(m):
 		neuf = (RemonteeKit.mat("cabine_noire" if m == "toit_neige" else m) as StandardMaterial3D).duplicate()
@@ -356,6 +358,15 @@ static func maillages(nom: String, fam: String, teinte: String) -> Dictionary:
 		var v: Pile = Pile.new()
 		_vantail(v, k, sz, leger)
 		res["porte_m" if sz < 0.0 else "porte_p"] = v.maillage(mats)
+	if not leger:
+		# détails de l'intérieur, à part : dessinés de près seulement (PORTEE_DETAILS)
+		var dc: Pile = Pile.new()
+		_details_caisse(dc, k)
+		res["details"] = dc.maillage(mats)
+		for sz in [-1.0, 1.0]:
+			var dv: Pile = Pile.new()
+			_details_vantail(dv, k, sz)
+			res["details_m" if sz < 0.0 else "details_p"] = dv.maillage(mats)
 	_verrou.lock()
 	if not _cache.has(c):
 		_cache[c] = res
@@ -548,9 +559,9 @@ static func _interieur(p: Pile, k: float, leger: bool, nom: String) -> void:
 	# plafond de feutre anthracite, pans des bords inclinés, petit trou rond
 	var dh: Vector2 = demi(-0.06, k)
 	var xf: float = dh.x - 0.06
-	p.quad("gris_noir", Vector3(-xf, Y_PLAFOND, -0.52), Vector3(xf, Y_PLAFOND, -0.52), Vector3(xf, Y_PLAFOND, 0.52), Vector3(-xf, Y_PLAFOND, 0.52), Vector3.DOWN)
+	p.quad("feutre_anthracite", Vector3(-xf, Y_PLAFOND, -0.52), Vector3(xf, Y_PLAFOND, -0.52), Vector3(xf, Y_PLAFOND, 0.52), Vector3(-xf, Y_PLAFOND, 0.52), Vector3.DOWN)
 	for sz in [-1.0, 1.0]:
-		p.quad("gris_noir", Vector3(-xf, Y_PLAFOND, sz * 0.52), Vector3(xf, Y_PLAFOND, sz * 0.52), Vector3(xf, -0.07, sz * (dh.y - 0.02)), Vector3(-xf, -0.07, sz * (dh.y - 0.02)), Vector3(0, -1, -sz * 0.3))
+		p.quad("feutre_anthracite", Vector3(-xf, Y_PLAFOND, sz * 0.52), Vector3(xf, Y_PLAFOND, sz * 0.52), Vector3(xf, -0.07, sz * (dh.y - 0.02)), Vector3(-xf, -0.07, sz * (dh.y - 0.02)), Vector3(0, -1, -sz * 0.3))
 	if not leger:
 		_disque(p, "joint", Vector3(0.62 * k, Y_PLAFOND - 0.002, 0.30), Vector3.RIGHT, Vector3.BACK, 0.014, Vector3.DOWN)
 
@@ -562,7 +573,7 @@ static func _disque(p: Pile, m: String, c: Vector3, u: Vector3, v: Vector3, r: f
 
 
 ## Vantail du côté sz, fermé (repère de la caisse) : cadre noir cintré, vitre, bas plein, joint gris, quatre butées ;
-## imposte ouvrante sur celui de z+ ; plaque noire de pictogrammes d'interdiction, côté joint.
+## imposte ouvrante sur celui de z+. Les pastilles de consignes de sa vitre : _details_vantail.
 static func _vantail(p: Pile, k: float, sz: float, leger: bool) -> void:
 	var ys: Array = _ys(Y_PORTE.x, Y_PORTE.y, 7 if leger else 12)
 	var xa: Callable = func(y: float) -> float: return demi(minf(y, -0.02), k).x + 0.022
@@ -589,15 +600,250 @@ static func _vantail(p: Pile, k: float, sz: float, leger: bool) -> void:
 		var xi: float = float(xa.call(-0.44)) - 0.012
 		p.barre("noir_mat", Vector3(xi, -0.44, 0.070), Vector3(xi, -0.44, 0.385), 0.03, 0.03)
 		p.boite("noir_mat", Vector3(0.03, 0.02, 0.12), Vector3(float(xa.call(-0.10)) - 0.03, -0.10, 0.228))
-	# plaque des interdictions, collée sur la vitre et lisible de l'intérieur
-	var xq: float = float(xa.call(-0.98)) - 0.026
-	p.boite("noir_mat", Vector3(0.006, 0.44, 0.085), Vector3(xq, -0.98, sz * 0.113), Basis(Vector3.BACK, -0.09))
-	if not leger:
-		for i in range(5):
-			var c: Vector3 = Vector3(xq - 0.006 + 0.09 * (0.16 - 0.08 * i), -0.82 - 0.08 * i, sz * 0.113)
-			_disque(p, "rouge_ressort", c, Vector3.UP, Vector3.BACK, 0.030, Vector3.LEFT)
-			_disque(p, "blanc_plaque", c + Vector3(-0.0015, 0, 0), Vector3.UP, Vector3.BACK, 0.021, Vector3.LEFT)
-			p.barre("rouge_ressort", c + Vector3(-0.002, -0.016, -0.016), c + Vector3(-0.002, 0.016, 0.016), 0.007, 0.002, Vector3.RIGHT)
+
+
+# --- détails de l'intérieur (photos de l'intérieur d'une cabine de 10 places, 24/12/2026) ---------------------------
+## Au-dessus des portes : plaque blanche étroite (une personne et le nombre de places, un poids et la charge : 80 kg
+## par personne), petit triangle rouge « attention aux mains » dessous, joint-brosse noir au-dessus des vantaux ; sur
+## la vitre de chaque vantail, une colonne de cinq pastilles rondes (feu interdit, trois consignes grises, « tenir ses
+## skis » en bleu) ; numéro de la cabine en blanc sur un montant d'angle, en haut. Pictogrammes dessinés ici, dans un
+## seul atlas partagé par toutes les cabines ; ni marque ni nom de modèle. Cotes ESTIMÉES sur les photos.
+## Pièces à part, de près seulement ; absentes de la version allégée.
+const PORTEE_DETAILS: float = 25.0
+const KG_PAR_PLACE: int = 80
+const PICTO_PX: int = 96                     # côté d'une case de l'atlas (4 × 2 cases)
+const R_PASTILLE: float = 0.047
+const PAS_PASTILLE: float = 0.108
+const Z_PASTILLES: float = 0.150
+const Z_PLAQUE: Array = [-0.105, -0.080, 0.025, 0.050]     # personne, places, poids, charge (vus de l'intérieur)
+static var _pictos: StandardMaterial3D = null
+
+
+## Case `i` de l'atlas sur un carré de centre `c` (demi-axes `u` vers la droite de l'image et `v` vers le haut).
+static func _picto(p: Pile, i: int, c: Vector3, u: Vector3, v: Vector3, vers: Vector3) -> void:
+	var u0: float = (i % 4) * 0.25
+	var v0: float = (i / 4) * 0.5
+	var q: Array = [c - u - v, c + u - v, c + u + v, c - u + v]
+	var t: Array = [Vector2(u0, v0 + 0.5), Vector2(u0 + 0.25, v0 + 0.5), Vector2(u0 + 0.25, v0), Vector2(u0, v0)]
+	for e in [[0, 1, 2], [0, 2, 3]]:
+		p.tri("pictos", e.map(func(j: int) -> Vector3: return q[j]), [vers, vers, vers], e.map(func(j: int) -> Vector2: return t[j]))
+
+
+## Linteau des portes vu de l'intérieur (+z à droite) : plaque, triangle, joint-brosse ; fond noir du numéro d'angle.
+static func _details_caisse(p: Pile, k: float) -> void:
+	var xl: float = demi(0.0, k).x - 0.09 - 0.045
+	# (plaque : un coin blanc de l'atlas, même matière mate que les pictogrammes)
+	for e in [[Vector3(xl - 0.002, -0.018, -0.20), Vector3(xl - 0.002, -0.018, 0.20), Vector3(xl - 0.002, 0.018, 0.20), Vector3(xl - 0.002, 0.018, -0.20)]]:
+		for t in [[0, 1, 2], [0, 2, 3]]:
+			p.tri("pictos", t.map(func(j: int) -> Vector3: return e[j]), [Vector3.LEFT, Vector3.LEFT, Vector3.LEFT],
+				t.map(func(_j: int) -> Vector2: return Vector2(0.51, 0.52)))
+	_picto(p, 6, Vector3(xl - 0.003, 0.0, Z_PLAQUE[0]), Vector3(0, 0, 0.016), Vector3(0, 0.016, 0), Vector3.LEFT)
+	_picto(p, 7, Vector3(xl - 0.003, 0.0, Z_PLAQUE[2]), Vector3(0, 0, 0.016), Vector3(0, 0.016, 0), Vector3.LEFT)
+	_picto(p, 5, Vector3(xl - 0.001, -0.036, 0.0), Vector3(0, 0, 0.017), Vector3(0, 0.014, 0), Vector3.LEFT)
+	# joint-brosse : du linteau au haut des vantaux
+	var x0: float = xl + 0.085
+	var x1: float = demi(-0.07, k).x - 0.010
+	p.boite("joint", Vector3(x1 - x0, 0.036, 0.93), Vector3((x0 + x1) * 0.5, -0.068, 0.0))
+	var n: Array = numero_angle(k)
+	p.boite("noir_mat", Vector3(0.105, 0.056, 0.003), (n[0] as Vector3) - (n[2] as Vector3) * 0.004, Basis(Vector3.UP, float(n[1])))
+
+
+## Numéro du montant d'angle (côté portes, z+), en haut, sur le pan coupé intérieur : [position, lacet, normale].
+static func numero_angle(k: float) -> Array:
+	var y: float = -0.15
+	var d: Vector2 = demi(y, k)
+	var nrm: Vector3 = Vector3(-1, 0, -1).normalized()
+	var c: Vector3 = Vector3(d.x - 0.1025, y, d.y - 0.1025) + nrm * 0.012
+	return [c, atan2(nrm.x, nrm.z), nrm]
+
+
+## Colonne de cinq pastilles sur la vitre du vantail du côté sz, près du joint.
+static func _details_vantail(p: Pile, k: float, sz: float) -> void:
+	for i in range(5):
+		var y: float = -0.19 - PAS_PASTILLE * i
+		var x: float = demi(minf(y, -0.02), k).x + 0.022 - 0.012 - 0.004
+		_picto(p, i, Vector3(x, y, sz * Z_PASTILLES), Vector3(0, 0, R_PASTILLE), Vector3(0, R_PASTILLE, 0), Vector3.LEFT)
+
+
+static func mat_pictos() -> StandardMaterial3D:
+	_verrou.lock()
+	var m: StandardMaterial3D = _pictos
+	_verrou.unlock()
+	if m != null:
+		return m
+	m = StandardMaterial3D.new()
+	m.albedo_texture = ImageTexture.create_from_image(image_pictos())
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.5
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 1.0
+	m.metallic_specular = 0.0          # (mat : pas de reflet du ciel sur des autocollants)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_verrou.lock()
+	if _pictos == null:
+		_pictos = m
+	m = _pictos
+	_verrou.unlock()
+	return m
+
+
+## Dessin d'une forme dans la case (cx, cy) : `sdf` rend la distance signée (unité : la case, y vers le bas) au bord
+## de la forme, négative dedans ; bord lissé sur un pixel, couleur posée par-dessus ce qui est déjà là.
+static func _forme(img: Image, cx: int, cy: int, a: Vector2, b: Vector2, coul: Color, sdf: Callable) -> void:
+	var n: int = PICTO_PX
+	for j in range(maxi(int(a.y * n) - 1, 0), mini(int(b.y * n) + 2, n)):
+		for i in range(maxi(int(a.x * n) - 1, 0), mini(int(b.x * n) + 2, n)):
+			var cov: float = clampf(0.5 - float(sdf.call(Vector2((i + 0.5) / n, (j + 0.5) / n))) * n, 0.0, 1.0) * coul.a
+			if cov <= 0.0:
+				continue
+			var d: Color = img.get_pixel(cx * n + i, cy * n + j)
+			var al: float = cov + d.a * (1.0 - cov)
+			var c: Color = (coul * cov + d * d.a * (1.0 - cov)) / al
+			c.a = al
+			img.set_pixel(cx * n + i, cy * n + j, c)
+
+
+static func _disque_px(img: Image, cx: int, cy: int, c: Vector2, r: float, coul: Color, e: float = 0.0) -> void:
+	# (e > 0 : anneau d'épaisseur e, de rayon moyen r)
+	var re: float = r + e * 0.5
+	_forme(img, cx, cy, c - Vector2(re, re), c + Vector2(re, re), coul, func(q: Vector2) -> float:
+		return absf(q.distance_to(c) - r) - e * 0.5 if e > 0.0 else q.distance_to(c) - r)
+
+
+static func _trait_px(img: Image, cx: int, cy: int, a: Vector2, b: Vector2, r: float, coul: Color) -> void:
+	_forme(img, cx, cy, Vector2(minf(a.x, b.x) - r, minf(a.y, b.y) - r), Vector2(maxf(a.x, b.x) + r, maxf(a.y, b.y) + r), coul, func(q: Vector2) -> float:
+		var ab: Vector2 = b - a
+		return q.distance_to(a + ab * clampf((q - a).dot(ab) / ab.length_squared(), 0.0, 1.0)) - r)
+
+
+## Polygone convexe plein (sommets dans un sens ou dans l'autre).
+static func _poly_px(img: Image, cx: int, cy: int, pts: Array, coul: Color) -> void:
+	var lo: Vector2 = pts[0]
+	var hi: Vector2 = pts[0]
+	var aire: float = 0.0
+	for i in range(pts.size()):
+		lo = lo.min(pts[i])
+		hi = hi.max(pts[i])
+		aire += (pts[i] as Vector2).cross(pts[(i + 1) % pts.size()])
+	var sg: float = signf(aire)
+	_forme(img, cx, cy, lo, hi, coul, func(q: Vector2) -> float:
+		var d: float = -1.0
+		for i in range(pts.size()):
+			var e: Vector2 = (pts[(i + 1) % pts.size()] as Vector2) - pts[i]
+			d = maxf(d, -sg * e.normalized().cross(q - pts[i]))
+		return d)
+
+
+static func _croix_px(img: Image, cx: int, cy: int, c: Vector2, r: float, coul: Color) -> void:
+	for s in [-1.0, 1.0]:
+		_trait_px(img, cx, cy, c + Vector2(-r, -r * s), c + Vector2(r, r * s), 0.022, coul)
+
+
+## Cabine schématique des pastilles grises : contour à coins vifs penché de `a` rad autour de son attache, et sa suspente.
+static func _cabine_px(img: Image, cx: int, cy: int, a: float, coul: Color) -> void:
+	var o: Vector2 = Vector2(0.5, 0.14)
+	var pt: Callable = func(x: float, y: float) -> Vector2: return o + Vector2(x, y).rotated(a)
+	var q: Array = [pt.call(-0.20, 0.12), pt.call(0.20, 0.12), pt.call(0.24, 0.42), pt.call(0.20, 0.72), pt.call(-0.20, 0.72), pt.call(-0.24, 0.42)]
+	for i in range(q.size()):
+		_trait_px(img, cx, cy, q[i], q[(i + 1) % q.size()], 0.014, coul)
+	_trait_px(img, cx, cy, o, pt.call(0.0, 0.12), 0.016, coul)
+
+
+## Atlas des pictogrammes (4 × 2 cases) : 0 feu et cigarette interdits, 1 ne pas balancer la cabine, 2 ne pas s'appuyer
+## aux portes, 3 ne pas forcer les portes, 4 tenir ses skis, 5 attention aux mains, 6 personne, 7 poids.
+static func image_pictos() -> Image:
+	var n: int = PICTO_PX
+	var img: Image = Image.create(4 * n, 2 * n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(1, 1, 1, 0))
+	var blanc: Color = Color(0.96, 0.96, 0.95)
+	var rouge: Color = Color(0.78, 0.08, 0.09)
+	var noir: Color = Color(0.10, 0.10, 0.11)
+	var gris: Color = Color(0.84, 0.85, 0.86)
+	var gtrait: Color = Color(0.36, 0.37, 0.39)
+	var bleu: Color = Color(0.10, 0.24, 0.60)
+	var encre: Color = Color(0.15, 0.21, 0.31)
+	var m: Vector2 = Vector2(0.5, 0.5)
+	# 0 : flamme et cigarette, cercle rouge barré
+	_disque_px(img, 0, 0, m, 0.46, blanc)
+	_poly_px(img, 0, 0, [Vector2(0.40, 0.56), Vector2(0.72, 0.56), Vector2(0.72, 0.63), Vector2(0.40, 0.63)], noir)
+	_disque_px(img, 0, 0, Vector2(0.36, 0.44), 0.075, noir)
+	_poly_px(img, 0, 0, [Vector2(0.29, 0.42), Vector2(0.43, 0.42), Vector2(0.39, 0.24)], noir)
+	_disque_px(img, 0, 0, m, 0.42, rouge, 0.075)
+	_trait_px(img, 0, 0, m - Vector2(0.28, 0.28), m + Vector2(0.28, 0.28), 0.034, rouge)
+	# 1 : cabine qui se balance (deux positions), croix
+	_disque_px(img, 1, 0, m, 0.46, gris)
+	_cabine_px(img, 1, 0, 0.30, Color(gtrait, 0.45))
+	_cabine_px(img, 1, 0, -0.22, gtrait)
+	_croix_px(img, 1, 0, Vector2(0.24, 0.72), 0.075, rouge)
+	# 2 : personne appuyée contre la porte, croix
+	_disque_px(img, 2, 0, m, 0.46, gris)
+	_cabine_px(img, 2, 0, 0.0, gtrait)
+	_trait_px(img, 2, 0, Vector2(0.60, 0.27), Vector2(0.60, 0.85), 0.012, gtrait)
+	_disque_px(img, 2, 0, Vector2(0.50, 0.42), 0.045, noir)
+	_trait_px(img, 2, 0, Vector2(0.48, 0.50), Vector2(0.40, 0.80), 0.036, noir)
+	_trait_px(img, 2, 0, Vector2(0.49, 0.54), Vector2(0.59, 0.50), 0.020, noir)
+	_croix_px(img, 2, 0, Vector2(0.62, 0.46), 0.075, rouge)
+	# 3 : portes écartées de force, croix
+	_disque_px(img, 3, 0, m, 0.46, gris)
+	_cabine_px(img, 3, 0, 0.0, gtrait)
+	for s in [-1.0, 1.0]:
+		_trait_px(img, 3, 0, Vector2(0.5 + s * 0.035, 0.27), Vector2(0.5 + s * 0.035, 0.85), 0.012, gtrait)
+		_trait_px(img, 3, 0, Vector2(0.5 + s * 0.07, 0.56), Vector2(0.5 + s * 0.17, 0.56), 0.016, noir)
+		_poly_px(img, 3, 0, [Vector2(0.5 + s * 0.21, 0.56), Vector2(0.5 + s * 0.15, 0.50), Vector2(0.5 + s * 0.15, 0.62)], noir)
+	_croix_px(img, 3, 0, Vector2(0.5, 0.56), 0.085, rouge)
+	# 4 : tenir ses skis (obligation, fond bleu)
+	_disque_px(img, 0, 1, m, 0.46, bleu)
+	_disque_px(img, 0, 1, Vector2(0.36, 0.31), 0.075, blanc)
+	_poly_px(img, 0, 1, [Vector2(0.27, 0.43), Vector2(0.45, 0.43), Vector2(0.45, 0.76), Vector2(0.27, 0.76)], blanc)
+	_trait_px(img, 0, 1, Vector2(0.45, 0.52), Vector2(0.66, 0.52), 0.032, blanc)
+	for x in [0.64, 0.71]:
+		_trait_px(img, 0, 1, Vector2(x, 0.22), Vector2(x, 0.80), 0.020, blanc)
+	# 5 : triangle « attention aux mains »
+	_poly_px(img, 1, 1, [Vector2(0.5, 0.06), Vector2(0.97, 0.90), Vector2(0.03, 0.90)], rouge)
+	_poly_px(img, 1, 1, [Vector2(0.5, 0.22), Vector2(0.84, 0.83), Vector2(0.16, 0.83)], blanc)
+	_disque_px(img, 1, 1, Vector2(0.5, 0.70), 0.085, noir)
+	for f in [Vector2(0.37, 0.52), Vector2(0.46, 0.44), Vector2(0.55, 0.44), Vector2(0.63, 0.52), Vector2(0.34, 0.70)]:
+		_trait_px(img, 1, 1, Vector2(0.5, 0.70), f, 0.028, noir)
+	# 6, 7 : sur le blanc de la plaque
+	img.fill_rect(Rect2i(2 * n, n, 2 * n, n), blanc)
+	# 6 : personne debout
+	_disque_px(img, 2, 1, Vector2(0.5, 0.14), 0.10, encre)
+	_poly_px(img, 2, 1, [Vector2(0.37, 0.28), Vector2(0.63, 0.28), Vector2(0.63, 0.62), Vector2(0.37, 0.62)], encre)
+	for s in [-1.0, 1.0]:
+		_trait_px(img, 2, 1, Vector2(0.5 + s * 0.065, 0.60), Vector2(0.5 + s * 0.065, 0.93), 0.055, encre)
+		_trait_px(img, 2, 1, Vector2(0.5 + s * 0.19, 0.31), Vector2(0.5 + s * 0.19, 0.58), 0.040, encre)
+	# 7 : poids à anneau
+	_poly_px(img, 3, 1, [Vector2(0.30, 0.40), Vector2(0.70, 0.40), Vector2(0.88, 0.94), Vector2(0.12, 0.94)], encre)
+	_disque_px(img, 3, 1, Vector2(0.5, 0.27), 0.12, encre, 0.07)
+	img.generate_mipmaps()
+	return img
+
+
+## Pièce de détail posée sous `parent` : de près seulement, sans ombre.
+static func _detail(parent: Node3D, m: Mesh, miroir_z: bool = false) -> void:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.name = "Details"
+	mi.mesh = m
+	mi.visibility_range_end = PORTEE_DETAILS
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if miroir_z:
+		mi.scale = Vector3(1, 1, -1)
+	parent.add_child(mi)
+
+
+## Texte figé de la plaque (encre sombre), lisible de l'intérieur ; de près seulement.
+static func _texte_plaque(v: VehiculeRemontee, cab: Node3D, texte: String, x: float, z: float) -> void:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = RemonteeKit.maillage_texte(texte, 48, 0.00052, 2.0, HORIZONTAL_ALIGNMENT_LEFT)
+	mi.material_override = VehiculeRemontee._mat_texte(Color(0.15, 0.21, 0.31))
+	mi.position = Vector3(x, -0.0005, -z if v.miroir else z)
+	mi.rotation = Vector3(0, -PI * 0.5, 0)
+	if v.miroir:
+		mi.scale = Vector3(-1, 1, 1)        # (véhicule en miroir : texte remis à l'endroit, comme les numéros)
+	mi.visibility_range_end = PORTEE_DETAILS
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_meta(MeshMerge.SANS_FUSION, true)
+	cab.add_child(mi)
 
 
 ## Une paire de skis debout, semelles l'une contre l'autre, talons à l'origine (1,68 m), et ses deux bâtons.
@@ -663,6 +909,8 @@ static func poser(v: VehiculeRemontee, nom: String, hs: float) -> void:
 		n.name = "Vantail%s" % ("Avant" if sz < 0 else "Arriere")
 		cab.add_child(n)
 		VehiculeRemontee._piece_mi(n, "Vantail", mm["porte_m" if sz < 0 else "porte_p"])
+		if mm.has("details_m"):
+			_detail(n, mm["details_m" if sz < 0 else "details_p"])
 		v._portes.append([n, Vector3.ZERO, Vector3(DEBOITE, 0, sz * Z_PORTE)])
 	# numéro blanc en bas des vitres d'extrémité et sur le tympan des portes
 	var no: String = "%02d" % v.numero
@@ -670,6 +918,18 @@ static func poser(v: VehiculeRemontee, nom: String, hs: float) -> void:
 	for sz in [-1.0, 1.0]:
 		v._numero(cab, no, Vector3(-sz * (dn.x - E_MONTANT - 0.10), -1.84, sz * (dn.y + 0.022)), 0.0 if sz > 0 else PI, 56, 0.0011, Color(1, 1, 1), 0.0, "%02d")
 	v._numero(cab, no, Vector3(demi(0.0, k).x - 0.035, 0.115, 0.0), PI * 0.5, 56, 0.0016, Color(1, 1, 1), 0.0, "%02d")
+	if mm.has("details"):
+		# intérieur : plaque des places et de la charge au-dessus des portes, numéro sur le montant d'angle
+		_detail(cab, mm["details"], v.miroir)
+		var places: int = 8 if nom.ends_with("_8") else 10
+		var xt: float = demi(0.0, k).x - 0.09 - 0.045 - 0.004
+		_texte_plaque(v, cab, "%d" % places, xt, Z_PLAQUE[1])
+		_texte_plaque(v, cab, "%d kg" % (places * KG_PAR_PLACE), xt, Z_PLAQUE[3])
+		var na: Array = numero_angle(k)
+		var pn: Vector3 = na[0]
+		# (véhicule en miroir : les détails sont retournés en z pour rester lisibles, le numéro suit son fond)
+		v._numero(cab, no, Vector3(pn.x, pn.y, -pn.z if v.miroir else pn.z), PI - float(na[1]) if v.miroir else float(na[1]), 56, 0.0008,
+			Color(1, 1, 1), 0.0, "%02d")
 	# inscriptions de la livrée de la station : en bas des vitres des bouts
 	var ins: Node3D = Node3D.new()
 	ins.name = "Inscriptions"

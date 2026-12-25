@@ -1609,7 +1609,10 @@ func _regard_libre(expiration: bool = false) -> void:
 	var parti: bool = Vector2(p.x - base.x, p.z - base.z).length() > REGARD_ECART_MAX
 	# même le meilleur regard est dans un bâtiment : le skieur en est trop près, on l'écarte
 	# (candidats comptés depuis le point de dépose, pas depuis là où il est arrivé)
-	if int(r[1]) >= 100 and lg0 != null and not parti:
+	# (marche pulsée : posé exprès sur le quai, DANS la gare — l'écarter le mettait 5 ou 15 m dehors, sans passage vers
+	# les cabines, banc du 25/12/2026 ; on ne choisit que le regard)
+	var sur_quai: bool = lg0 != null and lg0.pulsee() and lg0.famille.begins_with("cabine") and not lg0.vaetvient()
+	if int(r[1]) >= 100 and lg0 != null and not parti and not sur_quai:
 		var cote: Vector3 = lg0.global_transform.basis.x * signf(lg0._x_brin(true))
 		for d in [5.0, 10.0, 15.0, 20.0]:
 			var q: Vector3 = base + cote * float(d)
@@ -2124,7 +2127,7 @@ func _piques_physique(dt: float, dans_tunnel: bool) -> void:
 	_t_phys = 0.0
 	if dans_tunnel and skieur.support == null:
 		_pique_phys("phys_tunnel", 0.5)
-	elif float(Meteo.cond.get("visibilite", 60000.0)) < 800.0:
+	elif Meteo.visibilite() < 800.0:
 		_pique_phys("phys_brouillard", 0.25)
 	elif Meteo.temperature_a(skieur.global_position.y) < -12.0 and _abri_joueur() in ["", "siege", "perche", "toit"]:
 		_pique_phys("phys_froid", 0.15)
@@ -2178,11 +2181,11 @@ func _pique_meteo() -> void:
 		return
 	var abri: String = _abri_joueur()
 	var temp: float = Meteo.temperature_a(p.y)
-	var vent: float = float(Meteo.cond.get("vent", 0.0))
-	var air_dehors: float = (v_monde - Meteo.vent_monde(float(ms) / 1000.0)).length()
+	var vent: float = Meteo.a_altitude("vent", p.y)
+	var air_dehors: float = (v_monde - Meteo.vent_monde(float(ms) / 1000.0, p.y)).length()
 	var air: float = 0.0 if abri in ["cabine", "bulle", "tunnel"] else air_dehors
 	var res: float = Meteo.ressenti(temp, air)
-	var neige: bool = float(Meteo.cond.get("neige", 0.0)) > 0.3
+	var neige: bool = Meteo.a_altitude("neige", p.y) > 0.3
 	var cle: String = ""
 	if abri == "toit":
 		cle = "meteo_toit"
@@ -2202,7 +2205,7 @@ func _pique_meteo() -> void:
 		cle = "meteo_neige"
 	elif temp > 3.0:
 		cle = "meteo_doux"
-	elif float(Meteo.cond.get("nuages", 0.0)) < 0.2 and temp > -10.0:
+	elif Meteo.a_altitude("nuages", p.y) < 0.2 and temp > -10.0:
 		cle = "meteo_beau"
 	if cle == "":
 		return

@@ -389,7 +389,7 @@ const P: Dictionary = {
 		"faire": ["Continuer à 70 %, remplacement en fin de service.", "Carry on at 70 %, replace after service."],
 		"interdit": ["Vitesse au-delà de 70 %.", "Speed above 70 %."]},
 	"f_neige_voie": {"g": FUNICULAIRES, "grav": "degrade", "cap": 0.5, "stop": "", "duree": 120.0, "voyant": "cable",
-		"poids": 1.0, "nom": ["Neige sur la voie", "Snow on the track"],
+		"poids": 1.0, "dehors": true, "nom": ["Neige sur la voie", "Snow on the track"],
 		"quoi": ["De la neige soufflée recouvre les rails à l'entrée du tunnel.", "Blown snow covers the rails at the tunnel mouth."],
 		"faire": ["Passer à petite vitesse, déneiger à l'arrêt suivant.", "Pass slowly, clear the snow at the next stop."],
 		"interdit": ["Vitesse au-delà de la moitié.", "Speed above half."]},

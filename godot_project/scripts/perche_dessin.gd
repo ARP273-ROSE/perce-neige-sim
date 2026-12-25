@@ -242,7 +242,9 @@ static func rondelle(p: Node3D, xf: Transform3D, r: float, m: String) -> void:
 
 # --- débrayable ---------------------------------------------------------------------
 
-const TKD_TOURILLON: Vector3 = Vector3(0.105, -0.03, 0.105)     # axe du levier, repère de la douille (Z+ : vers le skieur)
+# (retour d'utilisateur du 24/12/2026, photo prise depuis la perche : la douille est côté skieur, le col de cygne part
+# vers l'AMONT jusqu'au tourillon, et le levier revient de là sous le câble vers le skieur — l'inverse d'avant)
+const TKD_TOURILLON: Vector3 = Vector3(0.105, -0.03, -0.105)    # axe du levier, repère de la douille (Z+ : vers le skieur)
 const TKD_LEVIER_BOUT: Vector3 = Vector3(-0.115, -0.31, 0.0)     # œil du bas, depuis le tourillon : il repasse sous le câble
 const TKD_MAILLONS: float = 0.11                                 # chaîne, sous l'œil
 
@@ -255,17 +257,17 @@ static func tkd_douille(p: Node3D) -> void:
 		Transform3D(VERS_Z, Vector3.ZERO), "acier", s)
 	tournee(p, [Vector2(0.014, -0.032), Vector2(0.014, 0.032)], Transform3D(VERS_Z, Vector3.ZERO), "acier_noir", s)
 	# deux trous de goupille sur le flanc bas
-	for z in [-0.012, 0.016]:
+	for z in [0.012, -0.016]:
 		RemonteeKit.cylindre(p, 0.0045, 0.0045, 0.002, Transform3D(Basis.IDENTITY, Vector3(-0.004, -0.0262, z)), "caoutchouc", 6)
-	# col de cygne : du flanc extérieur, coude, descente le long du câble vers le skieur, talon sur le tourillon
+	# col de cygne : du flanc extérieur, coude, montée le long du câble vers l'amont, talon sur le tourillon
 	var t: Vector3 = TKD_TOURILLON
 	var se: Array = [
-		_section(Vector3(0.020, 0.0, -0.002), Vector3.UP, 0.021, Vector3.BACK, 0.024),
+		_section(Vector3(0.020, 0.0, 0.002), Vector3.UP, 0.021, Vector3.BACK, 0.024),
 		_section(Vector3(0.042, -0.001, 0.000), Vector3.UP, 0.018, Vector3.BACK, 0.022),
-		_section(Vector3(0.062, -0.005, 0.014), Vector3.UP, 0.016, Vector3(0.7, 0, 0.7), 0.021),
-		_section(Vector3(0.074, -0.014, 0.045), Vector3.UP, 0.014, Vector3.RIGHT, 0.019),
-		_section(Vector3(0.082, -0.024, 0.080), Vector3.UP, 0.015, Vector3.RIGHT, 0.018),
-		_section(Vector3(0.086, t.y, 0.126), Vector3.UP, 0.021, Vector3.RIGHT, 0.017)]
+		_section(Vector3(0.062, -0.005, -0.014), Vector3.UP, 0.016, Vector3(-0.7, 0, 0.7), 0.021),
+		_section(Vector3(0.074, -0.014, -0.045), Vector3.UP, 0.014, Vector3.LEFT, 0.019),
+		_section(Vector3(0.082, -0.024, -0.080), Vector3.UP, 0.015, Vector3.LEFT, 0.018),
+		_section(Vector3(0.086, t.y, -0.126), Vector3.UP, 0.021, Vector3.LEFT, 0.017)]
 	moulee(p, se, "fonte_noire")
 	# tourillon en travers : bout d'axe qui dépasse dehors, écrou côté câble
 	RemonteeKit.cylindre(p, 0.011, 0.011, 0.135, Transform3D(VERS_X, Vector3(0.121, t.y, t.z)), "acier_noir", seg(10))

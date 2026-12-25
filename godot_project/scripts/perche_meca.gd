@@ -75,10 +75,13 @@ static func placer(lg: LigneRemontee, v: VehiculeRemontee, i: int, z0: String, s
 	var dt: float = lg._dt
 	if dt <= 0.0 or m.image == Engine.get_process_frames():
 		return
-	if au_rail or not proche:
-		# (magasin des TKD : la gare pose la perche ; au loin : la pose simple d'avant, sans dynamique)
-		m.repos(v, au_rail)
-		if tkd and not au_rail and not tenue_i and not (montee_v and z0 == "ligne"):
+	if au_rail:
+		m._ranger(v, dt)
+		return
+	if not proche:
+		# (au loin : la pose simple d'avant, sans dynamique)
+		m.repos(v, false)
+		if tkd and not tenue_i and not (montee_v and z0 == "ligne"):
 			_balancer_tkd(lg, v, z0, s, dt)
 		return
 	# pas réel depuis la dernière image animée (une image sur quatre au-delà de 250 m)
@@ -136,7 +139,9 @@ static func _balancer_tkd(lg: LigneRemontee, v: VehiculeRemontee, z0: String, s:
 		var kappa: float = t0.normalized().angle_to(t1.normalized()) if t0.length() > 1e-4 and t1.length() > 1e-4 else 0.0
 		var vv: float = lg.vitesse_en(s) * lg.regime()
 		a_lat = vv * vv * kappa
-	var plafond: float = LigneRemontee.PLAFOND_GUIDE_TKD if z0 == "gare_aval" else 1.2
+	var plafond: float = 1.2
+	if z0 == "gare_aval":
+		plafond = TeleskiGare.plafond_guide_bas(float(lg.zone(s)[1]) - lg.longueur_zone(true) + lg.l_gare + PI * LigneRemontee.R_POULIE_TKD)
 	v.balancer_perche(dt, v.ecart_perche(), a_lat, plafond)
 
 
@@ -217,7 +222,36 @@ func _longueur(v: VehiculeRemontee) -> float:
 	return -v._perche_tige.position.y if v._corde != null else VehiculeRemontee.TKE_REPOS
 
 
-## Au repos d'un coup (au loin, au magasin) — la pose d'avant ce chantier.
+## Au magasin des TKD : la perche débrayée se redresse contre ses voisines et le guide du bas, sans rebond, puis ne bouge
+## plus. Avant (25/12/2026), elle gardait pour toujours l'angle qu'elle avait en se débrayant.
+const TAU_RANGER: float = 0.35          # s (ESTIMÉ)
+
+
+func _ranger(v: VehiculeRemontee, dt: float) -> void:
+	tenue = false
+	lachee = false
+	_p = Vector3.INF
+	if theta == 0.0 and v._phi_perche == 0.0 and l < 0.0:
+		return
+	var f: float = exp(-dt / TAU_RANGER)
+	theta *= f
+	v._phi_perche *= f
+	v._dphi_perche = 0.0
+	dtheta = 0.0
+	dphi = 0.0
+	phi = 0.0
+	dl = 0.0
+	if absf(theta) + absf(v._phi_perche) < 0.002:
+		theta = 0.0
+		v._phi_perche = 0.0
+		l = -1.0
+		v._poser_repos()
+	else:
+		v._bras.basis = _vers_vehicule(v, Basis(Vector3.RIGHT, theta) * Basis(Vector3.BACK, v._phi_perche))
+	v.poser_attache_tkd()
+
+
+## Au repos d'un coup (au loin) — la pose d'avant ce chantier.
 func repos(v: VehiculeRemontee, au_rail: bool) -> void:
 	tenue = false
 	_p = Vector3.INF

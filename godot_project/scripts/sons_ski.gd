@@ -12,12 +12,22 @@ extends Node
 ## toujours sous les skis.
 
 const DOSSIER: String = "res://sounds/ski/"
-enum {PLAT, VIRAGE, DERAPE, FREIN, CHASSE_LISSE, CHASSE_MEUBLE}
+enum {PLAT, VIRAGE, DERAPE, FREIN, CHASSE_LISSE, CHASSE_MEUBLE, PLAT_GRAINS, VIRAGE_GRAINS}
 ## [fichier, vitesse de la prise (m/s) : hauteur d'origine]. Chasse-neige et dérapage : vitesses mesurées au défilement de
 ## la neige ; plat et virage : vitesse non mesurable à l'image, allure courante d'une descente (médiane de traces de
 ## descentes : 6 m/s, trois quarts sous 9 m/s) — ESTIMÉ.
 const PRISES: Array = [["ski_plat", 8.0], ["ski_virage", 8.0], ["ski_derape", 4.5], ["ski_frein", 2.5],
-	["ski_chasse_lisse", 2.3], ["ski_chasse_meuble", 2.0]]
+	["ski_chasse_lisse", 2.3], ["ski_chasse_meuble", 2.0], ["ski_plat_grains", 8.0], ["ski_virage_grains", 8.0]]
+## Neige en grains (prises du 25/12/2026, neige de fin de journée) : sur piste, la neige damée du matin est travaillée par
+## les passages ; part des prises « grains » de H_GRAINS_0 à H_GRAINS_1 heures de jeu — ESTIMÉ (le jeu ne compte pas les
+## passages). Jamais hors piste ni sous la neige qui tombe (neige meuble).
+const H_GRAINS_0: float = 11.0
+const H_GRAINS_1: float = 15.0
+## Vent à rafales de la météo (prise de crête du 25/12/2026) : muet sous U_RAF_0 m/s de vent là où est le skieur, niveau du
+## fichier à U_RAF_1 (tempête) — ESTIMÉ. S'ajoute au vent léger, sans la marge sous les skis : la tempête couvre la glisse.
+const U_RAF_0: float = 5.0
+const U_RAF_1: float = 24.0
+const DB_RAF_BAS: float = -30.0
 const DB_PRISES: float = -20.0           # niveau efficace commun des fichiers (dBFS)
 
 ## Niveau à plat à 8 m/s, une fois mélangé (dBFS efficace) ; puissance en v^1,6, la loi de la prise du téléski (ESTIMÉ :
@@ -59,6 +69,8 @@ var a_neige: float = 0.0                 # décélération due à la neige, glis
 var biais: float = 0.0                   # angle entre skis et vitesse (rad)
 var air: float = 0.0                     # vitesse de l'air sur le skieur (m/s)
 var meuble: float = 0.0
+var grains: float = 0.0
+var u_meteo: float = 0.0                 # vent de la météo là où est le skieur (m/s)
 var _v_prec: Vector3 = Vector3.ZERO
 var _suivi: bool = false                 # le pas précédent était sur la neige : accélérations mesurables
 var _t_neige: float = 0.0
@@ -157,6 +169,8 @@ func _mesurer(delta: float, glisse: bool) -> void:
 		biais = 0.0
 	_suivi = glisse
 	_v_prec = w
+	var u: Vector3 = Meteo.vent_monde(Time.get_ticks_msec() / 1000.0, skieur.global_position.y)
+	u_meteo = u.length()
 	air = (w - LigneRemontee.vent_monde(Time.get_ticks_msec() / 1000.0)).length()
 	if glisse:
 		_t_neige -= delta
@@ -165,6 +179,7 @@ func _mesurer(delta: float, glisse: bool) -> void:
 			meuble = Meteo.flocons()
 			if domaine != null and is_instance_valid(domaine) and domaine.hors_piste(skieur.global_position):
 				meuble = 1.0
+			grains = smoothstep(H_GRAINS_0, H_GRAINS_1, HeureJeu.heure()) * (1.0 - meuble) if HeureJeu.heure() < 20.0 else 0.0
 
 
 func _rien() -> PackedFloat32Array:
@@ -185,8 +200,10 @@ func _melange() -> PackedFloat32Array:
 	var travers: float = smoothstep(deg_to_rad(3.5), deg_to_rad(9.0), biais)
 	var appuye: float = smoothstep(2.2, 3.4, a_neige)
 	var lent: float = (1.0 - smoothstep(4.0, 8.0, v)) * (1.0 - travers)
-	c[PLAT] = 1.0
-	c[VIRAGE] = p_vir * (1.0 - travers)
+	c[PLAT] = 1.0 - grains
+	c[PLAT_GRAINS] = grains
+	c[VIRAGE] = p_vir * (1.0 - travers) * (1.0 - grains)
+	c[VIRAGE_GRAINS] = p_vir * (1.0 - travers) * grains
 	c[DERAPE] = p_vir * travers + p_ng * (1.0 - appuye) * (1.0 - lent)
 	c[FREIN] = p_ng * appuye
 	c[CHASSE_LISSE] = p_ng * (1.0 - appuye) * lent * (1.0 - meuble)
@@ -214,3 +231,4 @@ func _vent(delta: float) -> void:
 		cible = clampf(niveau() - MARGE_VENT - DB_FICHIER_VENT, DB_VENT_MIN, cible)
 	_db_vent = move_toward(_db_vent, cible, PENTE_VENT * delta)
 	SonsSkieur.vent_db = _db_vent
+	SonsSkieur.rafales_db = lerpf(DB_RAF_BAS, 0.0, smoothstep(U_RAF_0, U_RAF_1, u_meteo)) if u_meteo > U_RAF_0 else -80.0

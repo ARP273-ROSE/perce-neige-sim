@@ -31,6 +31,7 @@ const COULEURS: Dictionary = {
 	"cabine_rouge": [Color(0.72, 0.07, 0.10), 0.35, 0.35],
 	"matelas_piste": [Color(0.70, 0.07, 0.07), 0.85, 0.0],
 	"cabine_noire": [Color(0.07, 0.07, 0.08), 0.35, 0.35],
+	"creme_suspente": [Color(0.80, 0.77, 0.66), 0.55, 0.15],    # vieille peinture crème (photo, téléphérique à un porteur)
 	"cabine_blanche": [Color(0.92, 0.93, 0.94), 0.35, 0.30],
 	"cabine_bleue": [Color(0.08, 0.28, 0.62), 0.35, 0.35],
 	"joint": [Color(0.04, 0.04, 0.04), 0.9, 0.0],
@@ -48,6 +49,11 @@ const COULEURS: Dictionary = {
 	"ressort_gris": [Color(0.62, 0.64, 0.67), 0.45, 0.55],
 	"polyurethane": [Color(0.93, 0.91, 0.84), 0.55, 0.0],
 	"noir_mat": [Color(0.05, 0.05, 0.06), 0.80, 0.10],
+	# pince des télécabines « œuf » et intérieur des cabines récentes, d'après photos (24/12/2026) — teintes ESTIMÉES
+	"rouille_mate": [Color(0.27, 0.19, 0.15), 0.92, 0.15],      # barillets brun rouille
+	"bandage_bleu": [Color(0.34, 0.44, 0.56), 0.75, 0.0],       # bandage bleu-gris des galets hauts
+	"catadioptre": [Color(0.86, 0.06, 0.05), 0.22, 0.10],
+	"feutre_anthracite": [Color(0.17, 0.175, 0.185), 0.98, 0.0],  # plafond des cabines
 	# modèles achetés du 3S (Cimes-modeles m16, m20) : teintes de leurs rendus d'origine, plus claires que noir_mat
 	# et peinture_anthracite (le « noir » de leurs atlas est un gris 0,12 ; la suspente, rendue ≈ 0,27)
 	"gris_noir": [Color(0.15, 0.15, 0.16), 0.60, 0.10],

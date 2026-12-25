@@ -718,7 +718,7 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 	var s_m: float = lg.s_gare(aval, m.y)
 	var L: float = lg.longueur_h()
 	var y: float = (lg.global_transform * Vector3(0, lg.terrain(0.0 if aval else L) + 0.05, 0)).y
-	var moderne: bool = LigneRemontee.GareTcdModerne.ligne(lg)
+	var moderne: bool = LigneRemontee.GareTcdModerne.quai_releve(lg)
 	var bg: Basis = lg.global_transform.basis
 	var fond: Vector3 = bg * Vector3(0, 0, 1.0 if aval else -1.0)      # vers le bout de la gare, loin de la ligne
 	var ordre: Array = []
