@@ -5,6 +5,23 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.92.7 — 25 décembre 2026
+
+- **Même moteur que Cimes 0.2.30.**
+- **Télécabines** : quais relevés à 60 cm aux gares des télécabines débrayables modernes (les cabines de 6 places
+  et moins gardent leur quai bas) ; intérieur des cabines récentes de 8 et 10 places d'après photos ; aux gares
+  intermédiaires, on monte du côté de la cabine qui part dans le bon sens.
+- **Téléskis à perches débrayables** : guide du bas et potence à chaînes, perches qui se redressent au magasin,
+  panneaux du départ sur le tube de guidage.
+- **Sons** : vent à rafales qui suit la météo à l'altitude du skieur ; glisse sur neige en grains l'après-midi.
+- **Gares** : sols qui ne clignotent plus ; dalles de quai des téléphériques au-dessus du sol affiché.
+- **Remontées en plusieurs versions**, au choix du joueur, quand une ligne a connu plusieurs appareils.
+- **Météo** relevée au bas, au milieu et au sommet du domaine.
+- **README** : crédit des sons de train à crémaillère, venus avec le moteur commun.
+- **Vérifié** : 116 bancs 3D (relief et fils rejoués seuls), 178 scripts et 29 modèles chargés, fils 67/67,
+  empreinte du Funival inchangée ; tests Python 252 réussis et 1 ignoré (sortie audio absente), sur 253 ; test de
+  confidentialité.
+
 ## 1.92.6 — 24 décembre 2026
 
 - **Même moteur que Cimes 0.2.29.**
