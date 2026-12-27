@@ -333,12 +333,14 @@ func _roue_ajouree(nd: Node3D, r: float, m: String) -> void:
 	RemonteeKit.cylindre(nd, r * 0.17, r * 0.17, 0.30, Transform3D.IDENTITY, m, 16)
 
 
-## Chevalet rouge en A autour du palier, sur sa traverse : `c` centre de la roue, `ax` son axe, le tout dans le
+## Chevalet en A (rouge sur la ligne d'origine) autour du palier, sur sa traverse : `c` centre de la roue, `ax` son axe, le tout dans le
 ## repère de la ligne. Posé sur deux montants jusqu'au plancher `y_sol`, si la roue est au-dessus.
 func _chevalet(parent: Node3D, c: Vector3, ax: Vector3, r: float, y_sol: float) -> void:
 	var u: Vector3 = (Vector3.UP - ax * ax.dot(Vector3.UP)).normalized()
 	var v: Vector3 = ax.cross(u).normalized()
-	var m: String = "cabine_rouge"
+	# (gare à l'allure propre : à la teinte de sa charpente — les montants rouges de la ligne d'origine juraient dans
+	# une salle de béton et d'acier gris, vues du 26/12/2026)
+	var m: String = Habillage3S.charpente(String(lg.reglage("style_gare", "")))
 	for s in [-1.0, 1.0]:
 		var o: Vector3 = ax * (s * 0.32)
 		var haut: Vector3 = c + o + u * (r + 0.15)
@@ -414,7 +416,7 @@ func equipements(g: Node3D, aval: bool) -> void:
 		RemonteeKit.cylindre(g, 0.45, 0.45, 1.3, Transform3D(tr, Vector3(sx * 0.6, yw + 0.1, zw + sg * 2.75)), BLEU, 16)
 		# freins sur la jante
 		RemonteeKit.boite_en(g, Vector3(0.5, 0.35, 0.45), Vector3(sx * (R_MOTRICE * 0.72), yw - R_MOTRICE * 0.72, zw - sg * 0.40), BLEU)
-		RemonteeKit.boite_en(g, Vector3(0.9, 0.2, 0.9), Vector3(sx * (R_MOTRICE * 0.72), yw - R_MOTRICE * 0.72 - 0.25, zw - sg * 0.40), "cabine_rouge")
+		RemonteeKit.boite_en(g, Vector3(0.9, 0.2, 0.9), Vector3(sx * (R_MOTRICE * 0.72), yw - R_MOTRICE * 0.72 - 0.25, zw - sg * 0.40), Habillage3S.charpente(String(lg.reglage("style_gare", ""))))
 	var lab2: MeshInstance3D = RemonteeKit.texte_fige(g, "MOTRICE  2 × 785 kW", 48, 0.004, Color(0.95, 0.95, 0.95))
 	lab2.position = Vector3(0, yw - 1.4, zw + sg * 1.36)
 	lab2.rotation.y = 0.0 if sg < 0.0 else PI

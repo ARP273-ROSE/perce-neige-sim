@@ -6,6 +6,7 @@ extends RefCounted
 ## Un maillage par panneau, matière de PanneauxAtlas.
 
 const Atlas: GDScript = preload("res://scripts/panneaux_atlas.gd")
+const ToileVent: GDScript = preload("res://scripts/toile_vent.gd")
 const CASE: float = 60.0
 const PORTEE: float = 160.0
 const EN_AMONT: float = 38.0             # distance du panneau au point signalé
@@ -158,6 +159,9 @@ func _repere(p: Vector2, t: Vector2, y: float, dehors: float) -> Transform3D:
 
 
 func _fini(l: RefCounted, genre: String, b: Transform3D, t: Vector2, x: Vector2) -> void:
+	# (rien dans l'emprise d'une gare ou d'un édifice : PanneauxDirections.dans_bati)
+	if dir.dans_bati(Vector2(b.origin.x, b.origin.z)):
+		return
 	_racine.add_child(l.noeud("Securite", PORTEE))
 	compte[genre] = int(compte.get(genre, 0)) + 1
 	poses.append([genre, b.origin, t, x])
@@ -180,12 +184,14 @@ func _banderole(genre: String, p: Vector2, t: Vector2, x: Vector2, y0: float) ->
 		return
 	var b: Transform3D = _repere(p, t, 1.35, 1.6)
 	var l: RefCounted = Atlas.Lot.new()
+	var toile: RefCounted = ToileVent.Lot.new()          # (toile tendue entre les piquets, gonflée par le vent)
 	for s in [-1.0, 1.0]:
 		var q: Vector3 = b * Vector3(s * 1.38, 0, 0)
 		var y: float = dir._sol(Vector2(q.x, q.z))
 		l.barre(Vector3(q.x, y - 0.7, q.z), Vector3(q.x, maxf(b.origin.y, y + 0.9) + 0.6, q.z), 0.05, 0.05, 3)
-		l.quad(b * Transform3D(Basis.IDENTITY, Vector3(s * 0.675, 0, 0)), 0 if s < 0.0 else 1, Rect2(0.5 if s < 0.0 else 0.0, y0 + 0.5, 95.5, 63), 1.35, 0.90)
-		l.quad(b * Transform3D(Basis(Vector3.UP, PI), Vector3(s * 0.675, 0, -0.01)), 2, Rect2(10, 40, 24, 16), 1.35, 0.90)
+		toile.pan(b, Atlas.Lot, 0 if s < 0.0 else 1, Rect2(0.5 if s < 0.0 else 0.0, y0 + 0.5, 95.5, 63), 2, Rect2(10, 40, 24, 16), 2.70, 0.90, s)
+	if not dir.dans_bati(Vector2(b.origin.x, b.origin.z)):
+		_racine.add_child(toile.noeud("Toile", PORTEE, ToileVent.matiere_toile()))
 	_fini(l, genre, b, t, x)
 
 

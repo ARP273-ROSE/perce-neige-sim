@@ -848,6 +848,9 @@ func _fixe(g: Node3D, znez: float, zc: float) -> void:
 	if (not aval and lg.retour_en_potence()) or LigneRemontee.GareAlpha.renvoi(lg, aval):
 		_fixe_potence(g, znez, zc)
 		return
+	if LigneRemontee.GareTsfRenvoi.ici(lg, aval):
+		LigneRemontee.GareTsfRenvoi.structure(lg, g, znez, zc)
+		return
 	var sg: float = signf(zc - znez)
 	var R: float = lg.voie * 0.5
 	var yb: float = lg.H_CABLE_GARE + 0.75           # dessus de la poutre maîtresse
@@ -865,6 +868,9 @@ func _fixe(g: Node3D, znez: float, zc: float) -> void:
 		RemonteeKit.boite_en(g, Vector3(0.05, 0.9, t.z * 0.75), c + Vector3(sx * (t.x * 0.5 + 0.01), 1.45, 0), "vitrage_sombre")
 	RemonteeKit.boite_en(g, Vector3(t.x * 0.7, 0.9, 0.05), c + Vector3(0, 1.45, -sg * (t.z * 0.5 + 0.01)), "vitrage_sombre")
 	_nom(g, lg.nom_court(), c + Vector3(0, 0.45, -sg * (t.z * 0.5 + 0.03)), 0.0 if sg < 0.0 else PI, Color(0.12, 0.12, 0.14), 0.0022)
+	if DonneesStation.id_station != "" and DonneesStation.id_station != "tignes-val-disere":
+		# (26/12/2026) bac acier blanc : neige, plaque de caractéristiques et horloges sur la face arrière
+		LigneRemontee.GareTsd.new(lg, self).bac_acier(g, c, t, sg)
 	# poteaux noirs : sous la poulie, au quai
 	_poteau(g, zc, lg.H_CABLE_GARE - 0.35, "acier_noir", false, 0.38)
 	_poteau(g, zp, yb - 0.7, "acier_noir", false, 0.32)

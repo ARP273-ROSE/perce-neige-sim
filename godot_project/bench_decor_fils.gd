@@ -67,7 +67,10 @@ func _tick() -> void:
 	var garde: Array = []
 	for e in seq:
 		if e != null and garde.size() < 40:
-			garde.append([e[0], e[1], e[2], e[3], 1000.0, 1001.0])
+			var sols: PackedFloat32Array = []          # (sol sous chaque sommet, lu par le calcul des façades)
+			sols.resize((e[0] as PackedVector2Array).size())
+			sols.fill(1000.0)
+			garde.append([e[0], e[1], e[2], e[3], 1000.0, 1001.0, sols])
 	var k0: Vector2i = Vector2i(0, 0)
 	var b1: Array = [null]
 	d._calculer_carre(k0, garde, b1)

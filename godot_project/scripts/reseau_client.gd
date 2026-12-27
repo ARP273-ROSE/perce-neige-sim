@@ -1707,7 +1707,7 @@ func observation() -> Dictionary:
 		if lb is Telepherique:
 			o["prive"] = not (lb is Funival) and (lb as Telepherique).passagers_cabine(ib) == 0
 		else:
-			o["prive"] = lb.zone_vehicule(ib) == "ligne" and lb.passagers(ib, signf(lb.vehicule(ib).position.x) == signf(lb._x_brin(true))) == 0
+			o["prive"] = lb.zone_vehicule(ib) == "ligne" and lb.passagers(ib, lb._cote(lb.vehicule(ib).position) == signf(lb._x_brin(true))) == 0
 	o["a_bord"] = not ab.is_empty() or (main.has_method("_rame_du_skieur") and main.call("_rame_du_skieur") != null)
 	for id in pairs:
 		var e: Dictionary = pairs[id].get("rendu", {})

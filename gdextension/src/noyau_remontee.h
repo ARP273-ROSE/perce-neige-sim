@@ -60,6 +60,17 @@ class NoyauRemontee : public RefCounted {
 	double zeta_marche = -1.0;      // ζ des télécabines en marche (VehiculeRemontee.zeta_en_marche) ; < 0 : sans objet      // ζ de l'articulation, fixe (télécabines, sièges) ; < 0 : amort / masse
 	Vector3 vent;
 	double k_aire = 0.0;   // appuis aux bouts des sabots (3S, téléphériques)
+	// air véhicule par véhicule (27/12/2026) : ½·ρ·Cx·S de travers et de face (kg/m), passagers (kg) ; vides : k_aire et
+	// charge_montee, communs à la ligne, comme avant
+	std::vector<double> k_trav_veh, k_face_veh, charge_veh;
+	double air_max = 30.0;                // m/s, air relatif pris en compte au plus (VehiculeRemontee.AIR_MAX)
+	// champ de vent (Meteo.vent_moyen, Meteo.rafale) : vent = dir · max(moyen + écart · table(t − pos · avance), 0)
+	PackedFloat32Array raf_tab;
+	double raf_pas = 0.0;
+	bool champ = false;
+	Vector3 ch_dir, ch_avance;
+	double ch_moyen = 0.0, ch_ecart = 0.0, ch_t = 0.0;
+	Vector3 vent_en(const Vector3 &p) const;
 	bool sens_droite = true;
 	double signe_montee = 1.0;            // signe de _x_brin(true)
 	bool cabine = false;
@@ -178,6 +189,21 @@ public:
 	void set_vent(const Vector3 &p_vent, double p_k_aire) {
 		vent = p_vent;
 		k_aire = p_k_aire;
+		champ = false;
+	}
+	void set_air_vehicules(const PackedFloat32Array &p_travers, const PackedFloat32Array &p_face, const PackedFloat32Array &p_charges,
+			double p_air_max);
+	void set_rafales(const PackedFloat32Array &p_table, double p_pas) {
+		raf_tab = p_table;
+		raf_pas = p_pas;
+	}
+	void set_champ_vent(const Vector3 &p_dir, double p_moyen, double p_ecart, double p_t, const Vector3 &p_avance) {
+		ch_dir = p_dir;
+		ch_moyen = p_moyen;
+		ch_ecart = p_ecart;
+		ch_t = p_t;
+		ch_avance = p_avance;
+		champ = true;
 	}
 	void set_ligne(Object *p_ligne) { ligne = p_ligne; }
 

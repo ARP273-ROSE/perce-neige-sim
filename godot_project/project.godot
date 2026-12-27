@@ -111,6 +111,10 @@ pn_meteo={
 "type": "vec4",
 "value": Vector4(0, 0.8, 0.82, 0.86)
 }
+pn_vent={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 pn_lampes_n={
 "type": "int",
 "value": 0

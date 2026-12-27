@@ -72,7 +72,7 @@ static func _pendule(parent: Node3D, pos: Vector3, px: float, coul: Color) -> vo
 	parent.add_child(p)
 	var cases: Array = []
 	for i in 5:
-		var mi: MeshInstance3D = RemonteeKit.texte_fige(p, ":" if i == 2 else "0", 64, px, coul, HORIZONTAL_ALIGNMENT_CENTER, true)
+		var mi: MeshInstance3D = RemonteeKit.texte_fige(p, ":" if i == 2 else "0", 64, px, coul, HORIZONTAL_ALIGNMENT_CENTER, true, true)
 		mi.position = Vector3(xs[i], 0.0, 0.0)
 		cases.append(mi)
 	var vu: Array = [""]

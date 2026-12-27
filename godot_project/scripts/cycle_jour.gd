@@ -11,6 +11,11 @@ const CIEL_HORIZON_JOUR: Color = Color(0.62, 0.74, 0.90)
 const AMBIANCE_CIEL_JOUR: Color = Color(0.13, 0.15, 0.18)
 const LUMIERE_JOUR: Color = Color(1.0, 0.96, 0.88)
 const LUMIERE_LUNE: Color = Color(0.62, 0.72, 1.0)
+## Loi de lumière du relief (ReliefBuilder, en_hiver) : teinte × décor × (0,36 + 0,74 × cosinus à la lumière). La nuit, les
+## structures éclairées par le moteur reçoivent la même : ambiante 0,36 × décor, lumière directionnelle 0,74 × décor dans
+## la direction de celle du relief. À teinte égale, un mur n'est donc jamais plus clair que la neige bien orientée.
+const AMBIANTE_RELIEF: float = 0.36
+const DIRECTE_RELIEF: float = 0.74
 ## Teinte des matériaux non éclairés (relief, forêt, gare du Perce-Neige, véhicules lointains) selon la hauteur
 ## du Soleil : [hauteur (°), couleur linéaire].
 const CLES_DECOR: Array = [
@@ -83,6 +88,9 @@ static func etat_depuis(ds: Vector3, dl: Vector3, phase: float) -> Dictionary:
 	var decor: Color = _cles(CLES_DECOR, h)
 	decor += Color(0.10, 0.12, 0.17) * k_lune
 	e["decor"] = decor
+	# éclairage des structures : `poids_nuit` 0 en plein jour (réglage de jour : Soleil et ambiante), 1 Soleil couché,
+	# où elles reçoivent la loi même du relief (AMBIANTE_RELIEF, DIRECTE_RELIEF)
+	e["poids_nuit"] = 1.0 - smoothstep(-1.0, 8.0, h)
 	# ciel
 	var lune_ciel: Color = Color(0.012, 0.020, 0.045) * k_lune
 	e["ciel_haut"] = _cles(CLES_HAUT, h) + lune_ciel
@@ -100,6 +108,13 @@ static func etat_depuis(ds: Vector3, dl: Vector3, phase: float) -> Dictionary:
 	# éclairages (gares, cabines, frontales, dameuses) : allumés du coucher (+2°) au crépuscule civil (−6°)
 	e["eclairage"] = 1.0 - smoothstep(-6.0, 2.0, h)
 	return e
+
+
+## Couleur linéaire `c` → [couleur sRVB au maximum de 1, énergie] pour une lumière ou une ambiante du moteur (qui repasse
+## la couleur en linéaire et la multiplie par l'énergie).
+static func couleur_energie(c: Color) -> Array:
+	var m: float = maxf(maxf(c.r, c.g), maxf(c.b, 1e-6))
+	return [Color(c.r / m, c.g / m, c.b / m).linear_to_srgb(), m]
 
 
 ## Le soir et la nuit, après la fermeture des pistes (17 h 30) et jusqu'au matin (8 h) : heure des dameuses.

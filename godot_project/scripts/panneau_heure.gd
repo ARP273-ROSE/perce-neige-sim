@@ -50,6 +50,7 @@ static func etiquette(texte: String, taille: int) -> Label:
 
 
 var _b_meteo: Dictionary = {}
+var b_ignorer_vent: Button = null
 
 
 func _init() -> void:
@@ -108,6 +109,18 @@ func _init() -> void:
 			for k in _b_meteo:
 				(_b_meteo[k] as Button).set_pressed_no_signal(k == mm))
 		rm.add_child(bm)
+	# « ignorer le vent » (Meteo.ignorer_vent) : les remontées ne sont plus ralenties ni arrêtées par le vent ; le vent
+	# lui-même reste (balancement, skieur, flocons, sons). Libellé selon la langue du système, comme le pupitre.
+	var fr: bool = OS.get_locale().to_lower().begins_with("fr")
+	b_ignorer_vent = bouton("IGNORER LE VENT" if fr else "IGNORE WIND", Vector2(300, 50))
+	b_ignorer_vent.tooltip_text = "Les remontées ne ralentissent plus et ne s'arrêtent plus à cause du vent. Le vent souffle toujours." \
+		if fr else "Lifts no longer slow down or stop because of wind. The wind still blows."
+	b_ignorer_vent.set_pressed_no_signal(Meteo.ignorer_vent)
+	b_ignorer_vent.toggled.connect(func(on: bool) -> void: Meteo.choisir_ignorer_vent(on))
+	var ri: HBoxContainer = HBoxContainer.new()
+	ri.alignment = BoxContainer.ALIGNMENT_CENTER
+	ri.add_child(b_ignorer_vent)
+	add_child(ri)
 	_versions()
 	relire()
 

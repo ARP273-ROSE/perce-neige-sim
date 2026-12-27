@@ -228,6 +228,10 @@ static func _quai_dessin(g: Node3D, P: Dictionary, sol: Callable) -> void:
 		var haut: Vector3 = Vector3(x, -0.02, z_h)
 		var lg_: float = 9.0
 		var bas: Vector3 = Vector3(x, float(sol.call(x, z_h + sens * lg_)) + 0.05, z_h + sens * lg_)
+		# (quai de plain-pied avec le sol : pas d'escalier — couché à plat sur 9 m, ses marches en caillebotis disputaient
+		# l'affichage au relief, banc_sols_gares)
+		if absf(bas.y - haut.y) < 0.25:
+			continue
 		_escalier(g, haut, bas, 1.4)
 
 

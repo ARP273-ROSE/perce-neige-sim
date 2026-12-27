@@ -172,6 +172,62 @@ var limite_psi: float = INF
 ## aérodynamique (quadratique, d'autant plus fort que le balancement est grand).
 var vent_ligne: Vector3 = Vector3.ZERO
 var k_aire: float = 0.0
+## ½·ρ·Cx·S de travers (kg/m) ; < 0 : le même que k_aire (qui est alors celui de face ET de travers, comme avant le
+## 27/12/2026). Un siège offre bien moins de prise de profil que de face.
+var k_travers: float = -1.0
+
+
+## Prise au vent du véhicule : Vector2(Cx·S de travers, Cx·S de face), en m², avec `pax` passagers. Force de traînée
+## sur chaque axe : F = ½·ρ·Cx·S·u·|u| (u : air relatif sur cet axe, m/s ; ρ : Meteo.rho à l'altitude de la ligne).
+## Aucune mesure en soufflerie publiée trouvée : surfaces tirées des cotes du jeu, Cx de corps non profilés (1,0 à
+## 1,2 : plaque, cylindre, caisse à arêtes vives, Hoerner, Fluid-Dynamic Drag, 1965, ch. 3) — tout est ESTIMÉ.
+##  - siège sans bulle, vide : de profil 0,6 m² (suspente, flanc de l'assise et du dossier, repose-pieds) ; de face
+##    0,30 + 0,28 par place (dossier et assise ajourés, garde-corps, 0,25 m² × Cx 1,1 par place, plus la suspente) ;
+##    par passager assis, skis aux pieds : + 0,35 de face (0,45 m² × Cx 1,0, moins le dossier qu'il cache) ; de profil
+##    la rangée ne compte que pour un : + 0,5 dès le premier ;
+##  - siège à bulle (fermée en ligne) : un corps plein, passagers ou non : de face 1,5 m de haut × (0,55 m par place
+##    + 0,3) × Cx 1,0 ; de profil 1,3 m² × Cx 1,15 = 1,5 ;
+##  - télécabine : caisse d'environ 2,0 × 2,1 m de flanc, Cx 1,05, plus la suspente : 4,4 à 10 places (la valeur
+##    d'avant), 2,4 + 0,2 par place ; presque carrée en plan : la même de face ;
+##  - cabine de 3S ou de funitel (≈ 3,6 m de long × 2,9 de large × 2,6 de haut, Cx 1,0) : 9,0 de travers (la valeur
+##    d'avant), 7,5 de face ;
+##  - benne de téléphérique : plancher de 1/6 m² par personne (norme des cabines debout), deux fois plus long que
+##    large, 2,5 m de haut, Cx 1,1, plus suspente et chariot (2 m² de travers, 1 de face) : à 80 places, 16,2 m² de
+##    travers et 8,1 de face ; à 150 places : 21,4 et 10,7 ;
+##  - perche de téléski : PercheMeca.K_VENT (pendule à part).
+func cxs_vent(pax: int = 0) -> Vector2:
+	if famille.begins_with("perche"):
+		return Vector2.ZERO
+	if famille == "cabine_tph":
+		return cxs_benne(places_benne if places_benne > 0 else places)
+	if famille == "cabine_3s":
+		return Vector2(9.0, 7.5)
+	if cabine or famille.begins_with("cabine"):
+		var s_c: float = 2.4 + 0.2 * float(clampi(places, 2, 16))
+		return Vector2(s_c, s_c)
+	if _bulle != null:
+		return Vector2(1.5, 1.5 * (0.55 * float(places) + 0.3))
+	return Vector2(0.6 + (0.5 if pax > 0 else 0.0), 0.30 + 0.28 * float(places) + 0.35 * float(mini(pax, places)))
+
+
+## Benne de téléphérique de `n` places (voir cxs_vent). places_benne : capacité réelle, posée par Telepherique.
+var places_benne: int = 0
+static func cxs_benne(n: int) -> Vector2:
+	var long: float = sqrt(maxf(float(n), 4.0) / 6.0 * 2.0)
+	return Vector2(long * 2.5 * 1.1 + 2.0, long * 0.5 * 2.5 * 1.1 + 1.0)
+
+
+## Pose l'air du moment avant balancer() : vent dans le repère de la ligne, masse volumique de l'air, passagers ;
+## `abrite` (en gare) : pas de vent.
+func poser_air(vent: Vector3, rho: float, pax: int, abrite: bool) -> void:
+	vent_ligne = vent
+	if abrite:
+		k_aire = 0.0
+		k_travers = 0.0
+		return
+	var c: Vector2 = cxs_vent(pax)
+	k_travers = 0.5 * rho * c.x
+	k_aire = 0.5 * rho * c.y
 ## Secousse de la pince débrayable (m/s, écart de vitesse câble / pneus du lanceur ou du ralentisseur quand la pince se
 ## ferme ou s'ouvre) ; 0 : pince fixe, pulsée. Posée par la ligne (DV_PINCE).
 var dv_pince: float = 0.0
@@ -1018,7 +1074,7 @@ func _logo_station(cab: Node3D, face_portes: float) -> void:
 			_numero(cab, nom, e[1], e[2], 64, _px_pour(nom, e[4]), encre, e[3])
 			continue
 		var m: StandardMaterial3D = StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		RemonteeKit.peinture(m)          # (la nuit, un logo peint ne luit pas)
 		m.cull_mode = BaseMaterial3D.CULL_BACK
 		m.albedo_color = encre if String(e[0]) == "aigle" else Color(0.05, 0.05, 0.06)
 		if String(e[0]) == "aigle":
@@ -1062,7 +1118,7 @@ static func _mat_texte(c: Color) -> StandardMaterial3D:
 		return deja
 	var m: StandardMaterial3D = StandardMaterial3D.new()
 	m.albedo_color = c
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	RemonteeKit.peinture(m)              # (la nuit, un lettrage peint ne luit pas)
 	# (deux fils l'ont fabriqué à la fois : le premier rangé sert à tous)
 	_caches_verrou.lock()
 	if not _mats_texte.has(k):
@@ -1237,6 +1293,7 @@ func balancer(dt: float, en_gare: bool, libre: bool = false) -> void:
 	var c_z: float = 2.0 * zeta * w0
 	var c_a: float = 2.0 * k_axe * w0
 	var k_ml: float = k_aire / (masse * L)
+	var k_mlx: float = k_ml if k_travers < 0.0 else k_travers / (masse * L)
 	var p0: float = psi0
 	var ph: float = phi
 	var ps: float = psi
@@ -1249,7 +1306,7 @@ func balancer(dt: float, en_gare: bool, libre: bool = false) -> void:
 			# traînée de l'air relatif à la caisse (phi > 0 : caisse vers −z ; psi > 0 : vers +x)
 			var ux: float = air.x - L * dps * cos(ps)
 			var uz: float = air.z + L * dph * cos(ph)
-			ddpsi += k_ml * ux * absf(ux) * cos(ps)
+			ddpsi += k_mlx * ux * absf(ux) * cos(ps)
 			ddphi -= k_ml * uz * absf(uz) * cos(ph)
 		dph += ddphi * h
 		dps += ddpsi * h
@@ -1291,7 +1348,8 @@ const ZETA_TELECABINE: float = 0.0035
 ## vitesse du véhicule (V_ZETA_MARCHE) : à l'arrêt d'urgence et au lâcher, câble arrêté, on retrouve la mesure.
 const ZETA_TELECABINE_MARCHE: float = 0.03
 const V_ZETA_MARCHE: float = 3.0     # m/s : en dessous, ζ passe linéairement de la valeur en marche à celle au repos
-const AIR_MAX: float = 30.0          # m/s, air relatif pris en compte au plus
+const AIR_MAX: float = 45.0          # m/s, air relatif pris en compte au plus (30 avant le 27/12/2026 : une tempête de
+                                     # 30 m/s de face sur un véhicule à 6 m/s était rabotée) ; donné au noyau C++, set_air_vehicules
 const ZETA_SIEGE: float = 0.01
 
 
@@ -1605,14 +1663,25 @@ func _places_passagers() -> Array:
 				out.append([Transform3D(Basis.IDENTITY, q), false])
 		return CabineDeuxEtages.places(out) if _a_deux_etages() else out
 	if famille == "cabine_3s":
+		var f20: bool = _funitel_20()
 		for avant in [false, true]:
-			for i in range(6):
+			for i in range(5 if f20 else 6):
 				out.append([Transform3D(Basis(Vector3.UP, PI) if avant else Basis.IDENTITY, place_assise(i, avant)), true])
 		var yp: float = -_hs3() - 0.08 - _h_cab("cabine_3s") + 0.22 + (DY_DEBOUT if ecart_funitel > 0.0 else 0.0)
 		# debout entre les banquettes (3 × 6 à 0,34 m jusqu'au 22/12/2026 : ils se traversaient, banc_posture) : deux rangs
 		# de trois à 0,95 m, hors des barres de maintien (x ±0,5, z ±0,30) et des pieds des assis. Caisse du modèle :
 		# personne debout, une banquette dos à dos occupe le milieu (x ±1,0, z ±0,57).
 		if _caisse_3s_modele():
+			return out
+		# (cabine de 20 places : 10 assis dessinés ; les 10 debout de la fiche ne tiennent pas entre les banquettes à la
+		# taille des corps du jeu — deux rangs de cinq se traversaient de 5 à 12 cm, de face comme de profil, et deux
+		# rangs de trois touchaient encore les pieds des assis, qui avancent jusqu'à 0,34 m de l'axe (banc_posture du
+		# 26/12/2026 : 6 sommets, 4,5 cm). Entre les pieds il reste une bande de 0,68 m : un seul rang de six, en
+		# travers comme dans les télécabines de 15 places, au pas de 0,42 m des rangs du téléphérique — 16 dessinés
+		# sur 20, la capacité de la fiche reste celle du débit)
+		if f20:
+			for ix in range(6):
+				out.append([Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-1.05 + 0.42 * ix, yp, 0.0)), false])
 			return out
 		for iz in range(2):
 			for ix in range(3):
@@ -1799,6 +1868,11 @@ func poser_passagers(n: int, graine: int) -> void:
 ## devant le bassin (convention de SkieurJoueur.asseoir), tourné vers −Z.
 ## Siège : place `i` ; cabine : banquette arrière, face à l'amont.
 ## `avant` : banquette avant d'une cabine, face à l'arrière (+Z).
+## Funitel à cabine de 20 places (livrée « /diamant ») : 10 assises sur deux banquettes de 5, 10 debout (fiche).
+func _funitel_20() -> bool:
+	return ecart_funitel > 0.0 and CabineFunitel.forme(teinte) == "diamant"
+
+
 func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 	if famille == "cabine_tph" and nacelle_service:
 		return Vector3(0.0, -H_CABLE_NACELLE, (clampf(float(i if i >= 0 else 1), 0.0, 2.0) - 1.0) * 0.55)
@@ -1819,6 +1893,9 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 		# (modèle : places de 0,41 m — à 0,43, les pieds des places du bout entraient de 6 à 10 cm dans la coque ; bassins
 		# 4 et 1,5 cm plus avant que mesuré : le bas du dos entrait dans l'angle du dossier — banc_posture du 22/12/2026)
 		var xi: float = (clampf(float(i if i >= 0 else 2), 0.0, 5.0) - 2.5) * (0.41 if g3 else 0.45)
+		if _funitel_20():
+			# (banquette de 5 places de 0,52 m : 2,60 m)
+			xi = (clampf(float(i if i >= 0 else 2), 0.0, 4.0) - 2.0) * 0.52
 		var zs: float = _z_place_cabine()
 		return Vector3(xi, yp + 0.44 + 0.045 - 0.45 + (DY_ASSISE_3S if g3 else 0.0), -zs if avant else zs)
 	if cabine:
@@ -3744,7 +3821,8 @@ func _funitel_cadre() -> void:
 	add_child(ch)
 	var e: float = ecart_funitel * 0.5
 	var zc: float = 1.15
-	var gris: String = "peinture_anthracite"
+	# (cabine à pans, CabineFunitel : cadre et bras gris clair, photos)
+	var gris: String = "peinture_gris" if CabineFunitel.forme(teinte) != "" else "peinture_anthracite"
 	# (retour d'essai du 14/12/2026 : « mets 4 pinces par véhicule comme celles qu'on a déjà ») : chaque coin porte
 	# la pince débrayable des télécabines (mors rond, ressorts, galet de came, galets de rail, patin), corps tourné
 	# vers le dedans du cadre ; sa chape (A108_PIVOT) descend sur le longeron. Les quatre sont écartées de 2·zc le
@@ -3913,6 +3991,10 @@ func _zeta_caisse() -> void:
 	cab.name = "Caisse"
 	cab.position = Vector3(0, -hs - 0.08, 0)
 	add_child(cab)
+	if ecart_funitel > 0.0 and CabineFunitel.forme(teinte) != "":
+		# cabine à pans de la ligne (livrée « /diamant ») : caisse, vantaux des deux flancs, intérieur, numéros
+		CabineFunitel.caisse(self, cab)
+		return
 	var H: float = _h_cab(famille)
 	var mailles: Dictionary = _maillage_cabine(famille, teinte)
 	for cle in ["coque", "vitres"]:
@@ -5156,6 +5238,8 @@ func portes(t: float) -> void:
 
 # --- téléskis ----------------------------------------------------------------------
 
+var marche_loin: Vector3 = Vector3.ZERO      # m/s, au loin : marche du câble entre deux poses (LigneRemontee._etape_gdscript)
+var z_tendue: Vector3 = Vector3.ZERO         # axe Z du véhicule + direction du skieur quand la perche a été tendue (PercheMeca.tendre_au_loin)
 var _corde: Node3D               # enrouleur : corde et perche (s'étirent en montée)
 ## TKD : allongement maxi de la perche télescopique (ressort freiné + tube coulissant), en multiple de sa
 ## longueur au repos (3,25 m) : 5 m, un seul coulissant (perches Poma ; photo du Chardonnet : ~4,2 m tirée sous
@@ -5245,10 +5329,12 @@ var _pente_tkd: float = 0.0
 var serrage_tkd: float = 0.0                    # 0 : douille droite sur le câble ; 1 : arc-boutée (skieur tiré)
 
 
-## Écart de la perche sous les guides : elle pend à ses maillons, une partie seulement du basculement de l'attache.
-## (attache tournée sous une poulie de virage, écart < 0 : la perche pend droit)
-func ecart_perche() -> float:
-	return maxf(ecart_tkd, 0.0) * 0.36
+## Au droit de la roue (attache tournée à fond), inclinaison la plus petite de la perche : elle passe devant la traverse
+## des guides, à 1,1 m sous le câble et GUIDE_TKD_X1 dehors (4 cm de rayons). −INF ailleurs : rien ne la touche.
+func butee_guide() -> float:
+	if ecart_tkd < 0.9 * LigneRemontee.GUIDE_TKD_E or _bras == null:
+		return -INF
+	return atan((LigneRemontee.GUIDE_TKD_X1 + 0.04 - _bras.position.x) / (1.1 + _bras.position.y))
 
 
 ## Douille à la pente du câble, écartée par les guides et basculée par la traction ; levier dans l'axe de la perche ;
@@ -5278,40 +5364,67 @@ func ecarter_tkd(theta: float) -> void:
 ## Balancement de la perche d'un TKD qui n'a pas de skieur (retour d'essai PC du 29/11/2026 : « respecte la physique
 ## de la perche qui descend : elle oscille sur elle-même après un pylône, et après avoir été écartée en haut pour
 ## passer la poulie ») : pendule rigide de PERCHE_L pendu à l'articulation, dans le plan perpendiculaire au câble
-## (angle φ vers l'extérieur de la boucle, X+). Équilibre : l'écart des guides de pylône (`guide`, rad : contact,
-## la perche est menée), sinon l'inclinaison de la résultante pesanteur + centrifuge (`a_lat`, m/s², vers
-## l'extérieur, dans le demi-tour d'une poulie). φ'' = −ω²·sin(φ − φ_éq) − 2ζω·φ', ω² = 3g / 2L (tige pendue par un
-## bout), ζ faible : à la sortie d'un pylône ou d'une poulie, elle oscille (~2,8 s de période) et s'amortit.
+## (angle φ vers l'extérieur de la boucle, X+). Équilibre : l'inclinaison de la résultante pesanteur + centrifuge
+## (`a_lat`, m/s², vers l'extérieur, dans le demi-tour d'une poulie) ; `air` : air relatif (repère horizontal du véhicule ; INF : à l'abri),
+## traînée comme PercheMeca. φ'' = −ω²·sin(φ − φ_éq) − 2ζω·φ', ω² = 3g / 2L (tige pendue par un bout) : à la sortie d'un
+## pylône ou d'une poulie, elle oscille (~3,1 s de période) et s'amortit.
+## Guides de pylône (27/12/2026) : ils mènent le LEVIER de l'attache, pas la perche — son articulation s'écarte, le bas
+## reste en arrière par inertie : φ' −= (3 / 2L)·cos φ·Δv, Δv la variation de vitesse en travers de l'articulation. Avant, la
+## perche était posée D'UN COUP à l'angle du guide (1,5 m au bout en une image sur celles qui revenaient en balançant).
+## Contacts (traverse des guides, `butee` ; tube du demi-tour, `plafond`), sans rebond : ramenée en CONTACT_TAU, à
+## CONTACT_V au plus, accélération CONTACT_A au plus ; ce que le tube a poussé, il l'arrête aussi (choc mou : aucune énergie
+## donnée au balancement).
 const PERCHE_L: float = 3.6
-const PERCHE_ZETA: float = 0.06
+const PERCHE_ZETA: float = 0.15               # ESTIMÉ : les mêmes anneaux que dans le plan du câble (ZETA_TKD_LONG ; 0,06 avant)
+const CONTACT_TAU: float = 0.10               # s (ESTIMÉ)
+const CONTACT_V: float = 0.8                  # rad/s (ESTIMÉ)
+const CONTACT_A: float = 25.0                 # rad/s² (ESTIMÉ : ~90 m/s² au bout, choc d'un tube sur une perche de 15 kg)
 var _phi_perche: float = 0.0
 var _dphi_perche: float = 0.0
+var _x_art: float = NAN                       # articulation en travers à l'image d'avant (m), et sa vitesse
+var _vx_art: float = 0.0
+
+
+var _pousse: bool = false                      # poussée par un tube
+
+
+## Un pas de contact : vitesse voulue `voulu`, tube du côté opposé à `sens`.
+func _contact(voulu: float, sens: float, h: float) -> void:
+	if _pousse or _dphi_perche * sens < voulu * sens:
+		_pousse = true
+		_dphi_perche = move_toward(_dphi_perche, voulu, CONTACT_A * h)
 
 
 ## plafond : écart maximal vers l'extérieur (guides en U du demi-tour de la gare motrice : la perche s'y appuie).
-func balancer_perche(dt: float, guide: float, a_lat: float, plafond: float = 1.2) -> void:
+func balancer_perche(dt: float, butee: float, a_lat: float, plafond: float = 1.2, air: Vector3 = Vector3.INF) -> void:
 	if _bras == null or dt <= 0.0:
 		return
 	var w2: float = 3.0 * 9.81 / (2.0 * PERCHE_L)
 	var w: float = sqrt(w2)
-	var eq: float = atan(a_lat / 9.81)
-	var n: int = clampi(int(ceil(dt / 0.01)), 1, 8)
+	var kv: float = PercheMeca.K_VENT * Meteo.rho(global_position.y) / PercheMeca.RHO_K_VENT if air.is_finite() else 0.0
+	var n: int = clampi(int(ceil(dt / 0.01)), 1, 32)
 	var h: float = dt / n
+	# (marche de l'articulation étalée sur l'image)
+	var vx: float = (_bras.position.x - _x_art) / dt if not is_nan(_x_art) else 0.0
+	var dv: float = 1.5 / PERCHE_L * (vx - _vx_art) / n
+	_x_art = _bras.position.x
+	_vx_art = vx
 	for k in range(n):
-		if guide > 0.01 and _phi_perche < guide:
-			# tenue par le guide (contact) : menée à son écart, sans rebond
-			_phi_perche = guide
-			_dphi_perche = maxf(_dphi_perche, 0.0)
-		if _phi_perche > plafond:
-			# contre le tube du guide : appuyée, sans rebond
-			_phi_perche = plafond
-			_dphi_perche = minf(_dphi_perche, 0.0)
-		var dd: float = -w2 * sin(_phi_perche - eq) - 2.0 * PERCHE_ZETA * w * _dphi_perche
-		_dphi_perche += dd * h
+		_dphi_perche -= dv * cos(_phi_perche)
+		var a_x: float = a_lat
+		if kv > 0.0:
+			var u: Vector2 = Vector2(air.x - PercheMeca.R_AIR * PERCHE_L * cos(_phi_perche) * _dphi_perche, air.z)
+			a_x += u.x * u.length() * kv
+		_dphi_perche += (-w2 * sin(_phi_perche - atan(a_x / 9.81)) - 2.0 * PERCHE_ZETA * w * _dphi_perche) * h
+		if _phi_perche < butee:
+			_contact(minf((butee - _phi_perche) / CONTACT_TAU, CONTACT_V), 1.0, h)
+		elif _phi_perche > plafond:
+			_contact(maxf((plafond - _phi_perche) / CONTACT_TAU, -CONTACT_V), -1.0, h)
+		else:
+			_pousse = false
 		_phi_perche += _dphi_perche * h
 	_phi_perche = clampf(_phi_perche, -1.2, 1.2)
-	# (relativement à l'attache : quand les guides la font pivoter de ecart_tkd, la perche y est déjà tournée)
-	_bras.basis = Basis(Vector3.BACK, _phi_perche - ecart_perche())
+	_bras.basis = Basis(Vector3.BACK, _phi_perche)
 	poser_attache_tkd()
 
 
@@ -5521,6 +5634,18 @@ func bout_perche_repos() -> Vector3:
 	return _bras.position + Vector3.DOWN * (TKD_REPOS if famille == "perche_debrayable" else TKE_REPOS + TKE_PERCHE)
 
 
+## Bout de la perche là où elle est (balancée ou non ; repère du véhicule) : la prise part de là, sans la redresser d'un coup.
+func bout_perche() -> Vector3:
+	if _bras == null:
+		return Vector3.ZERO
+	if famille == "perche_debrayable":
+		return _bras.transform * Vector3(0.0, -longueur_tkd, 0.0)
+	return _bras.transform * (_perche_tige.transform * Vector3(0.0, -TKE_PERCHE, 0.0))
+
+
+var bout_prise: Vector3 = Vector3.ZERO         # où était le bout quand le skieur tiré l'a prise
+
+
 ## Enrouleur : la perche (rigide) ne peut pas traverser le skieur ; passée entre les jambes, elle reste à ELEV_PERCHE au
 ## plus sur l'horizontale, et la corde repart de la poignée vers la pince, plus raide. `guidage` : 0, perche libre dans
 ## l'axe de la corde (prise, rail de lâcher) ; 1, tenue par le skieur.
@@ -5547,6 +5672,12 @@ func tendre_perche(cible: Vector3, guidage: float = 1.0) -> void:
 		_bras.basis = Basis(Quaternion(Vector3.DOWN, v / dist))
 		_telescoper(dist)
 		return
+	# (virage de la ligne : le skieur n'est pas dans l'axe du véhicule ; tout se pose dans le plan vertical pince → appui)
+	var lacet: float = 0.0
+	if absf(v.x) > 1e-4:
+		var sz: float = 1.0 if v.z >= 0.0 else -1.0
+		lacet = atan2(v.x * sz, v.z * sz)
+		v = Vector3(0.0, v.y, sz * Vector2(v.x, v.z).length())
 	# élévation de la droite appui → pince, puis de la perche seule
 	var el: float = atan2(-v.y, absf(v.z))
 	var ep: float = lerpf(el, minf(el, ELEV_PERCHE), clampf(guidage, 0.0, 1.0))
@@ -5557,7 +5688,7 @@ func tendre_perche(cible: Vector3, guidage: float = 1.0) -> void:
 	var hp: float = PercheDessin.TKE_H_POIGNEE
 	var haut: Vector3 = tete + (tete - Vector3(0.0, v.y, v.z)).normalized() * hp
 	var ab: float = -atan2(haut.z, -haut.y)
-	_bras.rotation = Vector3(ab, 0.0, 0.0)
+	_bras.basis = Basis(Vector3.UP, lacet) * Basis(Vector3.RIGHT, ab)
 	var l_c: float = Vector2(haut.y, haut.z).length() + hp
 	var l_b: float = clampf(l_c, TKE_REPOS, TKE_REPOS + TractionTeleski.CORDE_TKE + 0.3)
 	deroule_longueur(l_b)

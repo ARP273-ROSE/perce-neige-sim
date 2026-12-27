@@ -104,13 +104,18 @@ func _tick() -> void:
 				for lot in dom.get("_lots_sol"):
 					if not (lot[0] as Rect2).has_area():
 						continue
+					# (les manchons de couleur, AmbiancePistes, sont reposés avec les jalons mais tiennent à leur sommet)
+					var cyl: CylinderMesh = (lot[1] as MultiMesh).mesh as CylinderMesh
+					var h_pied: float = DomaineSkiable.H_JALON * 0.5
+					if cyl != null and cyl.height < DomaineSkiable.H_JALON * 0.5:
+						h_pied = DomaineSkiable.H_JALON - cyl.height * 0.5 + 0.01
 					# (sans écran, le MultiMesh ne se relit pas : la position que la repose y écrit, d'après l'origine gardée)
 					for xf in lot[2]:
 						var o: Vector3 = (dom.call("_decale", xf) as Transform3D).origin
 						if Vector2(o.x, o.z).distance_to(c) > ReliefBuilder.FENETRE + 100.0:
 							continue
 						n_j += 1
-						pire = maxf(pire, absf(o.y - DomaineSkiable.H_JALON * 0.5 - r.hauteur_sol(o.x, o.z)))
+						pire = maxf(pire, absf(o.y - h_pied - r.hauteur_sol(o.x, o.z)))
 				_verif("fenêtre %d : jalons posés sur le sol affiché" % _etat, pire < 0.05 and n_j > 0,
 					"%d jalons dans la fenêtre, pire écart %.3f m, repose pire tranche %.2f ms" % [n_j, pire, float(dom.get("repose_max_us")) / 1000.0])
 			print("BANC fenêtre %d : %s" % [_etat, str(st)])

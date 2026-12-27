@@ -10,6 +10,7 @@
 class_name Dameuses
 extends Node3D
 
+const Habitacle := preload("res://scripts/dameuse_habitacle.gd")
 const V: float = 3.6                       # m/s (13 km/h)
 ## Plafonds de vitesse (vitesse vraie, le long de la pente, descente comprise : la transmission hydrostatique freine).
 ## Fiche publique d'un constructeur (dameuse de piste de 600 ch, révision récente) : 0 à 21 km/h en continu, 17 km/h
@@ -456,7 +457,9 @@ static func modele() -> ArrayMesh:
 	mv.emission_enabled = true
 	mv.emission = Color(1.0, 0.80, 0.52)
 	mv.emission_energy_multiplier = 0.10
-	mv.albedo_color = Color(0.06, 0.08, 0.10)
+	# (retour d'utilisateur du 27/12/2026 : opaques vues de dehors ; verre teinté, on voit le poste et le conducteur)
+	mv.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mv.albedo_color = Color(0.10, 0.13, 0.15, 0.30)
 	mv.roughness = 0.05
 	mv.metallic = 0.6
 	var mp: StandardMaterial3D = mats["phare"]
@@ -704,6 +707,7 @@ func _creer(i: int, s: float, sens: float) -> Dictionary:
 	tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	tr.layers = 1 | Cabin.LAYER_VOIE
 	racine.add_child(tr)
+	Habitacle.poser(racine)
 	var piv := Node3D.new()
 	piv.name = "Fleche"
 	piv.position = pivot_fleche

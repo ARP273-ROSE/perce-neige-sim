@@ -391,6 +391,15 @@ portage PyQt6 et Godot 2026).
   `train_cremaillere_tres_lent.ogg`) : extraits de la piste son d'une vidéo en cabine de conduite, descente du
   Jungfraujoch, chaîne lorirocks777 (<https://youtu.be/XgqSIz25HUw>), utilisés avec l'autorisation de l'auteur
   (découpés, mis en boucle, ramenés à la vitesse de référence).
+- **Sons de traction, de démarrage, de freinage et sifflet des trains**
+  (`godot_project/sounds/trains/prises/train_traction.ogg`, `train_demarrage.ogg`, `train_freinage.ogg`,
+  `train_sifflet.ogg`) : extraits de la piste son d'une vidéo de la montée de la Kleine Scheidegg au Jungfraujoch,
+  chaîne AKSense - Zurich (<https://youtu.be/GtSnut0R_DI>), utilisés avec l'autorisation de l'auteur (découpés,
+  filtrés, mis en boucle ; `outils/sons_jungfrau_reels.py`).
+- **Annonce de bord du tricâble de Grindelwald au glacier de l'Eiger**
+  (`godot_project/sounds/remontees/3s_annonce_eiger.ogg`) : extrait de la piste son d'une vidéo du trajet en cabine,
+  chaîne AKSense - Zurich (<https://youtu.be/rExb4ZwZ77A>), utilisé avec l'autorisation de l'auteur (découpé, filtré
+  ; même outil).
 - **Police des textes 3D** : Liberation Sans (© Red Hat, Google, SIL Open
   Font License 1.1), dans `godot_project/fonts/` avec sa licence.
 - **Police des panneaux de piste** : Nunito (© The Nunito Project Authors, SIL Open Font License 1.1),

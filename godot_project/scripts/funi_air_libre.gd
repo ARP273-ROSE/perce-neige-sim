@@ -81,12 +81,50 @@ func _arret_voulu(a: Array) -> bool:
 	if int(r[0]) != int(a[2]):
 		return false
 	var c: int = int((gares[int(a[1])]["cotes"] as Array)[0])
-	return (r[2] as Vector3).x * float(c) > RameFuniVitree.DEMI_LARGEUR - 0.9
+	return (r[2] as Vector3).x * float(c) > r_demi_largeur - 0.9
 var _sens_tenu: float = 0.0
 var _formes_rame: Array = []              # par rame : [[forme, voiture, transformée dans la voiture, côté de baie], …]
 var _rel_prec: Array = []
 var _cable_bas: Array = []                # matières des brins inférieurs [rame 0, rame 1]
 var _cache_xf: Dictionary = {}
+
+# Gabarit de la rame (défaut : RameFuniVitree) ; une ligne dérivée le remplace dans _lire_reglages() et fournit sa
+# rame par _nouvelle_rame() (même interface : voitures, ouvrir_portes, tourner_roues, phares, construire_par_tranches).
+var r_nb_voitures: int = 2
+var r_l_voiture: float = RameFuniVitree.L_VOITURE
+var r_demi_l: float = RameFuniVitree.DEMI_L             # demi-longueur de la rame
+var r_demi_largeur: float = RameFuniVitree.DEMI_LARGEUR
+var r_n_comp: int = RameFuniVitree.N_COMP
+var r_l_comp: float = RameFuniVitree.L_COMP
+var r_h_plancher: float = RameFuniVitree.H_PLANCHER
+var r_h_toit: float = RameFuniVitree.H_TOIT
+var r_y_fond: float = RameFuniVitree.Y_FOND
+var r_z_bogie: float = RameFuniVitree.Z_BOGIE
+
+
+func _nouvelle_rame() -> VehiculeRemontee:
+	return RameFuniVitree.new()
+
+
+func _ds_voiture(j: int) -> float:
+	return RameFuniVitree.ds_voiture(j)
+
+
+func _z_comp(k: int) -> float:
+	return RameFuniVitree.z_comp(k)
+
+
+func _y_plancher(z: float) -> float:
+	return RameFuniVitree.y_plancher(z)
+
+
+func _formes_voiture() -> Array:
+	return RameFuniVitree.formes_voiture()
+
+
+## Abscisse du câble vue par la machinerie : le long des rails (la poulie tourne à la vitesse vraie du câble).
+func _s_cable_machinerie() -> float:
+	return s_de_d(_s) if not _s_par_m.is_empty() else _s
 
 
 func vues_air_libre() -> bool:
@@ -114,16 +152,16 @@ func ea_retour() -> float:
 
 
 func longueur_quai_nez() -> float:
-	return (RameFuniVitree.DEMI_L * 2.0 + 2.0) / _kd
+	return (r_demi_l * 2.0 + 2.0) / _kd
 
 
 func _x_quai(aval: bool) -> float:
-	var m: float = (RameFuniVitree.DEMI_L + 2.0) / _kd
+	var m: float = (r_demi_l + 2.0) / _kd
 	return m if aval else longueur_h() - m
 
 
 func demi_interieur() -> Vector2:
-	return Vector2(RameFuniVitree.DEMI_LARGEUR - 0.15, RameFuniVitree.DEMI_L - 0.4)
+	return Vector2(r_demi_largeur - 0.15, r_demi_l - 0.4)
 
 
 func compartiment(z: float) -> int:
@@ -131,7 +169,7 @@ func compartiment(z: float) -> int:
 
 
 func _demi_caisse() -> Vector2:
-	return Vector2(RameFuniVitree.DEMI_LARGEUR, RameFuniVitree.DEMI_L)
+	return Vector2(r_demi_largeur, r_demi_l)
 
 
 func dans_tunnel(_d: float) -> bool:
@@ -164,6 +202,8 @@ func _lire_reglages() -> void:
 	arrets_a_la_demande = bool(reglage("arrets_a_la_demande", false))
 	ecart_voie = float(reglage("ecartement", ecart_voie))
 	pente_max = float(reglage("pente_max", pente_max))
+	l_raccord = float(reglage("raccord", l_raccord))
+	garde_sol = float(reglage("garde_sol", garde_sol))
 
 
 func construire() -> void:
@@ -427,8 +467,8 @@ func trace_voie() -> TraceFuni:
 	t.carre_bas_fin = t.tube_debut
 	t.carre_haut_debut = t.tube_debut
 	t.miroir_s = s_de_d(_x_quai(true)) + s_de_d(_x_quai(false))
-	t.attache_ds = RameFuniVitree.DEMI_L
-	t.caisse_y = -RAIL_SUR_CENTRE + RameFuniVitree.Y_FOND
+	t.attache_ds = r_demi_l
+	t.caisse_y = -RAIL_SUR_CENTRE + r_y_fond
 	t.tension_dan = tension_h() / 10.0
 	t.galets_reperes = []
 	t.galets_debut = s_de_u(3.0)
@@ -466,8 +506,8 @@ static func _repere(a: Vector3, b: Vector3) -> Transform3D:
 
 ## Voiture j de la rame de la voie i dont le milieu est en s : posée sur ses deux pivots de bogie.
 func xf_voiture(s: float, i: int, j: int) -> Transform3D:
-	var sc: float = s + RameFuniVitree.ds_voiture(j)
-	return _repere(xf_rail(sc - RameFuniVitree.Z_BOGIE, i).origin, xf_rail(sc + RameFuniVitree.Z_BOGIE, i).origin)
+	var sc: float = s + _ds_voiture(j)
+	return _repere(xf_rail(sc - r_z_bogie, i).origin, xf_rail(sc + r_z_bogie, i).origin)
 
 
 ## Abscisse u du point de la voie le plus proche de p (repère de la ligne).
@@ -587,13 +627,13 @@ func _v_permise(sr: float, but: float) -> float:
 	var v_ev: float = float(reglage("vitesse_evitement", 0.0))       # (0 : pas de ralentissement au croisement)
 	if v_ev > 0.0:
 		var s_c: float = s_de_d(centre_evitement())
-		var h_r: float = (s_de_u(evit.y) - s_de_u(evit.x)) * 0.5 + RameFuniVitree.DEMI_L
+		var h_r: float = (s_de_u(evit.y) - s_de_u(evit.x)) * 0.5 + r_demi_l
 		var hors: float = maxf(absf(sr - s_c) - h_r, 0.0)
 		if (sr < s_c) == (_sens > 0.0) or hors <= 0.0:
 			v_max = minf(v_max, _v_freinage(v_ev, hors))
 	var s_but: float = s_de_d(but)
 	var reste: float = maxf((s_but - sr) * _sens, 0.0)
-	var l_quai: float = RameFuniVitree.DEMI_L * 2.0 + 2.0
+	var l_quai: float = r_demi_l * 2.0 + 2.0
 	v_max = minf(v_max, _v_freinage(V_QUAI, maxf(reste - l_quai, 0.0)))
 	v_max = minf(v_max, sqrt(V_APPROCHE * V_APPROCHE + 2.0 * A_ACCOSTAGE * K_COURBE * maxf(reste - _r_arret() - L_APPROCHE, 0.0)))
 	return v_max
@@ -636,19 +676,19 @@ func _construire_corps() -> void:
 		_calculer_gare(g)
 		_dessiner_gare(g)
 		await _pause("funiculaire à l'air libre : gares")
-	_batiments()
+	await _batiments()
 	_amenager_relief.call_deferred()
 	_cables_inferieurs()
 	await _pause("funiculaire à l'air libre : bâtiments")
 	for k in range(2):
-		var v: RameFuniVitree = RameFuniVitree.new()
+		var v: VehiculeRemontee = _nouvelle_rame()
 		v.construit_par_la_ligne = true
 		v.famille = famille
 		v.numero = k + 1
-		v.demi_ecart = ecart_voie * 0.5
+		v.set("demi_ecart", ecart_voie * 0.5)
 		v.name = "Rame%d" % k
 		_enfant(v)
-		await v.construire_par_tranches(_pause.bind("funiculaire à l'air libre : rame"))
+		await v.call("construire_par_tranches", _pause.bind("funiculaire à l'air libre : rame"))
 		_vehicules.append([v, 0.0])
 		await _pause("funiculaire à l'air libre : rame")
 	_s = _x_quai(true)
@@ -681,10 +721,20 @@ func _voie() -> void:
 	voie_pn.walkway_s0 = t.longueur + 10.0     # (ni passerelle ni escalier de tunnel)
 	voie_pn.walkway_s1 = t.longueur + 10.0
 	voie_pn.sleepers_s0 = 0.0
+	_regler_voie(voie_pn)
 	await voie_pn.build_par_etapes(tunnel_pn, _pause.bind("funiculaire à l'air libre : voie"))
 	for n in [tunnel_pn, voie_pn]:
 		_marquer_voie(n)
 		_enfant(n)
+
+
+## Réglages de la voie propres à une ligne dérivée (pas des traverses, galets…), avant sa construction.
+func _regler_voie(_vp: TrackBuilder) -> void:
+	pass
+
+
+func _matiere_ouvrages() -> Material:
+	return mat_funi("beton_clair")
 
 
 ## Maillage d'une suite d'anneaux fermés de même taille (extrusion le long de la voie).
@@ -729,7 +779,7 @@ func _ouvrages() -> void:
 	ouv.set_meta("portee_loin", true)
 	_enfant(ouv)
 	var s_fin: float = s_de_d(longueur_h())
-	var mat: Material = mat_funi("beton_clair")
+	var mat: Material = _matiere_ouvrages()
 	var s0: float = 0.0
 	while s0 < s_fin - 0.01:
 		var s1: float = minf(s0 + 60.0, s_fin)
@@ -791,13 +841,13 @@ func _calculer_gare(g: Dictionary) -> void:
 	var sorties: Dictionary = {}
 	for c in g["cotes"]:
 		var l: Array = []
-		for j in range(2):
+		for j in range(r_nb_voitures):
 			var xv: Transform3D = xf_voiture(float(g["s"]), -1, j)
 			var av: Vector3 = Vector3(-xv.basis.z.x, 0.0, -xv.basis.z.z).normalized()
 			var b: Basis = Basis(av.cross(Vector3.UP), Vector3.UP, -av)
-			for k in range(RameFuniVitree.N_COMP):
-				var zc: float = RameFuniVitree.z_comp(k)
-				var bord: Vector3 = xv * Vector3(float(c) * (RameFuniVitree.DEMI_LARGEUR + JEU_QUAI), RameFuniVitree.H_PLANCHER, zc)
+			for k in range(r_n_comp):
+				var zc: float = _z_comp(k)
+				var bord: Vector3 = xv * Vector3(float(c) * (r_demi_largeur + JEU_QUAI), r_h_plancher, zc)
 				l.append({"p": bord + b.x * (float(c) * w * 0.5) + Vector3(0, -0.02, 0), "b": b, "l": L_PALIER_QUAI, "w": w})
 		pal[c] = l
 		# sortie : de bout, vers l'aval (gare aval, arrêts) ou vers l'amont (gare amont), dans l'axe du quai
@@ -909,11 +959,11 @@ func _dessiner_gare(g: Dictionary) -> void:
 	if not halte:
 		# halle : toit d'un seul tenant au-dessus de la voie et des deux quais, sur portiques
 		var xa: Transform3D = xf_voiture(float(g["s"]), -1, 0)
-		var xb: Transform3D = xf_voiture(float(g["s"]), -1, 1)
-		var h_t: float = RameFuniVitree.H_TOIT + 1.5
-		var c0: Vector3 = xa * Vector3(0, h_t, RameFuniVitree.L_VOITURE * 0.5 + 2.0)
-		var c1: Vector3 = xb * Vector3(0, h_t, -RameFuniVitree.L_VOITURE * 0.5 - 2.0)
-		RemonteeKit.poutre(n, c0, c1, 2.0 * (RameFuniVitree.DEMI_LARGEUR + JEU_QUAI) + 1.2, 0.16, "toit_noir")
+		var xb: Transform3D = xf_voiture(float(g["s"]), -1, r_nb_voitures - 1)
+		var h_t: float = r_h_toit + 1.5
+		var c0: Vector3 = xa * Vector3(0, h_t, r_l_voiture * 0.5 + 2.0)
+		var c1: Vector3 = xb * Vector3(0, h_t, -r_l_voiture * 0.5 - 2.0)
+		RemonteeKit.poutre(n, c0, c1, 2.0 * (r_demi_largeur + JEU_QUAI) + 1.2, 0.16, "toit_noir")
 	var garder: Array = []
 	for ch in n.get_children():
 		if ch.has_meta(MeshMerge.SANS_FUSION):
@@ -922,7 +972,7 @@ func _dessiner_gare(g: Dictionary) -> void:
 
 
 ## Marches d'une volée entre deux paliers (a1 en bas, a2 en haut), largeur w, orientées par b.
-func _marches(n: Node3D, a1: Vector3, a2: Vector3, w: float, b: Basis) -> void:
+func _marches(n: Node3D, a1: Vector3, a2: Vector3, w: float, b: Basis, m: String = "beton") -> void:
 	var dy: float = a2.y - a1.y
 	var nm: int = maxi(1, int(ceil(absf(dy) / MARCHE_QUAI)))
 	var h: Vector3 = Vector3(a2.x - a1.x, 0.0, a2.z - a1.z)
@@ -931,7 +981,7 @@ func _marches(n: Node3D, a1: Vector3, a2: Vector3, w: float, b: Basis) -> void:
 		var f1: float = float(k + 1) / float(nm)
 		var c: Vector3 = a1 + h * ((f0 + f1) * 0.5)
 		var y: float = a1.y + dy * f1
-		RemonteeKit.boite(n, Vector3(w, 0.3, h.length() / float(nm) + 0.01), Transform3D(b, Vector3(c.x, y - 0.15, c.z)), "beton")
+		RemonteeKit.boite(n, Vector3(w, 0.3, h.length() / float(nm) + 0.01), Transform3D(b, Vector3(c.x, y - 0.15, c.z)), m)
 
 
 ## Bâtiments sobres aux deux bouts : halle d'accueil à l'aval (derrière le butoir), bâtiment des machines à l'amont
@@ -998,7 +1048,7 @@ func _batiments() -> void:
 			for k in range(5):
 				RemonteeKit.boite(piv, Vector3(3.6, 0.34, 0.16), Transform3D(Basis(Vector3.UP, PI * float(k) / 5.0), Vector3.ZERO), "bleu_poulie_funi")
 			MeshMerge.merge(piv, [], "Poulie")
-			_roues_mach.append([piv, 1.0 / 2.0 * _kd, 0.0])
+			_roues_mach.append([piv, 1.0 / 2.0, 0.0])        # (rad par mètre de câble : rayon de 2 m)
 			for sx2 in [-1.0, 1.0]:
 				RemonteeKit.boite(g, Vector3(0.5, 2.6, 0.9), Transform3D(b, xf.origin + av * 6.0 + b.x * (sx2 * 0.7) + Vector3(0, -1.1, 0)), "bleu_reducteur")
 	var garder: Array = []
@@ -1073,11 +1123,11 @@ func _maj_voie_pn(delta: float) -> void:
 	var s1: float = s_de_d(_vehicules[1][1])
 	voie_pn.update_cable_visibility(s0, s1)
 	voie_pn.update_cable_phase(s0, s1, -1.0)
-	voie_pn.retour_jusqua[-1] = s0 - RameFuniVitree.DEMI_L
-	voie_pn.retour_jusqua[1] = s1 - RameFuniVitree.DEMI_L
+	voie_pn.retour_jusqua[-1] = s0 - r_demi_l
+	voie_pn.retour_jusqua[1] = s1 - r_demi_l
 	if _cable_bas.size() == 2:
-		(_cable_bas[0] as ShaderMaterial).set_shader_parameter("s_max", s0 - RameFuniVitree.DEMI_L)
-		(_cable_bas[1] as ShaderMaterial).set_shader_parameter("s_max", s1 - RameFuniVitree.DEMI_L)
+		(_cable_bas[0] as ShaderMaterial).set_shader_parameter("s_max", s0 - r_demi_l)
+		(_cable_bas[1] as ShaderMaterial).set_shader_parameter("s_max", s1 - r_demi_l)
 	var s_cam: float = s0
 	if _chantier != null or OS.get_thread_caller_id() != OS.get_main_thread_id():
 		return
@@ -1091,17 +1141,20 @@ func _maj_voie_pn(delta: float) -> void:
 # --- rames ---------------------------------------------------------------------------------------------------------
 
 func _placer(i: int) -> void:
-	var v: RameFuniVitree = _vehicules[i][0]
+	var v: Variant = _vehicules[i][0]
 	var s: float = s_de_d(float(_vehicules[i][1]))
-	var x0: Transform3D = xf_voiture(s, i, 0)
-	var x1: Transform3D = xf_voiture(s, i, 1)
-	var xr: Transform3D = _repere(x0.origin, x1.origin)
+	var xs: Array = []
+	for j in range(r_nb_voitures):
+		xs.append(xf_voiture(s, i, j))
+	var xr: Transform3D = xs[0] if r_nb_voitures == 1 else _repere((xs[0] as Transform3D).origin, (xs[r_nb_voitures - 1] as Transform3D).origin)
 	v.transform = xr
 	var inv: Transform3D = xr.affine_inverse()
-	var rel: Array = [inv * x0, inv * x1]
-	if v.voitures.size() == 2:
-		(v.voitures[0] as Node3D).transform = rel[0]
-		(v.voitures[1] as Node3D).transform = rel[1]
+	var rel: Array = []
+	for j in range(r_nb_voitures):
+		rel.append(inv * (xs[j] as Transform3D))
+	if v.voitures.size() == r_nb_voitures:
+		for j in range(r_nb_voitures):
+			(v.voitures[j] as Node3D).transform = rel[j]
 	var po: Vector2 = portes_rame(i)
 	v.ouvrir_portes(po.x, po.y)
 	v.tourner_roues(s)
@@ -1110,8 +1163,11 @@ func _placer(i: int) -> void:
 	v.phares(monte, absf(_v) > 0.05 if pf < 0 else pf == 1)
 	if collisions_actives and i < _corps.size() and _corps[i] != null and i < _formes_rame.size():
 		(_corps[i][0] as Node3D).transform = xr
-		var bouge: bool = _rel_prec.size() <= i or not (_rel_prec[i][0] as Transform3D).is_equal_approx(rel[0]) \
-			or not (_rel_prec[i][1] as Transform3D).is_equal_approx(rel[1])
+		var bouge: bool = _rel_prec.size() <= i
+		if not bouge:
+			for j in range(r_nb_voitures):
+				if not (_rel_prec[i][j] as Transform3D).is_equal_approx(rel[j]):
+					bouge = true
 		for f in _formes_rame[i]:
 			var cs: CollisionShape3D = f[0]
 			if bouge:
@@ -1119,7 +1175,7 @@ func _placer(i: int) -> void:
 			if int(f[3]) != 0:
 				cs.disabled = (po.x if int(f[3]) < 0 else po.y) > 0.5
 		while _rel_prec.size() <= i:
-			_rel_prec.append([Transform3D(), Transform3D()])
+			_rel_prec.append(rel)
 		_rel_prec[i] = rel
 
 
@@ -1134,8 +1190,8 @@ func _corps_vehicule(i: int) -> void:
 	_enfant(corps)
 	var portes: Array = []
 	var formes: Array = []
-	for j in range(2):
-		for f in RameFuniVitree.formes_voiture():
+	for j in range(r_nb_voitures):
+		for f in _formes_voiture():
 			var cs: CollisionShape3D = CollisionShape3D.new()
 			var b: BoxShape3D = BoxShape3D.new()
 			b.size = f[0]
@@ -1159,11 +1215,11 @@ func voiture_contenant(p: Vector3, marge: float = 0.1) -> Array:
 	if not pret:
 		return []
 	for k in range(_vehicules.size()):
-		var v: RameFuniVitree = _vehicules[k][0]
+		var v: Variant = _vehicules[k][0]
 		for j in range(v.voitures.size()):
 			var loc: Vector3 = (v.voitures[j] as Node3D).global_transform.affine_inverse() * p
-			if absf(loc.x) < RameFuniVitree.DEMI_LARGEUR + marge and absf(loc.z) < RameFuniVitree.L_VOITURE * 0.5 \
-					and loc.y > 0.0 and loc.y < RameFuniVitree.H_TOIT:
+			if absf(loc.x) < r_demi_largeur + marge and absf(loc.z) < r_l_voiture * 0.5 \
+					and loc.y > 0.0 and loc.y < r_h_toit:
 				return [k, j, loc]
 	return []
 
@@ -1198,7 +1254,7 @@ func gare_en(p: Vector3) -> int:
 	var loc: Vector3 = global_transform.affine_inverse() * p
 	var s: float = s_de_u(u_de_point(loc))
 	for k in range(gares.size()):
-		if absf(s - float(gares[k]["s"])) < RameFuniVitree.DEMI_L + 10.0:
+		if absf(s - float(gares[k]["s"])) < r_demi_l + 10.0:
 			var xf: Transform3D = xf_rail(s)
 			var l2: Vector3 = xf.affine_inverse() * loc
 			if absf(l2.x) < 9.0 and l2.y > -6.0 and l2.y < 8.0:
@@ -1222,10 +1278,10 @@ func _skieur_dans_porte() -> bool:
 	if cb == null or not cb.get("actif"):
 		return false
 	for e in _vehicules:
-		for vt in (e[0] as RameFuniVitree).voitures:
+		for vt in e[0].voitures:
 			var loc: Vector3 = (vt as Node3D).global_transform.affine_inverse() * cb.global_position
-			if absf(loc.z) < RameFuniVitree.L_VOITURE * 0.5 and absf(loc.x) > RameFuniVitree.DEMI_LARGEUR - 0.02 \
-					and absf(loc.x) < RameFuniVitree.DEMI_LARGEUR + 0.75 and loc.y > -10.0 and loc.y < 4.0:
+			if absf(loc.z) < r_l_voiture * 0.5 and absf(loc.x) > r_demi_largeur - 0.02 \
+					and absf(loc.x) < r_demi_largeur + 0.75 and loc.y > -10.0 and loc.y < 4.0:
 				return true
 	return false
 
@@ -1241,25 +1297,25 @@ func _garde_plancher(cb: CharacterBody3D) -> void:
 	var i: int = int(r[0])
 	if i >= _corps.size() or _corps[i] == null:
 		return
-	var v: RameFuniVitree = _vehicules[i][0]
+	var v: Variant = _vehicules[i][0]
 	var vt: Node3D = v.voitures[int(r[1])]
 	var loc: Vector3 = r[2]
-	var kc: int = RameFuniVitree.compartiment(loc.z)
-	var zc: float = RameFuniVitree.z_comp(kc)
-	var y_pl: float = RameFuniVitree.y_plancher(loc.z)
+	var kc: int = compartiment(loc.z)
+	var zc: float = _z_comp(kc)
+	var y_pl: float = _y_plancher(loc.z)
 	if loc.y < y_pl - 1.2 or loc.y > y_pl + 3.0:
 		return
 	var roule: bool = absf(_v) > 0.01
 	var borne: bool = false
-	var z_lim: float = RameFuniVitree.L_COMP * 0.5 - 0.22
-	var x_lim: float = RameFuniVitree.DEMI_LARGEUR - 0.22
+	var z_lim: float = r_l_comp * 0.5 - 0.22
+	var x_lim: float = r_demi_largeur - 0.22
 	if roule and absf(loc.z - zc) > z_lim:
 		loc.z = zc + signf(loc.z - zc) * z_lim
 		borne = true
 	if ((roule and _phase == "route") or _portes_se_ferment()) and absf(loc.x) > x_lim:
 		loc.x = signf(loc.x) * x_lim
 		borne = true
-	y_pl = RameFuniVitree.y_plancher(loc.z)
+	y_pl = _y_plancher(loc.z)
 	if loc.y < y_pl - 0.25:
 		loc.y = y_pl + 0.03
 		borne = true

@@ -130,9 +130,12 @@ func _preparer_voie() -> void:
 	var y1: float = _y_amont - prof_amont
 	var lo: float = 0.0
 	var hi: float = 4.0
+	# (ligne moins raide que ses quais : la montée DIMINUE quand la forme est accentuée. Cherchée dans l'autre sens, la
+	# mise à l'échelle butait à 4 au Dôme Express : rails à 5 %, bout amont 186 m trop bas — 27/12/2026)
+	var croissante: bool = _montee(hi) > _montee(lo)
 	for _i in range(40):
 		var m: float = (lo + hi) * 0.5
-		if _montee(m) < y1 - y0:
+		if (_montee(m) < y1 - y0) == croissante:
 			lo = m
 		else:
 			hi = m
@@ -173,6 +176,8 @@ func _preparer_voie() -> void:
 	_y_pal[1] = _plancher_quai(false, VehiculeFunival.N_COMP - 1).y
 	print("FUNI_SOUTERRAIN %s : rails %.1f → %.1f m (relief %.1f → %.1f), pente maxi %.1f %%, moyenne %.1f %% (k %.3f), couverture mini %.1f m à %.0f m" % [
 		name, y0, y1, _y_aval, _y_amont, pente_maxi_voie * 100.0, (y1 - y0) / L * 100.0, _k_pente, couverture_min, d_couverture_min])
+	if absf(y - y1) > 0.5:
+		push_warning("%s : profil souterrain non raccordé, rails à %.1f m au bout amont pour %.1f m voulus" % [name, y, y1])
 
 
 ## Bornes des salles (d) : aval de −L_PALIER au haut du quai, amont du bas du quai à L + L_PALIER.
@@ -409,15 +414,16 @@ func _portail_galerie(g: Node3D, gl: Array) -> void:
 	bx.call(Vector3(2.0 * DEMI_GAL + 0.5, 0.3, 0.2), Vector3(0, H_GAL + 0.15, -lb - 0.68), "peinture_anthracite")
 	for sx2 in [-1.0, 1.0]:
 		bx.call(Vector3(0.25, H_GAL + 0.3, 0.2), Vector3(sx2 * (DEMI_GAL + 0.12), (H_GAL + 0.3) * 0.5, -lb - 0.68), "peinture_anthracite")
-	if lg - lb < 0.5:
-		return
-	# tranchée creusée : rampe du terrain au portail, murs de soutènement au ras du relief, par tronçons de 2 m
+	# rampe du terrain au portail et seuil
 	for rp in _rampes_gal():
 		if (rp[2] as Array) == gl:
 			# (dalle vue mince, 6 cm, dessus au même niveau : là où le terrain est plus bas, pas de bord épais en l'air)
 			var tr: Transform3D = rp[1]
 			var t0: Vector3 = rp[0]
 			RemonteeKit.boite(g, Vector3(t0.x, 0.06, t0.z), tr * Transform3D(Basis.IDENTITY, Vector3(0, t0.y * 0.5 - 0.03, 0)), "beton")
+	if lg - lb < 0.5:
+		return
+	# tranchée creusée : murs de soutènement au ras du relief, par tronçons de 2 m
 	var e: float = lb + 0.6
 	while e < lg - 0.01:
 		var e1: float = minf(e + 2.0, lg)
@@ -451,17 +457,25 @@ func _rampes_gal() -> Array:
 	for gl in _gal:
 		var lg: float = gl[2]
 		var lb: float = gl[4]
-		if lg - lb < 0.5:
-			continue
-		var a: float = atan(PENTE_RAMPE_GAL)
-		var lr: float = (lg - lb) / cos(a) + 0.1
-		var c: Vector3 = Vector3(0, PENTE_RAMPE_GAL * (lg - lb) * 0.5, -(lb + lg) * 0.5) - Vector3(0, cos(a), sin(a)) * 0.2
-		r.append([Vector3(2.0 * DEMI_GAL + 0.4, 0.4, lr), _xf_galerie(gl) * Transform3D(Basis(Vector3.RIGHT, a), c), gl])
-		# seuil : dalle qui redescend dans le terrain au-delà de l'entrée (pas de marche ni de bord en l'air)
+		if lg - lb >= 0.5:
+			var a: float = atan(PENTE_RAMPE_GAL)
+			var lr: float = (lg - lb) / cos(a) + 0.1
+			var c: Vector3 = Vector3(0, PENTE_RAMPE_GAL * (lg - lb) * 0.5, -(lb + lg) * 0.5) - Vector3(0, cos(a), sin(a)) * 0.2
+			r.append([Vector3(2.0 * DEMI_GAL + 0.4, 0.4, lr), _xf_galerie(gl) * Transform3D(Basis(Vector3.RIGHT, a), c), gl])
+		# seuil : dalle qui redescend dans le terrain au-delà de l'entrée (pas de marche ni de bord en l'air) ; aussi sans
+		# tranchée, là où la pente du versant tombe d'un coup à la bouche (Dôme Express, gare du haut : 1 m de vide au
+		# bout de la galerie, on ne pouvait plus y rentrer — banc_funi_souterrain, 27/12/2026). Longue de 3,2 m, plus si le
+		# terrain est encore plus bas (12 m au plus).
 		var a2: float = -atan(0.35)
 		var y_e: float = PENTE_RAMPE_GAL * (lg - lb)
-		var c2: Vector3 = Vector3(0, y_e - 0.35 * 1.6, -(lg + 1.6)) - Vector3(0, cos(a2), sin(a2)) * 0.2
-		r.append([Vector3(2.0 * DEMI_GAL + 0.4, 0.4, 3.4), _xf_galerie(gl) * Transform3D(Basis(Vector3.RIGHT, a2), c2), gl])
+		var ls: float = 3.2
+		while ls < 12.0:
+			var q: Vector3 = (gl[0] as Vector3) + (gl[1] as Vector3) * (lg + ls)
+			if _sol(q.x, q.z) - float((gl[0] as Vector3).y) >= y_e - 0.35 * ls + 0.4:
+				break
+			ls += 0.4
+		var c2: Vector3 = Vector3(0, y_e - 0.35 * ls * 0.5, -(lg + ls * 0.5)) - Vector3(0, cos(a2), sin(a2)) * 0.2
+		r.append([Vector3(2.0 * DEMI_GAL + 0.4, 0.4, ls / cos(a2) + 0.01), _xf_galerie(gl) * Transform3D(Basis(Vector3.RIGHT, a2), c2), gl])
 	return r
 
 

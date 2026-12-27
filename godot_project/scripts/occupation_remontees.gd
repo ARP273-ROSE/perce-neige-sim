@@ -27,6 +27,23 @@ static func ete() -> bool:
 	return AutoOperator.saison_ete(HeureJeu.maintenant()) if heure_forcee < 0.0 else false
 
 
+## Remontées fermées par réglage (PlanPistesPanneau.fermer_remontee, `--remontees-fermees=Nom;Nom`) : nom de la ligne
+## en minuscules → vrai. Le même dictionnaire que PlanPistesPanneau.remontees_fermees.
+static var fermees: Dictionary = {}
+
+
+## La remontée prend-elle des passagers à l'heure h ? Non hors des heures d'exploitation (celles des panneaux :
+## OUVERTURE … FERMETURE), ni fermée par réglage. Ceux qui sont déjà en ligne finissent leur montée : le tirage d'un
+## véhicule ne change qu'à son passage en gare (retour d'essai du 26/12/2026 : un skieur partait encore à un téléski
+## dont la cabane affichait « fermé »).
+static func embarque(lg: Node, h: float = -1.0) -> bool:
+	if h < 0.0:
+		h = heure()
+	if h < OUVERTURE or h > FERMETURE:
+		return false
+	return lg == null or not fermees.has(String(lg.get("nom_ligne")).to_lower())
+
+
 ## Genre de ligne pour la loi de charge.
 static func genre(lg: Node) -> String:
 	if lg is Funival or (lg is LigneRemontee and (lg as LigneRemontee).vaetvient()):
@@ -47,7 +64,7 @@ static func _facteur_ligne(lg: Node) -> float:
 static func taux(lg: Node, montee: bool, h: float = -1.0) -> float:
 	if h < 0.0:
 		h = heure()
-	if h < OUVERTURE - 0.25 or h > FERMETURE + 0.25:
+	if not embarque(lg, h):
 		return 0.0
 	var g: String = genre(lg)
 	var f: float = _facteur_ligne(lg)

@@ -191,7 +191,7 @@ func construire(r: ReliefBuilder) -> void:
 	var t0: int = Time.get_ticks_usec()
 	for D in RemonteesDonnees.LIGNES:
 		_poser(D)
-		if DisplayServer.get_name() != "headless" and Time.get_ticks_usec() - t0 > 4000:
+		if (DisplayServer.get_name() != "headless" or ReliefBuilder.tranches_forcees) and Time.get_ticks_usec() - t0 > 4000:
 			await get_tree().process_frame
 			t0 = Time.get_ticks_usec()
 	_jumeler()
@@ -579,12 +579,12 @@ func _calculer_cables(lgs: Array, abscisses: Dictionary) -> void:
 	if not fils:
 		for lg in lgs:
 			await (lg as LigneRemontee).cable_calcule(abscisses[lg])
-			if DisplayServer.get_name() != "headless":
+			if DisplayServer.get_name() != "headless" or ReliefBuilder.tranches_forcees:
 				await get_tree().process_frame
 		return
 	var tache: int = WorkerThreadPool.add_group_task(func(i: int) -> void:
 		await (lgs[i] as LigneRemontee).cable_calcule(abscisses[lgs[i]]), lgs.size(), fils_cables_retenus(), true, "câbles des croisements")
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless" or ReliefBuilder.tranches_forcees:
 		while not WorkerThreadPool.is_group_task_completed(tache):
 			await get_tree().process_frame
 	WorkerThreadPool.wait_for_group_task_completion(tache)
@@ -888,6 +888,10 @@ func _poser(D: Dictionary) -> void:
 			var yg: float = relief.couloirs.gare(String(D["cle"]), bout[0] == 0)
 			if not is_nan(yg):
 				haut = yg - h0
+		# (gare sur un palier : à l'altitude de la table, le relief est aplani 6 cm dessous — ReliefBuilder.SOUS_PALIER)
+		var y_pal: float = ReliefBuilder.niveau_palier(String(D["cle"]), bout[0] == 0)
+		if not is_nan(y_pal):
+			haut = maxf(haut, y_pal - h0)
 		prof[bout[0]] = Vector2(prof[bout[0]].x, haut)
 	# rampe d'accès derrière chaque gare (côté portillons) : jusqu'où faut-il
 	# aller, en descendant de 10 %, pour retrouver la piste ?
@@ -914,6 +918,10 @@ func _poser(D: Dictionary) -> void:
 	var qa: Variant = (DonneesStation.table("REGLAGES") as Dictionary).get(String(D["cle"]), {}).get("quai_amont")
 	if qa is float:
 		prof[prof.size() - 1] = Vector2(prof[prof.size() - 1].x, float(qa) - h0)
+	# quai aval imposé de même (réglage « quai_aval ») : quai à l'étage d'une gare bâtie, au-dessus du terrain
+	var qv: Variant = (DonneesStation.table("REGLAGES") as Dictionary).get(String(D["cle"]), {}).get("quai_aval")
+	if qv is float:
+		prof[0] = Vector2(prof[0].x, float(qv) - h0)
 	if not quai_tph.is_empty():
 		# quais à leur niveau réel : l'étage du bâtiment à l'aval, le
 		# caillebotis au-dessus du sommet à l'amont
@@ -924,9 +932,9 @@ func _poser(D: Dictionary) -> void:
 	var lg: LigneRemontee = null
 	if String(D["famille"]) == "cabine_funi":
 		# (funiculaire tout souterrain : réglage « souterrain » de la ligne, données de la station)
-		# (funiculaire à l'air libre sur tracé courbe : réglage « air_libre »)
+		# (funiculaire à l'air libre sur tracé courbe : réglage « air_libre » ; ancien, à voitures de bois : « historique »)
 		var regl_f: Dictionary = LigneRemontee.reglages_de(String(D["cle"]))
-		lg = FuniSouterrain.new() if bool(regl_f.get("souterrain", false)) else (FuniAirLibre.new() if bool(regl_f.get("air_libre", false)) else Funival.new())
+		lg = FuniSouterrain.new() if bool(regl_f.get("souterrain", false)) else ((FuniHistorique.new() if bool(regl_f.get("historique", false)) else FuniAirLibre.new()) if bool(regl_f.get("air_libre", false)) else Funival.new())
 		(lg as Funival).portail_d = float(D.get("portail_d", 496.2))
 	else:
 		lg = Telepherique.new() if String(D["famille"]) == "cabine_tph" else LigneRemontee.new()
@@ -3019,9 +3027,7 @@ func _suivre_perche() -> void:
 	var i: int = a_bord[1]
 	var v: VehiculeRemontee = lg.vehicule(i)
 	var pc: Vector3 = v.global_position
-	var arriere: Vector3 = v.global_transform.basis.z
-	arriere.y = 0.0
-	arriere = arriere.normalized()
+	var arriere: Vector3 = PercheMeca.arriere_tire(lg, v)
 	# les skis sur la trace, 0,6 m derrière la pince : sol sous l'axe de la
 	# ligne (profil du relief, quais des gares compris)
 	# 2,2 m derrière la pince : corde et perche en biais jusqu'à lui (vidéo
@@ -3035,7 +3041,7 @@ func _suivre_perche() -> void:
 		v.traction.partir(_perche_x)
 		v.traction.image = Engine.get_process_frames() - 1
 	var n_t: int = 2 if lg.famille == "perche_tbar" and lg.passagers(i, true) > 1 else 1
-	_perche_x = lg.suivre_traction(v, float(lg._vehicules[i][1]), relief, n_t, INF).x
+	_perche_x = PercheMeca.suivre_traction(lg, v, float(lg._vehicules[i][1]), relief, n_t, INF).x
 	_perche_u += maxf(lg.vitesse_reelle, 0.0) * dt_p
 	var pos: Vector3 = pc + arriere * _perche_x
 	# sa place sur l'archet biplace : de côté, en travers de la ligne

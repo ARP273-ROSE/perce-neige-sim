@@ -7,6 +7,8 @@ extends Control
 ## Nord en haut, centrée sur le skieur (flèche = sa direction) ; gares du
 ## funiculaire marquées. Zoom : boutons + / −, molette, touches + / −.
 ## Glisser déplace la carte ; le bouton ◎ la ramène sur le skieur.
+## Appui long (0,6 s, sans glisser) sur une piste : la ferme ou la rouvre (DomaineSkiable.fermer_piste : barrière à
+## l'entrée, les skieurs l'évitent) ; une piste fermée porte un disque rouge barré en son milieu (26/12/2026).
 ## Tracés : © contributeurs OpenStreetMap (ODbL), via PistesDonnees.
 
 const TAILLE: Vector2 = Vector2(340, 340)
@@ -39,8 +41,12 @@ var _glisse: bool = false                # le geste en cours est un glissement
 var _pos_appui: Vector2 = Vector2.ZERO
 var _doigt: int = -1                     # numéro du doigt du geste (Safari : de grands numéros, pas 0)
 var _toucher_vu: bool = false            # le geste a aussi son toucher : la souris émulée ne décide pas
+const APPUI_LONG_MS: int = 600           # appui tenu sans glisser : fermer / rouvrir la piste sous le doigt
 const SEUIL_GLISSE: float = 8.0          # px avant qu'un toucher devienne un glissement
 var _b_centre: Button = null
+var _t_appui: int = 0                    # heure de l'appui (ms)
+var _avis: String = ""                   # « Piste … fermée » / « rouverte », affiché 3 s
+var _t_avis: int = 0
 
 
 func _ready() -> void:
@@ -168,12 +174,17 @@ func _gui_input(ev: InputEvent) -> void:
 				_appui = true
 				_glisse = false
 				_pos_appui = ev.position
+				_t_appui = Time.get_ticks_msec()
 				if souris:
 					_toucher_vu = false
 		elif _appui and ((toucher and ev.index == _doigt) or (souris and not (emulee and _toucher_vu))):
 			_appui = false
 			_doigt = -1
 			_toucher_vu = false
+			if not _glisse and Time.get_ticks_msec() - _t_appui >= APPUI_LONG_MS:
+				basculer_piste(piste_sous(ev.position))
+				accept_event()
+				return
 			if not _glisse:
 				# « aller à » : un toucher ou un clic sur une remontée dépose le
 				# skieur au pied de sa gare aval (retour d'utilisateur, 22/10/2026)
@@ -392,6 +403,39 @@ func remontee_sous(pos: Vector2) -> LigneRemontee:
 		_rang_toucher = 0
 	_dernier_toucher = pos
 	return proches[_rang_toucher][1]
+
+
+## Piste (indice de PistesDonnees.PISTES) dont l'axe passe à moins de 12 px du point de la carte, ou -1.
+func piste_sous(pos: Vector2) -> int:
+	if domaine == null or skieur == null:
+		return -1
+	var q: Vector2 = _centre() + (pos - TAILLE * 0.5) / echelle
+	var mieux: int = -1
+	var d_min: float = 12.0 / echelle
+	for k in range(domaine._axes.size()):
+		if String(PistesDonnees.PISTES[k][0]) == "" or not (domaine._cadres[k] as Rect2).grow(d_min).has_point(q):
+			continue
+		var pts: PackedVector2Array = domaine._axes[k]
+		for i in range(pts.size() - 1):
+			var d: float = Geometry2D.get_closest_point_to_segment(q, pts[i], pts[i + 1]).distance_to(q)
+			if d < d_min:
+				d_min = d
+				mieux = k
+	return mieux
+
+
+## Ferme la piste k si elle est ouverte, la rouvre sinon (tous ses tronçons) ; renvoie vrai si l'état a changé.
+func basculer_piste(k: int) -> bool:
+	if k < 0 or domaine == null:
+		return false
+	var nom: String = String(PistesDonnees.PISTES[k][0])
+	var fermer: bool = not domaine.piste_fermee(k)
+	if domaine.fermer_piste(nom, fermer) < 1:
+		return false
+	_avis = "Piste %s %s" % [DomaineSkiable.nom_affiche(nom), "fermée" if fermer else "rouverte"]
+	_t_avis = Time.get_ticks_msec()
+	queue_redraw()
+	return true
 
 
 func _carte(q: Vector2, c: Vector2, o: Vector2) -> Vector2:
@@ -705,6 +749,19 @@ func _draw() -> void:
 	# les autres joueurs du salon (mode réseau), par-dessus tout : flèche à leur couleur dans leur direction, cerclée
 	# de noir, leur nom ; hors cadre, un repère à leur couleur sur le bord
 	_dessiner_joueurs(c, o)
+	# pistes fermées : disque rouge barré de blanc au milieu du tronçon ; avis du dernier changement
+	var fermees: Dictionary = domaine.pistes_fermees()
+	for k in fermees:
+		var pts: PackedVector2Array = domaine._axes[k]
+		if pts.size() < 2 or not (domaine._cadres[k] as Rect2).intersects(vue):
+			continue
+		var a: Vector2 = _carte(pts[pts.size() / 2], c, o)
+		draw_circle(a, 7.0, Color(1, 1, 1))
+		draw_circle(a, 6.0, Color(0.80, 0.07, 0.07))
+		draw_rect(Rect2(a - Vector2(4, 1.5), Vector2(8, 3)), Color(1, 1, 1))
+	if _avis != "" and Time.get_ticks_msec() - _t_avis < 3000:
+		draw_string_outline(_police, Vector2(10, TAILLE.y - 32), _avis, HORIZONTAL_ALIGNMENT_LEFT, TAILLE.x - 20, 13, 4, Color(0, 0, 0, 0.9))
+		draw_string(_police, Vector2(10, TAILLE.y - 32), _avis, HORIZONTAL_ALIGNMENT_LEFT, TAILLE.x - 20, 13, Color(1, 1, 1))
 	# échelle
 	var m: float = 100.0
 	for cand in [50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0]:

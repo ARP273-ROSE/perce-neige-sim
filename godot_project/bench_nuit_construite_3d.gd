@@ -6,7 +6,7 @@
 ## - sièges allégés sous la lueur chaude des cabines éclairées : beige pâle, couleurs délavées.
 ##   godot --headless --fixed-fps 60 --path godot_project -s bench_nuit_construite_3d.gd
 ## Vérifie, à 23 h, sur un télésiège construit en mode PWA (GDScript seul, véhicules allégés) :
-## 1. luminance d'un pylône galvanisé éclairé par l'ambiante ≥ 80 % de celle de sa version cuite ;
+## 1. structures éclairées comme le relief à 10 % près, pylône galvanisé ≥ 40 % de la teinte pleine de sa version cuite ;
 ## 2. saturation d'une assise bleue sur un siège allégé ≥ 60 % de celle du jour, sans lueur chaude ;
 ## 3. les sièges allégés de la ligne ont le matériau des véhicules ouverts, les cabines celui des fermés ;
 ## 4. à midi, métaux rendus (0,75) et teintes neutres.
@@ -83,14 +83,22 @@ func _nuit() -> void:
 	var n: float = float(_main.etat_jour.get("nuit", 0.0))
 	_verif("il fait nuit", n > 0.5, "nuit %.2f" % n)
 	var env: Environment = _main._env
-	var amb: Color = env.ambient_light_color * env.ambient_light_energy
+	# (clarté linéaire reçue : ambiante et moitié de la lumière directionnelle de la nuit, pour une face de biais)
+	var ld: DirectionalLight3D = _main._ext_light
+	var amb: Color = env.ambient_light_color.srgb_to_linear() * env.ambient_light_energy \
+		+ ld.light_color.srgb_to_linear() * (ld.light_energy * (0.5 if ld.visible else 0.0))
 	# 1. pylône galvanisé : diffusion = albédo × (1 − métal) × ambiante ; version cuite : albédo × teinte
 	var galva: StandardMaterial3D = RemonteeKit.mat("galva_pylone")
 	var a: Color = galva.albedo_color
 	var lit: float = _lum(a) * (1.0 - galva.metallic) * _lum(amb)
 	var teinte: Color = CycleJour.teinte_remontees(_main.etat_jour["decor"], n)
 	var cuit: float = _lum(a) * _lum(teinte)
-	_verif("pylône éclairé ≥ 80 % de sa version cuite", lit >= 0.8 * cuit,
+	# (27/12/2026 : dehors, les structures suivent la loi du relief, 0,36 + 0,74 × cosinus, soit 0,73 du décor de biais ;
+	# avant, ce contrôle ne passait que par la lumière de la gare répandue dehors. La part du métal est vue plus bas.)
+	var loi: float = CycleJour.AMBIANTE_RELIEF + 0.5 * CycleJour.DIRECTE_RELIEF
+	var recu: float = _lum(amb) / maxf(_lum(_main.etat_jour["decor"]) * loi, 1e-6)
+	_verif("structures éclairées comme le relief à 10 % près", absf(recu - 1.0) <= 0.1, "%.2f" % recu)
+	_verif("pylône éclairé ≥ 40 % de la teinte pleine de sa version cuite", lit >= 0.4 * cuit,
 		"métal %.2f, %.4f contre %.4f (%.0f %%)" % [galva.metallic, lit, cuit, 100.0 * lit / maxf(cuit, 1e-6)])
 	_verif("métaux ternis la nuit", galva.metallic <= 0.75 * (1.0 - RemonteeKit.REDUCTION_METAL_NUIT * n) + 0.01,
 		"%.2f" % galva.metallic)

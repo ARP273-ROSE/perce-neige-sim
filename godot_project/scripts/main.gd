@@ -231,6 +231,7 @@ const FOG_COULEUR: Color = Color(0.55, 0.58, 0.65)
 const AMBIENT_ABRI_NUIT: float = 0.32
 const AMBIANCE_ABRI: Color = Color(0.78, 0.62, 0.44)
 const AMBIANCE_ABRI_WEB: Color = Color(0.58, 0.44, 0.30)   # (plus chaude, moins grise : 21/11/2026)
+const K_STRUCTURES_WEB: float = 0.65      # rendu de compatibilité : à 1, l'acier blanc passait la neige de moitié sans lune
 const AMBIANCE_PC: Color = Color(0.45, 0.50, 0.60)
 const AMBIENT_FUNI_SOUS: float = 0.9
 const AMBIANCE_NEONS: Color = Color(0.62, 0.64, 0.66)
@@ -750,6 +751,9 @@ func _build_meteo() -> void:
 	var mn: MeteoNeige = MeteoNeige.new()
 	mn.main = self
 	add_child(mn)
+	var ns: Node3D = preload("res://scripts/neige_soufflee.gd").new()
+	ns.main = self
+	add_child(ns)
 	var cl: CanvasLayer = CanvasLayer.new()
 	cl.name = "BandeauHeureMeteo"
 	cl.layer = 90
@@ -944,7 +948,7 @@ func _suite_process(delta: float) -> void:
 	# éclaire — le tube était 3 fois plus clair que celui du Perce-Neige, protocole du PC du 08/11/2026)
 	# (ni dans la salle amont du Funival : le soleil y entrait de jour, pas de nuit — retour d'utilisateur du 19/11/2026)
 	if _ext_light != null and dehors and not _camera_sous_funival():
-		_ext_light.visible = _lumiere_dehors > 0.004 and not camera_souterrain_funival()
+		_ext_light.visible = maxf(_lumiere_dehors, float(etat_jour.get("poids_nuit", 0.0))) > 0.004 and not camera_souterrain_funival()
 	# éclairage indirect (SDFGI, qualité haute du PC) : il ne couvre que les abords du joueur ; dehors, la lumière changeait
 	# au-delà (retour du 03/12/2026 : « sombre à 50 m autour de moi, plus clair au-delà »). Sous terre seulement.
 	if _env != null and perf_manager != null and not _compat:
@@ -1062,15 +1066,7 @@ func _suite_process(delta: float) -> void:
 		if mode_skieur and camera_souterrain_funival():
 			amb = AMBIENT_FUNI_SOUS
 			coul = AMBIANCE_NEONS
-		if lieu_lumiere == 1 and ecl > 0.0:
-			# (dans une cabine fermée, la lumière vient de son plafonnier : plus forte ; la PWA n'a que l'ambiante)
-			var a_nuit: float = AMBIENT_ABRI_NUIT * (9.0 if cabine_du_skieur() != null else 1.3) if _compat \
-				else AMBIENT_ABRI_NUIT * (3.0 if cabine_du_skieur() != null else 1.2)
-			amb = lerpf(amb, a_nuit, ecl)
-			coul = coul.lerp(AMBIANCE_ABRI_WEB if _compat else AMBIANCE_ABRI, ecl)
-		if not _env.ambient_light_color.is_equal_approx(coul):
-			_env.ambient_light_color = coul
-		_env.ambient_light_energy = move_toward(_env.ambient_light_energy, amb, delta * 1.5)
+		_appliquer_ambiante(amb, coul, ecl, delta)
 	elif _env != null:
 		_abri_sans_funiculaire(delta)
 	funi._funi_salle_visible()
@@ -2904,10 +2900,12 @@ func _maj_jour(delta: float, dehors: bool) -> void:
 		brume_m = brume_m.clamp(Vector3.ZERO, Vector3(1.5, 1.5, 1.5)).lerp(Vector3(0.80, 0.82, 0.86), 1.0 - Meteo.couverture())
 		RenderingServer.global_shader_parameter_set("pn_meteo", Vector4(Meteo.densite_voile() if Meteo.actif else 0.0,
 			brume_m.x, brume_m.y, brume_m.z))
+		_noms_visibles(4.6 / maxf(Meteo.densite_voile(), 1e-6) if Meteo.actif else INF)
 		# matériaux non éclairés à couleurs de sommets (véhicules lointains, lignes cuites de la PWA)
 		var sous_funi: bool = camera_souterrain_funival()
 		var ext_vue: bool = (dehors and not sous_funi) or (cabin != null and cabin.view_mode == Cabin.ViewMode.EXTERIOR)
 		meteo_dehors = not sous_funi and ((dehors and lieu_lumiere != 2) or (cabin != null and cabin.view_mode == Cabin.ViewMode.EXTERIOR))
+		Meteo.dehors = meteo_dehors          # (à l'abri — gare, tunnel — le vent ne pousse pas le skieur : Meteo.vent_sol)
 		var teinte: Color = Color(decor.r, decor.g, decor.b).linear_to_srgb()
 		# (sous terre, ces couleurs cuites sont celles d'un tunnel éclairé, sans heure : tube et rames du Funival)
 		if (lieu_lumiere == 2 and not ext_vue) or sous_funi:
@@ -2932,11 +2930,22 @@ func _maj_jour(delta: float, dehors: bool) -> void:
 		RemonteeKit.regler_nuit(float(etat_jour.get("nuit", 0.0)) if teinte != Color(1, 1, 1) else 0.0)
 		VehiculesLod.materiau().albedo_color = teinte if teinte == Color(1, 1, 1) else Color(minf(t_veh.r, 1.0),
 			minf(t_veh.g, 1.0), minf(t_veh.b, 1.0)).linear_to_srgb()
+		# inscriptions et peintures dessinées sans ombrage : la nuit dehors, éclairées comme leur support
+		var peint_nuit: bool = float(etat_jour["poids_nuit"]) > 0.5 and teinte != Color(1, 1, 1)
+		RemonteeKit.suivre_peintures(VehiculeRemontee._mats_texte)
+		if peint_nuit != RemonteeKit.peintures_ombrees:
+			for lab in get_tree().get_nodes_in_group(RemonteeKit.GROUPE_PEINT):
+				(lab as Label3D).shaded = peint_nuit
+		RemonteeKit.eclairer_peintures(peint_nuit, Color(1, 1, 1) if teinte == Color(1, 1, 1) else decor)
 		LigneCuite._verrou.lock()
 		for m in LigneCuite._materiaux_communs.values():
 			if m is StandardMaterial3D and (m as StandardMaterial3D).shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED \
 					and (m as StandardMaterial3D).vertex_color_use_as_albedo:
 				(m as StandardMaterial3D).albedo_color = teinte_rm
+			elif m is StandardMaterial3D and (m as StandardMaterial3D).shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED \
+					and not m.has_meta(&"peinture"):
+				m.set_meta(&"peinture", true)       # (inscriptions des lignes cuites)
+				RemonteeKit.peinture(m, RemonteeKit.PEINT_TEINTE)
 		LigneCuite._verrou.unlock()
 		_appliquer_ciel(decor, ext_vue)
 		var dsol: Color = Color(decor.r, decor.g, decor.b, 1.0)
@@ -2949,6 +2958,11 @@ func _maj_jour(delta: float, dehors: bool) -> void:
 			# ciel couvert dehors : le brouillard prend la couleur de l'horizon gris (même teinte que la brume du relief)
 			if ext_vue and Meteo.couverture() > 0.0:
 				_env.fog_light_color = _env.fog_light_color.lerp(etat_jour["ciel_horizon"] as Color, Meteo.couverture())
+				# jour blanc : ciel et objets se fondent dans la teinte exacte de la brume du relief, qui se compte en
+				# lumière linéaire (Godot convertit la sienne) — sinon les crêtes se découpent sur un ciel plus sombre
+				var g_b: float = relief._gamma() if relief != null else 1.0
+				var blanc: Color = Color(pow(brume_m.x * pn_jour.x, g_b), pow(brume_m.y * pn_jour.y, g_b), pow(brume_m.z * pn_jour.z, g_b)).linear_to_srgb()
+				_env.fog_light_color = _env.fog_light_color.lerp(blanc, Meteo.couverture() * smoothstep(4.6 / 4000.0, 4.6 / 1500.0, Meteo.densite_voile()))
 		# lumière du skieur dehors : le Soleil, sinon la Lune ; ses ombres portées
 		var es: float = etat_jour["energie_soleil"]
 		var el: float = etat_jour["energie_lune"]
@@ -2957,8 +2971,19 @@ func _maj_jour(delta: float, dehors: bool) -> void:
 		_lumiere_dehors = es + el
 		if dehors and _ext_light != null:
 			_ext_light.basis = Basis.looking_at(-d_l, Vector3.UP)
-			_ext_light.light_energy = _lumiere_dehors
-			_ext_light.light_color = (etat_jour["couleur_soleil"] if es >= el else CycleJour.LUMIERE_LUNE) as Color
+			# (Soleil couché : la lumière du relief, à sa direction et à sa force — CycleJour.DIRECTE_RELIEF)
+			var wn: float = etat_jour["poids_nuit"]
+			var c_l: Color = (etat_jour["couleur_soleil"] if es >= el else CycleJour.LUMIERE_LUNE) as Color
+			if wn > 0.0:
+				var nuit_l: Color = Color(pn_jour.x, pn_jour.y, pn_jour.z) * (CycleJour.DIRECTE_RELIEF * _k_structures())
+				var ce: Array = CycleJour.couleur_energie((c_l.srgb_to_linear() * _lumiere_dehors).lerp(nuit_l, wn))
+				if wn > 0.5:
+					_ext_light.basis = Basis.looking_at(-(etat_jour["dir_lumiere"] as Vector3), Vector3.UP)
+				_ext_light.light_color = ce[0]
+				_ext_light.light_energy = ce[1]
+			else:
+				_ext_light.light_energy = _lumiere_dehors
+				_ext_light.light_color = c_l
 		if _soleil_relief != null:
 			_soleil_relief.basis = Basis.looking_at(-d_l, Vector3.UP)
 			_regler_ombres()
@@ -2988,6 +3013,17 @@ func _regler_ombres() -> void:
 	if atlas != _atlas_ombres and not OS.has_feature("web"):
 		_atlas_ombres = atlas
 		RenderingServer.directional_shadow_atlas_set_size(atlas, true)
+
+
+## Noms des lieux et des sommets : plus au-delà de la visibilité (ils flottaient dans le jour blanc).
+var _portee_noms: float = -1.0
+func _noms_visibles(vis: float) -> void:
+	var portee: float = vis if vis < 30000.0 else 0.0
+	if absf(portee - _portee_noms) <= 0.05 * _portee_noms:
+		return
+	_portee_noms = portee
+	for l in get_tree().get_nodes_in_group("relief_lieux"):
+		(l as GeometryInstance3D).visibility_range_end = portee
 
 
 ## Couleurs du ciel (seulement quand elles changent : le ciel du PC refait ses reflets à chaque réglage).
@@ -3268,14 +3304,73 @@ func _abri_sans_funiculaire(delta: float) -> void:
 	if lieu_lumiere == 2 and mode_skieur and camera_souterrain_funival():
 		amb = AMBIENT_FUNI_SOUS
 		coul = AMBIANCE_NEONS
+	_appliquer_ambiante(amb, coul, ecl, delta)
+
+
+## Pose l'ambiante. Dehors, Soleil couché (poids_nuit), c'est celle du relief (CycleJour.AMBIANTE_RELIEF), sans la part lue
+## dans le ciel : une structure non éclairée n'est pas plus claire que la neige. À l'abri la nuit (cabine, voiture de
+## train, gare couverte), la lumière chaude de l'intérieur n'éclaire que l'abri (LumiereAbri) ; le dehors, vu de là, reste
+## à l'ambiante de la nuit.
+const LumiereAbri: GDScript = preload("res://scripts/lumiere_abri.gd")
+var _abri: Node3D = null
+var _ciel_ambiante: float = -1.0           # part de l'ambiante lue dans le ciel, réglage de jour
+
+
+func _appliquer_ambiante(amb: float, coul: Color, ecl: float, delta: float) -> void:
+	var cle: Variant = null
+	var racines: Array = []
+	var emprise: Array = []
 	if lieu_lumiere == 1 and ecl > 0.0:
-		var a_nuit: float = AMBIENT_ABRI_NUIT * (9.0 if cabine_du_skieur() != null else 1.3) if _compat \
-			else AMBIENT_ABRI_NUIT * (3.0 if cabine_du_skieur() != null else 1.2)
-		amb = lerpf(amb, a_nuit, ecl)
-		coul = coul.lerp(AMBIANCE_ABRI_WEB if _compat else AMBIANCE_ABRI, ecl)
+		var cab: Node3D = cabine_du_skieur()
+		if cab != null or _dans_un_train():
+			cle = cab if cab != null else skieur.support
+			racines = [cle]
+		elif eclairages_nuit != null:
+			emprise = eclairages_nuit.gare_autour(skieur.global_position + Vector3(0, 1.0, 0))
+			if not emprise.is_empty():
+				cle = emprise
+				racines = [emprise[5], get_node_or_null("Edifices")]
+		# (dans une cabine fermée, la lumière vient de son plafonnier : plus forte ; la PWA n'a que celle-ci)
+		var a_nuit: float = AMBIENT_ABRI_NUIT * (9.0 if cab != null else 1.3) if _compat \
+			else AMBIENT_ABRI_NUIT * (3.0 if cab != null else 1.2)
+		var c_nuit: Color = AMBIANCE_ABRI_WEB if _compat else AMBIANCE_ABRI
+		if cle != null:
+			racines.append(skieur)              # (le joueur n'est pas une pièce de sa cabine : il y restait noir sur la PWA)
+			if _abri == null:
+				_abri = LumiereAbri.new()
+				add_child(_abri)
+			_abri.regler(cle, a_nuit * ecl * (1.0 if _compat else 0.7), c_nuit, racines, delta, emprise)
+		else:
+			amb = lerpf(amb, a_nuit, ecl)
+			coul = coul.lerp(c_nuit, ecl)
+	if cle == null and _abri != null:
+		_abri.eteindre()
+	# dehors, ou à l'abri mais le dehors en vue
+	var part_ciel: float = 1.0
+	var w: float = float(etat_jour.get("poids_nuit", 0.0)) if not etat_jour.is_empty() else 0.0
+	if w > 0.0 and mode_skieur and skieur != null and (cle != null or (lieu_lumiere == 0 and _soleil_skieur)):
+		if cle != null and not _soleil_skieur:
+			amb = AMBIENT_DEHORS * float(etat_jour.get("k_ambiance", 1.0))
+		var jour: Color = coul.srgb_to_linear() * amb
+		var nuit: Color = Color(pn_jour.x, pn_jour.y, pn_jour.z) * (CycleJour.AMBIANTE_RELIEF * _k_structures())
+		var ce: Array = CycleJour.couleur_energie(jour.lerp(nuit, w))
+		coul = ce[0]
+		amb = ce[1]
+		part_ciel = 1.0 - w
+	if _ciel_ambiante < 0.0:
+		_ciel_ambiante = _env.ambient_light_sky_contribution
+	var pc: float = _ciel_ambiante * part_ciel
+	if absf(_env.ambient_light_sky_contribution - pc) > 0.001:
+		_env.ambient_light_sky_contribution = pc
 	if not _env.ambient_light_color.is_equal_approx(coul):
 		_env.ambient_light_color = coul
 	_env.ambient_light_energy = move_toward(_env.ambient_light_energy, amb, delta * 1.5)
+
+
+## Rendu de compatibilité : le relief y sort par sa propre courbe (γ, ReliefBuilder.GAMMA_WEB) et non par celle du moteur ;
+## facteur qui remet une structure à la clarté du relief (mesuré : banc_nuit_structures).
+func _k_structures() -> float:
+	return K_STRUCTURES_WEB if _compat else 1.0
 
 
 ## Le piéton est porté par une voiture de train (22/12/2026, banc_nuit_vehicules : de nuit, il y était « dehors »,

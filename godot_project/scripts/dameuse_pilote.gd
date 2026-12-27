@@ -629,7 +629,29 @@ static func _mis(en: Dictionary) -> Array:
 	return l
 
 
-## Vitres transparentes vues du poste ; éclairées (d'origine) de dehors.
+## Conducteur assis au poste, vu de dehors : celui des dameuses de nuit, le nôtre en vue extérieure ; personne dans une
+## garée, et chez les autres joueurs c'est leur propre personnage qui est assis là (ReseauClient).
+func _maj_conducteurs() -> void:
+	var dm: Dameuses = _dm()
+	if dm == null:
+		return
+	for en in dm.engins:
+		if not (a_bord and is_same(en, e)):
+			_montrer_conducteur(en, true)
+	for en2 in dm.garees:
+		if not (a_bord and is_same(en2, e)):
+			_montrer_conducteur(en2, false)
+	if a_bord and not e.is_empty():
+		var sk: SkieurJoueur = _skieur()
+		_montrer_conducteur(e, sk != null and not sk.premiere_personne)
+
+
+func _montrer_conducteur(en: Dictionary, vu: bool) -> void:
+	if is_instance_valid(en.get("noeud")):
+		Dameuses.Habitacle.montrer_conducteur(en["noeud"], vu)
+
+
+## Vitres teintées claires vues du poste ; d'origine (teintées, éclairées) de dehors.
 func _regler_vitres() -> void:
 	if e.is_empty() or not is_instance_valid(e["noeud"]):
 		return
@@ -780,6 +802,7 @@ func _process(delta: float) -> void:
 	_maj_garees(delta)
 	_maj_distantes(delta)
 	_maj_passager(delta)
+	_maj_conducteurs()
 	if a_bord:
 		_maj_volant_conducteur(delta)
 	if e.is_empty() or not is_instance_valid(e.get("noeud")):

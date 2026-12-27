@@ -324,6 +324,8 @@ func _tout_couper() -> void:
 		(ec[0] as AudioStreamPlayer3D).stop()
 		ec[1] = null
 	_cab_x.clear()
+	if _annonce != null:
+		_annonce.stop()
 	_ligne.stop()
 	_lanceur.stop()
 	_skis.stop()
@@ -795,6 +797,8 @@ func _a_bord(delta: float) -> void:
 		_r_bord = -1.0
 		_zone3s = ""
 		_x3s_prec = -1.0
+		if _annonce != null and _annonce.playing:
+			_annonce.stop()                # (descendu de la cabine : l'annonce de bord se tait)
 		_ruisseau.volume_db = move_toward(_ruisseau.volume_db, -60.0, delta * 40.0)
 		if _ruisseau.volume_db <= -59.0:
 			_ruisseau.stop()
@@ -858,7 +862,7 @@ func _a_bord(delta: float) -> void:
 		return
 	var p: Vector3 = lg.point(s)[0]
 	var d: float = -p.z
-	var montee: bool = signf(p.x) == signf(lg._x_brin(true))
+	var montee: bool = lg._cote(p) == signf(lg._x_brin(true))
 	if z[0] == "ligne" and not is_nan(_d_prec) and absf(d - _d_prec) < 5.0:
 		for q in lg._pyl:
 			var dp: float = q[1]
@@ -1008,6 +1012,8 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 		_coup(lg, pg + "_lanceur_dec")
 	if pref != "pano" and x >= 0.0 and _x3s_prec >= 0.0 and _x3s_prec < l - LigneRemontee.L_FREIN - 1.0 and x >= l - LigneRemontee.L_FREIN - 1.0:
 		_coup(lg, pg + "_lanceur_acc")
+		if pref == "3s" and z[0] == "gare_aval":
+			_annonce_depart(lg)
 	_x3s_prec = x
 	_zone3s = zone
 	if pref in PREFS_QUAI:
@@ -1028,8 +1034,9 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 	var rv: float = _r_de(lg)
 	# arrêté en ligne : le vent, la cabine qui grince — un plancher, pas un saut : au retour élastique du câble après
 	# un arrêt d'urgence, la cabine repart à 0,5 m/s et le son ne doit pas retomber sous celui de l'arrêt (banc du 16/12)
+	# (Panoramic : la boucle est le roulement lui-même — plancher plus bas, il se tait presque à l'arrêt)
 	if zone == "ligne":
-		cible = maxf(cible, -24.0 + GAIN_AMBIANCE)
+		cible = maxf(cible, (-32.0 if pref == "pano" else -24.0) + GAIN_AMBIANCE)
 	if _ligne.stream != _sons[son]:
 		_ligne.volume_db = move_toward(_ligne.volume_db, -50.0, delta * 80.0)
 		if _ligne.volume_db <= -49.0 or not _ligne.playing:
@@ -1040,7 +1047,7 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 		_ligne.play(randf() * 3.0)
 	else:
 		_ligne.volume_db = move_toward(_ligne.volume_db, cible, delta * 20.0)
-	_ligne.pitch_scale = _accord_vitesse(lg, son)[1] if zone != "ligne" else lerpf(1.0, _accord_vitesse(lg, son)[1], clampf(rv / 0.1, 0.0, 1.0))
+	_ligne.pitch_scale = _accord_vitesse(lg, son)[1] if zone != "ligne" or pref == "pano" else lerpf(1.0, _accord_vitesse(lg, son)[1], clampf(rv / 0.1, 0.0, 1.0))
 	_galets_pulse(lg, zone, v, rv, pref)
 	# pylônes : la prise démarre avant le pylône, au temps qu'il faut pour l'atteindre ; dès le lanceur de départ (les
 	# compressions de sortie de gare sont à moins de 30 m du nez)
@@ -1048,7 +1055,7 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 		return
 	var p: Vector3 = lg.point(s)[0]
 	var d: float = -p.z
-	var monte: bool = signf(p.x) == signf(lg._x_brin(true))
+	var monte: bool = lg._cote(p) == signf(lg._x_brin(true))
 	_approche = 0.0
 	for k in range(lg.pylones.size()):
 		var dp: float = float(lg.pylones[k]["d"])
@@ -1327,15 +1334,18 @@ func _accord_vitesse(lg: LigneRemontee, son: String) -> Array:
 ## Courbe pure [décalage de volume (dB), hauteur] d'une prise au rapport r = vitesse vraie / nominale (lue par les bancs).
 ## Téléphériques : plus de prise à vitesse fixe (retour du 16/12/2026), la machinerie et la ligne suivent la cabine.
 ## Panoramic (pano_*, demande du 16/12/2026 : « le son ne suit pas la vitesse ») : la prise de ligne (roulement des
-## galets, vent) en 20·log r comme le vent relatif (~v²), hauteur 0,55 → 1,05 ; la machinerie de gare 20·log r jusqu'à
-## −26 dB, hauteur 0,5 → 1 (au lieu de 10·log et 0,8 → 1 : 5 m/s sonnait presque comme 10). Pentes ESTIMÉES.
+## galets, vent) en 20·log r comme le vent relatif (~v²) ; la machinerie de gare 20·log r jusqu'à −26 dB ; hauteur
+## proportionnelle à la vitesse pour les deux (26/12/2026, voir plus bas). Pentes de niveau ESTIMÉES.
 static func accord(son: String, r: float) -> Array:
 	if son.ends_with("_arrete") or son == "tph_quai" or son in ["funi_quai_bas", "funi_gare_haut"]:
 		return [0.0, 1.0]
+	# (26/12/2026, « la boucle n'est pas bonne, pas asservie à la vitesse » : les boucles étaient prises dans un
+	# démarrage et un passage de cabine ; refaites à vitesse constante — outils/sons_panoramic.py. Mesuré sur la piste :
+	# la note du roulement vaut 150 Hz au sortir de la gare et 257 Hz à pleine vitesse, elle suit la vitesse : hauteur = r)
 	if son == "pano_ligne":
-		return [maxf(20.0 * log(maxf(r, 0.02)) / log(10.0), -26.0), lerpf(0.55, 1.05, r)]
+		return [maxf(20.0 * log(maxf(r, 0.02)) / log(10.0), -26.0), clampf(r, 0.2, 1.1)]
 	if son == "pano_gare":
-		return [maxf(20.0 * log(maxf(r, 0.05)) / log(10.0), -26.0), lerpf(0.5, 1.0, r)]
+		return [maxf(20.0 * log(maxf(r, 0.05)) / log(10.0), -26.0), clampf(r, 0.2, 1.1)]
 	if son == "tph_cabine":
 		# (mesuré dans la cabine, Meiringen-Reuti, freinage 7:00 → 7:26 : note 144 → ~100 Hz au pas d'entrée en gare,
 		# niveau −22 dB ; hauteur 0,62 → 1 et 20·log r jusqu'à −24 dB rendent ces deux mesures)
@@ -1395,7 +1405,7 @@ func _pylones_reels(lg: LigneRemontee, s: float, v: float, pref: String, en_lign
 		return
 	var p: Vector3 = lg.point(s)[0]
 	var d: float = -p.z
-	var monte: bool = signf(p.x) == signf(lg._x_brin(true))
+	var monte: bool = lg._cote(p) == signf(lg._x_brin(true))
 	for k in range(lg.pylones.size()):
 		var dp: float = float(lg.pylones[k]["d"])
 		var ecart: float = (dp - d) if monte else (d - dp)
@@ -1461,6 +1471,37 @@ const T_PYL_C_TSF: float = 2.8         # début du train de chocs (spectrogramme
 
 func _coup(_lg: LigneRemontee, nom: String, hauteur: float = 1.0) -> void:
 	_coup_a(_lg, nom, 0.0, hauteur)
+
+
+## Annonce de bord au départ, propre à un appareil : nom de ligne (en minuscules, contenu) → prise (DOSSIER, .ogg). Le
+## tricâble de Grindelwald au glacier de l'Eiger : annonce de bienvenue réelle, en anglais puis en français (48 s), tirée
+## d'une vidéo avec l'accord de son auteur (chaîne « AKSense - Zurich » ; outils/sons_jungfrau_reels.py). Jouée une fois,
+## à la sortie de la gare aval (l'annonce donne le temps de montée), dans la cabine du joueur seulement.
+const ANNONCES_DEPART: Dictionary = {"eiger express": "3s_annonce_eiger"}
+const VOLUME_ANNONCE: float = -9.0        # dB : niveau modéré, sous l'ambiance de la gare (ESTIMÉ)
+var _annonce: AudioStreamPlayer = null
+
+
+## Prise d'annonce de la ligne ("" : aucune) — pur, lu par les bancs.
+static func annonce_de(nom_ligne: String) -> String:
+	var n: String = nom_ligne.to_lower()
+	for cle in ANNONCES_DEPART:
+		if n.contains(cle):
+			return ANNONCES_DEPART[cle]
+	return ""
+
+
+func _annonce_depart(lg: LigneRemontee) -> void:
+	var nom: String = annonce_de(lg.nom_ligne)
+	if nom == "" or not ResourceLoader.exists(DOSSIER + nom + ".ogg"):
+		return
+	if _annonce == null:
+		_annonce = _joueur()
+	if _annonce.playing:
+		return
+	_annonce.stream = load(DOSSIER + nom + ".ogg")
+	_annonce.volume_db = VOLUME_ANNONCE
+	_annonce.play()
 
 
 ## Prise jouée à partir de `depuis` s (fin calée sur un instant prévu).
@@ -1570,7 +1611,7 @@ func _pylone_proche() -> void:
 			prec.erase(i)
 			continue
 		if prec.has(i) and (float(prec[i]) - dp) * (d - dp) <= 0.0 and d != float(prec[i]):
-			var montee: bool = signf(p.x) == signf(lg._x_brin(true))
+			var montee: bool = lg._cote(p) == signf(lg._x_brin(true))
 			var tete: Vector3 = lg.global_transform * Vector3(p.x, p.y, -dp)
 			_salve(lg, py, montee, lg.vitesse_en(s) * lg.regime(), true, tete)
 		prec[i] = d

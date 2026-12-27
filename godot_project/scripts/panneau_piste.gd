@@ -1,34 +1,15 @@
 class_name PanneauPiste
 extends Control
-## Face d'un panneau rond de bord de piste, dessinée une fois dans une texture (09/10/2026, retour d'utilisateur :
-## « les panneaux des bords de piste sont nuls, ça ressemble à ça en vrai » ; 16/12/2026 : « colle au mieux au
-## panneau de piste que je t'ai photographié », panneau n° 35 « Point de Vue / Pylônes / LES GRANDS MONTETS ») :
-## disque de la couleur de la piste à liseré blanc ; en haut le NOM de la piste en casse mixte, une ou deux lignes
-## cintrées ; au centre le NUMÉRO de la piste, très gros (rien si la piste n'en a pas : le nom descend) ; en bas le
-## DOMAINE en capitales, en arc ; sous le disque une queue trapézoïdale de la même couleur, pictos « i » et croix
-## rouge, puis un aplat de la couleur du panneau (sur la photo : un numéro de téléphone et un logo, jamais reproduits).
-## Police sans empattement arrondie : Nunito (SIL Open Font License 1.1, fonts/).
-## Cellule : largeur t = diamètre extérieur D du disque, hauteur t × RAPPORT (disque puis queue).
-## Rapports mesurés sur la photo (D = 257 px) :
-##   liseré : 6 px, disque intérieur 0,955 r ;
-##   nom : 2 lignes, milieux à 0,74 r et 0,50 r au-dessus du centre, interligne 0,12 D, cintrées (rayon ≈ 1,25 r),
-##         lettres capitales 0,10 D ;
-##   numéro : capitales 0,38 D de haut, « 35 » large de 0,51 D, milieu 0,10 r sous le centre ;
-##   domaine : capitales 0,065 D, milieu des lettres à 0,84 r du centre, arc de 140° environ ;
-##   queue : 0,665 D sous le disque ; bords concaves : 0,58 D de large au ras du disque, 0,40 D au niveau des pictos,
-##           0,22 D en bas (PROFIL_QUEUE) ; pictos carrés de 0,113 D, milieux à 0,17 D sous le disque, à ±0,087 D de
-##           l'axe ; poteau de 0,15 D de diamètre.
+## Face d'un panneau rond de bord de piste, dessinée une fois dans une texture : disque de la couleur de la piste, liseré
+## blanc, NOM de la piste en arc en haut, secteur en arc en bas. Au centre, le numéro de balise (Label3D à part : il change
+## d'un panneau à l'autre, décroissant vers le bas). C'est le panneau d'origine (09/10/2026), remis le 27/12/2026 à la
+## demande de l'utilisateur à la place de celui du 16/12/2026 (queue à pictos sous le disque, sans numéro de balise).
 
-const RAPPORT: float = 1.665             # hauteur / largeur de la face : disque, puis queue de 0,665 D
-## Profil de la queue : [hauteur depuis le haut du disque, largeur], fractions du diamètre ; le premier point est caché
-## sous le disque.
-const PROFIL_QUEUE: Array = [[0.875, 0.62], [1.0, 0.58], [1.05, 0.50], [1.10, 0.45], [1.17, 0.40], [1.665, 0.22]]
 const _LISERE: float = 0.955             # rayon intérieur du liseré / rayon
 
 var nom: String = ""
 var couleur: Color = Color.BLACK
 var station: String = "TIGNES"
-var numero: String = ""
 
 static var _polices: Dictionary = {}
 
@@ -51,75 +32,25 @@ func _draw() -> void:
 	var t: float = size.x
 	var c: Vector2 = Vector2(t, t) * 0.5
 	var r: float = t * 0.5
-	var blanc: Color = Color(1, 1, 1)
-	# queue, puis le disque par-dessus (le liseré passe sur la jonction, comme sur la photo)
-	var contour_queue: PackedVector2Array = PackedVector2Array()
-	for e in PROFIL_QUEUE:
-		contour_queue.append(Vector2(c.x + float(e[1]) * t * 0.5, float(e[0]) * t))
-	for k in range(PROFIL_QUEUE.size() - 1, -1, -1):
-		contour_queue.append(Vector2(c.x - float(PROFIL_QUEUE[k][1]) * t * 0.5, float(PROFIL_QUEUE[k][0]) * t))
-	draw_colored_polygon(contour_queue, couleur)
-	var s: float = t * 0.113
-	var yp: float = t * 1.17 - s * 0.5
-	var p_info: Vector2 = Vector2(c.x - t * 0.087 - s * 0.5, yp)
-	var p_croix: Vector2 = Vector2(c.x + t * 0.087 - s * 0.5, yp)
-	draw_rect(Rect2(p_info, Vector2(s, s)), blanc)
-	draw_rect(Rect2(p_info + Vector2(s, s) * 0.08, Vector2(s, s) * 0.84), Color(0.06, 0.20, 0.55))
-	draw_rect(Rect2(p_info.x + s * 0.42, p_info.y + s * 0.40, s * 0.16, s * 0.44), blanc)
-	draw_circle(Vector2(p_info.x + s * 0.5, p_info.y + s * 0.25), s * 0.09, blanc)
-	draw_rect(Rect2(p_croix, Vector2(s, s)), blanc)
-	draw_rect(Rect2(p_croix.x + s * 0.39, p_croix.y + s * 0.16, s * 0.22, s * 0.68), Color(0.85, 0.08, 0.08))
-	draw_rect(Rect2(p_croix.x + s * 0.16, p_croix.y + s * 0.39, s * 0.68, s * 0.22), Color(0.85, 0.08, 0.08))
-	draw_circle(c, r, Color(0.94, 0.94, 0.92))
+	draw_circle(c, r, Color(0.94, 0.94, 0.92))          # liseré
 	draw_circle(c, r * _LISERE, couleur)
-	var contour: Color = couleur.darkened(0.55)      # (lisible de loin, retour d'utilisateur du 23/10/2026)
-	# (fond clair — itinéraire jaune : texte noir à liseré clair, comme sur les panneaux d'itinéraire suisses)
-	var encre: Color = blanc
-	if couleur.get_luminance() > 0.6:
-		encre = Color(0.06, 0.06, 0.07)
-		contour = couleur.lightened(0.45)
+	var police: Font = ThemeDB.fallback_font
+	var encre: Color = encre_de(couleur)
+	# lettres cernées : lisibles de loin (retour d'utilisateur du 23/10/2026) ; fond clair (itinéraire) : texte noir
+	var contour: Color = couleur.darkened(0.55) if encre == Color.WHITE else couleur.lightened(0.45)
 	# (haute montagne : « NON SÉCURISÉ » en orange à la place du domaine)
 	var bas: String = station
 	var encre_bas: Color = encre
 	if couleur.is_equal_approx(DomaineSkiable.COULEURS[PistesDonnees.HAUTE_MONTAGNE]):
 		bas = "NON SÉCURISÉ"
 		encre_bas = Color(1.0, 0.58, 0.12)
-	if numero != "":
-		var grasse: Font = police_arrondie(800)
-		var fs: int = int(t * 0.53)
-		# chiffres resserrés (0,84 en largeur) : ceux de la photo sont plus étroits que Nunito
-		const SERRE: float = 0.84
-		var l: float = grasse.get_string_size(numero, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x * SERRE
-		if l > t * 0.80:
-			fs = int(fs * t * 0.80 / l)
-			l = grasse.get_string_size(numero, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x * SERRE
-		# (milieu des chiffres : 0,10 r sous le centre ; hauteur des chiffres ≈ 0,72 de la taille)
-		draw_set_transform(Vector2(c.x - l * 0.5, c.y + 0.10 * r + fs * 0.36), 0.0, Vector2(SERRE, 1.0))
-		draw_string(grasse, Vector2.ZERO, numero, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, encre)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	# nom : ligne du haut à 0,74 r au-dessus du centre (0,50 r sans numéro), cintrée (rayon 1,25 r) ; son secteur
-	# s'arrête où l'arc sort du cercle de 0,90 r
-	var y_nom: float = -r * (0.74 if numero != "" else 0.50)
-	var r_nom: float = r * 1.25
-	var phi: float = _demi_ouverture(y_nom, r_nom, r * 0.90)
-	_arc(police_arrondie(700), nom, Vector2(c.x, c.y + y_nom + r_nom), r_nom, true, encre, int(t * 0.15), 2.0 * phi,
-			contour, 0.88, true)
-	_arc(police_arrondie(700), bas, c, r * 0.84, false, encre_bas, int(t * 0.092), deg_to_rad(140.0), contour)
+	_arc(police, nom.to_upper(), c, r * 0.70, true, encre, int(t * 0.19), deg_to_rad(170.0), contour)
+	_arc(police, bas, c, r * 0.72, false, encre_bas, int(t * 0.15), deg_to_rad(150.0), contour)
 
 
-## Demi-angle d'un arc de rayon ra dont le sommet est à y_haut du centre du disque (centre de l'arc dessous), jusqu'où
-## il reste dans le cercle de rayon r_max.
-static func _demi_ouverture(y_haut: float, ra: float, r_max: float) -> float:
-	var a: float = 0.0
-	var b: float = PI * 0.5
-	for _i in range(24):
-		var m: float = (a + b) * 0.5
-		var p: Vector2 = Vector2(ra * sin(m), y_haut + ra * (1.0 - cos(m)))
-		if p.length() <= r_max:
-			a = m
-		else:
-			b = m
-	return a
+## Couleur du texte et du numéro sur un panneau de cette couleur.
+static func encre_de(fond: Color) -> Color:
+	return Color(0.06, 0.06, 0.07) if fond.get_luminance() > 0.6 else Color.WHITE
 
 
 ## Taille de lettre minimale encore lisible sur la face (px de la texture) : en dessous, le texte passe sur deux lignes
@@ -208,7 +139,8 @@ func _disposer(police: Font, texte: String, rayon: float, haut: bool, taille: in
 				var exterieure: String = l2[0] if haut else l2[1]
 				var u_in: float = _largeur(police, interieure, 100) / 100.0
 				var u_ex: float = _largeur(police, exterieure, 100) / 100.0
-				var fs2: int = mini(taille, mini(int(ouverture_max * rayon / (u_in + ouverture_max * interligne)),
+				# (deux lignes : lettres bornées, la ligne intérieure ne mord pas sur le numéro du centre)
+				var fs2: int = mini(mini(taille, int(size.x * 0.125)), mini(int(ouverture_max * rayon / (u_in + ouverture_max * interligne)),
 						int(ouverture_max * rayon / maxf(u_ex, 0.01))))
 				while fs2 >= plancher and (_largeur(police, interieure, fs2) > ouverture_max * (rayon - fs2 * interligne)
 						or _largeur(police, exterieure, fs2) > ouverture_max * rayon):

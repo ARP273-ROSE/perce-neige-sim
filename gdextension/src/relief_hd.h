@@ -40,10 +40,26 @@ public:
 		rayon_lisse = p_rayon;
 	}
 
+	// Le lissage des pistes seul, sur place (voir raccorder_commun, qui le fait aussi) : pour tirer les normales du
+	// relevé lissé par lots avant le raccord. Appeler ensuite set_pistes avec un rayon nul, ou le raccord lisserait
+	// une seconde fois (le masque reste : la forêt s'en sert).
+	void lisser_pistes(const PackedFloat32Array &leve, int nj, int ni, double px) const;
+	Array normales_lot(const PackedFloat32Array &hn, int nj, int ni, int tuile, int taille, int marge, double px, double pz,
+			int q0, int q1) const;
+	Array couches_lot(const String &chemin, int sauter_niveaux, int q0, int q1) const;
+
 	Array raccorder(const PackedFloat32Array &leve, const PackedFloat32Array &ref, const PackedByteArray &fine_ref,
 			const PackedFloat32Array &h, const PackedFloat32Array &h0, int nx, int nz, int k_h, int k_r,
 			const PackedFloat32Array &capsules, const PackedFloat32Array &rects, double r1_rect,
 			double x0, double z0, double px, double pz) const;
+	Array raccorder_sur_place(const PackedFloat32Array &leve, const PackedFloat32Array &ref, const PackedByteArray &fine_ref,
+			const PackedFloat32Array &h, const PackedFloat32Array &h0, int nx, int nz, int k_h, int k_r,
+			const PackedFloat32Array &capsules, const PackedFloat32Array &rects, double r1_rect,
+			double x0, double z0, double px, double pz, const PackedInt32Array &normales) const;
+	Array raccorder_commun(const PackedFloat32Array &leve, const PackedFloat32Array &ref, const PackedByteArray &fine_ref,
+			const PackedFloat32Array &h, const PackedFloat32Array &h0, int nx, int nz, int k_h, int k_r,
+			const PackedFloat32Array &capsules, const PackedFloat32Array &rects, double r1_rect,
+			double x0, double z0, double px, double pz, bool sur_place, const PackedInt32Array &p_normales) const;
 
 	// Grille nj × ni tirée d'une grille plus fine ou plus grossière sj × si (bilinéaire) : `rapport` =
 	// pas de la sortie / pas de la source. Voie moyenne : 2,5 m à partir du niveau à 2 m du pack.

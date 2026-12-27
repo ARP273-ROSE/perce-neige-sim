@@ -7,6 +7,7 @@ render_mode specular_schlick_ggx, diffuse_lambert_wrap;
 // hélicoïdales, animées selon cable_phase pour donner le défilement
 // correct en référentiel cabine.
 
+global uniform vec3 pn_jour;
 uniform vec3 albedo_crest : source_color = vec3(0.38, 0.38, 0.42);   // crête du toron (éclairée)
 uniform vec3 albedo_trough : source_color = vec3(0.08, 0.08, 0.10);  // creux entre torons (sombre)
 uniform float roughness_value : hint_range(0.0, 1.0) = 0.35;
@@ -348,5 +349,6 @@ void fragment() {
 
 	// Léger effet d'ombrage du creux : les creux paraissent plus "sombres" en
 	// ajoutant une touche d'emission légère sur les crêtes (effet spéculaire).
-	EMISSION = vec3(lum * 0.025);
+	// (à la lumière du moment : constante, elle faisait luire les câbles la nuit)
+	EMISSION = vec3(lum * 0.025) * pn_jour;
 }

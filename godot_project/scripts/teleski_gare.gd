@@ -858,6 +858,8 @@ func _depart(g: Node3D, znez: float, zc: float) -> void:
 	# panneau « départ » sur le poteau du couloir
 	plaque(g, "DÉPART\n%s" % lg.nom_court(), 56, Color(0.08, 0.20, 0.55), Vector3(c_ext, _gy(g, c_ext, q.z + 9.0) + 1.6, q.z + 9.0))
 	_cabane(g, Vector3(xb + sx * x_cabane(), 0, q.z + 2.5), sx)
+	if not montaval() and Abords.hors_tignes():
+		Abords.depart_teleski(g, xb, q.z, sx, c_ext, x_cabane(), func(x2: float, z2: float) -> float: return _gy(g, x2, z2))
 
 
 ## Arrivée : fanions de l'aire de lâcher et panneau « lâchez la perche ».
@@ -923,10 +925,15 @@ static func plaque(g: Node3D, texte: String, taille: int, coul: Color, pos: Vect
 
 ## Cabane du perchman : planches vertes, grandes vitres, toit d'un pan. Montaval (photos du Signal et du
 ## Montet) : chalet de pierre jusqu'aux allèges, bardage de mélèze, toit à deux pans couvert de neige.
+const Cabanes: GDScript = preload("res://scripts/cabanes_remontees.gd")
+const Abords: GDScript = preload("res://scripts/abords_remontees.gd")
 func _cabane(g: Node3D, c: Vector3, cote: float) -> void:
 	var y: float = _gy(g, c.x, c.z)
 	var t: Vector3 = Vector3(2.0, 2.3, 2.4)
 	var b: Vector3 = Vector3(c.x, y, c.z)
+	if not montaval() and Cabanes.hors_tignes():
+		Cabanes.teleski(lg, g, b, t, cote, g.name == "GareAval")
+		return
 	if montaval() or tkd():
 		_chalet(g, b, t, cote)
 		return

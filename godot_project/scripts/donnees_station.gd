@@ -58,7 +58,7 @@ const SCHEMAS: Dictionary = {
 	"FILS_NEIGE": ["l", ["t", "s", ["t", "f", "f"], ["t", "f", "f"]]],
 	"TAPIS": ["l", ["t", "s", ["t", "f", "f"], ["t", "f", "f"]]],
 	# réglages par appareil (LigneRemontee.reglage) : tous facultatifs, le moteur a la valeur de la famille
-	"REGLAGES": ["d", "s", ["rf", {"gare_aval_funiculaire": "b", "tension_h": "f", "diametre_porteur": "f", "porteurs": "i", "tracteurs": "i", "cavaliers": "b", "chariot": "s", "pylones": "s", "gare_batie": "s", "style_gare": "s", "arrivee_pente": "s", "quai_amont": "f", "pylones_batis": ["l", "i"], "pulse": ["rf", {"groupe": "i", "trains": "i", "ecart": "f", "arret": "f", "lent": "f", "acc": "f"}], "fut_pylone": ["l", "f"], "tetes_pylones": ["l", "s"], "motrice_amont": "b", "entrainement": "s", "voie_porteurs": "f", "renvoi_tracteur_aval": "f", "renvoi_tracteur_amont": "f",
+	"REGLAGES": ["d", "s", ["rf", {"gare_aval_funiculaire": "b", "tension_h": "f", "diametre_porteur": "f", "masse_porteur": "f", "porteurs": "i", "tracteurs": "i", "cavaliers": "b", "chariot": "s", "pylones": "s", "gare_batie": "s", "style_gare": "s", "arrivee_pente": "s", "quai_amont": "f", "quai_aval": "f", "pylones_batis": ["l", "i"], "pulse": ["rf", {"groupe": "i", "trains": "i", "ecart": "f", "arret": "f", "lent": "f", "acc": "f"}], "fut_pylone": ["l", "f"], "tetes_pylones": ["l", "s"], "motrice_amont": "b", "entrainement": "s", "voie_porteurs": "f", "renvoi_tracteur_aval": "f", "renvoi_tracteur_amont": "f",
 		"cabine": "s", "voie_unique": "b", "jumelle_aval": "f", "jumelle_amont": "f",
 		"pas_galets": "f", "ea_tracteur": "f", "zeta_tracteur": "f", "places": "i", "places_cabine": "i",
 		"piques": ["d", "s", ["l", ["t", "s", "s"]]], "k_tracteur": "f", "a_tracteur": "f", "r_tracteur": "f",
@@ -70,7 +70,8 @@ const SCHEMAS: Dictionary = {
 		"livree": "s", "pentes": ["l", ["t", "f", "f"]], "machinerie": "s",
 		"air_libre": "b", "arrets_a_la_demande": "b", "trace": ["l", ["t", "f", "f"]], "evitement": ["t", "f", "f"], "entraxe": "f",
 		"arrets": ["l", ["t", "f", "f", "s"]], "masse_rame": "f", "pente_max": "f", "diametre_cable": "f",
-		"diametre_inferieur": "f", "ea_retour": "f", "vitesse_evitement": "f"}]],
+		"diametre_inferieur": "f", "ea_retour": "f", "vitesse_evitement": "f",
+		"historique": "b", "raccord": "f", "garde_sol": "f", "ponts": ["l", "f"], "cadence": "f", "duree_trajet": "f"}]],
 }
 
 ## Origine du repère du jeu (table LIEU), tenue à jour à chaque chargement : lue à chaque conversion de coordonnées.

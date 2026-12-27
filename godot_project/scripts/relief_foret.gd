@@ -33,6 +33,7 @@ uniform float hiver = 0.0;
 global uniform vec3 pn_soleil;      // vers la lumière du décor : Soleil ou Lune (main._maj_jour)
 global uniform vec3 pn_jour;
 global uniform vec4 pn_meteo;      // brume du temps (Meteo) : x densité (1/m), yzw couleur        // teinte du jour, de l'aube, du crépuscule et de la nuit (CycleJour)
+global uniform vec4 pn_vent;       // vent du moment (Meteo) : direction x et z, vitesse à 10 m, chemin de l'air
 #define soleil pn_soleil
 uniform float billboard = 0.0;
 varying float lum;
@@ -51,6 +52,17 @@ void vertex() {
 		n = vec3(0.0, 1.0, 0.0);
 	}
 	pw = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// cimes au vent (27/12/2026) : flèche de la tête en U² (poutre encastrée, donc en carré de la hauteur), 0,5 m à 15 m/s
+	// pour un conifère de 12 m, au plus 9 % de sa hauteur ; elle oscille vers 0,3 Hz, chaque arbre à son rythme (ESTIMÉ)
+	if (pn_vent.z > 3.0 && VERTEX.y > 0.1) {
+		float ha = length(MODEL_MATRIX[1].xyz);
+		float tete = min(0.00019 * ha * pn_vent.z * pn_vent.z, 0.09 * ha);
+		float ph = dot(MODEL_MATRIX[3].xz, vec2(0.37, 0.61));
+		vec2 dep = pn_vent.xy * (0.7 + 0.3 * sin(TIME * (1.7 + 0.5 * fract(ph)) + ph))
+			+ vec2(-pn_vent.y, pn_vent.x) * 0.18 * sin(TIME * 2.1 + ph * 1.7);
+		pw.xz += dep * tete * VERTEX.y * VERTEX.y;
+		VERTEX = (inverse(MODEL_MATRIX) * vec4(pw, 1.0)).xyz;
+	}
 	lum = (0.42 + 0.68 * max(dot(n, normalize(soleil)), 0.0)) * UV.y;
 	neige = UV.x;
 }

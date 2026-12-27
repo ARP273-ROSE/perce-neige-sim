@@ -477,7 +477,6 @@ func _process(dt: float) -> void:
 		_t_regime = 0.5
 	var h: float = HeureJeu.heure()
 	var hr: float = float(Meteo.cond.get("hr", 70.0))
-	var vent: Vector3 = Meteo.vent_monde(Time.get_ticks_msec() * 0.001)
 	var r_anim: float = R_ANIM * (0.5 if leger else 1.0)
 	var r_jet: float = PORTEE_JET_LEGER if leger else PORTEE_JET
 	var pres_canon: Dictionary = {}
@@ -522,7 +521,8 @@ func _process(dt: float) -> void:
 				_mettre(mm, "helice", _repere_helice(e))
 		if float(e["eau"]) > 0.0 or eau_avant > 0.0:
 			if d < r_jet and float(e["eau"]) > 0.0 and (regime or eau_avant == 0.0 or not bool(e.get("jet_ok", false))):
-				e["jet"] = calculer_jet(e, vent)
+				# (vent à l'altitude de l'appareil, pas à celle de la vue : le même champ que partout, 27/12/2026)
+				e["jet"] = calculer_jet(e, Meteo.vent_monde(Time.get_ticks_msec() * 0.001, float(e["y"])))
 				e["jet_ok"] = true
 			_jet(e)
 	_maj_sons(pres_canon, pres_perche)

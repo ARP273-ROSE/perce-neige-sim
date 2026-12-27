@@ -49,6 +49,56 @@ static func couleur(c: int) -> Color:
 	return COULEURS[c] if c >= 0 and c < 4 else (ORANGE if c == PistesDonnees.HAUTE_MONTAGNE else JAUNE)
 
 
+## Emprises bâties où rien ne se plante (panneaux, jalons, cordes, banderoles) : gares des remontées (du nez à l'arrière,
+## voies et quais) et pièces des édifices de la station (halles, terrasses, tours : annexe des édifices). Un panneau
+## « hors piste » se dressait dans la halle d'une gare d'altitude dont la piste longe le bâtiment (26/12/2026).
+## [[centre, rayon, [[centre, axe, demi-longueur sur l'axe, demi-largeur, bas, haut (NAN : toute hauteur)]…]]…]
+var _bati: Array = []
+var _bati_pret: bool = false
+const MARGE_BATI: float = 1.5
+
+
+func _preparer_bati() -> void:
+	_bati_pret = true
+	for D in RemonteesDonnees.LIGNES:
+		var a: Vector2 = RemonteesDomaine.monde(float(D["aval"][0]), float(D["aval"][1]))
+		var b: Vector2 = RemonteesDomaine.monde(float(D["amont"][0]), float(D["amont"][1]))
+		if a.distance_to(b) < 1.0:
+			continue
+		var u: Vector2 = (b - a).normalized()
+		var lg: float = LigneRemontee.l_gare_pour(String(D["famille"])) + 2.0
+		var hl: float = float(D["voie"]) * 0.5 + 3.5
+		a += u * float(DonneesStation.table("AVANCES_AVAL").get(String(D["cle"]), 0.0))
+		b -= u * float(DonneesStation.table("RECULS_AMONT").get(String(D["cle"]), 0.0))
+		for bout in [[a, -u], [b, u]]:
+			var c: Vector2 = (bout[0] as Vector2) + (bout[1] as Vector2) * (lg * 0.5 - 1.5)
+			_bati.append([c, Vector2(lg * 0.5 + 1.5, hl).length(), [[c, u, lg * 0.5 + 1.5, hl, NAN, NAN]]])
+	if ResourceLoader.exists("res://cimes/edifices_domaine.gd"):
+		_bati.append_array(load("res://cimes/edifices_domaine.gd").emprises(func(x: float, z: float) -> float: return _sol(Vector2(x, z))))
+
+
+## Le point est-il dans l'emprise d'une gare ou d'un édifice (pièce ni enterrée sous lui, ni à plus de 12 m au-dessus) ?
+func dans_bati(q: Vector2, marge: float = MARGE_BATI) -> bool:
+	if not _bati_pret:
+		_preparer_bati()
+	var y: float = NAN
+	for g in _bati:
+		if q.distance_to(g[0]) > float(g[1]) + marge:
+			continue
+		for r in g[2]:
+			var v: Vector2 = q - (r[0] as Vector2)
+			var u: Vector2 = r[1]
+			if absf(v.dot(u)) > float(r[2]) + marge or absf(v.dot(Vector2(-u.y, u.x))) > float(r[3]) + marge:
+				continue
+			if is_nan(float(r[4])):
+				return true
+			if is_nan(y):
+				y = _sol(q)
+			if float(r[5]) > y - 1.0 and float(r[4]) < y + 12.0:
+				return true
+	return false
+
+
 static func remontees() -> Array:
 	var out: Array = []
 	for D in RemonteesDonnees.LIGNES:
@@ -199,7 +249,10 @@ func construire() -> void:
 		# poteau au bord de la piste du premier départ (demi-largeur damée + 2 m), côté gauche en descendant
 		var d0: Vector2 = fleches[0][1]
 		var pos: Vector2 = c + Vector2(d0.y, -d0.x) * (PistesDonnees.LARGEUR * 0.5 + 2.0)
-		if not dom.relief.dans_le_bloc(pos.x, pos.y):
+		if dans_bati(pos):
+			# (dans une gare ou un édifice : à l'autre bord, sinon pas de mât)
+			pos = c - Vector2(d0.y, -d0.x) * (PistesDonnees.LARGEUR * 0.5 + 2.0)
+		if not dom.relief.dans_le_bloc(pos.x, pos.y) or dans_bati(pos):
 			continue
 		a_poser.append([Vector3(pos.x, _sol(pos), pos.y), fleches.slice(0, MAX_FLECHES),
 				_bande(["chapeau", ici, "", "", 0]) if ici != "" else -1])
@@ -328,12 +381,13 @@ func _poteau(racine: Node3D, p: Vector3, fleches: Array, chapeau: int) -> void:
 	var n: int = fleches.size()
 	var h: float = Y_BAS + PAS_FLECHE * n + (0.36 if chapeau >= 0 else 0.10)
 	# (au-dessus du matelas, un fer plat plus mince que les planches : il ne barre pas les noms)
-	bois.barre(p + Vector3(0, -ENFONCE, 0), p + Vector3(0, Y_BAS - 0.06, 0), 0.09, 0.09, 5)
-	bois.barre(p + Vector3(0, Y_BAS - 0.06, 0), p + Vector3(0, h, 0), 0.036, 0.036, 5)
-	# matelas bordeaux lacé, jusqu'au ras des flèches (photo)
+	# mât de bois clair (photos du 25/12/2026)
+	bois.barre(p + Vector3(0, -ENFONCE, 0), p + Vector3(0, Y_BAS - 0.06, 0), 0.09, 0.09, 8)
+	bois.barre(p + Vector3(0, Y_BAS - 0.06, 0), p + Vector3(0, h, 0), 0.036, 0.036, 8)
+	# matelas rouge lacé, jusqu'au ras des flèches (photo)
 	var d0: Vector2 = fleches[0][1]
-	bois.barre(p + Vector3(0, -0.6, 0), p + Vector3(0, 1.95, 0), 0.44, 0.44, 7)
-	bois.barre(p + Vector3(0, 1.95, 0), p + Vector3(0, 2.0, 0), 0.38, 0.38, 7)
+	bois.barre(p + Vector3(0, -0.6, 0), p + Vector3(0, 1.95, 0), 0.44, 0.44, 2)
+	bois.barre(p + Vector3(0, 1.95, 0), p + Vector3(0, 2.0, 0), 0.38, 0.38, 2)
 	for k in range(7):
 		var s: float = 1.0 if k % 2 == 0 else -1.0
 		bois.barre(p + Vector3(-s * 0.13, 0.05 + k * 0.27, 0.225), p + Vector3(s * 0.13, 0.27 + k * 0.27, 0.225), 0.018, 0.012, 0)
@@ -343,8 +397,8 @@ func _poteau(racine: Node3D, p: Vector3, fleches: Array, chapeau: int) -> void:
 		var ez: Vector3 = Vector3(-d.y, 0, d.x)
 		var o: Vector3 = p + Vector3(0, Y_BAS + PAS_FLECHE * (n - 1 - i) + H_FLECHE * 0.5, 0) + ex * 0.12
 		var b: Transform3D = Transform3D(Basis(ex, Vector3.UP, ez), o)
-		_planche(bois, b)
 		var bande: int = fleches[i][0]
+		_planche(bois, b, uni_piste(int(_bandes[bande][4])) if String(_bandes[bande][0]) == "piste" else 1)
 		var lf: float = L_FLECHE - 0.26
 		for s in [1.0, -1.0]:
 			# (languette côté pointe des deux côtés ; de dos, la pointe est à gauche : les deux parties s'échangent)
@@ -371,7 +425,7 @@ func _poteau(racine: Node3D, p: Vector3, fleches: Array, chapeau: int) -> void:
 
 
 ## Planche de bois sombre en flèche (pointe vers +X), 5 cm d'épaisseur.
-func _planche(l: RefCounted, b: Transform3D) -> void:
+func _planche(l: RefCounted, b: Transform3D, pointe: int = 4) -> void:
 	var x0: float = -L_FLECHE * 0.5
 	var x1: float = L_FLECHE * 0.5 - 0.15
 	var y: float = H_FLECHE * 0.5
@@ -380,3 +434,14 @@ func _planche(l: RefCounted, b: Transform3D) -> void:
 	for _k in range(5):
 		u.append(Atlas.Lot.uv_uni(4))
 	l.contour(b * Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.025)), pts, u, 0.05, 4)
+	# pointe de la couleur de la piste, un rien plus épaisse que la planche (photos du 25/12/2026)
+	var tp: PackedVector2Array = PackedVector2Array([Vector2(x1 - 0.02, y), Vector2(x1 + 0.15, 0), Vector2(x1 - 0.02, -y)])
+	var ut: PackedVector2Array = PackedVector2Array()
+	for _k in range(3):
+		ut.append(Atlas.Lot.uv_uni(pointe))
+	l.contour(b * Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.029)), tp, ut, 0.058, pointe, true)
+
+
+## Rang d'uni (PanneauxAtlas) de la couleur d'une piste.
+static func uni_piste(c: int) -> int:
+	return [6, 1, 2, 4][c] if c >= 0 and c < 4 else (9 if c == PistesDonnees.HAUTE_MONTAGNE else 3)

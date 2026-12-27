@@ -232,6 +232,7 @@ func _maj_jour() -> void:
 				for i in range(PistesDonnees.PISTES.size()):
 					if (p2["c"]["pistes"] as Array).has(PistesDonnees.PISTES[i][0]):
 						f[i] = true
+		f.merge(skieurs.fermees_reglage)
 		skieurs.pistes_fermees = f
 
 
@@ -519,6 +520,8 @@ func _bleu(p: Dictionary) -> void:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.albedo_color = Color(0.10, 0.32, 0.92, 0.70)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.resource_name = "bleu_de_trace"
+	RemonteeKit.peinture(m, RemonteeKit.PEINT_TEINTE)            # (sans normales : teinté comme la neige qui le porte)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.visibility_range_end = PORTEE_PORTES
@@ -716,7 +719,7 @@ func _cabane_depart(racine: Node3D, q: Vector2, tg: Vector2, nrm: Vector2, bt: B
 		RemonteeKit.boite_en(g, Vector3(0.06, 0.95, 0.5), Vector3(px, 0.47, 0.9), "acier")
 	RemonteeKit.boite_en(g, Vector3(0.35, 0.22, 0.28), Vector3(-2.4, 1.09, 0.9), "peinture_anthracite")
 	RemonteeKit.boite_en(g, Vector3(0.95, 0.45, 0.12), Vector3(0.0, 2.55, 0.25), "peinture_anthracite")
-	RemonteeKit.texte_fige(g, "00:10", 96, 0.0040, Color(1.0, 0.25, 0.15)).position = Vector3(0.0, 2.55, 0.33)
+	RemonteeKit.texte_fige(g, "00:10", 96, 0.0040, Color(1.0, 0.25, 0.15), HORIZONTAL_ALIGNMENT_CENTER, false, true).position = Vector3(0.0, 2.55, 0.33)
 	RemonteeKit.boite_en(g, Vector3(0.45, 0.08, 2.4), Vector3(3.3, float(sol.call(3.3, 4.5)) + 0.5, 4.5), "bois_meleze")
 	for sz in [3.5, 5.5]:
 		RemonteeKit.boite_en(g, Vector3(0.40, 0.5, 0.08), Vector3(3.3, float(sol.call(3.3, sz)) + 0.22, sz), "bois_meleze")

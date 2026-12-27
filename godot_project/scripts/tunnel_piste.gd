@@ -419,6 +419,7 @@ func _sortie(p: Vector3, sens: float) -> void:
 	var mb: StandardMaterial3D = _mat(Color(0.95, 0.38, 0.08), 0.85)
 	mb.emission_enabled = true                 # bâche translucide au soleil
 	mb.emission = Color(0.35, 0.12, 0.02)
+	RemonteeKit.peinture(mb, RemonteeKit.PEINT_TRANSLUCIDE)      # (la nuit, plus de soleil derrière)
 	st.set_material(mb)
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	mi.name = "Bache"

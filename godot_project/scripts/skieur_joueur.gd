@@ -135,8 +135,33 @@ var _images: Array = []                # maillages de la marche (+ debout en 0)
 # le décor pour redescendre ») -------------------------------------------------
 const MU_NEIGE: float = 0.05            # frottement ski / neige damée
 const MU_ARRET: float = 0.12            # immobile, il tient sur une pente douce (≈ 7°)
-const K_AIR: float = 0.0032             # traînée ½ρ·Cx·S / m, debout (1/m)
+const K_AIR: float = 0.0032             # traînée ½ρ·Cx·S / m, debout (1/m), pour ρ = Meteo.RHO_REF
 const K_AIR_SCHUSS: float = 0.0018      # recroquevillé (schuss)
+## Air et vent sur le skieur (27/12/2026, « physique réelle partout » : avant, la traînée ne voyait que la vitesse du
+## skieur, dans un air immobile et de masse volumique fixe). Force de traînée F = −½·ρ·Cx·S·|u|·u, u = vitesse du
+## skieur − vent (air relatif, m/s) ; par kilo : a = −k·|u|·u, k = K_AIR · ρ / RHO_REF. Avec m = 80 kg (ESTIMÉ, skieur
+## équipé) et ρ = 1 : Cx·S = 0,51 m² debout, 0,29 m² en schuss (ESTIMÉ ; un skieur debout mesuré en soufflerie fait
+## 0,4 à 0,7 m² selon la tenue, 0,15 à 0,25 en position de recherche de vitesse — la position « schuss » du jeu est
+## un simple fléchissement). Vent de face : freine ; de dos : pousse (et ne freine plus qu'au-delà de la vitesse du
+## vent) ; de travers : la force en travers des skis est reprise par les carres (ADHERENCE), il reste une dérive et un
+## surcroît de traînée (|u| grandit). Seule la part de la force dans le plan de la pente agit ; sa part normale
+## (quelques newtons d'appui en plus ou en moins) est négligée. Vent : Meteo.vent_sol (à 1 m du sol, 0,72 du relevé).
+static func acc_air(v: Vector3, vent: Vector3, k: float) -> Vector3:
+	var u: Vector3 = v - vent
+	return u * (-k * u.length())
+
+
+## [vent là où est le skieur (m/s, monde), ρ / RHO_REF] ; bancs sans écran : air calme, ρ de référence.
+func air_ici() -> Array:
+	if not Meteo.actif:
+		return [Vector3.ZERO, 1.0]
+	var y: float = global_position.y
+	return [Meteo.vent_sol(Time.get_ticks_msec() / 1000.0, y), Meteo.rho(y) / Meteo.RHO_REF]
+
+
+## Décélération de l'air le long de la vitesse à la dernière image (m/s², > 0 : freine ; < 0 : le vent pousse) : lue
+## par SonsSki pour son bilan des pertes dans la neige.
+var dec_air: float = 0.0
 const OMEGA_SKI: float = 1.8            # rad/s : pivot des skis à basse vitesse (pilote)
 ## Direction du joueur (16/11/2026, retour d'utilisateur : « quand je demande à tourner avec le joystick ou le
 ## clavier, ça tourne mais de moins en moins jusqu'à aller tout droit alors que j'ai encore une instruction à
@@ -1830,8 +1855,12 @@ func _voler(delta: float, cmd: Vector2) -> void:
 	var p: Vector3 = global_position
 	var vh: Vector3 = Vector3(_v_ski.x, 0.0, _v_ski.z)
 	var vit: float = sqrt(vh.length_squared() + _vy * _vy)
-	vh *= maxf(0.0, 1.0 - K_AIR * vit * delta)
-	_vy -= G * delta
+	# (air : traînée dans le vent relatif, sur les trois axes)
+	var air: Array = air_ici()
+	var a_air: Vector3 = acc_air(Vector3(vh.x, _vy, vh.z), air[0], K_AIR * float(air[1]))
+	dec_air = -a_air.dot(Vector3(vh.x, _vy, vh.z)) / maxf(vit, 0.1)
+	vh += Vector3(a_air.x, 0.0, a_air.z) * delta
+	_vy += (a_air.y - G) * delta
 	var q: Vector3 = p + vh * delta
 	q.y = p.y + _vy * delta
 	var mur: Vector3 = _mur_devant(p, Vector3(vh.x, 0.0, vh.z) * delta)
@@ -1920,8 +1949,14 @@ func _glisser(delta: float, cmd: Vector2, schuss: bool) -> void:
 		# (la carre tourne la vitesse sans la manger : un virage coupé ne freine presque pas, 2 %/s)
 		v = v.normalized() * m_av * (1.0 - 0.02 * delta)
 	# neige et air ; chasse-neige
+	# (air : traînée dans le vent relatif, part dans le plan de la pente — acc_air ; elle peut pousser)
+	var air: Array = air_ici()
+	var a_air: Vector3 = acc_air(v, air[0], (K_AIR_SCHUSS if schuss else K_AIR) * float(air[1]))
+	a_air -= n * a_air.dot(n)
+	dec_air = -a_air.dot(v) / maxf(v.length(), 0.1)
+	v += a_air * delta
 	vit = v.length()
-	var dec: float = MU_NEIGE * G * n.y + (K_AIR_SCHUSS if schuss else K_AIR) * vit * vit
+	var dec: float = MU_NEIGE * G * n.y
 	# (neige fraîche : le travail de tassement sous les skis, de l'enfoncement qui fait aussi la trace)
 	if chemin.is_empty():
 		dec += TracesNeige.deceleration
@@ -1930,7 +1965,7 @@ func _glisser(delta: float, cmd: Vector2, schuss: bool) -> void:
 	if vit > 1e-3:
 		v *= maxf(0.0, vit - dec * delta) / vit
 	# immobile sur une pente douce : il tient
-	if v.length() < 0.3 and g_t.length() < MU_ARRET * G and cmd.y <= 0.2:
+	if v.length() < 0.3 and (g_t + a_air).length() < MU_ARRET * G and cmd.y <= 0.2:
 		v = Vector3.ZERO
 	# pas de patineur, poussée des bâtons ; en montée, en canard, plus lent
 	var v_av: float = v.dot(d)

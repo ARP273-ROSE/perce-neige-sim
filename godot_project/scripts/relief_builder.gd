@@ -388,6 +388,12 @@ var budget_us: int = BUDGET_US
 var _pas: int = 1                     # 1 = 25 m, 2 = 50 m
 var _ortho_l: int = 2048
 var _etape: int = 0                   # 0 décodage, 1 tuiles, 2 maillages, 3 fini
+## Avancement de l'étape 0 (0 à 1), pour l'écran d'attente : écrit par le fil de préparation, lu par le fil principal.
+## Avec le décor haute définition, cette étape fait l'essentiel du chargement (prepa_hd, prepa_pas sur PREPA_PAS_HD).
+var avance_prepa: float = 0.0
+var prepa_hd: bool = false
+var prepa_pas: int = 0
+const PREPA_PAS_HD: int = 5
 var _k: int = 0                       # avancement dans l'étape
 var _octets: PackedByteArray = PackedByteArray()
 var _octets_loin: PackedByteArray = PackedByteArray()
@@ -540,12 +546,19 @@ func _exit_tree() -> void:
 	for t in _pieces_taches:
 		WorkerThreadPool.wait_for_task_completion(int(t))
 	_pieces_taches.clear()
+	if _fin_flux != null:
+		_fin_flux.flux_abandon = true
 	if _tache >= 0:
 		while not WorkerThreadPool.is_task_completed(_tache):
 			RenderingServer.force_sync()
 			OS.delay_msec(1)
 		WorkerThreadPool.wait_for_task_completion(_tache)
 		_tache = -1
+	if _fin_flux != null and not _fin_flux.is_inside_tree():
+		_fin_flux.rendre_textures()
+	if _tache_bandes >= 0:
+		WorkerThreadPool.wait_for_task_completion(_tache_bandes)
+		_tache_bandes = -1
 	if _tache_couronne >= 0:
 		WorkerThreadPool.wait_for_task_completion(_tache_couronne)
 		_tache_couronne = -1
@@ -569,6 +582,9 @@ func _process_corps(_delta: float) -> void:
 		return
 	if _tache >= 0:
 		if not WorkerThreadPool.is_task_completed(_tache):
+			# (décor haute définition : les couches de normales et de photo partent vers la carte à mesure)
+			if _fin_flux != null:
+				_fin_flux.pomper(Time.get_ticks_usec() + budget_us)
 			return
 		WorkerThreadPool.wait_for_task_completion(_tache)
 		_tache = -1
@@ -609,6 +625,7 @@ func _preparer(fin_us: int) -> void:
 			_k += 1
 			if _k == nz:
 				_temps("decodage")
+				avance_prepa = 0.04
 			if _k >= nz + ReliefLointainDonnees.N:
 				_temps("decodage_lointain")
 				var seules: bool = ReliefFin.normales_voulues(_cran_depart)
@@ -628,6 +645,7 @@ func _preparer(fin_us: int) -> void:
 						_normales_seules = rn
 				elif not h0.is_empty():
 					var rf: ReliefFin = ReliefFin.new()
+					_fin_flux = rf
 					rf.preparer(self, h0)
 					if rf.pret:
 						fin = rf
@@ -1010,6 +1028,11 @@ func _creer_maillages(fin_us: int) -> void:
 
 
 var _tex_normales: Texture2DArrayRD = null
+## Banc du chargement sans écran (--tranches) : domaine et remontées se posent par tranches, une image entre deux,
+## comme avec un écran (sans écran, ils se posent d'un trait).
+static var tranches_forcees: bool = false
+var _tache_bandes: int = -1              # maillages des traces damées des téléskis, hors du fil principal
+var _fin_flux: ReliefFin = null          # relief fin en préparation, dont le fil principal envoie les couches
 var _tex_ortho_hd: Texture2DArrayRD = null
 var _h0_ref: PackedFloat32Array = PackedFloat32Array()   # banc du sol au mètre
 var _hn5_ref: PackedFloat32Array = PackedFloat32Array()
@@ -1351,6 +1374,15 @@ func _finition_pas() -> bool:
 			_k_fin = 0
 			_pas_fin = 1
 		1:
+			if _tache_bandes >= 0:
+				# (maillages des traces damées, calculés à côté : 3,2 s d'une seule image sur un grand domaine)
+				if not WorkerThreadPool.is_task_completed(_tache_bandes):
+					return false
+				WorkerThreadPool.wait_for_task_completion(_tache_bandes)
+				_tache_bandes = -1
+				_k_fin = 0
+				_pas_fin = 7
+				return false
 			if _piece_en_cours:
 				return false
 			if fils_pieces() > 1 and not _pieces_en_fond():
@@ -1367,7 +1399,12 @@ func _finition_pas() -> bool:
 				_pieces_us / 1000.0, _pieces_pire_us / 1000.0,
 				(" (pose sur le fil principal ; calcul sur %d fils)" % fils_pieces()) if fils_pieces() > 1 else ""])
 			_poser_trous()
-			_bandes_couloirs = couloirs.maillages() if couloirs != null else []
+			_bandes_couloirs = []
+			if couloirs != null and fils_pieces() > 1:
+				_tache_bandes = WorkerThreadPool.add_task(func() -> void: _bandes_couloirs = couloirs.maillages(), true, "traces damées")
+				return false
+			if couloirs != null:
+				_bandes_couloirs = couloirs.maillages()
 			_k_fin = 0
 			_pas_fin = 7
 		7:
@@ -2604,6 +2641,26 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 	return {}
 
 
+## Le relief d'un palier est aplani SOUS_PALIER m sous le niveau de ses gares : au niveau exact du quai, relief et
+## dalles (caillebotis, quai, bandeau) étaient confondus sur des mètres carrés et se disputaient l'affichage
+## (banc_sols_gares). Les gares gardent l'altitude de la table (RemonteesDomaine la lit par niveau_palier).
+const SOUS_PALIER: float = 0.06
+
+
+## Altitude du palier commun (table PALIERS) où la gare est posée ; NAN si elle n'est sur aucun.
+static func niveau_palier(cle: String, aval: bool) -> float:
+	for pl in DonneesStation.table("PALIERS"):
+		for g in pl[0]:
+			if String(g[0]) == cle and bool(g[1]) == aval:
+				return float(pl[1])
+	return NAN
+
+
+## La gare est-elle sur un palier commun (table PALIERS) ?
+static func sur_palier(cle: String, aval: bool) -> bool:
+	return not is_nan(niveau_palier(cle, aval))
+
+
 func _amenagement_palier(k: int) -> Dictionary:
 	var pl: Array = DonneesStation.table("PALIERS")[k]
 	var y: float = float(pl[1])
@@ -2633,7 +2690,7 @@ func _amenagement_palier(k: int) -> Dictionary:
 	var bb: Rect2 = Rect2(poly[0], Vector2.ZERO)
 	for v in poly:
 		bb = bb.expand(v)
-	return {"rect": bb.grow(fondu + 6.0), "plats": [[poly, y, fondu]]}
+	return {"rect": bb.grow(fondu + 6.0), "plats": [[poly, y - SOUS_PALIER, fondu]]}
 
 
 ## Terrain mis au niveau du replat sous l'emprise de chaque gare (remblai comme déblai), raccord doux autour.

@@ -205,6 +205,9 @@ void NoyauRemontee::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_charge_joueur", "i", "psi0"), &NoyauRemontee::set_charge_joueur);
 	ClassDB::bind_method(D_METHOD("set_sieges_vides", "vides"), &NoyauRemontee::set_sieges_vides);
 	ClassDB::bind_method(D_METHOD("set_vent", "vent", "k_aire"), &NoyauRemontee::set_vent);
+	ClassDB::bind_method(D_METHOD("set_air_vehicules", "travers", "face", "charges", "air_max"), &NoyauRemontee::set_air_vehicules);
+	ClassDB::bind_method(D_METHOD("set_rafales", "table", "pas"), &NoyauRemontee::set_rafales);
+	ClassDB::bind_method(D_METHOD("set_champ_vent", "dir", "moyen", "ecart", "t", "avance"), &NoyauRemontee::set_champ_vent);
 	ClassDB::bind_method(D_METHOD("set_vitesse", "vitesse"), &NoyauRemontee::set_vitesse);
 	ClassDB::bind_method(D_METHOD("set_elastique", "q", "s_motrice", "longueur"), &NoyauRemontee::set_elastique);
 	ClassDB::bind_method(D_METHOD("set_temps", "tab_s"), &NoyauRemontee::set_temps);
@@ -354,6 +357,32 @@ void NoyauRemontee::set_constantes(const Dictionary &c) {
 
 void NoyauRemontee::set_poids_vehicules(const PackedFloat32Array &p) {
 	poids_veh.assign(p.ptr(), p.ptr() + p.size());
+}
+
+void NoyauRemontee::set_air_vehicules(const PackedFloat32Array &p_travers, const PackedFloat32Array &p_face,
+		const PackedFloat32Array &p_charges, double p_air_max) {
+	k_trav_veh.assign(p_travers.ptr(), p_travers.ptr() + p_travers.size());
+	k_face_veh.assign(p_face.ptr(), p_face.ptr() + p_face.size());
+	charge_veh.assign(p_charges.ptr(), p_charges.ptr() + p_charges.size());
+	air_max = p_air_max;
+}
+
+// Vent (repère de la ligne) en un point : champ de Meteo, rafales en route avec le vent moyen ; sinon le vent uniforme.
+Vector3 NoyauRemontee::vent_en(const Vector3 &p) const {
+	const int64_t n = raf_tab.size();
+	if (!champ || n < 2 || raf_pas <= 0.0) {
+		return vent;
+	}
+	const double duree = raf_pas * (double)n;
+	double x = std::fmod(ch_t - (double)p.dot(ch_avance), duree);
+	if (x < 0.0) {
+		x += duree;
+	}
+	x /= raf_pas;
+	const int64_t i = (int64_t)x;
+	const float *t = raf_tab.ptr();
+	const double a = t[i % n], b = t[(i + 1) % n];
+	return ch_dir * (real_t)std::max(ch_moyen + ch_ecart * (a + (b - a) * (x - (double)i)), 0.0);
 }
 
 // Les corps de collision ont été remis en place d'un coup côté GDScript (collisions_actives, fin de construction) :
@@ -878,7 +907,9 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 			// siège à pince fixe : pas de guide en gare, il balance librement autour de la poulie
 			const bool en_gare = z.idx >= 0;
 			const bool guide = en_gare && !fixe;
-			const double m = masse + ((montee_v && !cabine) ? charge_montee : 0.0);
+			// (passagers de CE véhicule quand le GDScript les donne, comme LigneRemontee._placer)
+			const bool par_veh = k_face_veh.size() == n && k_trav_veh.size() == n && charge_veh.size() == n;
+			const double m = masse + (par_veh ? charge_veh[i] : ((montee_v && !cabine) ? charge_montee : 0.0));
 			if (n_mes[i] == 0) {
 				p_prec[i] = p;
 				n_mes[i] = 1;
@@ -920,17 +951,19 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 					}
 					// air relatif (vent − vitesse du véhicule), en ligne : traînée dans le pendule, comme
 					// VehiculeRemontee.balancer (vent de travers et de face, rafales, amortissement aérodynamique)
-					const double k_ml = (!en_gare && k_aire > 0.0) ? k_aire / (m * L) : 0.0;
-					// (borné à 30 m/s, VehiculeRemontee.AIR_MAX : la vitesse mesurée saute quand le véhicule n'a pas été posé
-					// à chaque image)
-					const Vector3 air = k_ml > 0.0 ? bv.inverse().xform(vent - vel).limit_length(30.0) : Vector3();
+					const double ka_face = en_gare ? 0.0 : (par_veh ? k_face_veh[i] : k_aire);
+					const double ka_trav = en_gare ? 0.0 : (par_veh ? k_trav_veh[i] : k_aire);
+					const double k_ml = ka_face > 0.0 ? ka_face / (m * L) : 0.0;
+					const double k_mlx = ka_trav > 0.0 ? ka_trav / (m * L) : 0.0;
+					// (borné à air_max : la vitesse mesurée saute quand le véhicule n'a pas été posé à chaque image)
+					const Vector3 air = k_ml > 0.0 ? bv.inverse().xform(vent_en(p) - vel).limit_length((real_t)(par_veh ? air_max : 30.0)) : Vector3();
 					for (int k = 0; k < ns; k++) {
 						double ddphi = -(g2 / L) * m_sin(phi[i]) - (-la.z / L) * m_cos(phi[i]) - 2.0 * zeta * w0 * dphi[i];
 						double ddpsi = -(g2 / L) * m_sin(psi[i] - cible) - (la.x / L) * m_cos(psi[i]) - 2.0 * zeta * w0 * dpsi[i];
 						if (k_ml > 0.0) {
 							const double ux = air.x - L * dpsi[i] * m_cos(psi[i]);
 							const double uz = air.z + L * dphi[i] * m_cos(phi[i]);
-							ddpsi += k_ml * ux * std::abs(ux) * m_cos(psi[i]);
+							ddpsi += k_mlx * ux * std::abs(ux) * m_cos(psi[i]);
 							ddphi -= k_ml * uz * std::abs(uz) * m_cos(phi[i]);
 						}
 						dphi[i] += ddphi * h;

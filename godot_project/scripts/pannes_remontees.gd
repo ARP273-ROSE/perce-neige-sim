@@ -406,12 +406,18 @@ static func du_groupe(groupe: String) -> Array:
 
 
 ## Tirage pondéré parmi les pannes du groupe (jamais les graves).
+## Pannes qui sont des consignes d'exploitation dues au vent (ralentissement, arrêt) : jamais déclarées par la météo ni
+## tirées au hasard quand le réglage « ignorer le vent » est mis.
+const CONSIGNES_VENT: Array = ["vent_fort", "tempete"]
+
+
 static func au_hasard(groupe: String) -> String:
 	var ids: Array = []
 	var tot: float = 0.0
 	for id in du_groupe(groupe):
 		var w: float = float(P[id].get("poids", 0.0))
-		if w > 0.0 and P[id]["grav"] != "grave":
+		# (« ignorer le vent », Meteo.ignorer_vent : ni vent fort ni seuil d'arrêt tirés au hasard)
+		if w > 0.0 and P[id]["grav"] != "grave" and not (Meteo.ignorer_vent and id in CONSIGNES_VENT):
 			ids.append([id, w])
 			tot += w
 	if ids.is_empty():

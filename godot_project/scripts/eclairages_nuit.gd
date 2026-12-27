@@ -61,11 +61,18 @@ static var niveau_courant: float = 0.0
 
 ## Vrai si `p` (monde) est sous le toit d'une gare de remontée.
 func sous_un_toit(p: Vector3) -> bool:
+	return not gare_autour(p).is_empty()
+
+
+## Emprise de la gare couverte où se trouve `p` : [repère inverse, demi-largeur, demi-longueur, bas, haut, ligne], ou [].
+func gare_autour(p: Vector3) -> Array:
 	for g in gares:
 		var l: Vector3 = (g[0] as Transform3D) * p
 		if absf(l.x) < float(g[1]) and absf(l.z) < float(g[2]) and l.y > float(g[3]) and l.y < float(g[4]):
-			return true
-	return false
+			return g
+	return []
+
+
 var _dedans: int = 0                     # 0 dehors, 1 sous le toit d'une gare, 2 dans un véhicule
 ## Caméra dans une rame du Funival (on y entre à pied : pas de support ni de « à bord ») — retour d'utilisateur du
 ## 21/11/2026, vidéo iPad : de nuit, les vitres de la rame, lueur de l'intérieur vue de dehors, couvraient toute la
@@ -128,7 +135,7 @@ func construire(r: ReliefBuilder, rm: RemonteesDomaine) -> void:
 			if not (is_inf(hc) or is_nan(hc)):
 				# emprise de la gare (sous le toit) : repère de la ligne, demi-largeur, demi-longueur, bas, haut
 				var xg: Transform3D = Transform3D(xf.basis.orthonormalized(), Vector3(cq.x, hc, cq.z))
-				gares.append([xg.affine_inverse(), lg.voie * 0.5 + 4.5, lg.l_gare * 0.5 + 1.5, -1.5, lg.H_CABLE_GARE + 2.5])
+				gares.append([xg.affine_inverse(), lg.voie * 0.5 + 4.5, lg.l_gare * 0.5 + 1.5, -1.5, lg.H_CABLE_GARE + 2.5, lg])
 			for dz in [-0.3, 0.3]:
 				var q: Vector3 = xf * Vector3(0.0, 0.0, zq + dz * lg.l_gare)
 				var hq: float = relief.hauteur_sol(q.x, q.z) if relief != null else q.y

@@ -12,22 +12,41 @@ extends Node
 ## toujours sous les skis.
 
 const DOSSIER: String = "res://sounds/ski/"
-enum {PLAT, VIRAGE, DERAPE, FREIN, CHASSE_LISSE, CHASSE_MEUBLE, PLAT_GRAINS, VIRAGE_GRAINS}
+enum {PLAT, VIRAGE, DERAPE, FREIN, CHASSE_LISSE, CHASSE_MEUBLE, PLAT_GRAINS, VIRAGE_GRAINS, PLAT_LENT, PLAT_RAINURES}
 ## [fichier, vitesse de la prise (m/s) : hauteur d'origine]. Chasse-neige et dérapage : vitesses mesurées au défilement de
 ## la neige ; plat et virage : vitesse non mesurable à l'image, allure courante d'une descente (médiane de traces de
 ## descentes : 6 m/s, trois quarts sous 9 m/s) — ESTIMÉ.
 const PRISES: Array = [["ski_plat", 8.0], ["ski_virage", 8.0], ["ski_derape", 4.5], ["ski_frein", 2.5],
-	["ski_chasse_lisse", 2.3], ["ski_chasse_meuble", 2.0], ["ski_plat_grains", 8.0], ["ski_virage_grains", 8.0]]
+	["ski_chasse_lisse", 2.3], ["ski_chasse_meuble", 2.0], ["ski_plat_grains", 8.0], ["ski_virage_grains", 8.0],
+	["ski_plat_lent", 2.5], ["ski_plat_rainures", 6.0]]
 ## Neige en grains (prises du 25/12/2026, neige de fin de journée) : sur piste, la neige damée du matin est travaillée par
 ## les passages ; part des prises « grains » de H_GRAINS_0 à H_GRAINS_1 heures de jeu — ESTIMÉ (le jeu ne compte pas les
 ## passages). Jamais hors piste ni sous la neige qui tombe (neige meuble).
 const H_GRAINS_0: float = 11.0
 const H_GRAINS_1: float = 15.0
+## Neige du matin (prises restées inexploitées, ajoutées le 27/12/2026) : rainures de la dameuse sous les skis jusqu'à
+## H_RAINURES_0, effacées à H_RAINURES_1 par les passages, revenues après le damage du soir (H_DAMAGE) — heures ESTIMÉ.
+## À moins de V_LENT_0 m/s sur neige lisse, la prise lente à plat ; au-delà de V_LENT_1, celle de la descente.
+const H_RAINURES_0: float = 9.5
+const H_RAINURES_1: float = 11.5
+const H_DAMAGE: float = 20.0
+const V_LENT_0: float = 3.0
+const V_LENT_1: float = 6.0
 ## Vent à rafales de la météo (prise de crête du 25/12/2026) : muet sous U_RAF_0 m/s de vent là où est le skieur, niveau du
 ## fichier à U_RAF_1 (tempête) — ESTIMÉ. S'ajoute au vent léger, sans la marge sous les skis : la tempête couvre la glisse.
 const U_RAF_0: float = 5.0
 const U_RAF_1: float = 24.0
 const DB_RAF_BAS: float = -30.0
+## Couleur du vent : sa turbulence monte vers l'aigu en proportion de la vitesse ; l'aigu de la prise est DB_AIGU_BAS dB plus
+## bas à U_RAF_0, au niveau d'origine dès U_AIGU_1 (ESTIMÉ). L'air compté est celui qui passe sur le skieur (sa vitesse
+## moins le vent), au plus celui du vent même : dos au vent la tempête se calme, jamais elle ne sonne plus fort qu'avant ce réglage.
+const DB_AIGU_BAS: float = -14.0
+const U_AIGU_1: float = 20.0
+## Abri : [grave, aigu] en dB. Un abri coupe l'aigu bien plus que le grave (loi de masse des parois, écran des arbres) —
+## valeurs ESTIMÉ. Clés de Main._abri_joueur, plus « foret » et « gare ».
+const ABRIS: Dictionary = {"": [0.0, 0.0], "toit": [0.0, 0.0], "perche": [0.0, 0.0], "siege": [-6.0, -6.0], "bulle": [-9.0, -20.0],
+	"cabine": [-14.0, -32.0], "gare": [-12.0, -26.0], "foret": [-7.0, -14.0], "tunnel": [-80.0, -80.0]}
+const ARBRES_ABRI: int = 14              # troncs dans un carré de 30 m : forêt fermée (ESTIMÉ)
 const DB_PRISES: float = -20.0           # niveau efficace commun des fichiers (dBFS)
 
 ## Niveau à plat à 8 m/s, une fois mélangé (dBFS efficace) ; puissance en v^1,6, la loi de la prise du téléski (ESTIMÉ :
@@ -75,6 +94,13 @@ var _v_prec: Vector3 = Vector3.ZERO
 var _suivi: bool = false                 # le pas précédent était sur la neige : accélérations mesurables
 var _t_neige: float = 0.0
 var _db_vent: float = DB_VENT
+var rainures: float = 0.0
+var abri: Array = [0.0, 0.0]             # dB, grave et aigu (bancs)
+var u_air: float = 0.0                   # air qui passe sur le skieur, rapporté à 10 m (m/s) (bancs)
+var _t_abri: float = 0.0
+var _a_bord: bool = false
+var _p_prec: Vector3 = Vector3.INF
+var _v_lieu: Vector3 = Vector3.ZERO
 
 
 func _ready() -> void:
@@ -156,8 +182,8 @@ func _mesurer(delta: float, glisse: bool) -> void:
 		var long: float = -SkieurJoueur.G * w.y / v
 		if not skieur.en_vol:
 			var n_y: float = sqrt(maxf(1.0 - pow(w.y / v, 2.0), 0.0))
-			var k_air: float = SkieurJoueur.K_AIR_SCHUSS if skieur._posture == 1 else SkieurJoueur.K_AIR
-			var perdu: float = long - SkieurJoueur.MU_NEIGE * SkieurJoueur.G * n_y - k_air * v * v - (v - _v_prec.length()) / delta
+			# (air : la décélération que le skieur a vraiment subie, vent compris — SkieurJoueur.dec_air)
+			var perdu: float = long - SkieurJoueur.MU_NEIGE * SkieurJoueur.G * n_y - skieur.dec_air - (v - _v_prec.length()) / delta
 			# (d'une facette du relief à l'autre, l'écart passe d'un signe à l'autre : la moyenne d'abord)
 			a_neige = lerpf(a_neige, clampf(perdu, -A_MAX * 2.0, A_MAX * 2.0), k)
 		var skis: Vector2 = Vector2(-sin(skieur._cap_ski), -cos(skieur._cap_ski))
@@ -171,7 +197,9 @@ func _mesurer(delta: float, glisse: bool) -> void:
 	_v_prec = w
 	var u: Vector3 = Meteo.vent_monde(Time.get_ticks_msec() / 1000.0, skieur.global_position.y)
 	u_meteo = u.length()
-	air = (w - LigneRemontee.vent_monde(Time.get_ticks_msec() / 1000.0)).length()
+	# (air qui passe sur le skieur : le même vent que celui qui le pousse — à son altitude, à hauteur d'homme ; avant le
+	# 27/12/2026 : le relevé de 10 m à l'altitude de la vue, donc un souffle un peu plus fort)
+	air = (w - LigneRemontee.vent_monde(Time.get_ticks_msec() / 1000.0, skieur.global_position.y) * Meteo.K_SOL).length()
 	if glisse:
 		_t_neige -= delta
 		if _t_neige <= 0.0:
@@ -179,6 +207,8 @@ func _mesurer(delta: float, glisse: bool) -> void:
 			meuble = Meteo.flocons()
 			if domaine != null and is_instance_valid(domaine) and domaine.hors_piste(skieur.global_position):
 				meuble = 1.0
+			var h: float = HeureJeu.heure()
+			rainures = ((1.0 - smoothstep(H_RAINURES_0, H_RAINURES_1, h)) if h < H_DAMAGE else 1.0) * (1.0 - meuble)
 			grains = smoothstep(H_GRAINS_0, H_GRAINS_1, HeureJeu.heure()) * (1.0 - meuble) if HeureJeu.heure() < 20.0 else 0.0
 
 
@@ -200,7 +230,11 @@ func _melange() -> PackedFloat32Array:
 	var travers: float = smoothstep(deg_to_rad(3.5), deg_to_rad(9.0), biais)
 	var appuye: float = smoothstep(2.2, 3.4, a_neige)
 	var lent: float = (1.0 - smoothstep(4.0, 8.0, v)) * (1.0 - travers)
-	c[PLAT] = 1.0 - grains
+	# (à plat : une seule neige à la fois, parts de somme 1)
+	var tout_doux: float = 1.0 - smoothstep(V_LENT_0, V_LENT_1, v)
+	c[PLAT] = (1.0 - grains) * (1.0 - rainures) * (1.0 - tout_doux)
+	c[PLAT_LENT] = (1.0 - grains) * (1.0 - rainures) * tout_doux
+	c[PLAT_RAINURES] = (1.0 - grains) * rainures
 	c[PLAT_GRAINS] = grains
 	c[VIRAGE] = p_vir * (1.0 - travers) * (1.0 - grains)
 	c[VIRAGE_GRAINS] = p_vir * (1.0 - travers) * grains
@@ -231,4 +265,45 @@ func _vent(delta: float) -> void:
 		cible = clampf(niveau() - MARGE_VENT - DB_FICHIER_VENT, DB_VENT_MIN, cible)
 	_db_vent = move_toward(_db_vent, cible, PENTE_VENT * delta)
 	SonsSkieur.vent_db = _db_vent
-	SonsSkieur.rafales_db = lerpf(DB_RAF_BAS, 0.0, smoothstep(U_RAF_0, U_RAF_1, u_meteo)) if u_meteo > U_RAF_0 else -80.0
+	_rafales(delta)
+
+
+## Vent à rafales : niveau et couleur selon l'air qui passe, puis l'abri du moment.
+func _rafales(delta: float) -> void:
+	var p: Vector3 = skieur.global_position
+	if _p_prec != Vector3.INF and p.distance_to(_p_prec) < 60.0 * delta + 0.5:
+		_v_lieu = _v_lieu.lerp((p - _p_prec) / delta, 1.0 - exp(-delta / 0.3))
+	else:
+		_v_lieu = Vector3.ZERO                # (déplacé d'un bloc)
+	_p_prec = p
+	_t_abri -= delta
+	if _t_abri <= 0.0:
+		_t_abri = 0.5
+		abri = _abri(p)
+	SonsSkieur.rafales_a_bord = _a_bord
+	if u_meteo <= U_RAF_0:
+		u_air = u_meteo
+		SonsSkieur.rafales_db = PackedFloat32Array([-80.0, -80.0])
+		return
+	var k: float = 1.0 if _a_bord else Meteo.K_SOL
+	var vent: Vector3 = Meteo.vent_monde(Time.get_ticks_msec() / 1000.0, p.y)
+	u_air = minf((_v_lieu / k - vent).length(), u_meteo)
+	var g: float = lerpf(DB_RAF_BAS, 0.0, smoothstep(U_RAF_0, U_RAF_1, u_air))
+	var a: float = g + lerpf(DB_AIGU_BAS, 0.0, smoothstep(U_RAF_0, U_AIGU_1, u_air))
+	SonsSkieur.rafales_db = PackedFloat32Array([maxf(g + float(abri[0]), -80.0), maxf(a + float(abri[1]), -80.0)])
+
+
+func _abri(p: Vector3) -> Array:
+	var m: Node = get_parent()
+	var ou: String = String(m.call("_abri_joueur")) if m != null and m.has_method("_abri_joueur") else ""
+	_a_bord = ou in ["siege", "bulle", "cabine", "toit", "perche"]
+	if ou == "" and not Meteo.dehors:
+		ou = "gare"
+	if ou != "" or m == null:
+		return ABRIS.get(ou, ABRIS[""])
+	var rel: ReliefBuilder = m.get("relief")
+	var foret: ReliefForet = rel.fin.foret if rel != null and rel.fin != null else null
+	if foret == null:
+		return ABRIS[""]
+	var part: float = clampf(float(foret.troncs_pres(Vector2(p.x, p.z), 15.0).size() / 2) / ARBRES_ABRI, 0.0, 1.0)
+	return [float(ABRIS["foret"][0]) * part, float(ABRIS["foret"][1]) * part]

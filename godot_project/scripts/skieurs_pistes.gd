@@ -40,6 +40,7 @@ var parcours: Array = []
 ## Pistes de course fermées au public (indices de PistesDonnees, posés par TracesCourse) : la foule n'y va pas
 ## (retour d'essai PC/PWA du 01/12/2026 : « il y a plein de bédouins sur la piste de compét »).
 var pistes_fermees: Dictionary = {}
+var fermees_reglage: Dictionary = {}      # celles du réglage (DomaineSkiable.fermer_piste), gardées quand les courses changent
 ## Flux réel (point 40, retour d'essai PC/PWA : « on les voit marcher / skier vers la remontée et en repartir, plus de
 ## vidage / remplissage par enchantement ; remontée arrêtée → moins de skieurs sur la piste ; nombre sur piste
 ## fonction du débit réel des remontées ») : lignes du domaine (posé par main) ; autour de la caméra, gares
@@ -287,11 +288,26 @@ func _nouvel_agent(c: Vector2, r0: float) -> Dictionary:
 		ag["v"] = _rng.randf_range(2.5, 4.0)
 		ag["amp"] = _rng.randf_range(1.0, 3.0)
 		ag["per"] = _rng.randf_range(10.0, 16.0)
-	elif r < 0.31 or type_force == "tombe":
+	elif (r < 0.31 and not _pres_d_une_gare(_point(i, s))) or type_force == "tombe":
 		ag["type"] = "tombe"
 		ag["v"] = 0.0
 		ag["casque"] = _rng.randf() < 0.5
 	return ag
+
+
+## Personne ne reste couché dans une gare : la moitié des nouveaux skieurs apparaissent à l'arrivée d'une remontée, et
+## un sur vingt-cinq est « tombé » (immobile, sur le flanc, skis à côté) — l'un d'eux gisait sur le tapis de débarquement
+## d'un télésiège (26/12/2026). À moins de R_GARE_TOMBE m d'une gare (quai, aire de départ et d'arrivée), il skie.
+const R_GARE_TOMBE: float = 60.0
+
+
+func _pres_d_une_gare(p: Vector2) -> bool:
+	for st in _stations:
+		for bout in ["aval", "amont"]:
+			var g: Vector3 = st[bout]
+			if Vector2(g.x, g.z).distance_to(p) < R_GARE_TOMBE:
+				return true
+	return false
 
 
 ## Élèves du moniteur `chef` : de 3 à 6, dans sa trace, PAS_ELEVES m derrière l'un l'autre.
@@ -986,6 +1002,29 @@ func _enchainer(ag: Dictionary) -> bool:
 	return true
 
 
+## Vitesse d'un skieur de la foule qui descend à `v` par vent nul, avec un vent `w` le long de sa course (> 0 : de dos),
+## à hauteur d'homme. Même traînée que le joueur (SkieurJoueur.K_AIR, par kilo) : à l'équilibre, la pente moins le
+## frottement (MOTEUR_FOULE, ESTIMÉ : celui de la pente de 10° de banc_vent_effets) paie l'air, k·(v − w)·|v − w|, et le
+## travail des carres dans les virages, b·v², b tiré de l'allure sans vent. De face, il ralentit ; au pire il pousse sur
+## ses bâtons à V_FACE_MIN.
+const MOTEUR_FOULE: float = 1.2          # m/s²
+const V_FACE_MIN: float = 1.2            # m/s — ESTIMÉ
+static func vitesse_vent(v: float, w: float) -> float:
+	if v < 0.5:
+		return v
+	var ka: float = SkieurJoueur.K_AIR
+	var m: float = maxf(MOTEUR_FOULE, 1.5 * ka * v * v)
+	var b: float = (m - ka * v * v) / (v * v)
+	var x: float
+	if m >= b * w * w or w <= 0.0:                     # il va plus vite que le vent
+		var a: float = ka + b
+		x = (ka * w + sqrt(maxf(ka * ka * w * w - a * (ka * w * w - m), 0.0))) / a
+	else:                                              # le vent le pousse
+		var a2: float = b - ka
+		x = w if absf(a2) < 1e-6 else (-ka * w + sqrt(maxf(ka * ka * w * w + a2 * (ka * w * w + m), 0.0))) / a2
+	return clampf(x, minf(V_FACE_MIN, v), 1.6 * v)
+
+
 func _process(delta: float) -> void:
 	if Prof.actif:
 		var t0_prof: int = Time.get_ticks_usec()
@@ -1066,12 +1105,13 @@ func _process_corps(delta: float) -> void:
 	var d_front: float = 160.0
 	var front_proche: int = -1
 	_avancer_coureurs(delta, c, pc, n_c)
+	var vent: Vector3 = Meteo.vent_monde(Time.get_ticks_msec() / 1000.0, pc.y) * Meteo.K_SOL if Meteo.actif else Vector3.ZERO
 	_gares_sieges(delta, pc, n_c)
 	for k2 in range(_agents.size() - 1, -1, -1):
 		var ag2: Dictionary = _agents[k2]
 		var i: int = ag2["i"]
 		var l: PackedFloat32Array = _longs[i]
-		var s: float = float(ag2["s"]) + float(ag2["sens"]) * float(ag2["v"]) * delta
+		var s: float = float(ag2["s"]) + float(ag2["sens"]) * float(ag2.get("v_vent", ag2["v"])) * delta
 		if ag2.has("suit"):
 			# élève : la position du moniteur, PAS_ELEVES × rang plus haut sur SA trace (même piste, mêmes virages)
 			var chef: Dictionary = vivants.get(int(ag2["suit"]), {})
@@ -1108,6 +1148,10 @@ func _process_corps(delta: float) -> void:
 		var q2: Vector2 = q + (a[kk + 1] - a[kk]) * ((s2 - s) / maxf(l[kk + 1] - l[kk], 1e-3)) 			if s2 >= l[kk] and s2 <= l[kk + 1] else _point(i, s2)
 		ag2["q"] = q
 		var tg: Vector2 = (q2 - q).normalized() if q2.distance_to(q) > 1e-3 else Vector2(0, -1)
+		if vent.length_squared() > 9.0:
+			ag2["v_vent"] = vitesse_vent(float(ag2["v"]), vent.x * tg.x + vent.z * tg.y)
+		elif ag2.has("v_vent"):
+			ag2.erase("v_vent")
 		var nrm: Vector2 = Vector2(-tg.y, tg.x)
 		var w: float = TAU / float(ag2["per"])
 		var arg: float = s * sg * w + float(ag2["ph"])

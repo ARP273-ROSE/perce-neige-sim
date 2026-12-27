@@ -449,7 +449,21 @@ func strand_local_at(side_i: int, s: float) -> Vector2:
 
 # Axe latéral du rail intérieur de la voie rail_i (−1 gauche, +1 droite).
 func inner_rail_x(rail_i: int, s: float) -> float:
-	return _track_center_x(s, float(rail_i)) - float(rail_i) * gauge_m * 0.5
+	return _track_center_x(s, float(rail_i)) - float(rail_i) * gauge_m * 0.5 * k_ecartement(s, float(rail_i))
+
+
+## Écartement compté d'aplomb sur la voie (ecartement_normal) : dans les raccords de l'évitement la voie tourne
+## par rapport à l'axe du tracé, et deux rails décalés de ± demi-écartement EN TRAVERS DE L'AXE se resserrent du
+## cosinus de cet angle (8 mm par rail sur un raccord court) ; on les écarte d'autant. 1 sans le réglage : la voie
+## d'origine du constructeur n'est pas changée.
+var ecartement_normal: bool = false
+
+
+func k_ecartement(s: float, side: float) -> float:
+	if not ecartement_normal or side == 0.0:
+		return 1.0
+	var p: float = (_track_center_x(s + 0.25, side) - _track_center_x(s - 0.25, side)) / 0.5
+	return sqrt(1.0 + p * p)
 
 
 func _strand_rail_gap(cable_i: int, rail_i: int, s: float) -> float:
@@ -694,7 +708,7 @@ func _build_rail_piece(
 	var rail_base_y: float = floor_y_local + slab_thickness + sleeper_height - 0.01
 	var hw: float = rail_head_width * 0.5
 	var foot_y1: float = rail_base_y + 0.035
-	var web_y1: float = rail_base_y + 0.140
+	var web_y1: float = rail_base_y + minf(0.140, rail_height - 0.032)     # (rail léger : âme sous le champignon)
 	var top_y: float = rail_base_y + rail_height - (0.0004 if piece.rail > 0 else 0.0)
 
 	var st_rail: SurfaceTool = null
@@ -1178,7 +1192,7 @@ func _build_rail_chunk(
 	var foot_y1: float = rail_base_y + 0.035
 	var foot_w: float = rail_foot_width * 0.5
 	var web_y0: float = foot_y1
-	var web_y1: float = rail_base_y + 0.140
+	var web_y1: float = rail_base_y + minf(0.140, rail_height - 0.032)     # (rail léger : âme sous le champignon)
 	var web_w: float = rail_web_width * 0.5
 	var head_y0: float = web_y1
 	var head_y1: float = rail_top_y
@@ -1199,7 +1213,7 @@ func _build_rail_chunk(
 		org.append(xf_k.origin)
 		dro.append(xf_k.basis.x)
 		hau.append(xf_k.basis.y)
-		cxs.append(_track_center_x(s_k, side) + hg_signed)
+		cxs.append(_track_center_x(s_k, side) + hg_signed * k_ecartement(s_k, side))
 		ss.append(s_k)
 	var bandes_corps: PackedFloat64Array = PackedFloat64Array([foot_y0, foot_y1, foot_w, foot_w, web_y0, web_y1, web_w, web_w,
 		head_y0, head_y1 - 0.012, head_w, head_w])

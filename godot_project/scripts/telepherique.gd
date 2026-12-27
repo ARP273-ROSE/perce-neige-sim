@@ -84,6 +84,10 @@ func r_porteur() -> float:
 func masse_vehicule() -> float:
 	if deux_etages():
 		return CabineDeuxEtages.MASSE_VIDE
+	# (cabine dont la masse est publiée : celle de sa fiche — CabineMonoporteur.masse_vide)
+	var mf: float = CabineMonoporteur.masse_vide(String(DonneesStation.table("TEINTES_CABINES").get(String(name), "")))
+	if mf > 0.0:
+		return mf
 	return 4500.0                       # caisse Swoboda, chariot et suspente
 
 
@@ -229,7 +233,8 @@ func a_urgence() -> float:
 ## (_charges_ponctuelles), que le chariot suit comme le câble dessiné.
 func _parametres_chainette() -> void:
 	var dp: float = float(reglage("diametre_porteur", 50.0))
-	var w: float = 2.0 * 0.0056 * dp * dp * 9.81
+	# (réglage « masse_porteur » : kg par mètre de voie, pour une ligne à un seul porteur dont la section est connue)
+	var w: float = float(reglage("masse_porteur", 2.0 * 0.0056 * dp * dp)) * 9.81
 	_a_montee = tension_h() / w
 	_a_descente = _a_montee
 
@@ -811,6 +816,7 @@ func _process_corps(delta: float) -> void:
 	if delta < 0.0:
 		return
 	_dt = delta
+	_maj_vent()
 	_maj_passagers_cabines(delta)
 	if _exploit != null:
 		_exploit.avancer(delta)
@@ -1278,6 +1284,9 @@ func _placer(i: int) -> void:
 	if _dt > 0.0:
 		var m0: float = v.masse
 		v.masse = m0 + OccupationRemontees.PAX_KG * passagers_cabine(i)
+		# (vent sur la benne, en ligne : avant le 27/12/2026 les téléphériques ne recevaient aucun vent)
+		v.places_benne = places_cabine()
+		v.poser_air(vent_en(v.position), _rho_air, 0, zone_vehicule(i) != "ligne")
 		v.balancer(_dt, zone_vehicule(i) != "ligne")
 		v.masse = m0
 	var porte: float = 0.0
@@ -2057,6 +2066,7 @@ func _gare_tph(aval: bool) -> void:
 		lab.font_size = 120
 		lab.pixel_size = 0.004
 		lab.modulate = Color(0.1, 0.12, 0.16)
+		RemonteeKit.etiquette_peinte(lab)
 		lab.outline_size = 0
 		lab.position = Vector3(0, 8.4 * kb, zb + 9.06 * kb)
 		if petit:
@@ -2212,7 +2222,8 @@ func _gare_fornet(aval: bool) -> void:
 		RemonteeKit.boite_en(g, Vector3(2.0 * hx, 1.2, lq), Vector3(0, y_rdc + 0.6, zq), "pierre")
 		RemonteeKit.boite_en(g, Vector3(2.0 * hx - 0.6, h_rdc - 1.4, lq - 0.6), Vector3(0, y_rdc + 1.2 + (h_rdc - 1.4) * 0.5, zq), "vitrage_sombre")
 		for xp in [-hx + 0.3, -hx * 0.33, hx * 0.33, hx - 0.3]:
-			RemonteeKit.boite_en(g, Vector3(0.6, h_rdc, 0.6), Vector3(xp, y_rdc + h_rdc * 0.5, z0 + 0.3), "blanc_plaque")
+			# (tête des poteaux 6 cm sous le dessus du bandeau de bois : au même niveau dans les baies, les deux clignotaient)
+			RemonteeKit.boite_en(g, Vector3(0.6, h_rdc - 0.065, 0.6), Vector3(xp, y_rdc + (h_rdc - 0.065) * 0.5, z0 + 0.3), "blanc_plaque")
 		RemonteeKit.boite_en(g, Vector3(2.0 * hx + 0.4, 0.35, lq + 0.4), Vector3(0, -0.68, zq), "bois_fonce")
 		# sabots des porteurs sur poteaux noirs à consoles grises (photos de la gare actuelle)
 		await _sabots_fornet(g, true, y0, "peinture_gris", "peinture_anthracite")
@@ -2248,7 +2259,8 @@ func _gare_fornet(aval: bool) -> void:
 			var zf: float = z0 + sg * (lq - 2.0)
 			var yb: float = float(sol.call(xv, zf)) - 0.5
 			RemonteeKit.boite_en(g, Vector3(0.6, maxf(-yb, 0.5), 5.0), Vector3(xv, yb * 0.5 - 0.5, zf), "beton")
-			RemonteeKit.poutre(g, Vector3(xv, -0.6, z0 + sg * 1.0), Vector3(xv, yb * 0.6, zf - sg * 2.5), 0.5, 0.7, "beton")
+			# (rocher plus haut que le quai : la console reste sous la dalle, elle la traversait en biais)
+			RemonteeKit.poutre(g, Vector3(xv, -0.6, z0 + sg * 1.0), Vector3(xv, minf(yb * 0.6, -0.6), zf - sg * 2.5), 0.5, 0.7, "beton")
 		RemonteeKit.boite_en(g, Vector3(2.0 * hx, 1.2, lq), Vector3(0, -1.1, zq), "beton")
 		# sabots des porteurs : poutres-caissons gris-bleu cintrées en porte-à-faux au-delà du quai (photos)
 		await _sabots_fornet(g, false, y0, "bleu_ardoise", "bleu_ardoise")
