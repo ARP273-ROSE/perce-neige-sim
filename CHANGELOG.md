@@ -5,6 +5,29 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.92.8 — 27 décembre 2026
+
+- **Même moteur que Cimes 0.2.32** (la 0.2.31 est comprise).
+- **Panneaux ronds de piste** : retour au panneau d'origine (disque simple, nom en arc, numéro de balise au centre,
+  décroissant vers le bas) ; un nom sur deux lignes ne mord plus sur le numéro.
+- **Vent** : remontées, manches à air, banderoles, arbres et skieurs prennent le même vent ; prise au vent propre à
+  chaque véhicule ; réglage « ignorer le vent » ; neige soufflée au ras du sol et sur les arêtes ; vent de tempête
+  en deux bandes sonores.
+- **Dameuse** : vitres transparentes de dehors, sièges, commandes et conducteur au poste.
+- **Nuit** : les structures reçoivent la même lumière que le relief ; une cabine ou une gare n'éclaire plus que son
+  abri.
+- **Téléskis** : les perches ne sautent plus en ligne ni au loin.
+- **Chargement avec le décor haute définition** : environ moitié moins long et plusieurs Go de moins en mémoire ;
+  l'écran d'attente avance.
+- **Pistes** : piste fermée liée à l'état du jeu, bords de crête, banderoles, panneau lumineux du plan des pistes.
+- **Villages** : toits, façades, teintes par lieu, fenêtres éclairées le soir, églises.
+- **Câbles** dessinés par morceaux de 600 m, visibles dès la gare ; sons du bon côté du câble dans les courbes.
+- **Sons** : boucles du Panoramic refaites à vitesse constante, deux nouvelles prises de glisse ; prises réelles de
+  trains et annonce de bord venues avec le moteur commun, crédits dans le README.
+- **Vérifié** : 116 bancs 3D (réseau et fils rejoués seuls ; le banc de nuit, en échec depuis longtemps, passe),
+  192 scripts et 29 modèles chargés, fils 67/67, empreinte du Funival inchangée, 7 chemins de nuanceurs ; tests
+  Python 252 réussis et 1 ignoré (sortie audio absente), sur 253 ; test de confidentialité.
+
 ## 1.92.7 — 25 décembre 2026
 
 - **Même moteur que Cimes 0.2.30.**
