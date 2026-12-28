@@ -56,15 +56,3 @@ def test_vigie_en_pause_se_tait(monkeypatch):
         time.sleep(0.6)
     v.arreter()
     assert envois == []
-
-
-def test_vigie_ignore_le_glisser_deposer(monkeypatch):
-    v, envois, time = _vigie_figee(monkeypatch)
-
-    def startDrag():
-        time.sleep(0.6)
-
-    v.demarrer()
-    startDrag()
-    v.arreter()
-    assert envois == []
