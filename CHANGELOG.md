@@ -5,6 +5,19 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.92.9 — 28 décembre 2026
+
+- **Mise à jour** : quand la vérification échoue, le programme dit « Impossible de vérifier… », avec la raison et un
+  bouton vers la page de téléchargement ; il annonçait avant « dernière version… ou GitHub est injoignable ».
+- **Certificats** : depuis le 26 décembre, le certificat de GitHub passe par une racine dont certains Windows gardent
+  une copie périmée. Les certificats périmés du système sont écartés avant la connexion ; les racines de secours
+  livrées depuis octobre restent en place. La vérification n'est jamais désactivée.
+- **Documents PDF** : leur téléchargement profite aussi des racines de secours.
+- Moteur 3D inchangé (Cimes 0.2.32).
+- **Vérifié** : panne reproduite avec l'ancien certificat périmé dans un magasin simulé sous Linux (pas sur un vrai
+  Windows) ; certificat autosigné toujours refusé ; tests Python 258 réussis et 1 ignoré (sortie audio absente), sur
+  259 ; test de confidentialité.
+
 ## 1.92.8 — 27 décembre 2026
 
 - **Même moteur que Cimes 0.2.32** (la 0.2.31 est comprise).
