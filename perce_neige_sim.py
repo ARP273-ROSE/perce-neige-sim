@@ -7209,7 +7209,8 @@ class DocsDownloadDialog(QDialog):
                 max_bytes = 50 * 1024 * 1024  # les PDF du repo font < 1 Mo
                 req = urllib.request.Request(
                     url, headers={"User-Agent": f"PerceNeige/{VERSION}"})
-                with urllib.request.urlopen(req, timeout=30) as resp:
+                from contexte_tls import urlopen as _urlopen_tls
+                with _urlopen_tls(req, timeout=30) as resp:
                     total = int(resp.headers.get("Content-Length", "0") or 0)
                     if total > max_bytes:
                         raise ValueError("file too large")
@@ -19364,11 +19365,12 @@ class MainWindow(QMainWindow):
         def _worker() -> None:
             try:
                 info = updater.check(VERSION)
-            except Exception:
-                info = None
+                erreur = "" if info else updater.DERNIERE_ERREUR
+            except Exception as e:
+                info, erreur = None, str(e) or type(e).__name__
             # le retour passe par un signal, jamais par un QTimer créé
             # dans ce fil (il n'a pas de boucle d'événements)
-            self._upd_result.emit({"kit": True, "info": info}, silent)
+            self._upd_result.emit({"kit": True, "info": info, "erreur": erreur}, silent)
 
         thread = threading.Thread(target=_worker, daemon=True,
                                   name="pn-kit-check")
@@ -19377,7 +19379,7 @@ class MainWindow(QMainWindow):
 
     def _show_update_if_newer(self, info, silent: bool) -> None:
         if isinstance(info, dict) and info.get("kit"):
-            self._kit_offer(info.get("info"), silent)
+            self._kit_offer(info.get("info"), silent, info.get("erreur", ""))
             return
         try:
             import autoupdate
@@ -19489,16 +19491,41 @@ class MainWindow(QMainWindow):
         if msg.clickedButton() is btn_open and info.html_url:
             QDesktopServices.openUrl(QUrl(info.html_url))
 
-    def _kit_offer(self, info, silent: bool) -> None:
+    def _kit_non_verifiee(self, erreur: str) -> None:
+        """« Impossible de vérifier » n'est pas « à jour » (28/12/2026) : on
+        dit la raison et on propose la page de téléchargement."""
+        import updater
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setWindowTitle(self._tr("Update check", "Mise à jour"))
+        msg.setText(self._tr(
+            f"Could not check for a version newer than v{VERSION}.\n\n"
+            "Check your connection, or open the download page.",
+            "Impossible de vérifier s'il existe une version plus récente que "
+            f"la v{VERSION}.\n\nVérifiez la connexion, ou ouvrez la page de "
+            "téléchargement."))
+        msg.setDetailedText(erreur)
+        page = msg.addButton(
+            self._tr("Open the download page", "Ouvrir la page de téléchargement"),
+            QMessageBox.ButtonRole.AcceptRole)
+        msg.addButton(self._tr("Close", "Fermer"), QMessageBox.ButtonRole.RejectRole)
+        msg.exec()
+        if msg.clickedButton() is page:
+            QDesktopServices.openUrl(QUrl(
+                f"https://github.com/{updater.REPO}/releases/latest"))
+
+    def _kit_offer(self, info, silent: bool, erreur: str = "") -> None:
+        if not info and erreur:
+            if not silent:
+                self._kit_non_verifiee(erreur)
+            return
         if not info:
             if not silent:
                 QMessageBox.information(
                     self, self._tr("Up to date", "À jour"),
                     self._tr(
-                        f"You already run the latest version (v{VERSION}) "
-                        "— or GitHub is unreachable.",
-                        f"Vous utilisez déjà la dernière version (v{VERSION}) "
-                        "— ou GitHub est injoignable."))
+                        f"You already run the latest version (v{VERSION}).",
+                        f"Vous utilisez déjà la dernière version (v{VERSION})."))
             return
         taille = (f" ({info['size'] / 1e6:.0f} " + self._tr("MB", "Mo") + ")"
                   if info.get("size") else "")
