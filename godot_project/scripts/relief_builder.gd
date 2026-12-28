@@ -547,8 +547,7 @@ func _exit_tree() -> void:
 		if get_tree().process_frame.is_connected(_emettre_image_piece):
 			get_tree().process_frame.disconnect(_emettre_image_piece)
 		_image_piece.emit()
-	# (les pièces déjà posées ont été attendues par _pieces_en_fond : leur tâche n'existe plus, et l'attendre encore
-	# tournait sans fin — programme figé en quittant pendant le chargement, 28/12/2026)
+	# (les pièces 0 à _k_fin − 1 ont déjà été attendues : leur tâche n'existe plus, l'attendre encore ne finirait jamais)
 	for k in range(_k_fin, _pieces_taches.size()):
 		FilPrincipal.attendre(_pieces_taches[k])
 	_pieces_taches.clear()

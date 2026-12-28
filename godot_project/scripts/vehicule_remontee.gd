@@ -1444,11 +1444,12 @@ static func _maillages_passagers() -> Dictionary:
 	if not d.is_empty():
 		return d
 	var mat: ShaderMaterial = SkieurMesh.materiau()          # (demandée sans tenir le verrou : voir FilPrincipal)
+	# (fabriqués verrou rendu : la lecture du modèle des skis attend elle aussi le fil principal)
+	var neufs: Dictionary = _maillages_passagers_fabriquer(mat)
 	_pax_verrou.lock()
+	if _pax_maillages.is_empty():
+		_pax_maillages = neufs
 	d = _pax_maillages
-	if d.is_empty():
-		d = _maillages_passagers_fabriquer(mat)
-		_pax_maillages = d
 	_pax_verrou.unlock()
 	return d
 

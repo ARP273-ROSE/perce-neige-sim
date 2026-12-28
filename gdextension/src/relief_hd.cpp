@@ -65,6 +65,8 @@ struct EntreeTuile {
 #pragma pack(pop)
 static_assert(sizeof(EntreeTuile) == 36, "index du pack");
 
+const float ALTITUDE_MIN = -500.0f;       // m : bornes de outils/pack_hd_station.py
+const float ALTITUDE_MAX = 9000.0f;
 const float SEUIL_ABERRATION = 30.0f;     // m d'écart à la médiane de 9 × 9 nœuds
 
 inline float lisse(float a, float b, float x) {
@@ -270,13 +272,14 @@ PackedFloat32Array ReliefHD::decoder(const String &chemin, int niveau, int nj, i
 		return PackedFloat32Array();
 	}
 	const auto t_tuiles = std::chrono::steady_clock::now();
-	// (altitudes du domaine : 1 400 à 3 900 m ; des tuiles décodées mais fausses n'y passent pas)
+	// Des tuiles décodées mais fausses n'y passent pas. Mêmes bornes que la fabrication (outils/pack_hd_station.py) :
+	// 500 à 5 000 m refusait toute station dont la vallée descend plus bas.
 	{
 		std::atomic<int64_t> hors(0);
 		en_parallele(ni, [&](int64_t i) {
 			for (int64_t j = 0; j < nj; j += 7) {
 				const float v = ps[i * nj + j];
-				if (!(v > 500.0f && v < 5000.0f)) {
+				if (!(v > ALTITUDE_MIN && v < ALTITUDE_MAX)) {
 					hors++;
 				}
 			}

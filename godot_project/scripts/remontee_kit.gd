@@ -85,6 +85,8 @@ const COULEURS: Dictionary = {
 	"bois_blond": [Color(0.74, 0.55, 0.27), 0.82, 0.0],
 	"crepi_gris": [Color(0.72, 0.69, 0.68), 0.95, 0.0],
 	"tole_grise": [Color(0.40, 0.40, 0.38), 0.55, 0.25],
+	"tole_creme": [Color(0.86, 0.79, 0.60), 0.65, 0.10],        # bac acier crème des années 1970 (photo, Perdrix)
+	"tole_passee": [Color(0.44, 0.36, 0.30), 0.80, 0.05],       # (le même, rouillé par bandes)
 	"tole_brune": [Color(0.17, 0.12, 0.11), 0.60, 0.20],
 	"cuivre_brun": [Color(0.33, 0.24, 0.23), 0.70, 0.15],
 	"bois_meleze": [Color(0.56, 0.36, 0.19), 0.80, 0.0],       # bardage des gares de télécabine
@@ -954,12 +956,20 @@ static var _galet_ligne_mesh: ArrayMesh = null
 static func galet(parent: Node3D, c: Vector3, r: float = 0.21, _l: float = 0.0, _moyeu: String = "",
 		_garniture: String = "", ligne: bool = false) -> void:
 	verrou.lock()
-	if ligne and _galet_ligne_mesh == null:
-		_galet_ligne_mesh = RollerMesh.build_galet_ligne(false)
-	elif not ligne and _galet_mesh == null:
-		_galet_mesh = RollerMesh.build_galet(false)
 	var gm: ArrayMesh = _galet_ligne_mesh if ligne else _galet_mesh
 	verrou.unlock()
+	if gm == null:
+		# (verrou rendu : le galet demande ses matières au fil principal, qui peut attendre ce verrou — le jeu restait
+		# figé pour de bon au chargement, 28/12/2026 ; voir FilPrincipal)
+		var neuf: ArrayMesh = RollerMesh.build_galet_ligne(false) if ligne else RollerMesh.build_galet(false)
+		verrou.lock()
+		if ligne:
+			_galet_ligne_mesh = neuf if _galet_ligne_mesh == null else _galet_ligne_mesh
+			gm = _galet_ligne_mesh
+		else:
+			_galet_mesh = neuf if _galet_mesh == null else _galet_mesh
+			gm = _galet_mesh
+		verrou.unlock()
 	var k: float = r / RollerMesh.R_BANDE
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	mi.mesh = gm

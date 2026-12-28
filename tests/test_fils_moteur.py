@@ -96,6 +96,94 @@ def test_matieres_fabriquees_sur_le_fil_principal():
 
 def test_pieces_du_relief_attendues_une_seule_fois():
     """Quitter pendant le chargement : une tâche déjà attendue n'existe plus, l'attendre encore fige le jeu."""
-    source = (SCRIPTS / "relief_builder.gd").read_text(encoding="utf-8")
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "godot_project/scripts/relief_builder.gd").read_text(encoding="utf-8")
     assert "for t in _pieces_taches" not in source
     assert "for k in range(_k_fin, _pieces_taches.size()):\n\t\tFilPrincipal.attendre(_pieces_taches[k])" in source
+
+
+def test_aucune_matiere_demandee_en_tenant_un_verrou():
+    """Un fil qui demande une matière attend le fil principal : s'il tient alors un verrou que le fil principal prend, le
+    jeu reste figé pour de bon (galet des gares sous le verrou du kit, chargement de Chamonix, 28/12/2026)."""
+    demande = re.compile(r"FilPrincipal\.(?:demander|copie)\(|RollerMesh\.(?:build_\w+|materiaux)\(|Modeles3D\.(?:maillages|pieces)\("
+                         r"|RemonteeKit\.(?:mat|mat_couleur)\(")
+    for script in ("remontee_kit.gd", "ligne_remontee.gd", "ligne_remontee_gare.gd", "ligne_remontee_trace.gd", "telepherique.gd",
+                   "vehicule_remontee.gd", "mesh_merge.gd", "modeles_3d.gd", "cabine_moderne.gd", "gare_tcd_moderne.gd",
+                   "livree_midi.gd", "tapis_tsf.gd", "ligne_cuite.gd", "pylone_remontee.gd", "pince.gd"):
+        for fonction, corps in _fonctions((SCRIPTS / script).read_text(encoding="utf-8")).items():
+            tenu = False
+            for ligne in (x.split("#")[0] for x in corps.split("\n")):
+                if re.search(r"verrou\w*\.lock\(\)", ligne):
+                    tenu = True
+                if re.search(r"verrou\w*\.unlock\(\)", ligne):
+                    tenu = False
+                assert not (tenu and demande.search(ligne)), f"{script} : {fonction} demande une matière sous verrou : {ligne.strip()}"
+
+
+def _demandes_sous_verrou(racine):
+    """Appels, directs ou indirects, qui attendent le fil principal pendant qu'un verrou est tenu."""
+    fonctions = {}
+    for fichier in sorted([*(racine / "godot_project/scripts").glob("*.gd"), *(racine / "godot_project/cimes").glob("*.gd")]):
+        if fichier.name.startswith(("banc_", "essai_")):
+            continue
+        texte = fichier.read_text(encoding="utf-8")
+        m = re.search(r"^class_name (\w+)", texte, re.M)
+        classe, nom = (m[1] if m else fichier.name), None
+        for n, ligne in enumerate(texte.split("\n"), 1):
+            m = re.match(r"(?:static )?func (\w+)", ligne)
+            if m:
+                nom = (classe, m[1])
+                fonctions[nom] = (fichier.name, [])
+            elif nom and ligne and not ligne[0].isspace() and not ligne.startswith("#"):
+                nom = None
+            elif nom:
+                fonctions[nom][1].append((n, ligne.split("#")[0]))
+    directe = re.compile(r"FilPrincipal\.(?:demander|copie|attendre\w*)\(")
+
+    def appelees(classe, ligne):
+        for m in re.finditer(r"(?:\b([A-Z]\w+)\.)?\b(\w+)\(", ligne):
+            if m[1]:
+                cle = (m[1], m[2])
+            elif m.start() == 0 or ligne[m.start() - 1] != ".":
+                cle = (classe, m[2])
+            else:
+                continue
+            if cle in fonctions:
+                yield cle
+
+    appels = {k: {c for _, x in lignes for c in appelees(k[0], x)} for k, (_, lignes) in fonctions.items()}
+    attend = {k for k, (_, lignes) in fonctions.items() if any(directe.search(x) for _, x in lignes)}
+    while True:
+        neuves = {k for k, c in appels.items() if k not in attend and c & attend}
+        if not neuves:
+            break
+        attend |= neuves
+    trouves = []
+    for cle, (fichier, lignes) in fonctions.items():
+        tenu = False
+        for n, x in lignes if cle[0] != "FilPrincipal" else []:
+            if re.search(r"(?:verrou|mutex)\w*\.lock\(\)", x):
+                tenu = True
+            if re.search(r"(?:verrou|mutex)\w*\.unlock\(\)", x):
+                tenu = False
+                continue
+            if tenu and (directe.search(x) or any(c in attend for c in appelees(cle[0], x))):
+                trouves.append(f"{fichier}:{n} {x.strip()}")
+    return len(fonctions), trouves
+
+
+def test_aucune_attente_indirecte_du_fil_principal_sous_verrou():
+    from pathlib import Path
+
+    nombre, trouves = _demandes_sous_verrou(Path(__file__).resolve().parents[1])
+    assert nombre > 1000 and not trouves, "\n".join(trouves)
+
+
+def test_le_controle_des_verrous_voit_un_appel_indirect(tmp_path):
+    dossier = tmp_path / "godot_project/scripts"
+    dossier.mkdir(parents=True)
+    (tmp_path / "godot_project/cimes").mkdir()
+    (dossier / "a.gd").write_text("class_name Aaa\nstatic func f():\n\t_verrou.lock()\n\tBbb.g()\n\t_verrou.unlock()\n", encoding="utf-8")
+    (dossier / "b.gd").write_text("class_name Bbb\nstatic func g():\n\treturn h()\nstatic func h():\n\treturn FilPrincipal.demander(x)\n", encoding="utf-8")
+    assert _demandes_sous_verrou(tmp_path)[1] == ["a.gd:4 Bbb.g()"]
