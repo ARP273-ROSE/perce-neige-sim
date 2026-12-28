@@ -184,10 +184,12 @@ func _poser_bande() -> void:
 	if _texture == null:
 		_texture = ImageTexture.create_from_image(_image_bande())
 	_verrou.unlock()
-	_mat = StandardMaterial3D.new()
-	_mat.albedo_texture = _texture
-	_mat.roughness = 0.85
-	_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mat = FilPrincipal.demander(func() -> StandardMaterial3D:
+		var mb: StandardMaterial3D = StandardMaterial3D.new()
+		mb.albedo_texture = _texture
+		mb.roughness = 0.85
+		mb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		return mb)
 	var l: float = z_debut - z_fin
 	var qm: PlaneMesh = PlaneMesh.new()
 	qm.size = Vector2(larg, l)

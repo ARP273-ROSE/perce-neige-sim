@@ -39,6 +39,7 @@ const DELAI_RENDU: float = 0.12
 const EXTRAPOLATION_MAX: float = 0.3
 const PORTEE_CALAGE: float = 900.0
 const GAIN_CALAGE_S: float = 4.0          # l'écart de phase est rattrapé en ~4 s
+const SAUT_CALAGE_NEUVE_M: float = 8.0    # premier calage d'une ligne : au-delà, posée d'un coup
 const FACTEUR_MAX: float = 0.25           # marche du temps d'une ligne : 1 ± 25 % au plus
 const RECONNEXIONS_MAX: int = 5
 const PERIODE_LISTE: float = 3.0           # le panneau RÉSEAU ouvert redemande la liste des salons ouverts
@@ -879,10 +880,10 @@ func _lignes_a_publier() -> Array:
 			elif calable(lg):
 				var k: int = _reference(lg)
 				base[1] = fposmod(float(lg._vehicules[k][1]), lg.longueur_boucle) if k >= 0 else -1.0
-				base[2] = clampf(lg.vitesse_reelle, -39.9, 39.9)
+				base[2] = clampf(LigneRemontee.FunitelMarche.vitesse_publiee(lg) if lg.navette() else lg.vitesse_reelle, -39.9, 39.9)
 			else:
 				base[1] = -1.0
-				base[2] = clampf(lg.vitesse_reelle, -39.9, 39.9)
+				base[2] = clampf(lg.vitesse_reelle * lg.sens_marche(), -39.9, 39.9)
 			out.append(base)
 			# (pannes de nos lignes : une ligne à part, ignorée des versions d'avant ; tant qu'il y en a eu)
 			var xp: Array = lg.exploitation().pannes_reseau()
@@ -914,14 +915,17 @@ func _lignes_a_publier() -> Array:
 const SUITE_PANNES: String = "_pannes"
 const NOM_SOL: String = "joueur_sol"
 ## Heure de jeu et météo : celles de l'hôte pour tout le salon (affluence, horaires, courses, nuit et vent en dépendent ;
-## chacun avait les siennes). Reprises à la sortie. [jours, secondes du jour (UTC), accélération, rang du mode météo]
+## chacun avait les siennes). Reprises à la sortie. [jours, secondes du jour (UTC), accélération, rang du mode météo,
+## versions des remontées (VersionsRemontees.code)]
 const NOM_MONDE: String = "monde_jeu"
 var _monde_avant: Array = []
+var _versions_dites: float = -1.0       # versions de l'hôte déjà annoncées (une fois par changement)
 
 
 func _monde_local() -> Array:
 	var t: float = HeureJeu.unix_utc()
-	return [floorf(t / 86400.0), snappedf(fposmod(t, 86400.0), 0.01), HeureJeu.acceleration, float(maxi(Meteo.MODES.find(Meteo.mode), 0))]
+	return [floorf(t / 86400.0), snappedf(fposmod(t, 86400.0), 0.01), HeureJeu.acceleration, float(maxi(Meteo.MODES.find(Meteo.mode), 0)),
+		VersionsRemontees.code()]
 
 
 func _recevoir_monde(x: Array, age: float) -> void:
@@ -938,6 +942,20 @@ func _recevoir_monde(x: Array, age: float) -> void:
 	var m: String = String(Meteo.MODES[clampi(int(x[3]), 0, Meteo.MODES.size() - 1)])
 	if m != Meteo.mode:
 		Meteo.prendre(m)
+	if x.size() > 4 and float(x[4]) != _versions_dites and is_finite(float(x[4])):
+		_versions_dites = float(x[4])
+		_dire_versions(VersionsRemontees.ecart(clampf(float(x[4]), 0.0, 281474976710655.0)))
+
+
+## L'hôte joue avec une autre version d'une remontée : le terrain et la ligne diffèrent, on le dit et on dit quoi faire.
+func _dire_versions(noms: PackedStringArray) -> void:
+	var cmd: Variant = main.get("commandes_skieur") if main != null else null
+	if noms.is_empty() or cmd == null:
+		return
+	if "--langue=en" in OS.get_cmdline_user_args():
+		cmd.message("The host plays with: %s. To see the same lift: PAST LIFTS button, same choice, restart, then join again." % ", ".join(noms), 14.0)
+	else:
+		cmd.message("L'hôte joue avec : %s. Pour voir la même remontée : bouton REMONTÉES D'ÉPOQUE, même choix, relance, puis rejoins le salon." % ", ".join(noms), 14.0)
 
 
 func _rendre_monde() -> void:
@@ -949,6 +967,7 @@ func _rendre_monde() -> void:
 		HeureJeu.revenir_reelle(false)
 	Meteo.prendre(String(_monde_avant[4]))
 	_monde_avant = []
+	_versions_dites = -1.0
 
 
 ## Tombé dans un trou du décor : place libre à côté d'un autre joueur, sur NOTRE neige (pas celle de l'autre : le relief
@@ -1079,6 +1098,13 @@ func _caler(d: Dictionary, id: int) -> void:
 		# (lignes à plusieurs tronçons : calées sur le tronçon du haut, toute la chaîne suit)
 		if not calable(lg) or float(e[1]) < 0.0 or lg.lien(false) != null:
 			continue
+		if lg.navette():
+			# (funitel à va-et-vient : place et sens du premier train, FunitelMarche)
+			var ab_n: Array = rd.get("a_bord")
+			lg.facteur_temps = LigneRemontee.FunitelMarche.recevoir(lg, float(e[1]) + float(e[2]) * age, float(e[2]),
+				not ab_n.is_empty() and ab_n[0] == lg)
+			calages += 1
+			continue
 		var ch: Array = lg.chaine() if lg.jumele() else []
 		var jm: LigneRemontee = lg.lien(true)
 		var vh: float = float(e[2])
@@ -1105,7 +1131,10 @@ func _caler(d: Dictionary, id: int) -> void:
 			# quelques % — un autre joueur y était dessiné à 40 m ; sauf si l'on est soi-même à bord de la ligne)
 			var ab: Array = rd.get("a_bord")
 			var dessus: bool = not ab.is_empty() and (ab[0] == lg or ab[0] in ch)
-			if absf(ecart) > esp * 0.25 and (int(_calees.get(lg, -1)) != lg.constructions or not dessus):
+			# (première fois : dès 8 m — sur une ligne à sièges très espacés, un quart d'espacement faisait 60 à 90 m, et
+			# l'arrivant mettait 25 s à se caler ; banc à deux joueurs du 27/12/2026)
+			var neuve: bool = int(_calees.get(lg, -1)) != lg.constructions
+			if absf(ecart) > (minf(esp * 0.25, SAUT_CALAGE_NEUVE_M) if neuve else esp * 0.25) and (neuve or not dessus):
 				# première fois depuis sa construction, loin de la place du pilote : d'un coup plutôt qu'en 10 s (à la
 				# perche prise aussitôt arrivés, l'autre aurait été dessiné sur la perche voisine)
 				# (tronçons jumelés : decaler_phase ne fait rien sur eux ; l'écart, cru rattrapé, restait — Fresse, 28 m,
@@ -1398,7 +1427,7 @@ func _place_a_bord(id: int, ref: Dictionary, t: float) -> Vector3:
 	# notre véhicule le plus proche de son abscisse (calées : le même endroit). Revu à chaque fois : choisi une fois
 	# pour toutes, il restait faux si les véhicules n'étaient pas encore calés quand il est monté (le calage les
 	# déplaçait ensuite sous lui) ; gardé tant qu'il reste assez près (pas de bascule d'un véhicule à l'autre)
-	var s: float = float(ref["s"]) + lg.vitesse_reelle * clampf(t - float(ref["tc"]), 0.0, 1.0)
+	var s: float = float(ref["s"]) + lg.vitesse_reelle * lg.sens_marche() * clampf(t - float(ref["tc"]), 0.0, 1.0)
 	var pv: Array = vehicule_proche(lg, s)
 	var cur: int = int(pr.get("veh", -1)) if String(pr["choix"]) == cle else -1
 	# Montés ensemble (l'un a rejoint le véhicule de l'autre) et nous à bord de cette ligne : il est dans NOTRE véhicule,
@@ -1406,7 +1435,12 @@ func _place_a_bord(id: int, ref: Dictionary, t: float) -> Vector3:
 	# à l'autre » — le plus proche de son abscisse changeait quand l'une des deux prenait du retard)
 	var ab: Array = rd.get("a_bord")
 	var av: int = int(ref["av"]) if (ref.get("av") is float or ref.get("av") is int) else -1
-	if ab.size() >= 2 and ab[0] == lg and int(ab[1]) >= 0 and int(ab[1]) < lg._vehicules.size() \
+	if lg.navette():
+		# (mêmes trains, mêmes numéros partout : à 8 m/s, le retard d'affichage valait l'écart de deux cabines d'un train,
+		# et l'autre était dessiné dans la cabine voisine)
+		pr["choix"] = cle
+		pr["veh"] = clampi(int(ref["i"]), 0, lg._vehicules.size() - 1)
+	elif ab.size() >= 2 and ab[0] == lg and int(ab[1]) >= 0 and int(ab[1]) < lg._vehicules.size() \
 			and ((av == mon_id and mon_id >= 0) or int(rd.get("ensemble_id")) == id):
 		pr["choix"] = cle
 		pr["veh"] = int(ab[1])
@@ -1426,8 +1460,11 @@ func _place_a_bord(id: int, ref: Dictionary, t: float) -> Vector3:
 	# sa vraie place — banc réseau, 02/12/2026 ; la place vient alors du câble)
 	var nv: Node3D = lg.vehicule(jv)
 	var pc: Vector3 = lg._pos_vehicule(jv, float(lg._vehicules[jv][1]))
-	if nv.position.distance_to(pc) > 3.0:
-		return lg.global_transform * pc + nv.global_transform.basis * o
+	# (à plat, et la place prise avec la flèche du câble chargé — LigneRemontee._lod_pose — : jusqu'à 7 m sur un funitel, le
+	# joueur était dessiné au-dessus de sa cabine ; banc à deux joueurs du 27/12/2026)
+	if Vector2(nv.position.x - pc.x, nv.position.z - pc.z).length() > 3.0:
+		var xl: Transform3D = lg._lod_pose(jv)
+		return lg.global_transform * xl.origin + lg.global_transform.basis * xl.basis * o
 	return nv.global_transform * o
 
 
@@ -1482,7 +1519,7 @@ func _sur_la_perche(lg: LigneRemontee, i: int) -> Array:
 		var der: Dictionary = sn[sn.size() - 1]
 		if String(der.get("l", "")) != String(lg.name):
 			continue
-		var s: float = float(der["s"]) + lg.vitesse_reelle * clampf(maintenant() - float(der["tc"]), 0.0, 1.0)
+		var s: float = float(der["s"]) + lg.vitesse_reelle * lg.sens_marche() * clampf(maintenant() - float(der["tc"]), 0.0, 1.0)
 		var pv: Array = vehicule_proche(lg, s)
 		if int(pv[0]) != i or float(pv[1]) > lg.espacement * 0.35:
 			continue
@@ -1519,10 +1556,10 @@ func compagnons_a_bord(lg: LigneRemontee) -> Array:
 			continue
 		# (va-et-vient calés d'état complet : le même véhicule, par son numéro)
 		var age: float = maxf(maintenant() - float((pairs[id] as Dictionary).get("t_ligne", -1.0e9)), 0.0)
-		if lg.vaetvient():
+		if lg.vaetvient() or lg.navette():
 			out.append([int(der.get("i", -1)), float(der["o"][0]), float(der["o"][2]), int(id), age])
 			continue
-		var pv: Array = vehicule_proche(lg, float(der["s"]) + lg.vitesse_reelle * clampf(maintenant() - float(der["tc"]), 0.0, 1.0))
+		var pv: Array = vehicule_proche(lg, float(der["s"]) + lg.vitesse_reelle * lg.sens_marche() * clampf(maintenant() - float(der["tc"]), 0.0, 1.0))
 		if int(pv[0]) >= 0 and float(pv[1]) <= lg.espacement * 0.35:
 			out.append([int(pv[0]), float(der["o"][0]), float(der["o"][2]), int(id), age])
 	return out
@@ -1551,7 +1588,7 @@ func perche_libre(lg: LigneRemontee, depart: Vector3, attente: float) -> bool:
 		if maintenant() - float(der["tc"]) > 3.0:
 			continue
 		if String(der.get("l", "")) == String(lg.name):
-			var s: float = float(der["s"]) + lg.vitesse_reelle * clampf(maintenant() - float(der["tc"]), 0.0, 1.0)
+			var s: float = float(der["s"]) + lg.vitesse_reelle * lg.sens_marche() * clampf(maintenant() - float(der["tc"]), 0.0, 1.0)
 			if fposmod(s - lg.s_lancement(), maxf(lg.longueur_boucle, 1.0)) < ECART_DEPART:
 				return false
 		elif not der.has("l") and int(id) < mon_id and int(der.get("po", 1)) == 0 and attente < ATTENTE_AUTRE:

@@ -689,6 +689,7 @@ func construire() -> void:
 		# comme les autres lignes : contenu construit sur un autre fil, hors
 		# de la scène, puis rattaché par paquets (LigneRemontee._fil_fini)
 		_chantier = Node3D.new()
+		FilPrincipal.brancher()
 		_tache = WorkerThreadPool.add_task(_construire_fil, false, "ligne " + String(name))
 		return
 	await _construire_corps()
@@ -1553,9 +1554,12 @@ func _poser_tracteur() -> void:
 			pts.append(Vector3(x, 0.0, -L * float(k) / n))
 		var am: ArrayMesh = ArrayMesh.new()
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _tube_lest(pts, r))
-		var mat: ShaderMaterial = ShaderMaterial.new()
-		mat.shader = load("res://scripts/tracteur_libre.gdshader")
-		mat.set_shader_parameter("a_chainette", float(reglage("a_tracteur", 1000.0)))
+		var a_ch: float = float(reglage("a_tracteur", 1000.0))
+		var mat: ShaderMaterial = FilPrincipal.demander(func() -> ShaderMaterial:
+			var mc: ShaderMaterial = ShaderMaterial.new()
+			mc.shader = load("res://scripts/tracteur_libre.gdshader")
+			mc.set_shader_parameter("a_chainette", a_ch)
+			return mc)
 		var mi: MeshInstance3D = MeshInstance3D.new()
 		mi.name = "TracteurLibre"
 		mi.mesh = am
@@ -2124,7 +2128,12 @@ func _plan_quai_paf(aval: bool) -> Dictionary:
 	# bord du vide devant chaque dalle, côtés du quai
 	for k2 in range(0, xs.size(), 2):
 		gc.append([Vector2(float(xs[k2]), z_av), Vector2(float(xs[k2 + 1]), z_av)])
+	# (réglage « quai_ouvert_amont » : quai qui communique avec celui de la gare voisine, pas de garde-corps de ce côté,
+	# gauche ou droite en montant — les deux téléphériques du Sancy arrivent dans la même gare)
+	var ouvert: String = "" if aval else String(reglage("quai_ouvert_amont", ""))
 	for sx in [-1.0, 1.0]:
+		if ouvert == ("gauche" if sx < 0.0 else "droite"):
+			continue
 		gc.append([Vector2(sx * hx, z_av), Vector2(sx * hx, z_fd)])
 	var portes: Array = []
 	for x in xb:
@@ -2172,7 +2181,12 @@ func _gare_porte_a_faux(g: Node3D, aval: bool) -> void:
 		var x0: float = _x_porteur(montee)
 		var da: float = (-PAF_ANCRAGE) if aval else L + PAF_ANCRAGE
 		var ya: float = _y_porteur_gare(da, montee) - y0
-		RemonteeKit.boite_en(g, Vector3(1.6, 2.4, 3.0), Vector3(x0, ya - 1.2, -(da - sg * 1.5)), "beton")
+		if porteur_unique() and String(reglage("gare_batie", "")) != "":
+			# (un seul porteur, qui continue hors de la gare vers sa tomme : un simple sabot d'acier, pas un massif de
+			# béton pendu au-dessus du quai — retour d'utilisateur du 27/12/2026, Sancy)
+			RemonteeKit.boite_en(g, Vector3(0.34, 0.45, 1.7), Vector3(x0, ya - 0.22, -(da - sg * 0.6)), "peinture_anthracite")
+		else:
+			RemonteeKit.boite_en(g, Vector3(1.6, 2.4, 3.0), Vector3(x0, ya - 1.2, -(da - sg * 1.5)), "beton")
 		var dr: float = (-PAF_RENVOI - R_RENVOI_TPH) if aval else L + PAF_RENVOI + R_RENVOI_TPH
 		var yr: float = _y_porteur_gare(dr, montee) - y0 - Y_TRACTEUR_TPH - 0.02 - R_RENVOI_TPH
 		RemonteeKit.galet(g, Vector3(x0, yr, -dr), R_RENVOI_TPH)
@@ -2569,6 +2583,9 @@ func _batiment_aval_gm() -> void:
 	var bat: Node3D = Node3D.new()
 	bat.name = "Batiment"
 	g.add_child(bat)
+	if GareTreillis.batiment(self, bat, GareTreillis.fiche(self, true), hx, prof, y_bas):
+		MeshMerge.merge(bat, [], "Batiment")
+		return
 	RemonteeKit.boite_en(bat, Vector3(2.0 * hx, h, prof), Vector3(0.0, y_bas + h * 0.5, prof * 0.5 + 0.3), "peinture_gris")
 	RemonteeKit.boite_en(bat, Vector3(2.0 * hx + 0.05, 1.6, prof + 0.05), Vector3(0.0, 1.6, prof * 0.5 + 0.3), "vitrage_sombre")
 	RemonteeKit.boite_en(bat, Vector3(2.0 * hx + 0.6, 0.35, prof + 0.6), Vector3(0.0, 5.15, prof * 0.5 + 0.3), "peinture_anthracite")
@@ -2615,7 +2632,11 @@ func _gares_grande_motte(aval: bool) -> void:
 			# (escalier d'entrée : grand escalier central de la façade, posé avec le bâtiment par GareAmont)
 	else:
 		_roues_renvoi = TphGrandeMotte.gare_amont(self, g, H_CABLE_GARE, sol, Y_TRACTEUR_TPH, R_RENVOI_TPH, _lq_tph(false))
-	await _sabots_tph(g, aval, y_q, z_g, _lq_tph(aval), "galva_pylone", "galva_pylone", true)
+	var bf: Dictionary = GareTreillis.fiche(self, aval)
+	var m_sup: String = bf.get("matiere", "galva_pylone")
+	await _sabots_tph(g, aval, y_q, z_g, _lq_tph(aval), m_sup, m_sup, true)
+	if not bf.is_empty():
+		GareTreillis.construire(self, g, bf, -TphGrandeMotte.Z_NEZ if aval else 0.0, 1.0 if aval else -1.0, H_CABLE_GARE, _lq_tph(aval), sol)
 	# (en tranches : la gare d'un bloc, fusion comprise, faisait 13,5 ms sans fil, relevé du 10/11/2026)
 	await _pause("téléphérique : gare")
 	var tournent: Array = []

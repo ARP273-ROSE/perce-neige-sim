@@ -48,6 +48,7 @@ static func _lire() -> Array:
 				pistes.append(p)
 			else:
 				push_error("Pistes : une piste mal formée écartée")
+	PistesPlus.ajouter(pistes)
 	return pistes
 
 

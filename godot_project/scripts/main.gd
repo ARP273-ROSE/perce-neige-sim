@@ -1406,8 +1406,13 @@ func aller_a_remontee(lg: LigneRemontee) -> void:
 		# (TKD : la file d'attente est à côté de l'axe du départ, sous lequel pend le magasin des perches)
 		var dx_file: float = signf(qd.x) * (TeleskiGare.DECALE_FILE_TKD + 1.0) if lg.famille == "perche_debrayable" else 0.0
 		p = xf * Vector3(qd.x + dx_file, 0.0, qd.z + 11.0)
-	p.y = relief.hauteur_sol(p.x, p.z) + 0.1
 	var amont: Vector3 = -xf.basis.z
+	# (gare à l'étage : au pied de la rampe d'accès, tourné vers elle — GareSocle)
+	var pied_rampe: Vector3 = GareSocle.acces(lg)
+	if pied_rampe != Vector3.INF:
+		p = xf * pied_rampe
+		amont = -amont
+	p.y = relief.hauteur_sol(p.x, p.z) + 0.1
 	# collisions du relief autour du point d'arrivée (elles se construisent à
 	# la demande), et sol « sûr » mis à jour : sinon le rattrapage de chute le
 	# renvoyait 3 s plus tard à son ancien dernier sol
@@ -2450,6 +2455,9 @@ func _entrer_skieur() -> void:
 	print("[Skieur] entrée : %.0f ms de script" % ((Time.get_ticks_usec() - t_entree) / 1000.0))
 
 
+const DEPART_DEVANT: Vector2 = Vector2(42.0, 14.0)      # m devant la gare, m à droite de la ligne
+
+
 ## Point d'arrivée du skieur dans une station sans funiculaire : [position, cap]. Table DEPART_SKIEUR de la station
 ## (lat, lon, cap en degrés) ; sans elle, 12 m à côté du départ de la première remontée, face à elle.
 func _depart_sans_funiculaire() -> Array:
@@ -2460,11 +2468,22 @@ func _depart_sans_funiculaire() -> Array:
 		w = RemonteesDomaine.monde(float(d["lat"]), float(d["lon"]))
 	elif not RemonteesDonnees.LIGNES.is_empty():
 		var D: Dictionary = RemonteesDonnees.LIGNES[0]
+		# (remontée en plusieurs versions : même départ avec l'ancienne qu'avec l'actuelle)
+		for cle_v in VersionsRemontees.posees.values().slice(0, 1):
+			for l_v in RemonteesDonnees.LIGNES:
+				if String(l_v.get("cle", "")) == String(cle_v):
+					D = l_v
 		var a: Vector2 = RemonteesDomaine.monde(float(D["aval"][0]), float(D["aval"][1]))
 		var b: Vector2 = RemonteesDomaine.monde(float(D["amont"][0]), float(D["amont"][1]))
 		var u: Vector2 = (b - a).normalized()
 		w = a - u * 12.0 + Vector2(-u.y, u.x) * 12.0
 		cap = atan2(-u.x, -u.y)
+		# (cabines : la gare est un bâtiment, et à côté d'elle on commençait dans la halle ou contre un mur ; devant, sur la
+		# neige, sous le départ de la ligne, face à la gare)
+		if String(D.get("famille", "")).begins_with("cabine"):
+			w = a + u * DEPART_DEVANT.x + Vector2(-u.y, u.x) * DEPART_DEVANT.y
+			var vue: Vector2 = (a - w).normalized()
+			cap = atan2(-vue.x, -vue.y)
 	return [Vector3(w.x, relief.hauteur_sol(w.x, w.y) + 0.3, w.y), cap]
 
 

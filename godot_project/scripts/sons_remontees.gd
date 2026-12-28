@@ -356,7 +356,9 @@ func _choisir_gares(sk: Vector3) -> void:
 			continue
 		var lg2: LigneRemontee = cand[k][1]
 		var son: String = "gare_fixe" if (lg2.fixe() or lg2.vaetvient()) else "gare_debrayable"
-		if _prises(lg2) == "tsf":
+		if lg2.navette():
+			son = "tph_quai_marche"      # (funitel à va-et-vient : un treuil, comme au téléphérique ; ni lanceur ni pneus)
+		elif _prises(lg2) == "tsf":
 			# (gare alpha : le moteur est du côté que donne la fiche ; sinon la prise d'origine, motrice en bas)
 			var mot: bool = bool(cand[k][3]) == (lg2.motrice_aval() if lg2.reglages.has("gare_alpha") else true)
 			son = SonsTapisTsf.ambiance(lg2, bool(cand[k][3]), "tsf_motrice" if mot else "tsf_arrivee")
@@ -406,7 +408,7 @@ func _v_vehicule(lg: LigneRemontee, i: int) -> float:
 	var s: float = lg._vehicules[i][1]
 	var v: float = lg.vitesse_en(s) * lg.regime()
 	if lg._el_w > 0.0 and lg.longueur_boucle > 0.0 and (lg.fixe() or lg.pulsee() or String(lg.zone(s)[0]) == "ligne"):
-		v += lg._el[1] * sin(PI * fposmod(s - lg._el_s0, lg.longueur_boucle) / lg.longueur_boucle)
+		v += lg.sens_marche() * lg._el[1] * sin(PI * fposmod(s - lg._el_s0, lg.longueur_boucle) / lg.longueur_boucle)
 	return maxf(v, 0.0)
 
 
@@ -525,6 +527,8 @@ func _etouffe() -> float:
 		return 0.0
 	if _prises(bord[0]) == "tph" and bord[0] is Telepherique:
 		return ETOUFFE_PORTES * (1.0 - (bord[0] as Telepherique).ouverture_portes())
+	if (bord[0] as LigneRemontee).navette():
+		return ETOUFFE_PORTES * (1.0 - LigneRemontee.FunitelMarche.porte(bord[0]))
 	if not (_prises(bord[0]) in PREFS_QUAI):
 		return 0.0
 	return ETOUFFE_PORTES * (1.0 - _portes_bord)
@@ -545,6 +549,8 @@ func _maj_efforts(delta: float) -> void:
 		var voulu: float = 0.0
 		var r: float = 0.0
 		var pf: String = _prises(lg) if lg != null and lg.roule else ""
+		if lg != null and lg.navette() and pf != "":
+			pf = "tph"
 		if pf == "tcdm" or (pf == "tph" and (_gares[k][0] as AudioStreamPlayer3D).stream == _sons["tph_quai_marche"]):
 			r = clampf(_regime(lg), 0.0, 1.0)
 			if not vus.has(lg):
@@ -613,6 +619,7 @@ func _cabines_en_gare(sk: Vector3, delta: float) -> void:
 	_t_cab = 0.05
 	var vues: Dictionary = {}
 	var bord: Array = _a_bord_ou_funival()
+	_portes_navettes(sk, bord)
 	for eg in _gares:
 		var lg: LigneRemontee = eg[1] if is_instance_valid(eg[1]) else null
 		if lg == null or vues.has(lg) or not (_prises(lg) in PREFS_QUAI) \
@@ -661,6 +668,29 @@ func _cabines_en_gare(sk: Vector3, delta: float) -> void:
 	for lg3 in _cab_x.keys():
 		if not vues.has(lg3):
 			_cab_x.erase(lg3)
+
+
+## Funitel à va-et-vient : portes des deux trains, ensemble, à quai (FunitelMarche.son_portes) — une prise par train à
+## portée, ou celle de l'intérieur pour le train où l'on est.
+func _portes_navettes(sk: Vector3, bord: Array) -> void:
+	var faites: Array = []
+	for eg in _gares:
+		var lg: LigneRemontee = eg[1] if is_instance_valid(eg[1]) else null
+		if lg == null or lg in faites or not lg.navette():
+			continue
+		faites.append(lg)
+		var son: String = LigneRemontee.FunitelMarche.son_portes(lg, T_CLAQUEMENT)
+		if son == "":
+			continue
+		_noter(son, lg, -1, 0.0, 0.0)
+		var gr: int = LigneRemontee.FunitelMarche.groupe(lg)
+		var mien: int = LigneRemontee.FunitelMarche.train(lg, int(bord[1])) if not bord.is_empty() and bord[0] == lg else -1
+		for t in range(2):
+			var i: int = t * gr + (gr >> 1)
+			if t == mien:
+				_coup(lg, "tcdm_portes_" + son)
+			elif i < lg.nombre_vehicules() and (lg.global_transform * (lg.point(lg._vehicules[i][1])[0] as Vector3)).distance_to(sk) < PORTEE_CABINES:
+				_cabine_dit(lg, i, "tcdm_portes_" + son, -4.0, 1.0)
 
 
 ## Les portes de la cabine où l'on est : ouverture quand elles commencent à s'ouvrir, claquement calé sur la fermeture.
@@ -897,7 +927,7 @@ func _prises(lg: LigneRemontee) -> String:
 		return "tph"
 	if lg.famille.begins_with("cabine") and not lg.vaetvient():
 		if not lg.fixe() and not lg.pulsee() and not lg.funitel() and lg.annee >= ANNEE_TCD_MODERNE \
-				and lg.places_tc() >= PLACES_TCD_MODERNE:
+				and lg.places_vehicule() >= PLACES_TCD_MODERNE:
 			return "tcdm"
 		return "tcd"
 	return ""
@@ -961,8 +991,11 @@ func _prise_pylone(lg: LigneRemontee, k: int, montee: bool, pref: String) -> Arr
 func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, pref: String) -> void:
 	_lanceur.volume_db = move_toward(_lanceur.volume_db, -60.0, delta * 60.0)
 	var zone: String = "ligne"
-	if pref == "tkd" or pref == "tke":
-		z = ["ligne", 0.0, 0.0]
+	if pref == "tkd" or pref == "tke" or lg.navette():
+		z = ["ligne", 0.0, 0.0]          # (funitel à va-et-vient : ni contour ni lanceur, un seul son qui suit la vitesse)
+	if lg.navette() and LigneRemontee.FunitelMarche.porte(lg) > 0.5:
+		_sans_ambiance(delta)             # (portes ouvertes : la gare elle-même, en 3D)
+		return
 	if pref == "tph":
 		_a_bord_tph(delta, lg)
 		return
@@ -1056,15 +1089,17 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 	var p: Vector3 = lg.point(s)[0]
 	var d: float = -p.z
 	var monte: bool = lg._cote(p) == signf(lg._x_brin(true))
+	# (va-et-vient : un train garde sa voie dans les deux sens)
+	var va_haut: bool = LigneRemontee.FunitelMarche.monte(lg, int(_a_bord_ou_funival()[1])) if lg.navette() else monte
 	_approche = 0.0
 	for k in range(lg.pylones.size()):
 		var dp: float = float(lg.pylones[k]["d"])
-		var ecart: float = (dp - d) if monte else (d - dp)
+		var ecart: float = (dp - d) if va_haut else (d - dp)
 		if ecart <= 0.0:
 			continue
 		if ecart / maxf(lg.vitesse * lg.regime(), 0.05) > 8.0:
 			continue            # (la plus longue avance d'une prise : 6,15 s ; plus loin, rien à décider à cette image)
-		var te: float = _temps_avant(lg, s, ecart)
+		var te: float = _temps_avant(lg, s, ecart) if not lg.navette() else ecart / v
 		_approche = maxf(_approche, clampf(1.0 - te / 2.0, 0.0, 1.0))
 		if te > 8.0:
 			continue

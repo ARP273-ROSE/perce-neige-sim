@@ -63,13 +63,23 @@ static func rang(nom: String) -> int:
 ## Matière partagée de toutes les plaques (fil de fond compris) ; l'atlas se dessine au premier usage, sur le fil principal.
 static func matiere() -> StandardMaterial3D:
 	_verrou.lock()
-	if _mat == null:
-		_mat = matiere_vide("atlas_panneaux")
-		if DisplayServer.get_name() != "headless":
-			_demander.call_deferred()
 	var m: StandardMaterial3D = _mat
 	_verrou.unlock()
-	return m
+	return m if m != null else FilPrincipal.demander(_matiere_neuve)
+
+
+static func _matiere_neuve() -> StandardMaterial3D:
+	_verrou.lock()
+	var neuve: bool = _mat == null
+	_verrou.unlock()
+	if neuve:
+		var m: StandardMaterial3D = matiere_vide("atlas_panneaux")
+		_verrou.lock()
+		_mat = m
+		_verrou.unlock()
+		if DisplayServer.get_name() != "headless":
+			_demander.call_deferred()
+	return _mat
 
 
 static func _demander() -> void:

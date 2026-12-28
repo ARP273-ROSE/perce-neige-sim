@@ -141,6 +141,14 @@ static func construire(ent: Node3D, lg: LigneRemontee, la: float, pause: Callabl
 		await _tignes(ent, lg, la, roundi(alt0), roundi(alt1), pause)
 
 
+## Station écrite sur les poteaux et les gares. « Val d'Isère » s'affichait dès que le nom du domaine contenait « Val »
+## (Les 3 Vallées, Vallée de Chamonix) : là, la station est le secteur (Val Thorens, Courchevel), à défaut le domaine.
+static func lieu(lg: LigneRemontee) -> String:
+	if lg.station == "Val d'Isère" or lg.station == "Tignes" or lg.quartier == "":
+		return lg.station
+	return lg.quartier
+
+
 static func _val(ent: Node3D, lg: LigneRemontee, la: float, specs: String, pause: Callable) -> void:
 	var hp: float = 3.6
 	var z: float = 0.30            # face avant des panneaux
@@ -153,13 +161,13 @@ static func _val(ent: Node3D, lg: LigneRemontee, la: float, specs: String, pause
 			RemonteeKit.boite_en(ent, Vector3(0.08, hp - 0.95, 0.56), Vector3(x - 0.36, 0.95 + (hp - 0.95) * 0.5, 0), "rouge_val")
 	# poteau gauche : secteur à la verticale, pictogrammes
 	var xg: float = -la
-	_txt(ent, lg.quartier, Vector3(xg - 0.12, 2.45, z), 0.0042, Color(0.95, 0.95, 0.95), HORIZONTAL_ALIGNMENT_CENTER, PI * 0.5, 2.3)
+	_txt(ent, lg.quartier if lieu(lg) != lg.quartier else lg.station, Vector3(xg - 0.12, 2.45, z), 0.0042, Color(0.95, 0.95, 0.95), HORIZONTAL_ALIGNMENT_CENTER, PI * 0.5, 2.3)
 	await _attendre(pause)
 	for k in range(2):
 		RemonteeKit.boite_en(ent, Vector3(0.20, 0.20, 0.02), Vector3(xg + 0.16, 2.55 - 0.28 * k, z), "plaque_bleue")
 	# poteau droit : station, pendule, plan des pistes, pictogrammes
 	var xd: float = la
-	_txt(ent, "Val d'Isère", Vector3(xd, 3.25, z), 0.0030, Color(0.97, 0.97, 0.97), HORIZONTAL_ALIGNMENT_CENTER, 0.0, 0.62)
+	_txt(ent, lieu(lg), Vector3(xd, 3.25, z), 0.0030, Color(0.97, 0.97, 0.97), HORIZONTAL_ALIGNMENT_CENTER, 0.0, 0.62)
 	await _attendre(pause)
 	RemonteeKit.boite_en(ent, Vector3(0.52, 0.20, 0.03), Vector3(xd, 2.82, z), "noir_mat")
 	_pendule(ent, Vector3(xd, 2.82, z + 0.025), 0.0026, Color(1.0, 0.22, 0.15))
@@ -174,7 +182,7 @@ static func _val(ent: Node3D, lg: LigneRemontee, la: float, specs: String, pause
 	RemonteeKit.boite_en(ent, Vector3(lb + 0.1, 0.12, 0.46), Vector3(0, yb + 0.51, 0), "neige_damee")
 	RemonteeKit.boite_en(ent, Vector3(lb * 0.30, 0.14, 0.02), Vector3(lb * 0.35, yb - 0.38, 0.21), "rouge_val")
 	RemonteeKit.boite_en(ent, Vector3(lb * 0.22, 0.14, 0.02), Vector3(-lb * 0.37, yb - 0.38, 0.21), "noir_mat")
-	_txt(ent, "école de ski / ski school ↓", Vector3(-lb * 0.37, yb - 0.38, 0.225), 0.0011, Color(0.95, 0.95, 0.95))
+	_txt(ent, "école de ski / ski school ↓", Vector3(-lb * 0.37, yb - 0.38, 0.225), 0.0011, Color(0.95, 0.95, 0.95), HORIZONTAL_ALIGNMENT_CENTER, 0.0, lb * 0.21)
 	await _attendre(pause)
 	# pictogramme du télésiège, nom, caractéristiques
 	RemonteeKit.cylindre(ent, 0.17, 0.17, 0.02, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(-lb * 0.5 + 0.35, yb + 0.12, 0.21)), "noir_mat", 20)

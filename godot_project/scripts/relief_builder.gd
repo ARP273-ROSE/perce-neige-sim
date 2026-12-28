@@ -95,6 +95,8 @@ vec3 en_hiver(vec3 c, vec2 uv, vec3 cam) {
 	// hors-piste : gris bleuté, avec le grain de la photo (bosses, rochers
 	// affleurants) ; piste damée : blanc net
 	float grain = dot(c, vec3(0.30, 0.59, 0.11));
+	// roche à l'ombre sur la photo aérienne (faces nord : noir pur) : le jour diffus de la neige l'éclaire encore (ESTIMÉ)
+	c += vec3(0.135, 0.125, 0.12) * (1.0 - smoothstep(0.0, 0.10, grain));
 	vec3 poudre = vec3(0.74, 0.79, 0.88) * (0.74 + 0.36 * grain);
 	vec3 blanc = mix(poudre, vec3(0.97, 0.98, 1.0), dam);
 	// grain de la neige près de l'œil (sensation de vitesse), effacé au loin
@@ -297,6 +299,8 @@ vec3 en_hiver(vec3 c, vec2 uv, vec3 cam) {
 	// hors-piste : gris bleuté, avec le grain de la photo (bosses, rochers
 	// affleurants) ; piste damée : blanc net
 	float grain = dot(c, vec3(0.30, 0.59, 0.11));
+	// roche à l'ombre sur la photo aérienne (faces nord : noir pur) : le jour diffus de la neige l'éclaire encore (ESTIMÉ)
+	c += vec3(0.135, 0.125, 0.12) * (1.0 - smoothstep(0.0, 0.10, grain));
 	vec3 poudre = vec3(0.74, 0.79, 0.88) * (0.74 + 0.36 * grain);
 	vec3 blanc = mix(poudre, vec3(0.97, 0.98, 1.0), dam);
 	// grain de la neige près de l'œil (sensation de vitesse), effacé au loin
@@ -543,8 +547,10 @@ func _exit_tree() -> void:
 		if get_tree().process_frame.is_connected(_emettre_image_piece):
 			get_tree().process_frame.disconnect(_emettre_image_piece)
 		_image_piece.emit()
-	for t in _pieces_taches:
-		WorkerThreadPool.wait_for_task_completion(int(t))
+	# (les pièces déjà posées ont été attendues par _pieces_en_fond : leur tâche n'existe plus, et l'attendre encore
+	# tournait sans fin — programme figé en quittant pendant le chargement, 28/12/2026)
+	for k in range(_k_fin, _pieces_taches.size()):
+		FilPrincipal.attendre(_pieces_taches[k])
 	_pieces_taches.clear()
 	if _fin_flux != null:
 		_fin_flux.flux_abandon = true
@@ -552,15 +558,15 @@ func _exit_tree() -> void:
 		while not WorkerThreadPool.is_task_completed(_tache):
 			RenderingServer.force_sync()
 			OS.delay_msec(1)
-		WorkerThreadPool.wait_for_task_completion(_tache)
+		FilPrincipal.attendre(_tache)
 		_tache = -1
 	if _fin_flux != null and not _fin_flux.is_inside_tree():
 		_fin_flux.rendre_textures()
 	if _tache_bandes >= 0:
-		WorkerThreadPool.wait_for_task_completion(_tache_bandes)
+		FilPrincipal.attendre(_tache_bandes)
 		_tache_bandes = -1
 	if _tache_couronne >= 0:
-		WorkerThreadPool.wait_for_task_completion(_tache_couronne)
+		FilPrincipal.attendre(_tache_couronne)
 		_tache_couronne = -1
 
 
@@ -2422,6 +2428,10 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 			if "%s:%s" % [cle, "aval" if aval else "amont"] in DonneesStation.table("GARES_ACCROCHEES"):
 				var prof_a: Array = D["profil"]
 				var y_q: float = float(D.get("altitude_aval", y_gare)) + (0.0 if aval else float(prof_a[prof_a.size() - 1][1]))
+				# (quai imposé par la station : le terrain est rasé à ce niveau, pas à celui du profil relevé)
+				var q_imp: Variant = (DonneesStation.table("REGLAGES") as Dictionary).get(cle, {}).get("quai_aval" if aval else "quai_amont")
+				if q_imp is float:
+					y_q = q_imp
 				var emprise: PackedVector2Array = PackedVector2Array([o + vers * t0n - lat * hln, o + vers * t1n - lat * hln,
 					o + vers * t1n + lat * hln, o + vers * t0n + lat * hln])
 				if Geometry2D.is_polygon_clockwise(emprise):
@@ -3784,7 +3794,7 @@ func _hiver_mat(m: ShaderMaterial, pistes_ok: bool) -> void:
 			_pistes_cherchees = true
 			if DonneesStation.fichiers != null:
 				# (station ouverte par la porte : son masque à elle, ou aucun — jamais celui du dossier du moteur)
-				var im_p: Image = DonneesStation.image("pistes_masque.png", "") if DonneesStation.chemin("pistes_masque.png", "") != "" else null
+				var im_p: Image = PistesPlus.masque("")
 				if im_p != null:
 					_tex_pistes = ImageTexture.create_from_image(im_p)
 					TracesNeige.garder_masque(im_p)

@@ -1081,5 +1081,5 @@ func n_sections() -> int:
 func _exit_tree() -> void:
 	deceleration = 0.0
 	if _tache >= 0:
-		WorkerThreadPool.wait_for_task_completion(_tache)
+		FilPrincipal.attendre(_tache)
 		_tache = -1

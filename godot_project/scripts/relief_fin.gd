@@ -414,7 +414,7 @@ func _preparer_hd(r: ReliefBuilder, h0: PackedFloat32Array, h_retouche: PackedFl
 	var masque_pistes: PackedByteArray = PackedByteArray()
 	var masque_largeur: int = 0
 	if n.has_method("set_pistes"):
-		var im: Image = DonneesStation.image("pistes_masque.png", "res://textures/pistes_masque.png")
+		var im: Image = PistesPlus.masque("res://textures/pistes_masque.png")
 		if im != null:
 			if im.is_compressed():
 				im.decompress()
@@ -541,7 +541,9 @@ func _preparer_hd(r: ReliefBuilder, h0: PackedFloat32Array, h_retouche: PackedFl
 	if (affiche or "--foret" in OS.get_cmdline_user_args()) and FileAccess.file_exists(f_arbres) \
 			and not "--sans-foret" in OS.get_cmdline_user_args():
 		var t4: int = Time.get_ticks_usec()
-		_cases_arbres = n.call("foret", f_arbres, _hn, NJ, NI, X0, Z0, PX, PZ, caps, rects)
+		var caps_foret: PackedFloat32Array = caps.duplicate()
+		caps_foret.append_array(PistesPlus.couloirs())       # (anciennes pistes : clairières d'époque)
+		_cases_arbres = n.call("foret", f_arbres, _hn, NJ, NI, X0, Z0, PX, PZ, caps_foret, rects)
 		blocs_arbres = ReliefForet.preparer_blocs(_cases_arbres)
 		print("[ReliefHD] forêt : %d cases, %d ms" % [_cases_arbres.size(), (Time.get_ticks_usec() - t4) / 1000])
 	r.avance_prepa = 1.0

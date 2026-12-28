@@ -485,8 +485,7 @@ func maillage_quais(g: Node3D, aval: bool) -> void:
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	mi.name = "Quais"
 	mi.mesh = MeshMerge.valider(st)
-	var m: StandardMaterial3D = (RemonteeKit.mat("beton") as StandardMaterial3D).duplicate()
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var m: StandardMaterial3D = FilPrincipal.copie(RemonteeKit.mat("beton"), {"cull_mode": BaseMaterial3D.CULL_DISABLED})
 	mi.material_override = m
 	g.add_child(mi)
 	# nez de quai jaune le long de la tranchée, des deux côtés

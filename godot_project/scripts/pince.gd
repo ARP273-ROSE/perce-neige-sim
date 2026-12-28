@@ -818,7 +818,7 @@ static func rampe_controle(parent: Node3D, pts: PackedVector3Array, y_toit: floa
 ## Galets de roulement des pinces débrayables : ils tournent sur le rail de gare, à la vitesse du véhicule (v/r),
 ## seulement en gare et sur une ligne proche (les deux chemins : boucle GDScript et noyau C++).
 static func rouler_en_gare(l: LigneRemontee, dt: float) -> void:
-	if dt <= 0.0 or not l._corps_proche or l.tricable() or l.fixe() or l.famille.begins_with("perche"):
+	if dt <= 0.0 or not l._corps_proche or l.tricable() or l.fixe() or l.navette() or l.famille.begins_with("perche"):
 		return
 	var reg: float = l.regime()
 	if l.gare_oeuf() != null:

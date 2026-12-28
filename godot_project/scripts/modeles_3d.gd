@@ -45,6 +45,16 @@ static func maillages(nom: String) -> Dictionary:
 	_verrou.unlock()
 	if not deja.is_empty():
 		return deja
+	return FilPrincipal.demander(_lire_maillages.bind(nom))
+
+
+## (fil principal : charger un modèle crée ses matières)
+static func _lire_maillages(nom: String) -> Dictionary:
+	_verrou.lock()
+	var deja: Dictionary = _cache.get(nom, {})
+	_verrou.unlock()
+	if not deja.is_empty():
+		return deja
 	var res: Dictionary = {}
 	var ch: String = chemin(nom)
 	var sc: PackedScene = load(ch) if not ch.is_empty() else null
@@ -72,6 +82,15 @@ static var _cache_pieces: Dictionary = {}
 
 
 static func pieces(nom: String) -> Dictionary:
+	_verrou.lock()
+	var deja: Dictionary = _cache_pieces.get(nom, {})
+	_verrou.unlock()
+	if not deja.is_empty():
+		return deja
+	return FilPrincipal.demander(_lire_pieces.bind(nom))
+
+
+static func _lire_pieces(nom: String) -> Dictionary:
 	_verrou.lock()
 	var deja: Dictionary = _cache_pieces.get(nom, {})
 	_verrou.unlock()

@@ -225,6 +225,8 @@ func _poteau(g: Node3D, z: float, h: float, m: String, rond: bool, r: float = 0.
 		RemonteeKit.cylindre(g, r, r, h, Transform3D(Basis.IDENTITY, Vector3(0, h * 0.5, z)), m, 20)
 	else:
 		RemonteeKit.boite_en(g, Vector3(r * 2.0, h, r * 2.0), Vector3(0, h * 0.5, z), m)
+	if GareHaute.voulue(lg, z > -lg.longueur_h() * 0.5):
+		return                             # (personne n'y circule : pas de mousse)
 	RemonteeKit.cylindre(g, r + 0.12, r + 0.12, 1.9, Transform3D(Basis.IDENTITY, Vector3(0, 0.95, z)), "mousse_rouge", 16)
 
 
@@ -352,7 +354,7 @@ func _dline(g: Node3D, znez: float, zc: float) -> void:
 			var r: float = _r_a(prof, h) + 0.02
 			pm.append(Vector3(r * cos(phi), y0 + h, zc + sg * r * sin(phi)))
 		RemonteeKit.tube(g, pm, 0.03, "alu_pince", 5)
-	var texte: String = "Val d'Isère" if _val() else lg.station
+	var texte: String = PortiqueEntree.lieu(lg)
 	_nom(g, texte, Vector3(0, y0 + 0.62, zc + sg * (Ro + 0.28)), 0.0 if sg > 0.0 else PI, Color(0.97, 0.97, 0.97), 0.0045)
 	_noms_flancs(g, Ro + 0.25, y0 + 0.62, (z0 + zc) * 0.5, Color(0.97, 0.97, 0.97))
 	_poteau(g, zc, lg.H_CABLE_GARE - 0.35, "peinture_gris", true, 0.50)
@@ -648,7 +650,7 @@ func _garaventa(g: Node3D, znez: float, zc: float) -> void:
 			RemonteeKit.boite(g, Vector3(0.05, 0.55, 1.45), Transform3D(b, Vector3(sx * (rv + 0.02), y0 + 1.55, z0 + sg * (1.0 + 1.7 * k))), "vitrage_sombre")
 	_noms_flancs(g, Ro, y0 + 0.80, (z0 + zc) * 0.5 - sg * 2.0, Color(0.62, 0.08, 0.10), false)
 	for sx in [-1.0, 1.0]:
-		_nom(g, "Val d'Isère" if _val() else lg.station, Vector3(sx * (Rd + 0.04), y0 + 0.40, zc), sx * PI * 0.5, Color(0.70, 0.08, 0.10))
+		_nom(g, PortiqueEntree.lieu(lg), Vector3(sx * (Rd + 0.04), y0 + 0.40, zc), sx * PI * 0.5, Color(0.70, 0.08, 0.10))
 	_poteau(g, zc, lg.H_CABLE_GARE - 0.35, "blanc_plaque", true, 0.60)
 	_poteau(g, z_colonne(znez, zc), y0, "blanc_plaque", true, 0.45)
 
@@ -728,6 +730,9 @@ static func emprise_batiment(lg: LigneRemontee, aval: bool) -> Array:
 	var znez: float = 0.0 if aval else -L
 	var sg: float = 1.0 if aval else -1.0
 	var xb: float = signf(lg._x_brin(aval))
+	# (réglage « chalet_oppose » : de l'autre côté, quand la gare d'une ligne voisine tient déjà celui du quai)
+	if String(lg.reglage("chalet_oppose", "")) == ("aval" if aval else "amont"):
+		xb = -xb
 	var w: float = 7.5
 	# (4,5 m du capot, retour d'utilisateur du 19/11/2026 : « elle est trop près des cabines, c'est galère » ; 1,2 m avant)
 	var x: float = xb * (lg.voie * 0.5 + LigneRemontee.D_CAPOT + 4.5 + w * 0.5)

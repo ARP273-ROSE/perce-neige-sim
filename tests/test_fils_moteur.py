@@ -36,10 +36,14 @@ def test_module_de_calcul_cherche_sous_verrou():
 # Caches statiques remplis pendant la construction des lignes (sur un fil par ligne) : chaque lecture ou écriture sous
 # le verrou de son script (audit du 14/12/2026, I2).
 CACHES = {
+    # (les quatre noms sont cherchés dans les deux fichiers : LigneRemontee hérite de LigneRemonteeGare, qui porte le verrou)
     "ligne_remontee.gd": ("_caches_verrou", ["_periodes", "_trou_vide", "_mats_capot", "_miroirs"]),
+    "ligne_remontee_gare.gd": ("_caches_verrou", ["_periodes", "_trou_vide", "_mats_capot", "_miroirs"]),
     "vehicule_remontee.gd": ("_caches_verrou", ["_numeros", "_modeles", "_px_textes", "_mats_texte", "_cache_cabines"]),
     "extrusion_voie.gd": ("_verrou", ["_cpp", "_cpp_cherche"]),
 }
+
+VERROU_DECLARE = {"ligne_remontee.gd": "ligne_remontee_gare.gd"}
 
 
 def _sous_verrou(corps: str, pos: int, verrou: str) -> bool:
@@ -50,7 +54,8 @@ def _sous_verrou(corps: str, pos: int, verrou: str) -> bool:
 def test_caches_des_remontees_sous_verrou():
     for script, (verrou, noms) in CACHES.items():
         texte = (SCRIPTS / script).read_text(encoding="utf-8")
-        assert f"static var {verrou}: Mutex = Mutex.new()" in texte
+        porteur = (SCRIPTS / VERROU_DECLARE.get(script, script)).read_text(encoding="utf-8")
+        assert f"static var {verrou}: Mutex = Mutex.new()" in porteur
         for fonction, corps in _fonctions(texte).items():
             for nom in noms:
                 for m in re.finditer(rf"(?<![\w.]){nom}\b", corps):
@@ -69,3 +74,28 @@ def test_verrous_des_caches_sans_attente_ni_verrou_imbrique():
                 fin = corps.index(f"{verrou}.unlock()", m.end())
                 dessous = corps[m.end():fin]
                 assert "await" not in dessous and ".lock()" not in dessous, f"{script} : {fonction}"
+
+
+def test_matieres_fabriquees_sur_le_fil_principal():
+    """Godot 4.6 : une matière créée ou copiée par un fil de construction abîme la liste de son nuanceur (arrêt brutal
+    0xC0000005, le plus souvent à la fermeture). Les lignes les demandent à FilPrincipal ; seules ses fabriques en créent."""
+    fabrique = re.compile(r"(?:ShaderMaterial|StandardMaterial3D|ORMMaterial3D)\.new\(\)|as (?:Shader|Standard)Material(?:3D)?\)\.duplicate\(\)")
+    for script in ("ligne_remontee.gd", "ligne_remontee_gare.gd", "ligne_remontee_trace.gd", "telepherique.gd",
+                   "vehicule_remontee.gd", "machinerie_3s.gd", "tapis_tsf.gd", "livree_midi.gd",
+                   "cabine_moderne.gd", "gare_tcd_moderne.gd"):
+        texte = (SCRIPTS / script).read_text(encoding="utf-8")
+        lignes = texte.split("\n")
+        for k, ligne in enumerate(lignes):
+            if fabrique.search(ligne.split("#")[0]) and "FilPrincipal.demander(func()" not in lignes[k - 1]:
+                # (fabrique nommée : admise si on ne l'appelle nulle part, sauf par FilPrincipal.demander)
+                nom = next(re.match(r"(?:static )?func (\w+)", x)[1] for x in reversed(lignes[:k]) if re.match(r"(?:static )?func ", x))
+                usages = re.findall(rf"(?<!func )\b{nom}\b", texte)
+                demandes = re.findall(rf"FilPrincipal\.demander\({nom}\)", texte)
+                assert demandes and len(usages) == len(demandes), f"{script}:{k + 1} crée une matière sur un fil"
+
+
+def test_pieces_du_relief_attendues_une_seule_fois():
+    """Quitter pendant le chargement : une tâche déjà attendue n'existe plus, l'attendre encore fige le jeu."""
+    source = (SCRIPTS / "relief_builder.gd").read_text(encoding="utf-8")
+    assert "for t in _pieces_taches" not in source
+    assert "for k in range(_k_fin, _pieces_taches.size()):\n\t\tFilPrincipal.attendre(_pieces_taches[k])" in source

@@ -35,6 +35,10 @@ const _AVANT_HORAIRE: bool = true
 
 
 static func materiaux() -> Dictionary:
+	return FilPrincipal.demander(_materiaux_neufs)
+
+
+static func _materiaux_neufs() -> Dictionary:
 	var alu: StandardMaterial3D = StandardMaterial3D.new()
 	alu.albedo_color = Color(0.80, 0.80, 0.78)
 	alu.metallic = 0.55

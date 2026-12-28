@@ -160,7 +160,7 @@ func _entrees() -> void:
 	var axes: Dictionary = {}
 	for ip in range(PistesDonnees.PISTES.size()):
 		var nom: String = String(PistesDonnees.PISTES[ip][0])
-		if nom == "" or (dom._axes[ip] as PackedVector2Array).size() < 2:
+		if nom == "" or int(PistesDonnees.PISTES[ip][1]) == PistesDonnees.HAUTE_MONTAGNE or (dom._axes[ip] as PackedVector2Array).size() < 2:
 			continue
 		var pts: PackedVector2Array = dir._descente(ip)
 		axes[ip] = pts

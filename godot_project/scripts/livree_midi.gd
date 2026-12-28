@@ -273,11 +273,14 @@ static func _materiau() -> StandardMaterial3D:
 	_verrou.unlock()
 	if m != null:
 		return m
-	m = StandardMaterial3D.new()
-	m.albedo_texture = _texture_roche()
-	m.roughness = 0.85
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.texture_repeat = true
+	var roche: ImageTexture = _texture_roche()
+	m = FilPrincipal.demander(func() -> StandardMaterial3D:
+		var mr: StandardMaterial3D = StandardMaterial3D.new()
+		mr.albedo_texture = roche
+		mr.roughness = 0.85
+		mr.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mr.texture_repeat = true
+		return mr)
 	_verrou.lock()
 	if _mat_roche == null:
 		_mat_roche = m

@@ -210,6 +210,13 @@ static var _mats: Dictionary = {}
 ## Tôle larmée : larmes en relief au pas de 4 cm, alternées à ±45° (texture faite ici, 64 × 64 pour 8 cm).
 static func mat_larmee() -> StandardMaterial3D:
 	_verrou.lock()
+	var deja: StandardMaterial3D = _larmee
+	_verrou.unlock()
+	return deja if deja != null else FilPrincipal.demander(_larmee_neuve)
+
+
+static func _larmee_neuve() -> StandardMaterial3D:
+	_verrou.lock()
 	if _larmee == null:
 		var n: int = 64
 		var im: Image = Image.create(n, n, false, Image.FORMAT_RGB8)
@@ -252,8 +259,7 @@ static func matiere(m: String, fam: String = "", teinte: String = "") -> Materia
 			return mat_pictos()
 	var neuf: StandardMaterial3D = null
 	if not _mats.has(m):
-		neuf = (RemonteeKit.mat("cabine_noire" if m == "toit_neige" else m) as StandardMaterial3D).duplicate()
-		neuf.cull_mode = BaseMaterial3D.CULL_DISABLED
+		neuf = FilPrincipal.copie(RemonteeKit.mat("cabine_noire" if m == "toit_neige" else m), {"cull_mode": BaseMaterial3D.CULL_DISABLED})
 	_verrou.lock()
 	if not _mats.has(m):
 		_mats[m] = neuf
@@ -276,8 +282,12 @@ static func _mat_vitre(fam: String, teinte: String) -> StandardMaterial3D:
 	var c: String = src.albedo_color.to_html()
 	_verrou.lock()
 	var neuve: bool = not _vitres.has(c)
+	_verrou.unlock()
+	var copie: StandardMaterial3D = FilPrincipal.copie(src) if neuve else null
+	_verrou.lock()
+	neuve = not _vitres.has(c)
 	if neuve:
-		_vitres[c] = [src.duplicate(), src.albedo_color]
+		_vitres[c] = [copie, src.albedo_color]
 	var r: StandardMaterial3D = _vitres[c][0]
 	_verrou.unlock()
 	if neuve:
@@ -671,14 +681,17 @@ static func mat_pictos() -> StandardMaterial3D:
 	_verrou.unlock()
 	if m != null:
 		return m
-	m = StandardMaterial3D.new()
-	m.albedo_texture = ImageTexture.create_from_image(image_pictos())
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	m.alpha_scissor_threshold = 0.5
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.roughness = 1.0
-	m.metallic_specular = 0.0          # (mat : pas de reflet du ciel sur des autocollants)
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var im: Image = image_pictos()
+	m = FilPrincipal.demander(func() -> StandardMaterial3D:
+		var p: StandardMaterial3D = StandardMaterial3D.new()
+		p.albedo_texture = ImageTexture.create_from_image(im)
+		p.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		p.alpha_scissor_threshold = 0.5
+		p.cull_mode = BaseMaterial3D.CULL_DISABLED
+		p.roughness = 1.0
+		p.metallic_specular = 0.0          # (mat : pas de reflet du ciel sur des autocollants)
+		p.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		return p)
 	_verrou.lock()
 	if _pictos == null:
 		_pictos = m
@@ -869,6 +882,13 @@ static var _ski: StandardMaterial3D = null
 
 
 static func _mat_skis() -> StandardMaterial3D:
+	_verrou.lock()
+	var deja: StandardMaterial3D = _ski
+	_verrou.unlock()
+	return deja if deja != null else FilPrincipal.demander(_ski_neuve)
+
+
+static func _ski_neuve() -> StandardMaterial3D:
 	_verrou.lock()
 	if _ski == null:
 		_ski = StandardMaterial3D.new()

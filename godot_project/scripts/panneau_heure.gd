@@ -121,29 +121,31 @@ func _init() -> void:
 	ri.alignment = BoxContainer.ALIGNMENT_CENTER
 	ri.add_child(b_ignorer_vent)
 	add_child(ri)
-	_versions()
+	poser_versions(self)
 	relire()
 
 
 ## Remontées en plusieurs versions (VersionsRemontees) : un choix par groupe, pris en compte à la relance.
-func _versions() -> void:
+static func poser_versions(dans: VBoxContainer) -> void:
 	if VersionsRemontees.groupes.is_empty():
 		return
-	add_child(etiquette("VERSIONS DES REMONTÉES (au prochain chargement)", 14))
-	var relance: Button = bouton("RELANCER LE JEU", Vector2(230, 50))
+	var en: bool = "--langue=en" in OS.get_cmdline_user_args()
+	dans.add_child(etiquette("LIFTS: PAST OR PRESENT (choose, then restart the game)" if en \
+		else "REMONTÉES D'AUTREFOIS OU D'AUJOURD'HUI (choisis, puis relance le jeu)", 14))
+	var relance: Button = bouton("RESTART THE GAME" if en else "RELANCER LE JEU", Vector2(260, 50))
 	relance.toggle_mode = false
 	relance.visible = VersionsRemontees.a_relancer()
-	relance.pressed.connect(func() -> void: VersionsRemontees.relancer(get_tree()))
+	relance.pressed.connect(func() -> void: VersionsRemontees.relancer(relance.get_tree()))
 	for g in VersionsRemontees.groupes:
 		var rv: HBoxContainer = HBoxContainer.new()
 		rv.alignment = BoxContainer.ALIGNMENT_CENTER
 		rv.add_theme_constant_override("separation", 14)
-		add_child(rv)
+		dans.add_child(rv)
 		var boutons: Dictionary = {}
 		var gg: String = g
 		for e in VersionsRemontees.groupes[g]:
 			var cle: String = e["cle"]
-			var b: Button = bouton(String(e["nom"]), Vector2(300, 50))
+			var b: Button = bouton(VersionsRemontees.nom_de(e), Vector2(300, 50))
 			b.set_pressed_no_signal(VersionsRemontees.choisie(gg) == cle)
 			boutons[cle] = b
 			b.pressed.connect(func() -> void:
@@ -152,7 +154,33 @@ func _versions() -> void:
 					(boutons[k] as Button).set_pressed_no_signal(k == cle)
 				relance.visible = VersionsRemontees.a_relancer())
 			rv.add_child(b)
-	add_child(relance)
+	dans.add_child(relance)
+
+
+## Panneau à part, ouvert par le bouton REMONTÉES D'ÉPOQUE du skieur.
+static func ouvrir_versions(parent: Node) -> CanvasLayer:
+	var cl := CanvasLayer.new()
+	cl.name = "ChoixVersions"
+	cl.layer = 96
+	var voile: ColorRect = ColorRect.new()
+	voile.color = Color(0.0, 0.0, 0.0, 0.55)
+	voile.set_anchors_preset(Control.PRESET_FULL_RECT)
+	voile.mouse_filter = Control.MOUSE_FILTER_STOP
+	cl.add_child(voile)
+	var boite: VBoxContainer = VBoxContainer.new()
+	boite.set_anchors_preset(Control.PRESET_CENTER)
+	boite.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	boite.grow_vertical = Control.GROW_DIRECTION_BOTH
+	boite.add_theme_constant_override("separation", 14)
+	voile.add_child(boite)
+	poser_versions(boite)
+	var non: Button = bouton("CLOSE" if "--langue=en" in OS.get_cmdline_user_args() else "FERMER", Vector2(150, 56))
+	non.toggle_mode = false
+	non.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	non.pressed.connect(cl.queue_free)
+	boite.add_child(non)
+	parent.add_child(cl)
+	return cl
 
 
 ## Reprend l'heure de jeu courante dans les champs.

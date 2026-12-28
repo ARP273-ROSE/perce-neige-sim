@@ -339,6 +339,10 @@ func _relever_stations(c: Vector2) -> void:
 			continue
 		var L: float = lg.longueur_h()
 		var av: Vector3 = lg.global_transform * Vector3(0, lg.terrain(0.0), 0)
+		# (gare de départ à l'étage : on la rejoint au pied de sa rampe, pas sous son quai)
+		var acces: Vector3 = GareSocle.acces(lg)
+		if acces != Vector3.INF:
+			av = lg.global_transform * acces
 		var am: Vector3 = lg.global_transform * Vector3(0, lg.terrain(L), -L)
 		if Vector2(av.x, av.z).distance_to(c) > PORTEE * 2.0 and Vector2(am.x, am.z).distance_to(c) > PORTEE * 2.0 and lg.d_crete <= 0.0:
 			continue
@@ -735,6 +739,10 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 	var L: float = lg.longueur_h()
 	var y: float = (lg.global_transform * Vector3(0, lg.terrain(0.0 if aval else L) + 0.05, 0)).y
 	var moderne: bool = LigneRemontee.GareTcdModerne.quai_releve(lg)
+	# halle fermée : les rangs se serrent entre le bord du quai et le mur (le dernier le traversait)
+	var cotes_h: Dictionary = GareFunitel.cotes(lg, aval) if String(GareFunitel.fiche(lg, aval).get("forme", "ouverte")) == "halle" else {}
+	var etage: bool = not GareSocle.fiche(lg, aval).is_empty()
+	var serre: float = 1.0 if cotes_h.is_empty() else clampf((float(cotes_h["W"]) - float(cotes_h["R"]) - 0.5 - 2.2) / 3.0, 0.3, 1.0)
 	var bg: Basis = lg.global_transform.basis
 	var fond: Vector3 = bg * Vector3(0, 0, 1.0 if aval else -1.0)      # vers le bout de la gare, loin de la ligne
 	var ordre: Array = []
@@ -758,6 +766,10 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 				p.y = y
 				var n_d: int = _descendus.size()
 				_sortir_a_pied(p, o, fond, 1.6, 10.0, not aval or inter)
+				# (gare à l'étage : ils s'arrêtent au fond de la halle, hors de vue — au-delà, c'est le vide)
+				if etage and _descendus.size() > n_d:
+					_descendus[-1]["e_quai"] = clampf(float(cotes_h["zf"]) - 1.0 - (lg.global_transform.affine_inverse() * p).z, 0.5, 10.0)
+					_descendus[-1]["tph"] = true
 				if moderne and _descendus.size() > n_d:
 					_descendus[-1]["quai"] = [lg, aval, y]
 		_a_bord_prec[cle] = n
@@ -780,7 +792,7 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 			n2 = mini(maxi(ech.z - ech.y, 0), GROUPE_VU)
 		var d2: float = float(ordre[r][0])
 		for k in range(n2):
-			var base: Vector3 = pm + om * (2.2 + 0.8 * float(k / 4) + 2.2 * (float(r) - (smoothstep(0.0, 1.0, u0) if r > 0 else 0.0))) + tm * ((float(k % 4) - 1.5) * 0.75 + 0.2 * float(k / 4))
+			var base: Vector3 = pm + om * (2.2 + serre * (0.8 * float(k / 4) + 2.2 * (float(r) - (smoothstep(0.0, 1.0, u0) if r > 0 else 0.0)))) + tm * ((float(k % 4) - 1.5) * 0.75 + 0.2 * float(k / 4))
 			var d_k: float = course * (1.0 - float(k + 1) / float(n2))           # monte quand il reste d_k
 			if d2 <= d_k:
 				continue

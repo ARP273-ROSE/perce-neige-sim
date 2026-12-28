@@ -385,7 +385,8 @@ func _lister_pistes() -> void:
 	var par_nom: Dictionary = {}
 	for k in range(dom._axes.size()):
 		var brut: String = String(PistesDonnees.PISTES[k][0])
-		if brut == "":
+		# (haute montagne : ni ouverte ni fermée par la station, donc pas dans sa liste)
+		if brut == "" or int(PistesDonnees.PISTES[k][1]) == PistesDonnees.HAUTE_MONTAGNE:
 			continue
 		var nom: String = DomaineSkiable.nom_affiche(brut)
 		var pts: PackedVector2Array = dom._axes[k]
@@ -414,6 +415,8 @@ func _cadrer() -> void:
 	var e: Rect2 = Rect2()
 	var vu: bool = false
 	for k in range(dom._axes.size()):
+		if int(PistesDonnees.PISTES[k][1]) == PistesDonnees.HAUTE_MONTAGNE:
+			continue
 		for q in dom._axes[k]:
 			e = e.expand(q) if vu else Rect2(q, Vector2.ZERO)
 			vu = true
@@ -444,6 +447,8 @@ func _cadre_de(p: Vector2) -> Array:
 	var bb: Rect2 = Rect2()
 	var vu: bool = false
 	for k in range(dom._axes.size()):
+		if int(PistesDonnees.PISTES[k][1]) == PistesDonnees.HAUTE_MONTAGNE:
+			continue
 		for q in dom._axes[k]:
 			if vue.has_point(q):
 				bb = bb.expand(q) if vu else Rect2(q, Vector2.ZERO)
@@ -867,7 +872,7 @@ class Dessin extends Control:
 			var pts: PackedVector2Array = axes[k]
 			if pts.size() >= 2 and _dedans(pts, large):
 				var ci: int = int(PistesDonnees.PISTES[k][1])
-				traces.append([_px(pts, o, centre, echelle), couleur_piste(ci), 9.0 if String(PistesDonnees.PISTES[k][0]) != "" else 6.0])
+				traces.append([_px(pts, o, centre, echelle), couleur_piste(ci), 3.0 if ci == PistesDonnees.HAUTE_MONTAGNE else (9.0 if String(PistesDonnees.PISTES[k][0]) != "" else 6.0)])
 		for t in traces:
 			draw_polyline(t[0], Color(1, 1, 1, 0.92), float(t[2]) + 4.0, true)
 		for t in traces:
@@ -968,7 +973,7 @@ class Dessin extends Control:
 				draw_rect(med, Color(0.90, 0.93, 0.97))
 			for k in range(axes.size()):
 				var pts: PackedVector2Array = axes[k]
-				if pts.size() >= 2:
+				if pts.size() >= 2 and int(PistesDonnees.PISTES[k][1]) != PistesDonnees.HAUTE_MONTAGNE:
 					draw_polyline(_px(pts, med.position, emprise.position, ms), couleur_piste(int(PistesDonnees.PISTES[k][1])), 1.6, true)
 			for r in reseau:
 				if (r[5] as PackedVector2Array).size() >= 2:

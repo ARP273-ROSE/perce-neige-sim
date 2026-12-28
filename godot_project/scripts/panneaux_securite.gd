@@ -33,9 +33,15 @@ func construire() -> void:
 	var cases: Dictionary = {}           # Vector2i → [[piste, segment]]
 	for ip in range(PistesDonnees.PISTES.size()):
 		var pts: PackedVector2Array = PackedVector2Array()
-		if String(PistesDonnees.PISTES[ip][0]) != "" and (dom._axes[ip] as PackedVector2Array).size() > 2:
+		var haute: bool = int(PistesDonnees.PISTES[ip][1]) == PistesDonnees.HAUTE_MONTAGNE
+		if (haute or String(PistesDonnees.PISTES[ip][0]) != "") and (dom._axes[ip] as PackedVector2Array).size() > 2:
 			pts = dir._descente(ip)
 		axes.append(pts)
+		if haute:
+			await dom._tranche()
+			if dom._abandon:
+				return
+			continue                     # (pas de triangle de croisement en pleine montagne)
 		for i in range(pts.size() - 1):
 			var a: Vector2i = Vector2i((pts[i].min(pts[i + 1]) / CASE).floor())
 			var b: Vector2i = Vector2i((pts[i].max(pts[i + 1]) / CASE).floor())
@@ -106,7 +112,12 @@ func construire() -> void:
 		for i in range(A.size() - 1):
 			long += A[i].distance_to(A[i + 1])
 		if c == PistesDonnees.HAUTE_MONTAGNE:
-			_hors_piste(A)
+			if dir._depart_equipe(A[0]):
+				_hors_piste(A)
+			_passages_raides(ip, A)
+			await dom._tranche()
+			if dom._abandon:
+				return
 			continue
 		if long > 220.0 and int(dir._destination(bas)) >= 0 and (dir._remontees[dir._destination(bas)][2] as Vector2).distance_to(bas) < 90.0:
 			var e: Array = _amont(A, A.size() - 2, bas, 70.0)
@@ -193,6 +204,35 @@ func _banderole(genre: String, p: Vector2, t: Vector2, x: Vector2, y0: float) ->
 	if not dir.dans_bati(Vector2(b.origin.x, b.origin.z)):
 		_racine.add_child(toile.noeud("Toile", PORTEE, ToileVent.matiere_toile()))
 	_fini(l, genre, b, t, x)
+
+
+## Barre rocheuse, rimaye ou ressaut du relief sur un itinéraire de haute montagne : triangle DANGER au-dessus. Le terrain
+## n'est pas retouché : c'est au skieur de contourner ou de descendre à pied.
+const MARCHE_RAIDE: float = 12.0            # m de chute sur 4 m
+
+
+func _passages_raides(ip: int, A: PackedVector2Array) -> void:
+	for i in range(A.size() - 1):
+		var n: int = maxi(1, int(A[i].distance_to(A[i + 1]) / 4.0))
+		var u: int = 0
+		while u < n:
+			# (par bonds de 16 m : on ne regarde de près que là où ça tombe)
+			var v: int = mini(u + 4, n)
+			if absf(dir._sol(A[i].lerp(A[i + 1], float(u) / n)) - dir._sol(A[i].lerp(A[i + 1], float(v) / n))) > MARCHE_RAIDE * 0.7:
+				for w in range(u, v):
+					var x: Vector2 = A[i].lerp(A[i + 1], float(w) / n)
+					if absf(dir._sol(x) - dir._sol(A[i].lerp(A[i + 1], float(w + 1) / n))) > MARCHE_RAIDE:
+						var e: Array = _amont(A, i, x, 20.0)
+						if _libre("danger", ip, e[0], 60.0) and dom.relief.dans_le_bloc((e[0] as Vector2).x, (e[0] as Vector2).y):
+							var t: Vector2 = e[1]
+							var q: Vector2 = (e[0] as Vector2) + Vector2(-t.y, t.x) * 3.0
+							var b: Transform3D = Transform3D(Basis.looking_at(Vector3(t.x, 0, t.y), Vector3.UP), Vector3(q.x, dir._sol(q) + 1.75, q.y))
+							var l: RefCounted = Atlas.Lot.new()
+							l.barre(b.origin + Vector3(0, -2.6, 0), b.origin + Vector3(0, 0.30, 0), 0.05, 0.05, 3)
+							l.triangle(b * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.03)), Atlas.rang("danger"), 0.80)
+							_fini(l, "danger", b, t, x)
+						break
+			u = v
 
 
 func _hors_piste(A: PackedVector2Array) -> void:

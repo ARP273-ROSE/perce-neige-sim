@@ -12,12 +12,15 @@ func _check(nom: String, cond: bool, detail: String) -> void:
 	_ok = _ok and cond
 
 
-func _fenetre(pm: PerfManager, ips: float, acoups: int) -> void:
+func _fenetre(pm: PerfManager, ips: float, acoups: int, gpu_charge: bool = true) -> void:
 	# une fenêtre de 2 s à `ips` images/s dont `acoups` images doublées
 	pm._durees.clear()
 	var n: int = int(2.0 * ips)
 	for i in range(n):
 		pm._durees.append(2.1 / 60.0 if i < acoups else 1.0 / ips)
+	# (fenêtre lente : la carte graphique est chargée, sinon le régulateur ne baisse rien — cause « attente »)
+	var lente: bool = acoups > 0 or ips < 50.0
+	pm._t_gpu = PackedFloat32Array([1000.0 / ips]) if lente and gpu_charge else PackedFloat32Array()
 	pm._t_fen = 2.0
 	pm._horloge += 2.0
 	pm._evaluer()
@@ -67,6 +70,10 @@ func _initialize() -> void:
 	_fenetre(pm, 38.0, 0)
 	_check("trop lent : encore un cran", pm.cran == 3, pm.dernier_bilan)
 	_check("brouillard coupé au cran 3", not env.volumetric_fog_enabled, "fog=%s" % env.volumetric_fog_enabled)
+
+	# 2 bis. Saccades sans carte ni processeur chargés (chargement, disque) : la qualité ne baisse pas
+	_fenetre(pm, 58.0, 8, false)
+	_check("à-coups sans rien de chargé : qualité gardée", pm.cran == 3 and pm.cause == "attente", pm.dernier_bilan)
 
 	# 3. Marge durable → on remonte (sans temps GPU : 20 fenêtres = 40 s)
 	for i in range(19):

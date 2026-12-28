@@ -93,7 +93,8 @@ var _t_princ: PackedFloat32Array = []
 var _debut_image: _DebutImage = null   # chrono du travail réel, voir _travail_ms
 var _t_rendu: PackedFloat32Array = []
 var _t_gpu: PackedFloat32Array = []
-var cause: String = ""              # dernier goulot : gpu / rendu / principal / autre
+var _t_arbre: PackedFloat32Array = []  # fin de l'arbre : transformations envoyées au rendu, appels différés
+var cause: String = ""              # dernier goulot : gpu / rendu / principal / attente (voir coupable)
 var _bonnes: int = 0
 var _derniere_montee_t: float = -1e9
 var _cran_avant_montee: int = -1
@@ -504,7 +505,15 @@ func _appliquer_ips() -> void:
 	Engine.max_fps = ips
 
 
+## (écrit au journal : un arrêt brutal du moteur, code -1073741819, survenu en jeu ou pendant la fermeture ne se
+## distinguait pas — la fin du journal ne disait rien de la fermeture)
+func _exit_tree() -> void:
+	_log("[Perf] fermeture : la scène se défait")
+
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_log("[Perf] fermeture demandée (fenêtre)")
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_verifier_retrait()
 
@@ -559,10 +568,27 @@ class _DebutImage extends Node:
 	var phys_ms: float = 0.0
 	var t_fin_us: int = 0       # fin des scripts de l'image précédente (posé par le PerfManager)
 	var apres_ms: float = 0.0   # de cette fin au début de l'image suivante : dessin, synchro, attente
+	# Découpe de « après » : fin de l'arbre (transformations envoyées, appels différés), dessin, puis hors de l'image
+	# (plafond d'images par seconde, son, entrées). Le dessin contient l'attente de la carte et de l'écran.
+	var t_avant_us: int = 0     # début du dessin
+	var t_apres_us: int = 0     # fin du dessin
+	var arbre_ms: float = 0.0
+	var dessin_ms: float = 0.0
+	var hors_ms: float = 0.0
+	var t_image_us: int = 0     # début de l'image (premier pas de physique, sinon les scripts)
+	var image_ms: float = 0.0   # d'un début d'image au suivant : la cadence réelle
 
 	func _ready() -> void:
 		process_priority = -PRIORITE_CHRONO
 		process_physics_priority = -PRIORITE_CHRONO
+		RenderingServer.frame_pre_draw.connect(_avant_dessin)
+		RenderingServer.frame_post_draw.connect(_apres_dessin)
+
+	func _avant_dessin() -> void:
+		t_avant_us = Time.get_ticks_usec()
+
+	func _apres_dessin() -> void:
+		t_apres_us = Time.get_ticks_usec()
 
 	func _physics_process(_delta: float) -> void:
 		if t_phys_us == 0:
@@ -576,6 +602,13 @@ class _DebutImage extends Node:
 		phys_ms = float(t_us - t_phys_us) / 1000.0 if t_phys_us != 0 else 0.0
 		var debut: int = t_phys_us if t_phys_us != 0 else t_us
 		apres_ms = float(debut - t_fin_us) / 1000.0 if t_fin_us != 0 else 0.0
+		# (image non dessinée — sans écran, fenêtre réduite — : tout « après » est hors de l'image)
+		var dessinee: bool = t_fin_us != 0 and t_avant_us >= t_fin_us and t_apres_us >= t_avant_us
+		arbre_ms = float(t_avant_us - t_fin_us) / 1000.0 if dessinee else 0.0
+		dessin_ms = float(t_apres_us - t_avant_us) / 1000.0 if dessinee else 0.0
+		hors_ms = float(debut - t_apres_us) / 1000.0 if dessinee else apres_ms
+		image_ms = float(debut - t_image_us) / 1000.0 if t_image_us != 0 else 0.0
+		t_image_us = debut
 		t_phys_us = 0
 
 
@@ -633,7 +666,11 @@ func _process_corps(delta: float) -> void:
 	if _t_prec_us == 0:
 		_t_prec_us = t_us
 		return
+	# (de début d'image à début d'image : mesurée d'une fin de scripts à la suivante, une cadence parfaitement régulière
+	# à 30 i/s se lisait 26 ms puis 40 ms dès que les scripts duraient 4 puis 11 ms — relevé du 26/12/2026)
 	var dt: float = float(t_us - _t_prec_us) / 1.0e6
+	if _debut_image != null and _debut_image.image_ms > 0.0:
+		dt = _debut_image.image_ms / 1000.0
 	_t_prec_us = t_us
 	# image de plus d'une seconde : la 3D a calé. Embarquée sous Windows, sa
 	# fenêtre est l'enfant de celle du simulateur, qui peut caler avec elle →
@@ -672,8 +709,10 @@ func _process_corps(delta: float) -> void:
 	# (une image sur quatre : avec un fil de rendu séparé, chaque lecture le
 	# synchronise — relevés du PC du 26/10/2026)
 	if _mesure_gpu and Engine.get_process_frames() % 4 == 0:
-		_t_rendu.append(RenderingServer.viewport_get_measured_render_time_cpu(_vp_rid))
+		_t_rendu.append(RenderingServer.viewport_get_measured_render_time_cpu(_vp_rid) + RenderingServer.get_frame_setup_time_cpu())
 		_t_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(_vp_rid))
+	if _debut_image != null:
+		_t_arbre.append(_debut_image.arbre_ms)
 	_releve_image(dt)
 	_t_fen += dt
 	if _t_fen < FENETRE_S:
@@ -683,7 +722,35 @@ func _process_corps(delta: float) -> void:
 	_t_princ.clear()
 	_t_rendu.clear()
 	_t_gpu.clear()
+	_t_arbre.clear()
 	_t_fen = 0.0
+
+
+## Au-delà de cette part du temps d'une image, un poste (carte graphique ou processeur) peut être la cause d'images
+## en retard. En deçà, il finit à l'heure : les à-coups viennent d'ailleurs (chargement, construction, disque).
+const PART_LIMITE: float = 0.8
+
+
+## Le coupable d'une fenêtre lente. `princ` : scripts, physique et fin de l'arbre ; `rendu` : préparation du dessin sur
+## le même fil ; `gpu` : la carte (0 : pas mesurée) ; `budget` : durée visée d'une image. Tous en ms.
+##   "gpu" : la carte ne finit pas à temps ; "principal" / "rendu" : le processeur (le plus lourd des deux postes) ;
+##   "attente" : ni l'un ni l'autre n'est chargé — baisser la qualité n'y changerait rien.
+## (Avant le 27/12/2026 : sans mesure de la carte, toujours « gpu », même pour 60 ms de scripts ; et avec, le plus grand
+## des trois dès la moitié du budget — une carte à 11 ms sur 16,7 payait pour les à-coups d'une construction.)
+static func coupable(princ: float, rendu: float, gpu: float, budget: float, dessine: bool = true) -> String:
+	var cpu: float = princ + rendu
+	var limite: float = PART_LIMITE * budget
+	var cpu_dit: String = "rendu" if rendu > princ else "principal"
+	if gpu <= 0.0:
+		if cpu >= limite:
+			return cpu_dit
+		# (carte sans mesure, processeur à l'aise : c'est elle ; rien n'est dessiné : ce n'est pas elle)
+		return "gpu" if dessine else "attente"
+	if gpu >= limite and gpu >= cpu:
+		return "gpu"
+	if cpu >= limite:
+		return cpu_dit
+	return "attente"
 
 
 func _evaluer() -> void:
@@ -702,7 +769,7 @@ func _evaluer() -> void:
 			acoups += 1
 	var taux: float = float(acoups) / float(n)
 	# les trois chronomètres, au 90e centile de la fenêtre (les pointes comptent)
-	var princ_ms: float = _p90(_t_princ)
+	var princ_ms: float = _p90(_t_princ) + _p90(_t_arbre)
 	var rendu_ms: float = _p90(_t_rendu)
 	var gpu_ms: float = _p90(_t_gpu)
 	var b_ms: float = budget * 1000.0
@@ -723,18 +790,7 @@ func _evaluer() -> void:
 	var rm: Node = main.get("remontees") if main != null else null
 	if mauvais:
 		_bonnes = 0
-		# le goulot : le plus chargé des trois (sans mesure, la carte, comme avant) —
-		# 26/10/2026 : « il utilise à fond la carte graphique selon sa présence et ses
-		# performances, et tous les cœurs » ; avant, GPU < 40 % du budget → rien,
-		# sinon on retirait des effets même quand le processeur était la cause
-		cause = "gpu"
-		if gpu_ms > 0.0:
-			if rendu_ms >= gpu_ms and rendu_ms >= princ_ms:
-				cause = "rendu"
-			elif princ_ms > gpu_ms:
-				cause = "principal"
-			if maxf(gpu_ms, maxf(rendu_ms, princ_ms)) < 0.5 * b_ms:
-				cause = "autre"           # saccades sans chronomètre chargé : chargement, disque
+		cause = coupable(princ_ms, rendu_ms, gpu_ms, b_ms, DisplayServer.get_name() != "headless")
 		dernier_bilan += " → " + cause
 		match cause:
 			"gpu":
@@ -918,7 +974,7 @@ func releve() -> void:
 	# (recherche étalée sur les images : d'un coup, sur 60 000 nœuds, elle faussait le début du relevé)
 	_lecteurs = []
 	_a_parcourir = [get_tree().root]
-	_rel = PackedStringArray(["t_s;image_ms;principal_ms;rendu_ms;gpu_ms;appels;objets;primitives;cran;detail;x;y;z;construit;physique_ms;apres_ms"])
+	_rel = PackedStringArray(["t_s;image_ms;principal_ms;rendu_ms;gpu_ms;appels;objets;primitives;cran;detail;x;y;z;construit;physique_ms;apres_ms;arbre_ms;dessin_ms;hors_image_ms"])
 	_log("[Relevé] enregistrement %d s…" % int(RELEVE_S))
 	if _auto_situation == "" and main != null and main.has_method("_flash"):
 		main.call("_flash", "Relevé de fluidité : %d s — skiez, prenez une remontée…" % int(RELEVE_S))
@@ -939,8 +995,9 @@ func _noter_pic(dt: float) -> void:
 		var haut: PackedStringArray = PackedStringArray()
 		for k in cles.slice(0, 4):
 			haut.append("%s %.1f" % [k, float(Prof.image[k]) / 1000.0])
-		_log("[Pic] t=%.2f image %.1f ; scripts %.1f, physique %.1f, après %.1f ; %s ; étape %s ; physique : %d actifs, %d paires" % [
-			_rel_t, dt * 1000.0, pr - ph, ph, ap, ", ".join(haut), LigneRemontee.derniere_etape(),
+		_log("[Pic] t=%.2f image %.1f ; scripts %.1f, physique %.1f, après %.1f (arbre %.1f, dessin et attente de la carte %.1f, plafond et reste %.1f) ; %s ; étape %s ; physique : %d actifs, %d paires" % [
+			_rel_t, dt * 1000.0, pr - ph, ph, ap, _debut_image.arbre_ms if _debut_image != null else 0.0,
+			_debut_image.dessin_ms if _debut_image != null else 0.0, _debut_image.hors_ms if _debut_image != null else 0.0, ", ".join(haut), LigneRemontee.derniere_etape(),
 			PhysicsServer3D.get_process_info(PhysicsServer3D.INFO_ACTIVE_OBJECTS), PhysicsServer3D.get_process_info(PhysicsServer3D.INFO_COLLISION_PAIRS)])
 	Prof.image.clear()
 
@@ -981,7 +1038,7 @@ func _releve_image(dt: float) -> void:
 	var p: Vector3 = sk.global_position if sk != null and sk.get("actif") else Vector3.ZERO
 	var rm: Node = main.get("remontees") if main != null else null
 	var ec: Node = rm.get("_en_cours") if rm != null else null
-	_rel.append("%.3f;%.2f;%.2f;%.2f;%.2f;%d;%d;%d;%d;%d;%.0f;%.0f;%.0f;%s;%.2f;%.2f" % [
+	_rel.append("%.3f;%.2f;%.2f;%.2f;%.2f;%d;%d;%d;%d;%d;%.0f;%.0f;%.0f;%s;%.2f;%.2f;%.2f;%.2f;%.2f" % [
 		_rel_t, dt * 1000.0, _t_princ[_t_princ.size() - 1] if not _t_princ.is_empty() else 0.0,
 		_t_rendu[_t_rendu.size() - 1] if not _t_rendu.is_empty() else 0.0,
 		_t_gpu[_t_gpu.size() - 1] if not _t_gpu.is_empty() else 0.0,
@@ -989,7 +1046,9 @@ func _releve_image(dt: float) -> void:
 		Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
 		cran, int(rm.get("niveau_detail")) if rm != null else 0, p.x, p.y, p.z,
-		str(ec.name) if ec != null else "", _debut_image.phys_ms if _debut_image != null else 0.0, _debut_image.apres_ms if _debut_image != null else 0.0])
+		str(ec.name) if ec != null else "", _debut_image.phys_ms if _debut_image != null else 0.0, _debut_image.apres_ms if _debut_image != null else 0.0,
+		_debut_image.arbre_ms if _debut_image != null else 0.0, _debut_image.dessin_ms if _debut_image != null else 0.0,
+		_debut_image.hors_ms if _debut_image != null else 0.0])
 	if _rel_t >= RELEVE_S:
 		_finir_releve()
 
@@ -1002,7 +1061,7 @@ func _finir_releve() -> void:
 	if n < 10:
 		_auto_situation = ""
 		return
-	var cols: Dictionary = {"image": [], "principal": [], "rendu": [], "gpu": [], "appels": [], "objets": []}
+	var cols: Dictionary = {"image": [], "principal": [], "rendu": [], "gpu": [], "appels": [], "objets": [], "arbre": [], "dessin": [], "hors image": []}
 	for k in range(1, _rel.size()):
 		var c: PackedStringArray = _rel[k].split(";")
 		cols["image"].append(float(c[1]))
@@ -1011,6 +1070,9 @@ func _finir_releve() -> void:
 		cols["gpu"].append(float(c[4]))
 		cols["appels"].append(float(c[5]))
 		cols["objets"].append(float(c[6]))
+		cols["arbre"].append(float(c[16]))
+		cols["dessin"].append(float(c[17]))
+		cols["hors image"].append(float(c[18]))
 	var horo: String = Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")
 	var base: String = "user://releve_perf_%s" % horo
 	var f: FileAccess = FileAccess.open(base + ".csv", FileAccess.WRITE)
@@ -1022,7 +1084,7 @@ func _finir_releve() -> void:
 	r.append("cran %d/%d — %s" % [cran, _cran_max(), libelle(cran)])
 	r.append(etat_decor())
 	r.append("noyau C++ des remontées : %s" % ("oui" if ClassDB.class_exists("NoyauRemontee") else "non (GDScript)"))
-	for nom in ["image", "principal", "rendu", "gpu"]:
+	for nom in ["image", "principal", "rendu", "gpu", "arbre", "dessin", "hors image"]:
 		var a: Array = cols[nom]
 		a.sort()
 		var moy: float = 0.0
@@ -1030,6 +1092,8 @@ func _finir_releve() -> void:
 			moy += x
 		r.append("  %-10s moy %6.2f · médiane %6.2f · p95 %6.2f · p99 %6.2f · max %6.1f ms" % [
 			nom, moy / a.size(), a[a.size() / 2], a[int(a.size() * 0.95)], a[int(a.size() * 0.99)], a[a.size() - 1]])
+	if Engine.max_fps > 0:
+		r.append("  cadence plafonnée à %d i/s : « hors image » est surtout de l'attente" % Engine.max_fps)
 	var ap: Array = cols["appels"]
 	ap.sort()
 	var ob: Array = cols["objets"]
@@ -1091,7 +1155,7 @@ func _envoyer_releve(r: PackedStringArray) -> void:
 		"version": PNConstants.VERSION_APP,
 		"poste": ("PWA " if _web else "PC ") + str(machine.get("gpu", "?")),
 		"os": OS.get_name() + ((" — " + ua) if ua != "" else ""),
-		"resume": "\n".join(r.slice(2, 7)),
+		"resume": "\n".join(r.slice(2, 11)),
 		"releve": "\n".join(r),
 		"images_lentes": "\n".join(lentes),
 	}

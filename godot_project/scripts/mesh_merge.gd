@@ -894,7 +894,7 @@ static func _collect(mi: MeshInstance3D, xf: Transform3D, groups: Dictionary, do
 				cp = ""
 		var key: String
 		if cp != "":
-			mat_g = _materiau_palette(cp, mats[si])
+			mat_g = FilPrincipal.demander(_materiau_palette.bind(cp, mats[si]))
 			key = "P%s_%d_%d_%.1f" % [cp, 1 if ta0[Mesh.ARRAY_INDEX] != null else 0, mi.cast_shadow, mi.visibility_range_end]
 		else:
 			key = "%d_%d_%d_%.1f" % [mats[si].get_instance_id(), fmt, mi.cast_shadow, mi.visibility_range_end]

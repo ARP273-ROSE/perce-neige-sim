@@ -102,6 +102,13 @@ static var _verrou: Mutex = Mutex.new()
 ## Caoutchouc alvéolé : trous ronds de 2,5 cm au pas de 5 cm, le dessus grisé par l'usure et le givre (sans quoi, à
 ## l'ombre de la gare, le quai n'était qu'un aplat noir).
 static func mat_quai() -> StandardMaterial3D:
+	_verrou.lock()
+	var deja: StandardMaterial3D = _quai
+	_verrou.unlock()
+	return deja if deja != null else FilPrincipal.demander(_quai_neuf)
+
+
+static func _quai_neuf() -> StandardMaterial3D:
 	var base: StandardMaterial3D = RemonteeKit.mat("caoutchouc_pastilles")
 	_verrou.lock()
 	if _quai == null:

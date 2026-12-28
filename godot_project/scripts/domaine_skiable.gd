@@ -943,14 +943,19 @@ var _cases_axes: Dictionary = {}       # Vector2i → [rang de piste, …]
 
 func _indexer_axes() -> void:
 	_cases_axes.clear()
-	for k in range(_cadres.size()):
-		var c: Rect2 = (_cadres[k] as Rect2).grow(MARGE_AXES)
-		for i in range(floori(c.position.x / CASE_AXES), floori(c.end.x / CASE_AXES) + 1):
-			for j in range(floori(c.position.y / CASE_AXES), floori(c.end.y / CASE_AXES) + 1):
-				var cle: Vector2i = Vector2i(i, j)
-				if not _cases_axes.has(cle):
-					_cases_axes[cle] = []
-				(_cases_axes[cle] as Array).append(k)
+	for k in range(_axes.size()):
+		# (segment par segment : le cadre entier d'un itinéraire de haute montagne de 16 km couvrait la moitié du domaine)
+		var pts: PackedVector2Array = _axes[k]
+		for s in range(maxi(1, pts.size() - 1) if not pts.is_empty() else 0):
+			var b: Vector2 = pts[mini(s + 1, pts.size() - 1)]
+			var c: Rect2 = Rect2(pts[s], Vector2.ZERO).expand(b).grow(MARGE_AXES)
+			for i in range(floori(c.position.x / CASE_AXES), floori(c.end.x / CASE_AXES) + 1):
+				for j in range(floori(c.position.y / CASE_AXES), floori(c.end.y / CASE_AXES) + 1):
+					var cle: Vector2i = Vector2i(i, j)
+					if not _cases_axes.has(cle):
+						_cases_axes[cle] = [k]
+					elif _cases_axes[cle][-1] != k:
+						(_cases_axes[cle] as Array).append(k)
 
 
 func _axes_pres(q: Vector2) -> Array:
@@ -1103,6 +1108,8 @@ func _graphe_axe(g: Dictionary, k0: int, k1: int) -> void:
 	var haut: PackedFloat32Array = g["haut"]
 	var voisins: Array = g["voisins"]
 	for k in range(k0, k1):
+		if int(PistesDonnees.PISTES[k][1]) == PistesDonnees.HAUTE_MONTAGNE:
+			continue                     # (réseau des pistes balisées seulement)
 		var pts: PackedVector2Array = _axes[k]
 		var prec: int = -1
 		for i in range(pts.size()):

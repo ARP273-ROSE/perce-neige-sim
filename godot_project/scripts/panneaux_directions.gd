@@ -166,6 +166,15 @@ func _fleche_piste(ip: int, dir: Vector2) -> Array:
 	return [_bande(e), dir, r]
 
 
+## Itinéraire de haute montagne : un mât (flèche orange) seulement là où l'on arrive de la station, à moins de 150 m d'une
+## arrivée de remontée ; un sommet ou un refuge isolé n'en porte pas.
+func _depart_equipe(q: Vector2) -> bool:
+	for rm in _remontees:
+		if (rm[3] as Vector2).distance_to(q) < 150.0:
+			return true
+	return false
+
+
 func construire() -> void:
 	var racine: Node3D = Node3D.new()
 	racine.name = "PanneauxDirections"
@@ -179,6 +188,8 @@ func construire() -> void:
 			continue
 		var pts: PackedVector2Array = _descente(ip)
 		if not dom.relief.dans_le_bloc(pts[0].x, pts[0].y) or pts[0].distance_to(pts[1]) < 0.5:
+			continue
+		if int(PistesDonnees.PISTES[ip][1]) == PistesDonnees.HAUTE_MONTAGNE and not _depart_equipe(pts[0]):
 			continue
 		hauts.append([pts[0], (pts[1] - pts[0]).normalized(), ip])
 	var groupes: Array = []                # [centre, [hauts]]
@@ -222,7 +233,7 @@ func construire() -> void:
 		var rayon: float = R_CROISEMENT if not (gr[1] as Array).is_empty() else R_ARRIVEE
 		for ip in range(PistesDonnees.PISTES.size()):
 			var nom2: String = String(PistesDonnees.PISTES[ip][0])
-			if nom2 == "" or noms.has(nom2) or not (dom._cadres[ip] as Rect2).grow(rayon).has_point(c):
+			if nom2 == "" or noms.has(nom2) or int(PistesDonnees.PISTES[ip][1]) == PistesDonnees.HAUTE_MONTAGNE or not (dom._cadres[ip] as Rect2).grow(rayon).has_point(c):
 				continue
 			var pts: PackedVector2Array = dom._axes[ip]
 			for i in range(pts.size() - 1):

@@ -356,7 +356,7 @@ func _texte_trajet() -> String:
 		else:
 			var p: Vector3 = ligne.point(float(ligne._vehicules[int(ab[1])][1]))[0]
 			d = -p.z
-			montee = ligne._cote(p) == signf(ligne._x_brin(true))
+			montee = LigneRemontee.FunitelMarche.monte(ligne, int(ab[1])) if ligne.navette() else ligne._cote(p) == signf(ligne._x_brin(true))
 	elif sk != null:
 		var q: Vector3 = ligne.to_local(sk.global_position)
 		if absf(q.x) > 60.0 or -q.z < -60.0 or -q.z > L + 60.0:

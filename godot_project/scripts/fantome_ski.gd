@@ -24,6 +24,7 @@ static var _pre_tache: int = -1
 static func precalculer() -> void:
 	if _pre_tache >= 0 or not _pre.is_empty():
 		return
+	FilPrincipal.brancher()
 	_pre_tache = WorkerThreadPool.add_task(_calculer.bind(_pre), true, "fantôme")
 
 
@@ -42,7 +43,7 @@ func _ready() -> void:
 	_corps = Node3D.new()
 	add_child(_corps)
 	if _pre_tache >= 0:
-		WorkerThreadPool.wait_for_task_completion(_pre_tache)
+		FilPrincipal.attendre(_pre_tache)
 		_pre_tache = -1
 	var maillages: Array = []
 	if not _pre.is_empty():

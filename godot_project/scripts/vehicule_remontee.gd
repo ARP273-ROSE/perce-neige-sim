@@ -109,7 +109,9 @@ var pivot: Vector3 = Vector3.ZERO
 ## Funitel : écart des deux tracteurs (m ; 0 : autre véhicule). Caisse de la grande cabine (famille « cabine_3s »),
 ## pendue au milieu par un cadre à quatre pinces, deux sur chaque câble (LigneRemontee.funitel).
 var ecart_funitel: float = 0.0
-const H_SUSP_FUNITEL: float = 1.30     # du plan des câbles au toit de la cabine (ESTIMÉ : suspente courte)
+## Funitel à va-et-vient : barres de liaison du cadre vers la cabine de devant (x) et de derrière (y) du même train,
+## demi-écart des deux cabines (m) ; 0 : pas de voisine, ou train sans liaison (CabineFunitel.cadre).
+var lien: Vector2 = Vector2.ZERO
 ## Cabine sans tige de guidage ni roulement (télécabine pulsée : pince fixe sous le chariot, LigneRemontee.chariot_pulse).
 var sans_tige: bool = false
 ## Petite cabine de la télécabine pulsée (Panoramic Mont-Blanc) : Omega III de 4 places d'après photographies, caisse
@@ -350,7 +352,7 @@ func _type() -> String:
 		+ ("|midi:" + ",".join(midi_altitudes) if not midi_altitudes.is_empty() else "") \
 		+ ("|" + modele_siege if not modele_siege.is_empty() else "") \
 		+ ("|" + modele_cabine if not modele_cabine.is_empty() else "") \
-		+ ("|funitel" if ecart_funitel > 0.0 else "")       # (sans elle, un funitel copiait la cabine du 3S fabriquée avant lui)
+		+ ("|funitel%.2f|%s" % [ecart_funitel, lien] if ecart_funitel > 0.0 else "")       # (sans elle, un funitel copiait la cabine du 3S fabriquée avant lui)
 
 
 func construire() -> void:
@@ -479,7 +481,7 @@ func _par_indices(ix: PackedInt32Array) -> Node:
 ## Fabrication complète (le premier véhicule de chaque variante), en trois étapes : pince, corps, fin.
 ## (fusion en trois étapes, et la Zeta du 3S en deux : 24 ms d'un bloc pour sa fabrication, relevé du 08/11/2026)
 func _phases_fabrication() -> Array:
-	var corps: Array = [_funitel_cadre if ecart_funitel > 0.0 else _zeta_chariot, _zeta_caisse] if famille == "cabine_3s" \
+	var corps: Array = [CabineFunitel.cadre.bind(self) if ecart_funitel > 0.0 else _zeta_chariot, _zeta_caisse] if famille == "cabine_3s" \
 		else [_fabriquer_corps]
 	return [_fabriquer_pince] + _phases_caisse() + corps + [_fabriquer_fin, _fusion_pince, _fusion_suspendu, _fusion_pieces]
 
@@ -564,7 +566,9 @@ func _fabriquer_fin() -> void:
 		masse = 2950.0 if famille == "cabine_3s" else (4500.0 if famille == "cabine_tph" else 850.0)
 		longueur_pendule = 4.36 if famille == "cabine_3s" else (7.0 if famille == "cabine_tph" else 3.0)
 		if ecart_funitel > 0.0:
-			longueur_pendule = 1.6       # (quatre pinces sur deux câbles : la cabine balance à peine)
+			# (quatre pinces sur deux câbles : la cabine balance à peine ; suspente plus longue, balancement plus lent)
+			longueur_pendule = 0.75 + CabineFunitel.suspente(teinte) * 0.65
+			masse = float(CabineFunitel.fiche(teinte).get("masse", masse))
 		if _a_deux_etages():
 			# cabine à deux niveaux : sa masse, et un centre de gravité plus bas d'un demi-niveau
 			masse = CabineDeuxEtages.MASSE_VIDE
@@ -1073,14 +1077,17 @@ func _logo_station(cab: Node3D, face_portes: float) -> void:
 		if String(e[0]) == "nom":
 			_numero(cab, nom, e[1], e[2], 64, _px_pour(nom, e[4]), encre, e[3])
 			continue
-		var m: StandardMaterial3D = StandardMaterial3D.new()
-		RemonteeKit.peinture(m)          # (la nuit, un logo peint ne luit pas)
-		m.cull_mode = BaseMaterial3D.CULL_BACK
-		m.albedo_color = encre if String(e[0]) == "aigle" else Color(0.05, 0.05, 0.06)
-		if String(e[0]) == "aigle":
-			m.albedo_texture = _aigle()
-			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-			m.alpha_scissor_threshold = 0.5
+		var aigle: Texture2D = _aigle() if String(e[0]) == "aigle" else null
+		var m: StandardMaterial3D = FilPrincipal.demander(func() -> StandardMaterial3D:
+			var mo: StandardMaterial3D = StandardMaterial3D.new()
+			RemonteeKit.peinture(mo)          # (la nuit, un logo peint ne luit pas)
+			mo.cull_mode = BaseMaterial3D.CULL_BACK
+			mo.albedo_color = encre if aigle != null else Color(0.05, 0.05, 0.06)
+			if aigle != null:
+				mo.albedo_texture = aigle
+				mo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				mo.alpha_scissor_threshold = 0.5
+			return mo)
 		var mi: MeshInstance3D = MeshInstance3D.new()
 		mi.mesh = _quad_logo(Vector2(e[4], e[5]))
 		mi.material_override = m
@@ -1116,9 +1123,11 @@ static func _mat_texte(c: Color) -> StandardMaterial3D:
 	_caches_verrou.unlock()
 	if deja != null:
 		return deja
-	var m: StandardMaterial3D = StandardMaterial3D.new()
-	m.albedo_color = c
-	RemonteeKit.peinture(m)              # (la nuit, un lettrage peint ne luit pas)
+	var m: StandardMaterial3D = FilPrincipal.demander(func() -> StandardMaterial3D:
+		var mt: StandardMaterial3D = StandardMaterial3D.new()
+		mt.albedo_color = c
+		RemonteeKit.peinture(mt)              # (la nuit, un lettrage peint ne luit pas)
+		return mt)
 	# (deux fils l'ont fabriqué à la fois : le premier rangé sert à tous)
 	_caches_verrou.lock()
 	if not _mats_texte.has(k):
@@ -1168,7 +1177,7 @@ static func hauteur_cable_gare(fam: String) -> float:
 	if fam == "cabine_tph":
 		return H_SUSP_TPH + 0.08 + 2.70 - 0.12
 	if fam == "cabine_funitel":
-		return H_SUSP_FUNITEL + 0.08 + _h_cab("cabine_3s") - 0.22
+		return CabineFunitel.HS_COMMUN + 0.08 + _h_cab("cabine_3s") - 0.22      # (livrée d'un funitel : LigneRemontee._reglages_trace)
 	if fam == "cabine_3s":
 		# chariot → plancher de la Zeta (suspente, caisse, plancher à 0,20 m)
 		# (+ quai de 25 cm : les cabines passent dans une tranchée, le quai est
@@ -1431,15 +1440,20 @@ var _pax_places: int = 0
 static func _maillages_passagers() -> Dictionary:
 	_pax_verrou.lock()
 	var d: Dictionary = _pax_maillages
+	_pax_verrou.unlock()
+	if not d.is_empty():
+		return d
+	var mat: ShaderMaterial = SkieurMesh.materiau()          # (demandée sans tenir le verrou : voir FilPrincipal)
+	_pax_verrou.lock()
+	d = _pax_maillages
 	if d.is_empty():
-		d = _maillages_passagers_fabriquer()
+		d = _maillages_passagers_fabriquer(mat)
 		_pax_maillages = d
 	_pax_verrou.unlock()
 	return d
 
 
-static func _maillages_passagers_fabriquer() -> Dictionary:
-	var mat: ShaderMaterial = SkieurMesh.materiau()
+static func _maillages_passagers_fabriquer(mat: ShaderMaterial) -> Dictionary:
 	var m: Dictionary = {}
 	for pose in ["assis", "skis"]:
 		for coiffe in ["casque", "bonnet", "casque_f", "bonnet_f"]:
@@ -1581,8 +1595,13 @@ static var _pax_poses: Dictionary = {}
 static func _maillages_pose(pose: String) -> Dictionary:
 	_pax_verrou.lock()
 	var d: Dictionary = _pax_poses.get(pose, {})
+	_pax_verrou.unlock()
+	if not d.is_empty():
+		return d
+	var mat: ShaderMaterial = SkieurMesh.materiau()          # (demandée sans tenir le verrou : voir FilPrincipal)
+	_pax_verrou.lock()
+	d = _pax_poses.get(pose, {})
 	if d.is_empty():
-		var mat: ShaderMaterial = SkieurMesh.materiau()
 		for coiffe in ["casque", "bonnet", "casque_f", "bonnet_f"]:
 			d["p:%s:%s" % [pose, coiffe]] = SkieurMesh.passager_squelette(squelette_assis(pose), "assis", coiffe, mat)
 		_pax_poses[pose] = d
@@ -1663,7 +1682,12 @@ func _places_passagers() -> Array:
 				out.append([Transform3D(Basis.IDENTITY, q), false])
 		return CabineDeuxEtages.places(out) if _a_deux_etages() else out
 	if famille == "cabine_3s":
-		var f20: bool = _funitel_20()
+		var f20: bool = ecart_funitel > 0.0 and int(CabineFunitel.fiche(teinte).get("assis", 6)) == 5
+		if debout():
+			var yd3: float = -_hs3() - 0.08 - _h_cab("cabine_3s") + 0.22 + DY_DEBOUT
+			for q3 in CabineFunitel.places_debout(teinte):
+				out.append([Transform3D(Basis.IDENTITY, Vector3((q3 as Vector2).x, yd3, (q3 as Vector2).y)), false])
+			return out
 		for avant in [false, true]:
 			for i in range(5 if f20 else 6):
 				out.append([Transform3D(Basis(Vector3.UP, PI) if avant else Basis.IDENTITY, place_assise(i, avant)), true])
@@ -1676,12 +1700,13 @@ func _places_passagers() -> Array:
 		# (cabine de 20 places : 10 assis dessinés ; les 10 debout de la fiche ne tiennent pas entre les banquettes à la
 		# taille des corps du jeu — deux rangs de cinq se traversaient de 5 à 12 cm, de face comme de profil, et deux
 		# rangs de trois touchaient encore les pieds des assis, qui avancent jusqu'à 0,34 m de l'axe (banc_posture du
-		# 26/12/2026 : 6 sommets, 4,5 cm). Entre les pieds il reste une bande de 0,68 m : un seul rang de six, en
-		# travers comme dans les télécabines de 15 places, au pas de 0,42 m des rangs du téléphérique — 16 dessinés
+		# 26/12/2026 : 6 sommets, 4,5 cm). Entre les pieds il reste une bande de 0,68 m : un seul rang de cinq, en
+		# travers comme dans les télécabines de 15 places, au pas de 0,42 m des rangs du téléphérique — 15 dessinés
 		# sur 20, la capacité de la fiche reste celle du débit)
 		if f20:
-			for ix in range(6):
-				out.append([Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-1.05 + 0.42 * ix, yp, 0.0)), false])
+			# (cinq : aux bouts du rang de six, les pieds entraient dans les pans rentrants du bas de caisse)
+			for ix in range(5):
+				out.append([Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-0.84 + 0.42 * ix, yp, 0.0)), false])
 			return out
 		for iz in range(2):
 			for ix in range(3):
@@ -1868,9 +1893,9 @@ func poser_passagers(n: int, graine: int) -> void:
 ## devant le bassin (convention de SkieurJoueur.asseoir), tourné vers −Z.
 ## Siège : place `i` ; cabine : banquette arrière, face à l'amont.
 ## `avant` : banquette avant d'une cabine, face à l'arrière (+Z).
-## Funitel à cabine de 20 places (livrée « /diamant ») : 10 assises sur deux banquettes de 5, 10 debout (fiche).
-func _funitel_20() -> bool:
-	return ecart_funitel > 0.0 and CabineFunitel.forme(teinte) == "diamant"
+## Funitel où tout le monde voyage debout (CabineFunitel.FICHES).
+func debout() -> bool:
+	return famille == "cabine_3s" and ecart_funitel > 0.0 and CabineFunitel.debout(teinte)
 
 
 func place_assise(i: int = -1, avant: bool = false) -> Vector3:
@@ -1893,9 +1918,15 @@ func place_assise(i: int = -1, avant: bool = false) -> Vector3:
 		# (modèle : places de 0,41 m — à 0,43, les pieds des places du bout entraient de 6 à 10 cm dans la coque ; bassins
 		# 4 et 1,5 cm plus avant que mesuré : le bas du dos entrait dans l'angle du dossier — banc_posture du 22/12/2026)
 		var xi: float = (clampf(float(i if i >= 0 else 2), 0.0, 5.0) - 2.5) * (0.41 if g3 else 0.45)
-		if _funitel_20():
-			# (banquette de 5 places de 0,52 m : 2,60 m)
-			xi = (clampf(float(i if i >= 0 else 2), 0.0, 4.0) - 2.0) * 0.52
+		if debout():
+			# (tout le monde debout : cinq places en travers, au milieu de la caisse)
+			return Vector3((clampf(float(i if i >= 0 else 2), 0.0, 4.0) - 2.0) * 0.45, yp + DY_DEBOUT, 0.0)
+		if ecart_funitel > 0.0 and CabineFunitel.forme(teinte) != "":
+			var ff: Dictionary = CabineFunitel.fiche(teinte)
+			var nb3: int = int(ff["assis"])
+			xi = (clampf(float(i if i >= 0 else 2), 0.0, float(nb3 - 1)) - (nb3 - 1) * 0.5) * float(ff["pas"])
+			if CabineFunitel.avec_modele(teinte):
+				yp += CabineFunitel.DY_PIEDS_MODELE - 0.035
 		var zs: float = _z_place_cabine()
 		return Vector3(xi, yp + 0.44 + 0.045 - 0.45 + (DY_ASSISE_3S if g3 else 0.0), -zs if avant else zs)
 	if cabine:
@@ -1947,6 +1978,8 @@ func _cale_assise() -> Vector2:
 ## 0,42 m derrière.
 func _z_place_cabine() -> float:
 	if famille == "cabine_3s":
+		if ecart_funitel > 0.0 and CabineFunitel.avec_modele(teinte):
+			return CabineFunitel.BANC_Z_MODELE + 0.04 - 0.42 + DZ_PLACE_DIAMOND
 		return (1.06 if _caisse_3s_modele() else 1.035) - 0.42
 	# (bassin au-dessus de l'assise : 4 cm au-delà de son milieu jusqu'au 22/12/2026 ; depuis, 1 cm avant, 1,5 cm dans
 	# la petite cabine : le bas du dos entrait de 3 à 6 cm dans l'angle de la banquette et du dossier — banc_posture)
@@ -2090,6 +2123,8 @@ func formes_collision(cote_ext: float) -> Array:
 		f.append([Vector3(2.9, 2.45, 0.06), Vector3(0, yb + 1.22, 1.44 * k3), false])
 		f.append([Vector3(0.06, 2.45, 2.8), Vector3(-cote_ext * 1.50 * k3, yb + 1.22, 0), false])
 		f.append([Vector3(0.06, 2.45, 2.8), Vector3(cote_ext * 1.50 * k3, yb + 1.22, 0), true])     # côté portes
+		if debout():
+			return f
 		f.append([Vector3(2.7, hb3, 0.40), Vector3(0, yb + hb3 * 0.5, 1.09 * k3), false])
 		f.append([Vector3(2.7, hb3, 0.40), Vector3(0, yb + hb3 * 0.5, -1.09 * k3), false])
 		return f
@@ -2134,6 +2169,9 @@ func _largeur_siege() -> float:
 ## 3 places : 1,54 m).
 const HS_GOUTTE: float = 1.815
 const ECH_GOUTTE: float = 22.5 / 24.35
+## Milieu de la plaque en losange du modèle (repère Siege), 2 et 3 places ; plaque épaisse de 27 mm.
+const NO_GOUTTE_2: Vector3 = Vector3(0.245, 0.47, 0.0205)
+const NO_GOUTTE_3: Vector3 = Vector3(0.35, 0.47, 0.0205)
 
 
 func est_goutte() -> bool:
@@ -2222,9 +2260,19 @@ func _siege_glb(nom: String) -> void:
 	mi.name = "Ossature"
 	mi.mesh = mm.get("siege")
 	siege.add_child(mi)
-	# numéro sur la traverse haute du cadre, des deux côtés
-	_numero(siege, str(numero), Vector3(0.0, -0.10, 0.12), PI, 52, 0.0016, Color(0.93, 0.93, 0.93), 0.0, "%d")
-	_numero(siege, str(numero), Vector3(0.0, -0.10, 0.28), 0.0, 52, 0.0016, Color(0.93, 0.93, 0.93), 0.0, "%d")
+	if nom.begins_with("siege_goutte"):
+		# goutte : numéro bleu dans un ovale blanc, au milieu de la plaque en losange du haut de la goutte, des deux côtés
+		# (retour d'utilisateur du 27/12/2026 : il flottait dans le vide ; photos de reportage)
+		var c: Vector3 = NO_GOUTTE_2 if places <= 2 else NO_GOUTTE_3
+		for cote in [-1.0, 1.0]:
+			RemonteeKit.cylindre(siege, 1.0, 1.0, 1.0, Transform3D(Basis(Vector3(0.088, 0, 0), Vector3(0, 0, 0.004 * cote),
+				Vector3(0, -0.058 * cote, 0)), Vector3(c.x, c.y, c.z + cote * 0.0145)), "blanc_plaque", 24)
+			_numero(siege, str(numero), Vector3(c.x, c.y, c.z + cote * 0.0185), PI if cote < 0.0 else 0.0, 52, 0.0016,
+				Color(0.07, 0.16, 0.46), 0.0, "%d")
+	else:
+		# numéro sur la traverse haute du cadre, des deux côtés
+		_numero(siege, str(numero), Vector3(0.0, -0.10, 0.12), PI, 52, 0.0016, Color(0.93, 0.93, 0.93), 0.0, "%d")
+		_numero(siege, str(numero), Vector3(0.0, -0.10, 0.28), 0.0, 52, 0.0016, Color(0.93, 0.93, 0.93), 0.0, "%d")
 	_garde_corps(siege, _largeur_siege(), "acier_noir")
 
 
@@ -2925,8 +2973,7 @@ func _bulle_siege(siege: Node3D, W: float) -> void:
 		mi.mesh = MeshMerge.valider(st)
 		var m_: StandardMaterial3D = RemonteeKit.mat(part[2])
 		if part[2] != "bulle":
-			m_ = m_.duplicate()
-			m_.cull_mode = BaseMaterial3D.CULL_DISABLED      # (nappe vue des deux côtés)
+			m_ = FilPrincipal.copie(m_, {"cull_mode": BaseMaterial3D.CULL_DISABLED})      # (nappe vue des deux côtés)
 		mi.mesh.surface_set_material(0, m_)
 		mi.name = "Coque" if part[2] == "bulle" else "Bandeau"
 		_bulle.add_child(mi)
@@ -3564,9 +3611,7 @@ static func _maillages_glb(nom: String, fam: String, teinte_: String) -> Diction
 	var habit: Callable = func(k: String) -> Material:
 		if k in ["caisse", "vitre", "toit", "cadre", "liseré"]:
 			return _mat_cabine(k, fam, teinte_)
-		var m: StandardMaterial3D = RemonteeKit.mat(k if not k.is_empty() else "noir_mat").duplicate()
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		return m
+		return FilPrincipal.copie(RemonteeKit.mat(k if not k.is_empty() else "noir_mat"), {"cull_mode": BaseMaterial3D.CULL_DISABLED})
 	for k in src:
 		res[k] = Modeles3D.habiller(src[k], habit)
 	if nom == "telecabine_omega5" and res.has("caisse"):
@@ -3677,8 +3722,7 @@ static func _omega5_interieur(res: Dictionary) -> void:
 	var bas_: float = ca.get_aabb().position.y          # (bas de caisse −2,22, plancher −2,08 ; toit 0,05, plafond −0,25)
 	var haut_: float = ca.get_aabb().end.y
 	var neuve: ArrayMesh = ArrayMesh.new()
-	var doublure: StandardMaterial3D = (RemonteeKit.mat("peinture_gris") as StandardMaterial3D).duplicate()
-	doublure.cull_mode = BaseMaterial3D.CULL_BACK
+	var doublure: StandardMaterial3D = FilPrincipal.copie(RemonteeKit.mat("peinture_gris"), {"cull_mode": BaseMaterial3D.CULL_BACK})
 	for si in range(ca.get_surface_count()):
 		var m0: Material = ca.surface_get_material(si)
 		var a: Array = ca.surface_get_arrays(si)
@@ -3698,8 +3742,7 @@ static func _omega5_interieur(res: Dictionary) -> void:
 		var N2: PackedVector3Array = N.duplicate()
 		for k in range(nv):
 			N2.append(-N[k])
-		var simple: StandardMaterial3D = (m0 as StandardMaterial3D).duplicate()
-		simple.cull_mode = BaseMaterial3D.CULL_BACK
+		var simple: StandardMaterial3D = FilPrincipal.copie(m0, {"cull_mode": BaseMaterial3D.CULL_BACK})
 		# (tôle de la livrée, toit, cadres : habillage dedans ; assises, plancher : même matière des deux côtés)
 		var habille: bool = not (nom_m.contains("assise") or nom_m.contains("noir_mat"))
 		var dehors: PackedInt32Array = PackedInt32Array()
@@ -3800,56 +3843,14 @@ func _galet_chariot(n: Node3D) -> void:
 ## CWA Zeta 30 places (24 assises), portes coulissantes côté quai.
 func _cabine_zeta() -> void:
 	if ecart_funitel > 0.0:
-		_funitel_cadre()
+		CabineFunitel.cadre(self)
 	else:
 		_zeta_chariot()
 	_zeta_caisse()
 
 
 func _hs3() -> float:
-	return H_SUSP_FUNITEL if ecart_funitel > 0.0 else H_SUSP_3S
-
-
-## Cadre du funitel : sur les deux câbles (x = ±e/2, y = 0), quatre pinces débrayables, deux par câble, aux coins
-## d'un cadre presque aussi long que la cabine (RM.net, fonctionnement des funitels : « suspente large et longue comme
-## la cabine, très courte, 4 pinces aux 4 coins ») ; nœud « Pince », qui suit la pente. Dessous, la suspente courte
-## jusqu'au toit, qui balance à peine. Cotes ESTIMÉES.
-func _funitel_cadre() -> void:
-	pivot = Vector3(0, -0.45, 0)
-	var ch: Node3D = Node3D.new()
-	ch.name = "Pince"
-	add_child(ch)
-	var e: float = ecart_funitel * 0.5
-	var zc: float = 1.15
-	# (cabine à pans, CabineFunitel : cadre et bras gris clair, photos)
-	var gris: String = "peinture_gris" if CabineFunitel.forme(teinte) != "" else "peinture_anthracite"
-	# (retour d'essai du 14/12/2026 : « mets 4 pinces par véhicule comme celles qu'on a déjà ») : chaque coin porte
-	# la pince débrayable des télécabines (mors rond, ressorts, galet de came, galets de rail, patin), corps tourné
-	# vers le dedans du cadre ; sa chape (A108_PIVOT) descend sur le longeron. Les quatre sont écartées de 2·zc le
-	# long du câble : rien ne se touche.
-	var xc: float = e - A108_PIVOT.x
-	for sx in [-1.0, 1.0]:
-		# longeron sous chaque câble, en dedans, au droit des chapes
-		RemonteeKit.boite_en(ch, Vector3(0.14, 0.18, 2.0 * zc + 0.5), Vector3(sx * xc, -0.34, 0), gris)
-		for sz in [-1.0, 1.0]:
-			var g: Node3D = Node3D.new()
-			g.name = "PinceFunitel"
-			g.position = Vector3(sx * e, 0, sz * zc)
-			if sx > 0.0:
-				g.basis = Basis(Vector3.UP, PI)
-			ch.add_child(g)
-			_machoires.append(_pince_debrayable_dans(g))
-			# jambe de la chape au longeron
-			RemonteeKit.boite_en(ch, Vector3(0.10, 0.30, 0.12), Vector3(sx * xc, A108_PIVOT.y - 0.17, sz * zc), gris)
-	# traverses du cadre
-	for sz in [-zc, 0.0, zc]:
-		RemonteeKit.boite_en(ch, Vector3(2.0 * e - 0.2, 0.16, 0.16), Vector3(0, -0.34, sz), gris)
-	# suspente : quatre jambes du cadre au toit (partie qui balance)
-	var y_toit: float = -H_SUSP_FUNITEL - 0.08
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			RemonteeKit.barre(self, Vector3(sx * 0.55, -0.42, sz * 0.75), Vector3(sx * 0.95, y_toit + 0.02, sz * 0.95), 0.06, gris, 8)
-	RemonteeKit.boite_en(self, Vector3(1.3, 0.14, 1.7), Vector3(0, -0.45, 0), gris)
+	return CabineFunitel.suspente(teinte) if ecart_funitel > 0.0 else H_SUSP_3S
 
 
 func _zeta_chariot() -> void:
@@ -3992,7 +3993,7 @@ func _zeta_caisse() -> void:
 	cab.position = Vector3(0, -hs - 0.08, 0)
 	add_child(cab)
 	if ecart_funitel > 0.0 and CabineFunitel.forme(teinte) != "":
-		# cabine à pans de la ligne (livrée « /diamant ») : caisse, vantaux des deux flancs, intérieur, numéros
+		# cabine de la ligne, choisie par la livrée : caisse, vantaux, intérieur, numéros
 		CabineFunitel.caisse(self, cab)
 		return
 	var H: float = _h_cab(famille)
@@ -5031,17 +5032,16 @@ static func _mat_cabine(nom: String, fam: String, teinte_: String = "") -> Mater
 	var m: Material = RemonteeKit.mat(base)
 	if nom != "vitre":
 		# double face : on voit l'intérieur de la caisse à travers les vitres
-		var m2: StandardMaterial3D = (m as StandardMaterial3D).duplicate()
-		m2.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var regl: Dictionary = {"cull_mode": BaseMaterial3D.CULL_DISABLED}
 		var propre: Variant = couleur_livree(teinte_, nom)
 		if propre != null:
-			m2.albedo_color = propre
+			regl["albedo_color"] = propre
 		if teinte_ == "gris" and (nom == "caisse" or nom == "toit"):
 			# gris métal (photos de Tovière et des Brévières)
-			m2.albedo_color = Color(0.60, 0.62, 0.64)
-			m2.metallic = 0.75
-			m2.roughness = 0.30
-		m = m2
+			regl["albedo_color"] = Color(0.60, 0.62, 0.64)
+			regl["metallic"] = 0.75
+			regl["roughness"] = 0.30
+		m = FilPrincipal.copie(m, regl)
 	# (deux fils l'ont fabriqué à la fois : le premier rangé sert à tous)
 	_caches_verrou.lock()
 	if not _cache_cabines.has(cle):

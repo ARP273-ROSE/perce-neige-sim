@@ -434,6 +434,7 @@ func _gares_pres(p: Vector2) -> Array:
 
 func _relever_gares() -> void:
 	_emprises.clear()
+	_ailes_gares.clear()
 	for lg0 in lignes:
 		if is_instance_valid(lg0):
 			var xg: Transform3D = (lg0 as Node3D).global_transform
@@ -459,6 +460,13 @@ func _relever_gares() -> void:
 				rayon0 = (Vector2(m_b.y, -m_b.x).length() * MARGE_GARE
 					+ Vector2(-m_a.y, m_a.x).length() * (Ll * 0.5 + float(lg.l_gare) + 12.0)) / absf(det) + 1.0
 			_emprises.append([inv0, Ll, float(lg.l_gare), centre, rayon0])
+			# corps de bâtiment dessinés avec la gare (garage, accueil…) : ils remplacent les bâtiments relevés
+			for ca in GareFunitel.contours_ailes(lg):
+				var pa: PackedVector2Array = PackedVector2Array()
+				for q in ca:
+					var qm: Vector3 = (lg as Node3D).global_transform * (q as Vector3)
+					pa.append(Vector2(qm.x, qm.z))
+				_ailes_gares.append(pa)
 	_cases_gares.clear()
 	for pg2 in points_gares:
 		var cg: Vector2i = Vector2i(floori(pg2.x / R_ROUTE_GARE), floori(pg2.y / R_ROUTE_GARE))
@@ -498,7 +506,14 @@ func _sur_gare(pts: PackedVector2Array, c: Vector2) -> bool:
 					return true
 				if absf(l.x) < MARGE_GARE and ((d > -lgare and d < 12.0) or (d > L - 12.0 and d < L + lgare)):
 					return true
+	for pa in _ailes_gares:
+		if c.distance_to(pa[0]) < 150.0 and not Geometry2D.intersect_polygons(pts, pa).is_empty():
+			return true
 	return false
+
+
+## Contours au sol (monde) des corps de bâtiment dessinés avec les gares de funitel.
+var _ailes_gares: Array = []
 
 
 func _suite(f: FileAccess, n: int) -> PackedVector2Array:
@@ -774,20 +789,20 @@ func _poser_detail() -> void:
 
 func _exit_tree() -> void:
 	if _tache_tri >= 0:
-		WorkerThreadPool.wait_for_group_task_completion(_tache_tri)
+		FilPrincipal.attendre_groupe(_tache_tri)
 		_tache_tri = -1
 	_bati_a_faire.clear()
 	for t in _bati_taches:
-		WorkerThreadPool.wait_for_task_completion(int(t[0]))
+		FilPrincipal.attendre(int(t[0]))
 	_bati_taches.clear()
 	if _routes_tache >= 0:
-		WorkerThreadPool.wait_for_task_completion(_routes_tache)
+		FilPrincipal.attendre(_routes_tache)
 		_routes_tache = -1
 	for t in _routes_taches:
-		WorkerThreadPool.wait_for_task_completion(int(t[0]))
+		FilPrincipal.attendre(int(t[0]))
 	_routes_taches.clear()
 	if _tache >= 0:
-		WorkerThreadPool.wait_for_task_completion(_tache)
+		FilPrincipal.attendre(_tache)
 		_tache = -1
 
 

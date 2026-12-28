@@ -310,10 +310,11 @@ static func _composer(racines: PackedFloat32Array, loc: Transform3D) -> PackedFl
 
 
 static func _materiau(d: Dictionary) -> Material:
-	_verrou.lock()
-	var m: Material = _materiau_verrou(d)
-	_verrou.unlock()
-	return m
+	return FilPrincipal.demander(func() -> Material:
+		_verrou.lock()
+		var m: Material = _materiau_verrou(d)
+		_verrou.unlock()
+		return m)
 
 
 

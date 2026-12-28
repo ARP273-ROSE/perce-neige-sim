@@ -130,6 +130,9 @@ var _dx_train: float = 0.0           # décalage du train posé (funitel), en x
 var _ext_train: float = 0.0          # côté de sa suspente (funitel ; 0 : extérieur de la voie)
 const H_TRAVERSE_FUNITEL: float = 2.1        # de l'axe des câbles au milieu de la traverse haute
 const X_SUSPENTE_FUNITEL: float = 0.40       # de l'axe d'un câble à sa suspente
+## Funitel : fiche de dessin du pylône (réglage de ligne « dessin_pylones », PyloneFunitel.fiche) ; vide : formes communes.
+var dessin: Dictionary = {}
+const Funitel: GDScript = preload("res://scripts/pylone_funitel.gd")
 
 
 func _ready() -> void:
@@ -574,7 +577,11 @@ func _phases_funitel() -> Array:
 			for sx in [-1.0, 1.0]:
 				RemonteeKit.boite_en(self, Vector3(1.2, 0.5, 1.2), Vector3(sx * xb, 0.0, 0), "beton")
 				RemonteeKit.boite_en(self, Vector3(0.45, yb, 0.45), Vector3(sx * xb, yb * 0.5, 0), "galva_pylone")
-		elif yb <= H_PORTIQUE_FUNITEL:
+		elif not dessin.is_empty() and String(dessin["forme"]) != "portique":
+			if bool(dessin["matelas"]):
+				Matelas.poser(mat, Vector3(0, _y_pied + 0.2, 0), float(dessin["rayon"]) + 0.45, 2.2, "matelas_piste")
+			Funitel.fut(mat, dessin, _y_pied, yb - 0.15, yc, voie)
+		elif yb <= H_PORTIQUE_FUNITEL or not dessin.is_empty():
 			_n = mat
 			_portique_bas_funitel(xb, yb)
 			_n = self
@@ -587,10 +594,12 @@ func _phases_funitel() -> Array:
 		if style == "gare":
 			# traverse en caisson
 			RemonteeKit.boite_en(_n, Vector3(2.0 * xb + 0.5, 0.70, 0.75), Vector3(0, yb, 0), "galva_pylone")
+		elif not dessin.is_empty():
+			Funitel.traverse(_n, dessin, xb, yb)
 		else:
 			_traverse_treillis_funitel(xb, yb)
 		# passerelle et garde-corps sur la traverse
-		for sz in [-1.0, 1.0]:
+		for sz in ([-1.0, 1.0] if dessin.is_empty() or style == "gare" else []):
 			_passerelle(Vector3(0, yb + 0.37, sz * 0.75), Vector3(2.0 * xb, 0.0, 0.70))
 			_rambarde(Vector3(-xb, yb + 0.37, sz * 1.10), Vector3(xb, yb + 0.37, sz * 1.10))
 		_n = self)
@@ -717,6 +726,8 @@ func _structure_funitel(c: Array, _x_voie: float, yb: float) -> void:
 	for y_piv in ([-dy - 0.36] if not dessous.is_empty() else []) + ([dy + 0.36] if not dessus.is_empty() else []):
 		RemonteeKit.poutre(tete, Vector3(xs, y_piv, 0), Vector3(-ext * 0.05, y_piv, 0), 0.24, 0.30, "galva_pylone", Vector3.UP)
 		RemonteeKit.cylindre(tete, 0.07, 0.07, 0.36, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, y_piv, 0)), "acier_noir", 12)
+	if not dessin.is_empty() and style != "gare":
+		Funitel.balcon(tete, dessin, ext, signf(_x_voie) == signf(ext), L, y_haut)
 	# poutre maîtresse le long du train, des deux côtés du pivot
 	RemonteeKit.boite_en(tete, Vector3(0.10, 0.22, maxf(1.2, L + 0.4)), Vector3(xs * 0.5, y_bas, 0), "galva_pylone")
 

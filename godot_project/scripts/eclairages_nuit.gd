@@ -121,7 +121,9 @@ func construire(r: ReliefBuilder, rm: RemonteesDomaine) -> void:
 		var L: float = lg.longueur_h()
 		var lat: float = lg.voie * 0.5 + 3.2
 		for aval in [true, false]:
-			var z: float = (lg.l_gare + 2.5) if aval else (-L - lg.l_gare - 2.5)
+			# (gare de funitel fermée : devant ses portes du fond, pas dans la halle)
+			var rec: float = lg.l_gare + (2.5 if GareFunitel.fiche(lg, aval).is_empty() else lg.voie * 0.5 + 7.2)
+			var z: float = rec if aval else (-L - rec)
 			for sd in [-1.0, 1.0]:
 				var p: Vector3 = xf * Vector3(sd * lat, 0.0, z)
 				var h: float = relief.hauteur_sol(p.x, p.z) if relief != null else p.y

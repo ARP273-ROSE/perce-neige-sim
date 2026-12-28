@@ -206,6 +206,8 @@ func _parametres_chainette() -> void:
 	var d_c: float = 16.0 if teleski() and diametre_cable >= 30.0 else diametre_cable
 	var w_cable: float = 0.0039 * d_c * d_c * g                            # N/m
 	var places: int = places_tc() if places_tc() > 0 else VehiculeRemontee.DESCRIPTIONS.get(famille, ["", 6, ""])[1]
+	if famille == "cabine_funitel":
+		places = CabineFunitel.places(livree_ligne())
 	var m_v: float = masse_vehicule()                                      # kg à vide, pince comprise
 	var e: float = maxf(espacement, 8.0)
 	var w_desc: float = w_cable + m_v * g / e
@@ -250,6 +252,8 @@ func places_tc() -> int:
 func masse_vehicule() -> float:
 	if tricable():
 		return 2950.0                       # Zeta du 3S (fiche technique)
+	if famille == "cabine_funitel":
+		return float(CabineFunitel.fiche(livree_ligne()).get("masse", 2500.0))
 	if teleski():
 		return 25.0                         # perche ou arbalète, enrouleur compris (175 kg avant)
 	var places: int = VehiculeRemontee.DESCRIPTIONS.get(famille, ["", 6, ""])[1]
@@ -264,7 +268,8 @@ func tension_h() -> float:
 		return 1100000.0
 	if teleski():
 		return 30000.0                      # téléski : 20 à 40 kN (câble de 14-20 mm), flèche ~4 % sur 100 m
-	return 300000.0 * pow(diametre_cable / 47.0, 2.0)
+	# (funitel : deux câbles par voie portent chaque cabine)
+	return 300000.0 * pow(diametre_cable / 47.0, 2.0) * (2.0 if famille == "cabine_funitel" else 1.0)
 
 
 ## Hauteur de la chaînette de paramètre a passant par (x1, y1) et (x2, y2), en x.
@@ -872,7 +877,7 @@ var _garde_skis_lu: int = -1
 var _garde_skis: bool:
 	get:
 		if _garde_skis_lu < 0:
-			_garde_skis_lu = 1 if balanciers_estimes and not pulsee() and (_hauteurs_calculees()
+			_garde_skis_lu = 1 if balanciers_estimes and (not pulsee() or navette()) and (_hauteurs_calculees()
 				or (_ligne_deduite() and not (teleski() or tricable() or vaetvient()))) else 0
 		return _garde_skis_lu == 1
 
@@ -2870,6 +2875,48 @@ func tricable() -> bool:
 ## Téléphérique va-et-vient (classe Telepherique).
 func vaetvient() -> bool:
 	return false
+
+
+## Livrée de la ligne (annexe livrees.json) : pour un funitel, elle choisit aussi la cabine, le cadre et l'écart des câbles.
+func livree_ligne() -> String:
+	return String(DonneesStation.table("TEINTES_CABINES").get(String(name), ""))
+
+
+## Funitel : écart des deux câbles d'une voie (m).
+func e_funitel() -> float:
+	return CabineFunitel.ecart(livree_ligne())
+
+
+const FunitelMarche: GDScript = preload("res://scripts/funitel_marche.gd")
+## État d'un funitel à va-et-vient (FunitelMarche) ; vide ailleurs.
+var nav: Dictionary = {}
+
+
+## Funitel à va-et-vient : deux trains à pinces serrées, un par voie (les autres funitels sont débrayables, en boucle).
+func navette() -> bool:
+	return famille == "cabine_funitel" and bool((reglage("pulse", {}) as Dictionary).get("va_et_vient", false))
+
+
+## Sens du câble : −1 quand un va-et-vient à câble continu revient, +1 partout ailleurs.
+func sens_marche() -> float:
+	return float(nav.get("sens", 1.0)) if not nav.is_empty() else 1.0
+
+
+## Côté (signe de x) du véhicule i en gare : au va-et-vient, il garde sa voie ; ailleurs, le brin du sens de marche.
+func cote_vehicule(i: int, monte: bool) -> float:
+	return signf(_x_brin(FunitelMarche.train(self, i) == 0) if navette() else _x_brin(monte))
+
+
+## Ordre de départ du pupitre (mode manuel) : le train à quai ferme ses portes et part. "" : pas de refus.
+func depart_quai() -> String:
+	if navette() and FunitelMarche.a_quai(self):
+		nav["depart"] = true
+	return ""
+
+
+## Portes ouvertes (voyant du pupitre) : ici, funitel à va-et-vient à quai ; les téléphériques ont les leurs.
+func portes_ouvertes() -> bool:
+	return navette() and FunitelMarche.porte(self) > 0.5
 
 
 func pulsee() -> bool:

@@ -180,6 +180,7 @@ var pret: bool = false
 
 
 func construire(r: ReliefBuilder) -> void:
+	RemonteeKit.preparer_matieres()
 	relief = r
 	# sons des remontées (gares, à bord, lanceurs, pylônes, arrêts)
 	sons = SonsRemontees.new()
@@ -1569,6 +1570,7 @@ func _gerer_cuites(delta: float) -> void:
 		if OS.has_feature("web"):
 			_telecharger_cuite(String(best.name))
 		elif LigneRemontee._fil_possible():
+			FilPrincipal.brancher()
 			_cuit_tache = WorkerThreadPool.add_task(_poser_cuite, false, "ligne cuite")
 		else:
 			# (PWA sans fils : d'un bloc sur le fil principal, une ligne à la fois, 25 + 22 ms à Tovière sous
@@ -1754,7 +1756,10 @@ func _process_corps(delta: float) -> void:
 		lg.details_visibles = d < DETAILS_JUSQUA + 50.0
 		lg.collisions_actives = a_bord_ici or d < 120.0
 		lg.point_vue = lg.global_transform.affine_inverse() * p
-		lg.vue_active = not a_bord_ici
+		# (à bord aussi, depuis le 28/12/2026 : la ligne prise gardait tous ses véhicules en nœuds complets jusqu'à l'autre
+		# bout — 51 cabines posées, animées et dessinées pièce par pièce — au lieu du MultiMesh des lointains, le même
+		# que pour une ligne vue de la piste ; va-et-vient et funiculaire : deux véhicules, comme avant)
+		lg.vue_active = not a_bord_ici or not (lg.vaetvient() or lg is Funival)
 
 
 ## Distance horizontale de p à l'axe de la ligne (segment entre les nez).
@@ -1974,6 +1979,8 @@ func _embarquement() -> void:
 		return
 	_repos = maxf(0.0, _repos - get_process_delta_time())
 	var p: Vector3 = skieur.global_position
+	if _debout_sur_siege(p):
+		return
 	if _repos > 0.0:
 		return
 	if _rejoindre_compagnon(p):
@@ -2051,6 +2058,8 @@ func texte_pulse() -> String:
 		if a_bord.size() > 5 or not is_instance_valid(a_bord[0]) or not (a_bord[0] as LigneRemontee).pulsee():
 			return ""
 		lg = a_bord[0]
+		if lg.navette():
+			return LigneRemontee.FunitelMarche.texte(lg, int(a_bord[1]))
 		var r: float = lg.pulse_reprise()
 		if r <= 0.0 or int(a_bord[1]) >= lg.nombre_vehicules():
 			return ""
@@ -2071,6 +2080,8 @@ func texte_pulse() -> String:
 				break
 	if lg == null:
 		return ""
+	if lg.navette():
+		return LigneRemontee.FunitelMarche.texte(lg, -1)
 	var r2: float = lg.pulse_reprise()
 	if r2 > 0.0 and lg.pulse_attend_joueur():
 		# (arrêt prolongé pour un joueur sur le quai : le vrai délai, il partait « dans 1 s » pendant 40 s)
@@ -2322,6 +2333,8 @@ func _brin_montant(lg: LigneRemontee, i: int) -> bool:
 	if lg is Telepherique:
 		# (_sens : +1, la cabine 0 monte ; la 1 descend alors)
 		return (lg as Telepherique)._sens * (1.0 if i == 0 else -1.0) > 0.0
+	if lg.navette():
+		return LigneRemontee.FunitelMarche.monte(lg, i)
 	var s: float = fposmod(float(lg._vehicules[i][1]), maxf(lg.longueur_boucle, 1.0))
 	for z in lg._zones:
 		if String(z[2]) == "gare_amont":
@@ -2345,6 +2358,45 @@ func _vehicule_suivant(lg: LigneRemontee, i: int) -> int:
 
 
 ## Le skieur est-il à la place du siège `i` qui arrive ? Si oui, il s'assoit.
+## Siège arrivé sous le skieur pendant le répit (posé là par « Aller à » à l'instant où il passait) : il le portait DEBOUT
+## jusqu'en haut, jamais assis (Chalet de Bellecôte après les Adrets, banc du 27/12/2026). On l'assied dès la gare aval.
+func _debout_sur_siege(p: Vector3) -> bool:
+	var corps: Node3D = skieur.support
+	var pousse: bool = false
+	if corps == null and _repos > 0.0:
+		corps = _siege_qui_pousse()
+		pousse = corps != null
+	if corps == null or not is_instance_valid(corps) or not (corps.get_parent() is LigneRemontee):
+		return false
+	var lg: LigneRemontee = corps.get_parent()
+	if pousse and lg == _ligne_deposee(p):
+		return false
+	if lg.teleski() or lg.famille.begins_with("cabine") or not lg.pret or not lg.embarquement_ouvert(true):
+		return false
+	for i in lg.vehicules_a_embarquer(true):
+		if corps.name != "Corps_%d" % int(i) or not lg.vehicule_a_jour(int(i)):
+			continue
+		var v: VehiculeRemontee = lg.vehicule(int(i))
+		var loc: Vector3 = v.global_transform.affine_inverse() * p
+		var x: float = loc.x
+		if pousse and (absf(x) > 0.25 * v.places + 0.25 or absf(loc.z - v.place_assise(0).z) > 1.3 or absf(loc.y - v.place_assise(0).y) > 1.2):
+			continue
+		_repos = 0.0
+		_asseoir_siege(lg, int(i), clampi(floori((x + 0.25 * v.places) / 0.50), 0, v.places - 1), true)
+		return true
+	return false
+
+
+## Corps de siège que le skieur touche de face (null : aucun). Pendant le répit, le siège qui arrivait dans son dos le
+## poussait devant lui hors de la gare, jusqu'à 28 m, sans jamais l'asseoir (Lauberhorn, banc du 28/12/2026).
+func _siege_qui_pousse() -> Node3D:
+	for i in range(skieur.get_slide_collision_count()):
+		var c: Object = skieur.get_slide_collision(i).get_collider()
+		if c is Node3D and (c as Node).get_parent() is LigneRemontee and String((c as Node).name).begins_with("Corps_"):
+			return c
+	return null
+
+
 func _essayer_siege(lg: LigneRemontee, i: int, aval: bool, p: Vector3) -> bool:
 	if not lg.vehicule_a_jour(i):
 		return false
@@ -2534,7 +2586,7 @@ func _rasseoir_reste(lg: LigneRemontee, i: int, aval: bool, loc: Vector3) -> voi
 	a_bord = [lg, i, k, aval, not aval]
 	skieur.support = null
 	skieur.embarque = true
-	if not lg.vaetvient():
+	if not (lg.vaetvient() or v.debout()):
 		skieur.asseoir(_cap(v, not aval), true, v.pose_assise(), v.xf_assise())
 	else:
 		skieur.velocity = Vector3.ZERO
@@ -2598,7 +2650,7 @@ func _entrer_cabine(lg: LigneRemontee, p: Vector3) -> bool:
 		var y_pl: float = v.place_assise(0).y
 		var lim: Vector2 = lg.demi_interieur()
 		# (marche pulsée : on monte dans le train arrêté à quai, pas dans une cabine qui traverse la gare)
-		if lg.pulsee() and lg.vitesse_reelle > 0.0:
+		if lg.pulsee() and lg.vitesse_reelle > 0.0 or lg.navette() and LigneRemontee.FunitelMarche.porte(lg) < 0.5:
 			continue
 		if absf(loc.x) > lim.x or absf(loc.z) > lim.y or loc.y < y_pl - 0.4 or loc.y > y_pl + 1.6:
 			if _guet.is_empty() and Vector2(loc.x, loc.z).length() < maxf(lim.x, lim.y) + 2.5 \
@@ -2611,6 +2663,8 @@ func _entrer_cabine(lg: LigneRemontee, p: Vector3) -> bool:
 		var k: int = clampi(int(round(loc.x / 0.40 + 2.5)), 0, 5) if lg.tricable() else v.place_cabine(loc.x)
 		if lg.vaetvient():
 			k = clampi(int(round(loc.z / 1.0)) + 2, 0, 4)
+		elif v.debout():
+			k = clampi(int(round(loc.x / 0.45)) + 2, 0, 4)
 		_asseoir_cabine(lg, i, k, zn, avant)
 		return true
 	return false
@@ -2644,13 +2698,14 @@ func _asseoir_cabine(lg: LigneRemontee, i: int, k: int, zn: String, avant: bool)
 	_pulse_pique = false
 	skieur.support = null
 	skieur.embarque = true
-	if not lg.vaetvient():
+	if not (lg.vaetvient() or v.debout()):
 		skieur.asseoir(_cap(v, avant), true, v.pose_assise(), v.xf_assise())
 	else:
 		skieur.velocity = Vector3.ZERO          # debout, à la barre
 	skieur._skis.visible = false        # skis au porte-skis, ou à ses pieds
 	_suivre_siege()
-	message.emit(("Skis au porte-skis — assis — %s" if skis else "Assis — %s") % lg.nom_ligne)
+	message.emit((("Skis à la main — debout — %s" if skis else "Debout — %s") if v.debout()
+			else ("Skis au porte-skis — assis — %s" if skis else "Assis — %s")) % lg.nom_ligne)
 	if evt != "":
 		_piquer(evt, lg)
 
@@ -2683,6 +2738,8 @@ func ressortie_cabine() -> int:
 	var z: Array = lg.zone(float(lg._vehicules[i][1]))
 	if String(z[0]) == "ligne":
 		return 0
+	if lg.navette():
+		return (1 if LigneRemontee.FunitelMarche.porte(lg) > 0.9 and lg._pulse_attente > 2.2 else 2) if lg._pulse_attente > 0.0 else 0
 	var x: float = z[1]
 	var l: float = z[2]
 	# (mêmes portes que LigneRemontee._placer : ouvertes de L_FREIN + 2 m à l − L_FREIN − 2 m ; quai court de
@@ -2722,7 +2779,7 @@ func ressortir_cabine() -> String:
 	var pied: Vector3 = skieur.global_position if lg.vaetvient() else p_place + Vector3(0, 0.05, 0)
 	if not lg.vaetvient():
 		# quai : à l'extérieur du brin (côté portes, comme à l'arrivée), juste devant la porte, s'il y a un sol
-		var dir: Vector3 = lg.global_transform.basis.x * signf(lg._x_brin(monte))
+		var dir: Vector3 = lg.global_transform.basis.x * lg.cote_vehicule(i, monte)
 		dir.y = 0.0
 		dir = dir.normalized()
 		var ex: Vector3 = v.global_transform.basis.x
@@ -3461,7 +3518,7 @@ func _suivre_siege() -> void:
 	var p0: Vector3 = v.place_assise(a_bord[2], a_bord[4])
 	var cap: float = _cap(v, a_bord[4])
 	# grandes cabines (téléphériques, 3S) : on y marche, dans la caisse (retour d'utilisateur du 25/11/2026)
-	var grande: bool = lg.vaetvient() or lg.tricable()
+	var grande: bool = lg.vaetvient() or lg.tricable() or v.debout()
 	skieur.marche_a_bord = grande
 	if grande:
 		var cle: String = "%d:%d" % [lg.get_instance_id(), i]
@@ -3477,7 +3534,7 @@ func _suivre_siege() -> void:
 			if lg.tricable():
 				_bord_off.y = -0.035            # debout sur le plancher, plus sur la banquette
 		if _bord_off != Vector3.ZERO:
-			var bx: Vector2 = Vector2(1.25, 2.50) if lg.vaetvient() else Vector2(1.20, 0.38)
+			var bx: Vector2 = Vector2(1.25, 2.50) if lg.vaetvient() else (Vector2(1.0, 0.95) if v.debout() else Vector2(1.20, 0.38))
 			if sur_toit:
 				bx = Vector2(1.05, 2.35)          # (en deçà des garde-corps du toit : on ne peut pas tomber)
 			var pq: Vector3 = p0 + _bord_off
@@ -3529,7 +3586,7 @@ func _suivre_siege() -> void:
 		# remonte et contourne la poulie — posé devant lui, le skieur était
 		# rattrapé, porté par l'assise et rassis pour la descente
 		var loc: Vector3 = lg.global_transform.affine_inverse() * v.vers_monde(v.place_assise(a_bord[2], a_bord[4]))
-		var cote: float = signf(lg._x_brin(not aval_arr))        # extérieur du brin d'arrivée
+		var cote: float = lg.cote_vehicule(i, not aval_arr)        # extérieur du brin d'arrivée
 		if v.cabine:
 			# portes ouvertes : il se lève dans la cabine et sort à pied
 			# (retour d'utilisateur, 23/10/2026) ; skis rendus, à la main

@@ -311,6 +311,10 @@ static func _squelette(pose: String) -> Dictionary:
 # --- Le skieur ----------------------------------------------------------------
 
 static func materiau() -> ShaderMaterial:
+	return FilPrincipal.demander(_materiau_neuf)
+
+
+static func _materiau_neuf() -> ShaderMaterial:
 	var mat: ShaderMaterial = ShaderMaterial.new()
 	mat.shader = load("res://scripts/skieur.gdshader")
 	return mat

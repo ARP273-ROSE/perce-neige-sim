@@ -29,6 +29,13 @@ static func _lire() -> void:
 
 static func materiau() -> StandardMaterial3D:
 	if _materiau == null:
+		FilPrincipal.demander(_faire_materiaux)
+	return _materiau
+
+
+## Les trois matières d'un coup, sur le fil principal.
+static func _faire_materiaux() -> Array:
+	if _materiau == null:
 		_materiau = StandardMaterial3D.new()
 		_materiau.resource_name = "vehicules_lod"
 		_materiau.vertex_color_use_as_albedo = true
@@ -36,7 +43,11 @@ static func materiau() -> StandardMaterial3D:
 		# (lumière déjà dans les couleurs, comme les lignes cuites)
 		_materiau.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_materiau.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return _materiau
+		_materiau_pyl = _materiau.duplicate()
+		_materiau_pyl.resource_name = "pylones_lod"
+		_materiau_ouv = _materiau.duplicate()
+		_materiau_ouv.resource_name = "vehicules_ouverts_lod"
+	return [_materiau, _materiau_pyl, _materiau_ouv]
 
 
 static var _materiau_pyl: StandardMaterial3D = null
@@ -45,9 +56,7 @@ static var _materiau_pyl: StandardMaterial3D = null
 ## Même matériau pour les pylônes lointains, séparé (la nuit, les cabines allégées prennent une lueur chaude, pas
 ## les pylônes : main._maj_jour).
 static func materiau_pylones() -> StandardMaterial3D:
-	if _materiau_pyl == null:
-		_materiau_pyl = materiau().duplicate()
-		_materiau_pyl.resource_name = "pylones_lod"
+	materiau()
 	return _materiau_pyl
 
 
@@ -59,9 +68,7 @@ static var _materiau_ouv: StandardMaterial3D = null
 ## (retour d'essai PWA du 21/11/2026 : « blafard de nuit » après la construction, pas pendant — la version cuite
 ## montrée pendant la construction n'a pas cette lueur). main._maj_jour : la teinte des pylônes.
 static func materiau_ouverts() -> StandardMaterial3D:
-	if _materiau_ouv == null:
-		_materiau_ouv = materiau().duplicate()
-		_materiau_ouv.resource_name = "vehicules_ouverts_lod"
+	materiau()
 	return _materiau_ouv
 
 
