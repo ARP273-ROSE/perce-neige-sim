@@ -547,6 +547,8 @@ func _precalcul_complet() -> bool:
 ## Hauteur maximale et étages des croisements (RemonteesDomaine._croisements).
 ## Altitude de l'origine de la ligne, posée par le domaine : le sol du relief chargé sous la gare aval.
 var y_origine: float = 0.0
+## Bouts de la ligne au sol, dans le monde [aval, amont] (x, z), donnés à la pose : la gare se bâtit hors du fil principal.
+var bouts_monde: Array = []
 
 
 ## Hauteur des pylônes (sol → câble) par type d'appareil, quand la fiche n'en donne pas de mesurée (demande
@@ -1323,6 +1325,9 @@ func _choisir_balanciers() -> void:
 		return
 	var pts: Array = _points_appui()
 	for i in range(pylones.size()):
+		# (funitel, hauteur du câble mesurée et galets de la fiche : les têtes provisoires d'ici ne les jugent pas)
+		if famille == "cabine_funitel" and (pylones[i] as Dictionary).has("alt_cable") and not bool((pylones[i] as Dictionary).get("compo_estimee", false)):
+			continue
 		var dev: float = minf(deviation_pylone(i, true), deviation_pylone(i, false))
 		var d: float = float(pylones[i]["d"])
 		var a: float = maxf(d - float(pts[i][0]), 1.0)
@@ -1425,7 +1430,9 @@ func _galets_du_bon_cote() -> void:
 			if compo.size() != 1 or not String(compo[0][1]) in ["S", "C"]:
 				continue
 			var ng: int = int(compo[0][0]) if compo[0][0] != null else 2
-			var h: float = minf(maxf(ng * PyloneRemontee.PAS_GALET * 0.5, 0.5) + 0.3, minf(d - prev, nxt - d) * 0.45)
+			var fc: Dictionary = _fiche_cadres(d)
+			var pas_g: float = PyloneRemontee.PAS_GALET if fc.is_empty() else PyloneFunitel.pas_galets(fc)
+			var h: float = minf(maxf(ng * pas_g * 0.5, 0.5) + 0.3, minf(d - prev, nxt - d) * 0.45)
 			var e: float = 0.05
 			var s0: float = (y_cable(d - h + e, montee) - y_cable(d - h - e, montee)) / (2.0 * e)
 			var s1: float = (y_cable(d + h + e, montee) - y_cable(d + h - e, montee)) / (2.0 * e)
@@ -2123,11 +2130,17 @@ func _compressions_nez_tsf(L: float) -> void:
 ## 1° par galet comme les compressions recomposées (_composer_estimee), nombre pair, 24 au plus (deux trains de 12) ;
 ## jamais moins qu'avant.
 func _galets_nez_tsf() -> void:
-	if not _hauteurs_calculees() or _tetes.size() != pylones.size():
+	if _tetes.size() != pylones.size():
 		return
+	var calc: bool = _hauteurs_calculees()
 	for i in range(pylones.size()):
 		var p: Dictionary = pylones[i]
 		if not bool(p.get("galets_nez", false)) or not _compression(p):
+			continue
+		# (hauteurs données : le pylône intercalé ici n'est pas dans les données, son nombre de galets non plus — repris
+		# seulement au-delà de 2,1° par galet ; Chavanette, 2,95° sur 6 galets, audit du 28/12/2026)
+		if not calc and (not bool(p.get("reconstitue", false)) \
+				or maxf(absf(deviation_pylone(i, true)), absf(deviation_pylone(i, false))) <= deg_to_rad(2.1) * 6.0):
 			continue
 		var q: Dictionary = p.duplicate(true)
 		for montee in [true, false]:
@@ -2177,10 +2190,11 @@ func _pylones_de_nez(L: float) -> void:
 	var n: int = pylones.size() - 1
 	# (un pylône de compression en première ou dernière place fait le raccord, même plus loin : c'est lui
 	# le P1 du schéma, la batterie sans numéro à côté décalait la lecture de la ligne)
-	if not imp.has(int(pylones[0].get("k", -1))) and (float(pylones[0]["d"]) < NEZ_PYLONE or (_compression(pylones[0]) and float(pylones[0]["d"]) < NEZ_PYLONE_C)):
+	# (« fixe » : place et hauteur mesurées au laser, la batterie du nez fait le reste du raccord)
+	if not imp.has(int(pylones[0].get("k", -1))) and not bool(pylones[0].get("fixe", false)) and (float(pylones[0]["d"]) < NEZ_PYLONE or (_compression(pylones[0]) and float(pylones[0]["d"]) < NEZ_PYLONE_C)):
 		_nez_par_pylone[0] = true
 		_caler_pylone_nez(0, 0.0)
-	if n > 0 and not imp.has(int(pylones[n].get("k", -1))) and (L - float(pylones[n]["d"]) < NEZ_PYLONE or (_compression(pylones[n]) and L - float(pylones[n]["d"]) < NEZ_PYLONE_C)):
+	if n > 0 and not imp.has(int(pylones[n].get("k", -1))) and not bool(pylones[n].get("fixe", false)) and (L - float(pylones[n]["d"]) < NEZ_PYLONE or (_compression(pylones[n]) and L - float(pylones[n]["d"]) < NEZ_PYLONE_C)):
 		_nez_par_pylone[1] = true
 		_caler_pylone_nez(n, L)
 	if _nez_par_pylone[0] or _nez_par_pylone[1]:
@@ -2510,6 +2524,14 @@ func _enveloppe_retour(portants: Dictionary) -> void:
 				break
 
 
+## Fiche du pylône en d s'il est un grand pylône à cadres (PyloneCadres : long train courbe), vide sinon.
+func _fiche_cadres(d: float) -> Dictionary:
+	if famille != "cabine_funitel":
+		return {}
+	var f: Dictionary = PyloneFunitel.fiche(reglage("dessin_pylones", {}), d)
+	return f if PyloneRemontee.Cadres.forme(f) else {}
+
+
 func _preparer_raccords() -> void:
 	_raccords = [[], []]
 	_calculer_retour_libre()
@@ -2530,6 +2552,11 @@ func _preparer_raccords() -> void:
 				continue
 			var d: float = float(p["d"])
 			var h: float = float(n_pos) * PyloneRemontee.PAS_GALET * 0.5
+			var fd: Dictionary = _fiche_cadres(d)
+			if not fd.is_empty():
+				# (long train courbe : son entraxe à lui, compté le long de l'arc et non à l'horizontale)
+				h = float(n_pos) * PyloneFunitel.pas_galets(fd) * 0.5
+				h *= cos(atan2(_y_chainette(d + h, montee) - _y_chainette(d - h, montee), 2.0 * h))
 			if i > 0:
 				h = minf(h, (d - float(pylones[i - 1]["d"])) * 0.5 - 0.1)
 			if i < n - 1:

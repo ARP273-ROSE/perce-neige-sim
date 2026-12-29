@@ -20095,7 +20095,10 @@ COULEURS_INTERFACE = {
     "desactive": "#6c7a8e", "clair": "#2a3446", "moyen": "#3a475c",
     "sombre": "#0a0e16",
 }
+# (Windows remet sa police aux listes, menus et bulles à chaque changement de thème : la nôtre est écrite ici)
 FEUILLE_INTERFACE = (
+    "QAbstractItemView, QMenuBar, QMenu, QToolTip { font-family: "
+    + ", ".join(f'"{f}"' for f in _FAMILLES["Segoe UI"]) + "; font-size: 9pt; }"
     "QToolTip { color: #dce6f5; background-color: #1a2230;"
     " border: 1px solid #5082b4; padding: 3px; }"
 )

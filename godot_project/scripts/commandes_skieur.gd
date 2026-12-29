@@ -335,6 +335,15 @@ func _ready() -> void:
 		b_v.pressed.connect(func() -> void: PanneauHeure.ouvrir_versions(self))
 		b_v.add_theme_font_size_override("font_size", 17)
 		col.add_child(b_v)
+	# fermeture de la station et rangement des véhicules (rangement_station.gd ; `--sans-rangement` : sans bouton)
+	if (load("res://scripts/rangement_station.gd") as GDScript).autorise:
+		var en_f: bool = "--langue=en" in OS.get_cmdline_user_args()
+		var b_f: Button = _bouton("CLOSING" if en_f else "FERMETURE", "Close the resort or one lift, turn it back on, send one cabin out" if en_f \
+			else "Fermer la station ou une remontée, la rallumer, sortir une seule cabine")
+		b_f.pressed.connect(func() -> void:
+			if get_node_or_null("FermetureStation") == null:
+				(load("res://scripts/panneau_rangement.gd") as GDScript).ouvrir(self, func() -> LigneRemontee: return poste.ligne))
+		col.add_child(b_f)
 	# (en dernier : quand il apparaît, il ne déplace aucun autre bouton sous le doigt — un clic sur CAMÉRA était
 	# parti sur MULTIJOUEUR, essai à l'écran du 05/12/2026)
 	col.move_child(_b_hisser, -1)
@@ -380,6 +389,10 @@ func _ready() -> void:
 	_pique.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_pique.add_theme_constant_override("outline_size", 6)
 	_pique.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# (fond du bandeau du haut : en jaune sur la neige, elle ne se lisait pas)
+	var fond_p: StyleBoxFlat = (_info.get_theme_stylebox("normal") as StyleBoxFlat).duplicate()
+	_pique.add_theme_stylebox_override("normal", fond_p)
+	_pique.visible = false
 	_racine.add_child(_pique)
 
 
@@ -512,6 +525,12 @@ func pique(t: String, duree: float = 6.0, info: bool = false) -> bool:
 	if _pique == null or t == "" or _pique_masquee or pique_coupee or not (PNQuips.libre() or info):
 		return false
 	_pique.text = t
+	# (fond au ras du texte, 1 040 px au plus : au-delà il passe à la ligne)
+	var l_t: float = _pique.get_theme_font("font").get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+	var demi: float = minf(l_t * 0.5 + 22.0, 520.0)
+	_pique.offset_left = -demi
+	_pique.offset_right = demi
+	_pique.offset_bottom = _pique.offset_top              # (hauteur : celle du texte)
 	_t_pique = duree
 	return true
 
@@ -523,8 +542,10 @@ func masquer_pique(m: bool) -> void:
 
 
 func _process(delta: float) -> void:
-	if _pique != null and _pique.visible == (_pique_masquee or pique_coupee):
-		_pique.visible = not _pique.visible
+	if _pique != null:
+		var vue: bool = _pique.text != "" and not (_pique_masquee or pique_coupee)
+		if _pique.visible != vue:
+			_pique.visible = vue
 	if Prof.actif:
 		var t0_prof: int = Time.get_ticks_usec()
 		_process_corps(delta)

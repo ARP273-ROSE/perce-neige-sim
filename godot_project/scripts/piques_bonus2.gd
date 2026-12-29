@@ -261,10 +261,10 @@ const BONUS: Dictionary = {
 		 "The carrier is taken off the line. Off to the garage, head down."],
 	],
 	"PANNE_ESPACEMENT_COMMUN": [
-		["Les véhicules se suivent de trop près. Il n'y a pas d'assurance pour ça.",
-		 "The carriers are tailgating. No insurance covers that."],
-		["Un véhicule en avance, un en retard : ils se croient dans le train.",
-		 "One early, one late: they think they're trains."],
+		["Il en manque un au comptage. On recommence, avec les doigts.",
+		 "One is missing from the count. Again, on our fingers this time."],
+		["Le capteur a cligné de l'œil. Toute la ligne l'attend.",
+		 "The sensor blinked. The whole line is waiting for it."],
 	],
 	"PANNE_PORTES_COMMUN": [
 		["La porte refuse de fermer : il y a une écharpe qui dépasse.",

@@ -226,6 +226,7 @@ var horizon: HorizonLointain = null
 var _t_decor: float = 6.0
 var _prechauffe: Node3D = null
 var _prechauffe_n: int = 0
+var _prechauffe_pas: int = 0
 const FOG_COULEUR: Color = Color(0.55, 0.58, 0.65)
 ## Lumière ambiante la nuit dans une gare ou un véhicule de remontée : chaude, plus basse que celle du jour.
 const AMBIENT_ABRI_NUIT: float = 0.32
@@ -426,6 +427,7 @@ func _ready() -> void:
 			add_child(scen)
 			scen.chosen.connect(_apply_scenario)
 	_diag_masquer()
+	_prechauffer_rendu()
 	print("[PerceNeige3D] Ready.")
 
 
@@ -3163,6 +3165,7 @@ func _maj_nuit(delta: float, dehors: bool) -> void:
 				decor.points_gares.append_array(load("res://cimes/trains_donnees.gd").points_gares())
 			if domaine != null:
 				decor.hors_piste = func(q: Vector2) -> bool: return domaine.sur_piste(q, DecorPC.R_PISTE) == q and domaine.hors_piste(Vector3(q.x, 0.0, q.y))
+				decor.sur_piste = func(q: Vector2) -> bool: return domaine.sur_piste(q, 20.0) != q
 			if remontees != null:
 				for e_d in remontees.lignes:
 					decor.lignes.append(e_d[0])
@@ -3432,6 +3435,20 @@ func _prechauffer_nuit() -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	# (avec un écran, la dameuse et la voûte étoilée se construisent chacune dans son image : ensemble, 0,4 s d'un bloc)
+	if _prechauffe_pas < 2 and DisplayServer.get_name() != "headless":
+		var t0: int = Time.get_ticks_usec()
+		if _prechauffe_pas == 0:
+			Dameuses.modele()
+		elif _voute == null:
+			_voute = VouteCeleste.new()
+			add_child(_voute)
+			_voute.construire()
+		if Prof.actif:
+			Prof.ajouter("préchauffe %d" % _prechauffe_pas, t0)
+		_prechauffe_pas += 1
+		get_tree().process_frame.connect(_prechauffer_nuit, CONNECT_ONE_SHOT)
+		return
 	_prechauffe = Node3D.new()
 	_prechauffe.name = "PrechauffeNuit"
 	_prechauffe.top_level = true
@@ -3490,6 +3507,22 @@ func _prechauffer_nuit() -> void:
 	_prechauffe_n = 4
 	_prechauffe.global_transform = cam.global_transform.translated_local(Vector3(0.0, 0.0, -0.3))
 	print("[Nuit] préchauffe des nuanceurs de nuit : %d pièces" % int(kk[0]))
+
+
+## Station sans funiculaire : aucune caméra tant que le skieur n'est pas créé, et la première image 3D (éclairage
+## indirect, brouillard en volume, nuanceurs du décor) figeait alors l'écran 1,3 s. Une vue de 64 points du même monde la
+## fait pendant que le relief se prépare dans ses fils (28/12/2026).
+func _prechauffer_rendu() -> void:
+	if avec_funiculaire or _compat or DisplayServer.get_name() == "headless" or OS.has_feature("web"):
+		return
+	var sv := SubViewport.new()
+	sv.name = "PrechauffeRendu"
+	sv.size = Vector2i(64, 64)
+	sv.msaa_3d = get_viewport().msaa_3d
+	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	sv.add_child(Camera3D.new())
+	add_child(sv)
+	get_tree().create_timer(0.5).timeout.connect(sv.queue_free)
 
 
 func _maj_prechauffe() -> void:

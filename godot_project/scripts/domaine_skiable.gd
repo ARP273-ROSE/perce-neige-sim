@@ -68,12 +68,15 @@ var _construit: bool = false
 ## relevé du 10/11/2026 ; sans écran, d'un trait).
 var pret: bool = false
 var _t_tranche: int = 0
+## Part de l'image prise par la construction ; l'écran de chargement l'élargit (porte.gd, _tranche_ecran).
+const TRANCHE_US: int = 4000
+var tranche_us: int = TRANCHE_US
 
 
 func _tranche() -> void:
 	if _abandon:
 		return
-	if (DisplayServer.get_name() != "headless" or ReliefBuilder.tranches_forcees) and Time.get_ticks_usec() - _t_tranche > 4000:
+	if (DisplayServer.get_name() != "headless" or ReliefBuilder.tranches_forcees) and Time.get_ticks_usec() - _t_tranche > tranche_us:
 		await _attendre_image(false)
 		_t_tranche = Time.get_ticks_usec()
 
@@ -279,31 +282,54 @@ func construire(r: ReliefBuilder) -> void:
 	fantome.name = "Fantome"
 	fantome.relief = relief
 	add_child(fantome)
+	await _tranche()
+	if _abandon:
+		return
+	# (la main rendue entre chacun : skieurs, courses et faune d'un trait figeaient l'image 0,7 s — 28/12/2026)
 	# skieurs sur les pistes autour de la caméra (affluence selon l'heure)
-	skieurs = SkieursPistes.new()
-	skieurs.name = "SkieursPistes"
-	skieurs.preparer(relief)
+	var sp: SkieursPistes = SkieursPistes.new()
+	sp.name = "SkieursPistes"
+	var t0: int = Time.get_ticks_usec()
+	sp.preparer(relief)
+	_chrono("domaine skieurs", t0)
+	skieurs = sp
 	skieurs.fermees_reglage = fermees_reglage
 	skieurs.pistes_fermees = fermees_reglage.duplicate()
 	add_child(skieurs)
 	skieurs.croise.connect(func(t: String) -> void: skieur_croise.emit(t))
+	await _tranche()
+	if _abandon:
+		return
 	# tracés de Coupe du monde (Face de Bellevarde, OK) : portes, départ, arrivée ; coureurs à dossard
+	t0 = Time.get_ticks_usec()
 	courses = TracesCourse.new()
 	courses.name = "TracesCourse"
 	add_child(courses)
 	courses.position_joueur = position_joueur
 	courses.annonce.connect(func(f: String, e: String) -> void: course_annonce.emit(f, e))
 	courses.preparer(relief, skieurs)
-	faune = Faune.new()
-	faune.name = "Faune"
-	faune.hors_piste = hors_piste
-	faune.preparer(relief)
+	_chrono("domaine courses", t0)
+	await _tranche()
+	if _abandon:
+		return
+	t0 = Time.get_ticks_usec()
+	var fa: Faune = Faune.new()
+	fa.name = "Faune"
+	fa.hors_piste = hors_piste
+	fa.preparer(relief)
+	faune = fa
 	add_child(faune)
+	_chrono("domaine faune", t0)
 	faune.croise.connect(func(t: String) -> void: skieur_croise.emit(t))
 	print("[Domaine] %d jalons, %d panneaux, %d mâts de directions, sécurité %s, %d fantômes" % [n, n_panneaux, n_panneaux_directions, n_panneaux_securite, FantomesDonnees.DESCENTES.size()])
 	pret = true
 	# (graphe des itinéraires de la BOUCLE, en fond : il coûtait 80 ms d'un bloc au départ de la descente)
 	await _preparer_graphe()
+
+
+static func _chrono(nom: String, t0: int) -> void:
+	if Prof.actif:
+		Prof.ajouter(nom, t0)
 
 
 ## Panneaux ronds : poteaux et disques en MultiMesh par couleur ; face

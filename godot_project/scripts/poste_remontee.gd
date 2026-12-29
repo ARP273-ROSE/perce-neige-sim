@@ -116,6 +116,8 @@ func _ready() -> void:
 		_cmd("demarrer"))
 	_bouton(l_m, "ARRÊT", Color(0.75, 0.50, 0.05)).pressed.connect(func() -> void:
 		_cmd("arreter"))
+	# fermeture et rangement (option) : FERMER, RALLUMER, UNE CABINE, et l'état en clair
+	(load("res://scripts/panneau_rangement.gd") as GDScript).poser(col, func() -> LigneRemontee: return ligne)
 	var l_u: HBoxContainer = HBoxContainer.new()
 	l_u.add_theme_constant_override("separation", 8)
 	col.add_child(l_u)
@@ -300,7 +302,7 @@ func _process_corps(_delta: float) -> void:
 		_pannes_de = ex.groupe
 		_liste_pannes.clear()
 		_liste_pannes.add_item("Choisir une panne…")
-		for idp in PannesRemontees.du_groupe(ex.groupe):
+		for idp in PannesRemontees.du_groupe(ex.groupe).filter(func(x: String) -> bool: return not PhysiquePannes.mesure_seule(x)):
 			_liste_pannes.add_item(ex._tr(PannesRemontees.P[idp]["nom"]))
 			_liste_pannes.set_item_metadata(_liste_pannes.item_count - 1, String(idp))
 	_b_portes.visible = ligne.has_method("ouverture_portes")
@@ -311,7 +313,7 @@ func _process_corps(_delta: float) -> void:
 		var dp: Dictionary = PannesRemontees.P.get(p["id"], {})
 		if dp.is_empty():
 			continue
-		t_p += "⚠ %s — %s\n%s\n" % [ex._tr(dp["nom"]), ex._tr(PannesRemontees.LIBELLES_GRAVITE[dp["grav"]]), ex._tr(dp["faire"])]
+		t_p += "⚠ %s — %s\n%s\n" % [ex._tr(dp["nom"]), ex._tr(PannesRemontees.LIBELLES_GRAVITE[dp["grav"]]), ex.quoi(p) + "\n" + ex._tr(dp["faire"])]
 		var rs: float = ex._reste(p)
 		if ex.mode == "auto" and rs > 0.0:
 			t_p += "   (auto : réglé dans %d s)\n" % ceili(rs)

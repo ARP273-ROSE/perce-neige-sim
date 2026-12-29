@@ -121,40 +121,66 @@ func _init() -> void:
 	ri.alignment = BoxContainer.ALIGNMENT_CENTER
 	ri.add_child(b_ignorer_vent)
 	add_child(ri)
-	poser_versions(self)
 	relire()
 
 
-## Remontées en plusieurs versions (VersionsRemontees) : un choix par groupe, pris en compte à la relance.
+## Remontées en plusieurs versions (VersionsRemontees) : une ligne par remontée, deux boutons, l'ancienne à gauche et
+## l'actuelle à droite. Rien n'est gardé avant VALIDER, qui recharge la station (demande du 29/12/2026 : simple et clair).
 static func poser_versions(dans: VBoxContainer) -> void:
 	if VersionsRemontees.groupes.is_empty():
 		return
 	var en: bool = "--langue=en" in OS.get_cmdline_user_args()
-	dans.add_child(etiquette("LIFTS: PAST OR PRESENT (choose, then restart the game)" if en \
-		else "REMONTÉES D'AUTREFOIS OU D'AUJOURD'HUI (choisis, puis relance le jeu)", 14))
-	var relance: Button = bouton("RESTART THE GAME" if en else "RELANCER LE JEU", Vector2(260, 50))
-	relance.toggle_mode = false
-	relance.visible = VersionsRemontees.a_relancer()
-	relance.pressed.connect(func() -> void: VersionsRemontees.relancer(relance.get_tree()))
+	dans.add_child(etiquette("LIFTS: OLD OR CURRENT?" if en else "REMONTÉES : ANCIENNE OU ACTUELLE ?", 22))
+	var attente: Dictionary = {}           # groupe → clé montrée, pas encore gardée
+	var valider: Button = bouton("CONFIRM AND RELOAD THE RESORT" if en else "VALIDER ET RECHARGER LA STATION", Vector2(460, 60))
+	valider.toggle_mode = false
+	valider.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var etat: Label = etiquette("", 15)
+	var maj := func() -> void:
+		var change: bool = false
+		for g in attente:
+			change = change or String(attente[g]) != String(VersionsRemontees.posees.get(g, ""))
+		valider.disabled = not change
+		valider.modulate = Color(1, 1, 1, 1.0 if change else 0.35)
+		if change:
+			etat.text = "The resort reloads with your choice." if en else "La station se recharge avec ton choix."
+		else:
+			etat.text = "In green: what is in place now." if en else "En vert : ce qui est en place maintenant."
 	for g in VersionsRemontees.groupes:
+		var gg: String = g
+		attente[gg] = String(VersionsRemontees.posees.get(gg, VersionsRemontees.choisie(gg)))
+		var liste: Array = (VersionsRemontees.groupes[gg] as Array).duplicate()
+		liste.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return not bool(x["defaut"]) and bool(y["defaut"]))
+		var lieu: String = VersionsRemontees.nom_de(liste[-1]).get_slice(":", 0).strip_edges()
 		var rv: HBoxContainer = HBoxContainer.new()
 		rv.alignment = BoxContainer.ALIGNMENT_CENTER
 		rv.add_theme_constant_override("separation", 14)
 		dans.add_child(rv)
+		var titre: Label = etiquette(lieu, 20)
+		titre.custom_minimum_size = Vector2(150, 0)
+		titre.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		rv.add_child(titre)
 		var boutons: Dictionary = {}
-		var gg: String = g
-		for e in VersionsRemontees.groupes[g]:
+		for e in liste:
 			var cle: String = e["cle"]
-			var b: Button = bouton(VersionsRemontees.nom_de(e), Vector2(300, 50))
-			b.set_pressed_no_signal(VersionsRemontees.choisie(gg) == cle)
+			var quoi: String = VersionsRemontees.nom_de(e).trim_prefix(lieu).lstrip(" :").strip_edges()
+			var rang: String = ("CURRENT" if en else "ACTUELLE") if bool(e["defaut"]) else ("OLD" if en else "ANCIENNE")
+			var b: Button = bouton(rang + "\n" + quoi, Vector2(300, 84))
+			b.set_pressed_no_signal(cle == String(attente[gg]))
 			boutons[cle] = b
 			b.pressed.connect(func() -> void:
-				VersionsRemontees.choisir(gg, cle)
+				attente[gg] = cle
 				for k in boutons:
 					(boutons[k] as Button).set_pressed_no_signal(k == cle)
-				relance.visible = VersionsRemontees.a_relancer())
+				maj.call())
 			rv.add_child(b)
-	dans.add_child(relance)
+	dans.add_child(etat)
+	dans.add_child(valider)
+	valider.pressed.connect(func() -> void:
+		for g in attente:
+			VersionsRemontees.choisir(g, attente[g])
+		VersionsRemontees.relancer(valider.get_tree()))
+	maj.call()
 
 
 ## Panneau à part, ouvert par le bouton REMONTÉES D'ÉPOQUE du skieur.
@@ -163,7 +189,7 @@ static func ouvrir_versions(parent: Node) -> CanvasLayer:
 	cl.name = "ChoixVersions"
 	cl.layer = 96
 	var voile: ColorRect = ColorRect.new()
-	voile.color = Color(0.0, 0.0, 0.0, 0.55)
+	voile.color = Color(0.0, 0.0, 0.0, 0.65)
 	voile.set_anchors_preset(Control.PRESET_FULL_RECT)
 	voile.mouse_filter = Control.MOUSE_FILTER_STOP
 	cl.add_child(voile)
@@ -171,10 +197,10 @@ static func ouvrir_versions(parent: Node) -> CanvasLayer:
 	boite.set_anchors_preset(Control.PRESET_CENTER)
 	boite.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	boite.grow_vertical = Control.GROW_DIRECTION_BOTH
-	boite.add_theme_constant_override("separation", 14)
+	boite.add_theme_constant_override("separation", 18)
 	voile.add_child(boite)
 	poser_versions(boite)
-	var non: Button = bouton("CLOSE" if "--langue=en" in OS.get_cmdline_user_args() else "FERMER", Vector2(150, 56))
+	var non: Button = bouton("BACK TO THE GAME" if "--langue=en" in OS.get_cmdline_user_args() else "REVENIR AU JEU", Vector2(260, 56))
 	non.toggle_mode = false
 	non.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	non.pressed.connect(cl.queue_free)

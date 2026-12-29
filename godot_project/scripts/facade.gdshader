@@ -1,12 +1,23 @@
 // Façades des chalets et résidences (DecorPC) : matières procédurales en coordonnées du monde, sans image.
 // genre 7 : fenêtre entière sur un seul rectangle : dormant, petits bois, rideaux, lumière du soir propre à chaque
 // fenêtre (UV2 : deux tirages), volets ouverts de part et d'autre (UV.x hors de 0..1, couleur des sommets).
-// genre 8 : tavaillons. genre −1 (matière unique des bâtiments) : le genre est dans l'alpha de la couleur des sommets
+// genre 8 : tavaillons. genre 9 : tôle à joints debout. genre −1 (matière unique des bâtiments) : le genre est dans l'alpha de la couleur des sommets
 // ((genre + 0,5) / 16), la teinte dans sa couleur.
 // Couleur des sommets : teinte du bâtiment, multipliée.
 // genre : 0 bardage de bois horizontal, 1 bois vertical, 2 pierre maçonnée, 3 crépi, 4 neige de toit, 5 poutre, 6 lauze.
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
+
+// Le rendu du web assombrit l'image en sortie ; le relief se corrige par la même puissance (ReliefBuilder.GAMMA_WEB).
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+const float GAMMA_IMAGE = 0.625;
+// Le jour, les murs y sortaient à 0,2–0,7 fois leur clarté sur PC (la neige, elle, était juste) : il y manque une lumière
+// d'appoint presque constante, réglée sur les mêmes vues prises sur PC (28/12/2026).
+const float APPOINT_JOUR = 0.15;
+#else
+const float GAMMA_IMAGE = 1.0;
+const float APPOINT_JOUR = 0.0;
+#endif
 
 uniform int genre = 0;
 global uniform vec3 pn_jour;
@@ -142,6 +153,13 @@ void fragment() {
 			rugueux = mix(rugueux, 0.75, bois);
 			vitre = 1.0 - bois;
 		}
+	} else if (g == 9) {
+		// tôle : bacs de 45 cm, joint debout clair d'un côté, ombré de l'autre
+		float f = fract(u / 0.45);
+		c = sommet * (0.93 + 0.07 * h1(floor(u / 0.45)));
+		creux = (1.0 - smoothstep(0.0, 0.07, f)) * (1.0 - loin);
+		c *= 1.0 - 0.40 * creux + 0.18 * smoothstep(0.90, 0.97, f) * (1.0 - loin);
+		rugueux = 0.55;
 	} else if (g == 4) {
 		c = vec3(0.95, 0.96, 0.99) * (0.96 + 0.05 * bruit(p_monde.xz * 1.5));
 		rugueux = 0.9;
@@ -154,10 +172,19 @@ void fragment() {
 	// la nuit, les façades et la neige des toits suivent la loi du relief (teinte × pn_jour × (0,36 + 0,74 × cosinus)) :
 	// une part vient de la lumière du moteur (la même loi, CycleJour, plus les lampes), le reste est rendu ici
 	// (genre 4 : presque rien des lampes, sinon les toits virent au brun au-dessus d'un sol bleu)
-	float k_lampes = g == 4 ? 0.06 : 0.35;
-	ALBEDO = c * mix(1.0, k_lampes, nuit);
+	// l'œil de nuit : les teintes sombres se tassent vers le milieu, éclairées aussi par la neige alentour ; sans cela un mur
+	// de bois tombait à zéro et ses fenêtres flottaient dans le noir. Toujours sous la neige du relief (banc_nuit_structures).
 	float loi = 0.36 + 0.74 * max(dot(normalize(n_monde), normalize(pn_soleil)), 0.0);
-	EMISSION = lueur + c * pn_jour * loi * nuit * (1.0 - k_lampes) * (1.0 - vitre);
+	if (g != 4 && g != 7) {
+		float lc = max(dot(c, vec3(0.21, 0.72, 0.07)), 1e-4);
+		c = mix(c, mix(vec3(lc), c, 0.45) * (1.0 * pow(lc, 0.20) / lc), nuit);
+		float loi_neige = 0.36 + 0.74 * max(normalize(pn_soleil).y, 0.0);
+		loi = clamp(loi, 0.92 * loi_neige, loi_neige);
+	}
+	float k_lampes = g == 4 ? 0.06 : 0.35;
+	ALBEDO = pow(c, vec3(GAMMA_IMAGE)) * mix(1.0, k_lampes, nuit);
+	EMISSION = pow(lueur + c * pn_jour * loi * nuit * (1.0 - k_lampes) * (1.0 - vitre), vec3(GAMMA_IMAGE));
+	EMISSION += APPOINT_JOUR * pn_jour * (g == 4 ? 0.0 : (1.0 - nuit) * (1.0 - vitre));
 	ROUGHNESS = rugueux;
 	METALLIC = 0.0;
 	SPECULAR = 0.25;

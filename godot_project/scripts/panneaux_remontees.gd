@@ -184,6 +184,8 @@ func _numero(l: RefCounted, b: Transform3D, n: int, h: float) -> void:
 
 ## Numéro sous la tête d'un fût de télésiège ou de télécabine, côté descente, tenu par un collier.
 func _numero_fut(l: RefCounted, py: PyloneRemontee, tete: Transform3D) -> void:
+	if not PyloneTripode.forme(py.dessin).is_empty():
+		return                      # (numéro peint par le dessin de la station : pas de plaque dans l'axe)
 	var y: float = py.hauteur - 1.05
 	var r: float = _rayon(py, y)
 	var w: float = 0.18 * str(py.numero).length() + 0.10

@@ -255,6 +255,25 @@ static func _conditions(c: Dictionary) -> Dictionary:
 ## Condition `nom` (vent, rafales, nuages, neige, visibilite, hr…) à cette altitude : entre deux relevés, à proportion de
 ## l'altitude ; au-delà du plus haut ou du plus bas, sa valeur. Sans relevés étagés (beau, neige, hors ligne) : la même partout.
 static func a_altitude(nom: String, altitude: float, defaut: float = 0.0) -> float:
+	var x: float = _a_altitude(nom, altitude, defaut)
+	if coup_vent > 0.0 and _souffle_vif() and (nom == "rafales" or nom == "vent"):
+		x += coup_vent * (1.0 if nom == "rafales" else 0.6)
+	return x
+
+
+## Coup de vent passager sur tout le domaine (m/s ajoutés aux rafales ; 0,6 fois autant au vent moyen, ESTIMÉ) : cause
+## posée par PhysiquePannes quand on demande « vent fort » au pupitre. Rafale isolée là où est la vue : même origine.
+static var coup_vent: float = 0.0
+static var rafale_vue: Vector3 = Vector3.ZERO
+## Dernière pose (ms) : la ligne qui les a posés est mise au repos quand on s'en éloigne ; ils s'éteignent alors seuls.
+static var t_souffle: int = -100000
+
+
+static func _souffle_vif() -> bool:
+	return Time.get_ticks_msec() - t_souffle < 2000
+
+
+static func _a_altitude(nom: String, altitude: float, defaut: float = 0.0) -> float:
 	_init_une_fois()
 	var et: Array = cond.get("etages", [])
 	if et.size() < 2 or is_nan(altitude):
@@ -437,7 +456,7 @@ static func vent_moyen(t: float, altitude: float) -> Array:
 ## partie à l'autre) ; la direction flotte de ±15°. `altitude` : celle où l'on est (défaut : celle de la vue).
 static func vent_monde(t: float, altitude: float = altitude_vue) -> Vector3:
 	var m: Array = vent_moyen(t, altitude)
-	return (m[0] as Vector3) * maxf(float(m[1]) + float(m[2]) * rafale(t), 0.0)
+	return (m[0] as Vector3) * maxf(float(m[1]) + float(m[2]) * rafale(t), 0.0) + (rafale_vue if rafale_vue != Vector3.ZERO and _souffle_vif() else Vector3.ZERO)
 
 
 ## Ciel, soleil, brouillard : l'état du jour (CycleJour.etat) voilé par les nuages. Ciel couvert : soleil direct

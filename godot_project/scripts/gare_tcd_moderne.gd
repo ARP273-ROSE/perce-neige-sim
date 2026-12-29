@@ -84,6 +84,8 @@ static func _long_plan(derriere: float) -> float:
 
 ## Hauteur du quai au-dessus du sol de la gare en un point (repère de la ligne) ; côté cabines du bord : le plancher.
 static func hauteur(l: LigneRemontee, aval: bool, p: Vector3) -> float:
+	if l.trainage != null:
+		return l.trainage.hauteur_quai(aval, p)
 	if not au_droit(l, aval, p):
 		return 0.0
 	var e: Vector2 = ecart(l, aval, p)
@@ -153,6 +155,8 @@ static func quais(l: LigneRemontee, g: Node3D, aval: bool) -> void:
 		# section : bord de béton, cornière galvanisée, caoutchouc, plan incliné ; dalle de la fosse vers le dedans
 		var sec: Array = [pt.call(E_BORD, 0.0), pt.call(E_BORD, yq - 0.05), pt.call(E_BORD, yq), pt.call(E_BORD + 0.04, yq), pt.call(E_PLAT, yq), pt.call(e_sol, 0.0),
 			pt.call(E_BORD, Y_DALLE), pt.call(-l.voie * 0.5, Y_DALLE)]
+		# (pied dessiné du plan incliné : prolongé de 12 cm sous le sol, à sa pente ; arrêté au sol, il rasait la neige)
+		sec.append(pt.call(e_sol + (e_sol - E_PLAT) * 0.12 / yq, -0.12))
 		# guide : évasé vers le dedans à l'entrée et à la sortie
 		var ev: float = 0.25 * pow(clampf(1.0 - minf(x - x0, lz - x0 - x) / 1.5, 0.0, 1.0), 2.0)
 		var yg: float = yq - GUIDE_DY
@@ -164,7 +168,8 @@ static func quais(l: LigneRemontee, g: Node3D, aval: bool) -> void:
 				[4, "caoutchouc_pastilles", Vector3.UP], [6, "beton", Vector3.UP]]
 			for b in bandes:
 				var k: int = b[0]
-				pl.quad(b[1], prec[k], prec[k + 1], sec[k + 1], sec[k], b[2])
+				var k3: int = 8 if k == 4 else k + 1
+				pl.quad(b[1], prec[k], prec[k3], sec[k3], sec[k], b[2])
 				if k != 1 and k != 2:
 					faces.append_array([prec[k], prec[k + 1], sec[k + 1], prec[k], sec[k + 1], sec[k]])
 			faces.append_array([prec[1], prec[2], sec[2], prec[1], sec[2], sec[1], prec[2], prec[3], sec[3], prec[2], sec[3], sec[2]])

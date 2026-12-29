@@ -452,9 +452,10 @@ func _couche(t: Vector2i) -> int:
 
 
 func _cuisson() -> void:
-	if not _routes_vues and main.decor != null and main.decor.routes_pretes and _tache < 0 and _job.is_empty():
+	if not _routes_vues and main.decor != null and main.decor.routes_pretes and _tache < 0 and _job.is_empty() and _index_routes_fini():
 		_routes_vues = true
-		_indexer_routes()
+		_routes = _boite_routes[0]
+		_boite_routes = []
 		_cache.clear()
 		_rang += 1
 	if _tache >= 0:
@@ -555,8 +556,30 @@ func _axes_remontees() -> Array:
 	return r
 
 
-func _indexer_routes() -> void:
-	for prep in main.decor.routes_lues:
+## Cases des routes, rangées dans un fil quand il y en a : 0,4 s d'un bloc dans une grande vallée (28/12/2026). Vrai une
+## fois le rangement fini ; la cuisson garde l'ancien jusque-là.
+var _tache_routes: int = -1
+var _boite_routes: Array = []
+
+
+func _index_routes_fini() -> bool:
+	if _boite_routes.is_empty():
+		_boite_routes = [null]
+		if OS.has_feature("threads"):
+			_tache_routes = WorkerThreadPool.add_task(_indexer_routes.bind(main.decor.routes_lues, _boite_routes), false, "routes sous la neige")
+		else:
+			_indexer_routes(main.decor.routes_lues, _boite_routes)
+	if _tache_routes >= 0:
+		if not WorkerThreadPool.is_task_completed(_tache_routes):
+			return false
+		WorkerThreadPool.wait_for_task_completion(_tache_routes)
+		_tache_routes = -1
+	return true
+
+
+static func _indexer_routes(lues: Array, boite: Array) -> void:
+	var routes: Dictionary = {}
+	for prep in lues:
 		var pts: Variant = prep[0]
 		var larg: float = float(prep[3])
 		for i in range(pts.size() - 1):
@@ -566,7 +589,8 @@ func _indexer_routes() -> void:
 			for s in range(int(a.distance_to(b) / 3.0) + 1):
 				var q: Vector2 = a.move_toward(b, 3.0 * s)
 				for w in [-1.0, 0.0, 1.0]:
-					_routes[Vector2i(floori((q.x + nr.x * w) / 4.0), floori((q.y + nr.y * w) / 4.0))] = true
+					routes[Vector2i(floori((q.x + nr.x * w) / 4.0), floori((q.y + nr.y * w) / 4.0))] = true
+	boite[0] = routes
 
 
 ## Cuisson : sur un fil (fin_us = 0 : jusqu'au bout), ou par tranches. Vrai quand c'est fini.
@@ -1083,3 +1107,6 @@ func _exit_tree() -> void:
 	if _tache >= 0:
 		FilPrincipal.attendre(_tache)
 		_tache = -1
+	if _tache_routes >= 0:
+		FilPrincipal.attendre(_tache_routes)
+		_tache_routes = -1

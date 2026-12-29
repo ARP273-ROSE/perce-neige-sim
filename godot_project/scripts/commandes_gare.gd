@@ -216,7 +216,7 @@ static func fers(l: LigneRemontee) -> Array:
 	var cmd: Dictionary = v.commande
 	if cmd.is_empty():
 		return out
-	var lf: float = LigneRemontee.L_FREIN
+	var lf: float = l.l_frein()
 	for aval in [true, false]:
 		var s0: float = l.s_gare(aval, 0.0)
 		var lz: float = l.longueur_zone(aval)

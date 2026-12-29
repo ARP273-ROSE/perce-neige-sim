@@ -446,7 +446,11 @@ static func gare_amont(lg: LigneRemontee, g: Node3D, hc: float, sol: Callable, y
 			RemonteeKit.poutre(g, ct + Vector3(0, 0.5, 0), ct + Vector3(cos(a4), 0, sin(a4)) * r_t + Vector3(0, 0.5, 0), 0.12, 0.12, "acier_noir")
 	# massif des tambours
 	if tambours_vus:
-		RemonteeKit.boite_en(g, Vector3(2.0 * xv + 8.0, maxf(y_massif - y_sol + 1.0, 1.0), 9.0), Vector3(0, (y_massif + y_sol - 1.0) * 0.5, zt), "beton")
+		var h_m: float = maxf(y_massif - y_sol + 1.0, 1.0)
+		var y_m: float = (y_massif + y_sol - 1.0) * 0.5
+		if absf(y_m + h_m * 0.5) < 0.06:
+			y_m = -0.06 - h_m * 0.5      # (jamais à fleur du quai : le béton lui disputait l'affichage — banc_sols_gares, 28/12/2026)
+		RemonteeKit.boite_en(g, Vector3(2.0 * xv + 8.0, h_m, 9.0), Vector3(0, y_m, zt), "beton")
 	else:
 		# massif d'ancrage fermé (cotes ESTIMÉES) : du sol le plus bas de son emprise à 1,3 m au-dessus des tambours
 		# couverts, les porteurs entrent par sa face avant ; chape grise en couronnement

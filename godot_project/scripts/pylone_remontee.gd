@@ -133,6 +133,13 @@ const X_SUSPENTE_FUNITEL: float = 0.40       # de l'axe d'un câble à sa suspen
 ## Funitel : fiche de dessin du pylône (réglage de ligne « dessin_pylones », PyloneFunitel.fiche) ; vide : formes communes.
 var dessin: Dictionary = {}
 const Funitel: GDScript = preload("res://scripts/pylone_funitel.gd")
+## Grand pylône à cadres (PyloneCadres) : sol sous un point (x, z) du repère du pylône, galets fixes [centre, sens, brin]
+## dessinés d'un bloc, et leur angle.
+var sol_local: Callable = func(_x: float, _z: float) -> float: return 0.0
+var roues_fixes: Array = []
+var angle_roues: float = 0.0
+var r_galet: float = R_GALET
+const Cadres: GDScript = preload("res://scripts/pylone_cadres.gd")
 
 
 func _ready() -> void:
@@ -185,6 +192,8 @@ func _debut_construction() -> Array:
 	if style == "teleski":
 		_construire_teleski()
 		return []
+	if ecart_funitel > 0.0 and style != "gare" and Cadres.forme(dessin):
+		return Cadres.phases(self)
 	if ecart_funitel > 0.0:
 		return _phases_funitel()
 	if style == "gare":
@@ -202,6 +211,8 @@ func _debut_construction() -> Array:
 		for montee in [true, false]:
 			_train(montee)
 		return []
+	if not PyloneTripode.forme(dessin).is_empty():
+		return PyloneTripode.phases(self)
 	# (modèle 3D acheté, s'il est là : _phases_tsd)
 	_tsd = not sans_modele and Modeles3D.existe(MODELE_TSD)
 	if _tsd:
@@ -549,7 +560,10 @@ func _train_galets(montee: bool) -> Array:
 			(_paires[montee] as Array).append([piv, base_pos, base_rot, za, zb, s])
 			pivots.append(zp)
 			k2 += 2
-		_palonniers(tete, pivots, y_axe, s)
+		if ecart_funitel > 0.0 and style != "gare":
+			_piv_funitel[s] = _palonniers_funitel(tete, (_paires[montee] as Array).slice(-pivots.size()), s, ext)
+		else:
+			_palonniers(tete, pivots, y_axe, s)
 		if modele_2026 and s > 0.0:
 			_details_compression(tete, zs, y_axe, s, ext, (_paires[montee] as Array).slice(-pivots.size()))
 	return [x, tete, dessous, dessus, dy, ext, L]
@@ -625,6 +639,12 @@ const H_PORTIQUE_FUNITEL: float = 18.0       # (m) traverse plus basse : portiqu
 const R_JAMBE_FUNITEL: float = 0.28
 
 
+## Acier d'un pylône de funitel : celui de sa fiche s'il est galvanisé, sinon le galvanisé commun.
+func _acier_funitel() -> String:
+	var m: String = String(dessin.get("matiere", ""))
+	return m if m.begins_with("galva") else "galva_pylone"
+
+
 func _portique_bas_funitel(xb: float, yb: float) -> void:
 	var y0: float = _y_pied
 	var yt: float = yb - 0.55                 # dessous de la membrure basse de la traverse
@@ -635,17 +655,22 @@ func _portique_bas_funitel(xb: float, yb: float) -> void:
 		for sx in [-1.0, 1.0]:
 			# jambe extérieure, à peine inclinée vers le dedans ; jambe intérieure en V depuis le milieu
 			RemonteeKit.boite_en(_n, Vector3(1.3, 0.6, 1.3), Vector3(sx * (xo + 0.25), y0 + 0.05, z), "beton")
-			RemonteeKit.barre(_n, Vector3(sx * (xo + 0.25), y0 + 0.3, z), Vector3(sx * xo, yt, z), R_JAMBE_FUNITEL, "galva_pylone", 12)
+			RemonteeKit.barre(_n, Vector3(sx * (xo + 0.25), y0 + 0.3, z), Vector3(sx * xo, yt, z), R_JAMBE_FUNITEL, _acier_funitel(), 12)
 			RemonteeKit.boite_en(_n, Vector3(1.1, 0.6, 1.1), Vector3(sx * 1.0, y0 + 0.05, z), "beton")
-			RemonteeKit.barre(_n, Vector3(sx * 1.0, y0 + 0.3, z), Vector3(sx * xi, yt, z), R_JAMBE_FUNITEL * 0.9, "galva_pylone", 12)
+			RemonteeKit.barre(_n, Vector3(sx * 1.0, y0 + 0.3, z), Vector3(sx * xi, yt, z), R_JAMBE_FUNITEL * 0.9, _acier_funitel(), 12)
 		# entretoise à mi-hauteur, d'une jambe extérieure à l'autre
 		var ym: float = lerpf(y0, yt, 0.55)
-		RemonteeKit.barre(_n, Vector3(-xo - 0.1, ym, z), Vector3(xo + 0.1, ym, z), 0.11, "galva_pylone", 8)
+		# (sous le plancher des cabines, balancement compris ; pas de tube sur un pylône trop bas pour lui)
+		ym = minf(ym, hauteur_cable() - 4.6)
+		if ym < y0 + 0.8:
+			continue
+		RemonteeKit.barre(_n, Vector3(-xo - 0.1, ym, z), Vector3(xo + 0.1, ym, z), 0.11, _acier_funitel(), 8)
 	# liaisons entre les deux cadres, en tête et à mi-hauteur
 	for sx in [-1.0, 1.0]:
 		for x in [sx * xo, sx * xi]:
-			RemonteeKit.barre(_n, Vector3(x, yt - 0.3, -1.25), Vector3(x, yt - 0.3, 1.25), 0.10, "galva_pylone", 8)
-	_echelle_funitel(y0, yt, xi + 0.6)
+			RemonteeKit.barre(_n, Vector3(x, yt - 0.3, -1.25), Vector3(x, yt - 0.3, 1.25), 0.10, _acier_funitel(), 8)
+	# (entre les deux voies : à côté de la jambe intérieure, elle est dans le passage des cabines)
+	_echelle_funitel(y0, yt, 0.0)
 
 
 func _tour_funitel(yb: float) -> void:
@@ -681,10 +706,10 @@ func _tour_funitel(yb: float) -> void:
 ## Échelle de service, au milieu du pylône, côté +z (de la base à la traverse).
 func _echelle_funitel(y0: float, yt: float, x: float) -> void:
 	for sx in [-0.22, 0.22]:
-		RemonteeKit.boite_en(_n, Vector3(0.05, yt - y0, 0.05), Vector3(x + sx, (y0 + yt) * 0.5, 1.45), "galva_pylone")
+		RemonteeKit.boite_en(_n, Vector3(0.05, yt - y0, 0.05), Vector3(x + sx, (y0 + yt) * 0.5, 1.45), _acier_funitel())
 	var k: int = int((yt - y0) / 0.3)
 	for i in range(1, k):
-		RemonteeKit.boite_en(_n, Vector3(0.44, 0.03, 0.03), Vector3(x, y0 + i * 0.3, 1.45), "galva_pylone")
+		RemonteeKit.boite_en(_n, Vector3(0.44, 0.03, 0.03), Vector3(x, y0 + i * 0.3, 1.45), _acier_funitel())
 
 
 ## Traverse haute en treillis : deux poutres (z = ±0,55), membrures haute et basse, montants et diagonales.
@@ -695,19 +720,19 @@ func _traverse_treillis_funitel(xb: float, yb: float) -> void:
 	var n: int = maxi(4, int(round(L / 1.6)))
 	for sz in [-1.0, 1.0]:
 		var z: float = sz * 0.55
-		RemonteeKit.boite_en(_n, Vector3(L, 0.22, 0.22), Vector3(0, yh, z), "galva_pylone")
-		RemonteeKit.boite_en(_n, Vector3(L, 0.24, 0.24), Vector3(0, ybas, z), "galva_pylone")
+		RemonteeKit.boite_en(_n, Vector3(L, 0.22, 0.22), Vector3(0, yh, z), _acier_funitel())
+		RemonteeKit.boite_en(_n, Vector3(L, 0.24, 0.24), Vector3(0, ybas, z), _acier_funitel())
 		for i in range(n + 1):
 			var x: float = -L * 0.5 + L * float(i) / n
-			RemonteeKit.boite_en(_n, Vector3(0.10, yh - ybas, 0.10), Vector3(x, (yh + ybas) * 0.5, z), "galva_pylone")
+			RemonteeKit.boite_en(_n, Vector3(0.10, yh - ybas, 0.10), Vector3(x, (yh + ybas) * 0.5, z), _acier_funitel())
 			if i < n:
 				var x2: float = -L * 0.5 + L * float(i + 1) / n
 				var montant: bool = (i < n / 2)
-				RemonteeKit.barre(_n, Vector3(x if montant else x2, ybas, z), Vector3(x2 if montant else x, yh, z), 0.05, "galva_pylone", 6)
+				RemonteeKit.barre(_n, Vector3(x if montant else x2, ybas, z), Vector3(x2 if montant else x, yh, z), 0.05, _acier_funitel(), 6)
 	# entretoises entre les deux poutres
 	for i in range(0, n + 1, 2):
 		var x: float = -L * 0.5 + L * float(i) / n
-		RemonteeKit.boite_en(_n, Vector3(0.10, 0.10, 1.10), Vector3(x, ybas, 0), "galva_pylone")
+		RemonteeKit.boite_en(_n, Vector3(0.10, 0.10, 1.10), Vector3(x, ybas, 0), _acier_funitel())
 
 
 ## Suspente d'un train de funitel : montant de la traverse haute jusque sous le train (côté extérieur du câble), bras
@@ -721,15 +746,17 @@ func _structure_funitel(c: Array, _x_voie: float, yb: float) -> void:
 	var L: float = c[6]
 	var xs: float = ext * X_SUSPENTE_FUNITEL
 	var y_haut: float = yb - hauteur_cable() - 0.30          # dessous de la traverse, repère de la tête
-	var y_bas: float = -dy - 0.36 if not dessous.is_empty() else dy + 0.36
-	RemonteeKit.boite_en(tete, Vector3(0.24, y_haut - y_bas + 0.20, 0.34), Vector3(xs, (y_haut + y_bas) * 0.5, 0), "galva_pylone")
-	for y_piv in ([-dy - 0.36] if not dessous.is_empty() else []) + ([dy + 0.36] if not dessus.is_empty() else []):
-		RemonteeKit.poutre(tete, Vector3(xs, y_piv, 0), Vector3(-ext * 0.05, y_piv, 0), 0.24, 0.30, "galva_pylone", Vector3.UP)
-		RemonteeKit.cylindre(tete, 0.07, 0.07, 0.36, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, y_piv, 0)), "acier_noir", 12)
+	var p_s: float = float(_piv_funitel.get(-1.0, -dy - 0.36)) if style != "gare" else -dy - 0.36
+	var p_c: float = float(_piv_funitel.get(1.0, dy + 0.36)) if style != "gare" else dy + 0.36
+	var y_bas: float = p_s if not dessous.is_empty() else p_c
+	RemonteeKit.boite_en(tete, Vector3(0.24, y_haut - y_bas + 0.20, 0.34), Vector3(xs, (y_haut + y_bas) * 0.5, 0), _acier_funitel())
+	for y_piv in ([p_s] if not dessous.is_empty() else []) + ([p_c] if not dessus.is_empty() else []):
+		RemonteeKit.poutre(tete, Vector3(xs, y_piv, 0), Vector3(-ext * 0.05, y_piv, 0), 0.24, 0.30, _acier_funitel(), Vector3.UP)
+		RemonteeKit.cylindre(tete, 0.07, 0.07, 0.28, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(ext * 0.07, y_piv, 0)), "acier_noir", 12)
 	if not dessin.is_empty() and style != "gare":
 		Funitel.balcon(tete, dessin, ext, signf(_x_voie) == signf(ext), L, y_haut)
-	# poutre maîtresse le long du train, des deux côtés du pivot
-	RemonteeKit.boite_en(tete, Vector3(0.10, 0.22, maxf(1.2, L + 0.4)), Vector3(xs * 0.5, y_bas, 0), "galva_pylone")
+	# poutre maîtresse le long du train, des deux côtés du pivot (long train : courbe, elle s'arrête aux palonniers du milieu)
+	RemonteeKit.boite_en(tete, Vector3(0.10, 0.22, maxf(1.2, L + 0.4) if L < 5.0 else L * 0.55), Vector3(xs * 0.5, y_bas, 0), _acier_funitel())
 
 
 ## Seconde moitié de _train : console, suspente, passerelles et garde-corps.
@@ -827,7 +854,40 @@ func _details_compression(tete: Node3D, zs: Array, y_axe: float, s: float, ext: 
 		RemonteeKit.poutre(tete, Vector3(0, y_c + s * 0.06, zb), Vector3(0, y_c + s * 0.42, zb + dz * 0.32), 0.12, 0.014, "galva_sombre", Vector3.RIGHT)
 		# rattrape-câble : plaque pendue sous le câble, côté extérieur
 		RemonteeKit.boite_en(tete, Vector3(0.012, 0.32, 0.34), Vector3(ext * 0.07, y_c - s * 0.20, zb - dz * 0.10), "galva_sombre")
-		RemonteeKit.boite_en(tete, Vector3(0.14, 0.012, 0.34), Vector3(0.0, y_c - s * 0.36, zb - dz * 0.10), "galva_sombre")
+		# (funitel : rien du côté de la cabine)
+		var fu: bool = ecart_funitel > 0.0
+		RemonteeKit.boite_en(tete, Vector3(0.07 if fu else 0.14, 0.012, 0.34), Vector3(ext * 0.035 if fu else 0.0, y_c - s * 0.36, zb - dz * 0.10), "galva_sombre")
+
+
+## Palonniers d'un train de funitel, d'un étage à l'autre jusqu'au pivot du train : chacun joint les axes de ses deux enfants
+## là où le câble les met (un long train est courbe). Rien ne dépasse de plus de 7 cm du câble du côté de la cabine : les
+## mors et le cadre y passent. Rend la hauteur du pivot du train (repère de la tête).
+var _piv_funitel: Dictionary = {}
+
+
+func _palonniers_funitel(tete: Node3D, paires: Array, s: float, ext: float) -> float:
+	var niv: Array = []
+	for p in paires:
+		niv.append(Vector2((p[1] as Vector3).z, (p[1] as Vector3).y))
+	while niv.size() > 1:
+		var suiv: Array = []
+		for j in range(0, niv.size(), 2):
+			if j + 1 >= niv.size():
+				suiv.append(niv[j])
+				continue
+			var a: Vector2 = niv[j]
+			var b: Vector2 = niv[j + 1]
+			var m: Vector2 = (a + b) * 0.5 + Vector2(0.0, s * 0.13)
+			for sx in [-0.055, 0.10]:
+				for q in [a, b]:
+					RemonteeKit.poutre(tete, Vector3(ext * sx, q.y, q.x), Vector3(ext * sx, m.y, m.x), 0.016, 0.15, _acier_funitel())
+			RemonteeKit.cylindre(tete, 0.04, 0.04, 0.20, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(ext * 0.03, m.y, m.x)), "acier_noir", 8)
+			suiv.append(m)
+		niv = suiv
+	var y0: float = (niv[0] as Vector2).y
+	var y_piv: float = s * maxf(R_GALET + R_CABLE + 0.36, absf(y0) + 0.06)
+	RemonteeKit.boite_en(tete, Vector3(0.14, absf(y_piv - y0) + 0.06, 0.24), Vector3(ext * 0.02, (y_piv + y0) * 0.5, (niv[0] as Vector2).x), _acier_funitel())
+	return y_piv
 
 
 ## Palonniers au-dessus des paires (2, 4, 8 paires…), jusqu'à la poutre
@@ -944,7 +1004,7 @@ func _pose_paire(pente_tete: float, zp: float, sgn: float, cable: Callable, demi
 		yw = (y1 + y2) * 0.5
 	var y_loc: float = yw * cp + zw * sp
 	var pente_loc: float = atan2(y2 - y1, 2.0 * e) - pente_tete
-	var dist: float = R_GALET + R_CABLE + 0.11
+	var dist: float = r_galet + R_CABLE + 0.11
 	return [Vector3(0, y_loc + sgn * dist * cos(pente_loc), zp + sgn * dist * sin(pente_loc)), pente_loc]
 
 
@@ -968,11 +1028,12 @@ var _roues: Array = []                     # [nœud, sens de rotation autour de 
 func roues_tournantes(actif: bool) -> void:
 	if actif != _roues.is_empty():
 		return
+	Cadres.poser_roues(self, actif)
 	if modele_2026 and _maillage_roue_ligne == null:
 		_maillage_roue_ligne = RollerMesh.build_galet_ligne(true)
 	elif not modele_2026 and _maillage_roue == null:
 		_maillage_roue = RollerMesh.build_galet(true)
-	var k: float = R_GALET / RollerMesh.R_BANDE
+	var k: float = r_galet / RollerMesh.R_BANDE
 	for montee in [true, false]:
 		for e in _paires[montee]:
 			var piv: Node3D = e[0]
@@ -1016,6 +1077,8 @@ func roues_tournantes(actif: bool) -> void:
 
 ## Le câble a parcouru R·dphi.
 func tourner_roues(dphi: float) -> void:
+	if not roues_fixes.is_empty():
+		Cadres.tourner(self, dphi)
 	for r in _roues:
 		(r[0] as Node3D).rotate_object_local(Vector3.UP, float(r[1]) * dphi)
 	# poulies des TKD (retour d'utilisateur du 26/11/2026 : « les roues des pylônes des TKD ne tournent pas »)

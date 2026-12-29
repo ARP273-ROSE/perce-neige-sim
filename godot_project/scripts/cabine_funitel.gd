@@ -396,8 +396,12 @@ static func _vantail(f: String, an: Array, dp: float, sz: float, dv: Dictionary)
 static func _interieur(f: String, an: Array, cab: Node3D, t: String) -> void:
 	var yp: float = Y_BAS_PORTE
 	var gp: Vector3 = _gabarit(an, yp + 0.05)
-	RemonteeKit.boite_en(cab, Vector3(2.0 * (gp.x - 0.02), 0.03, 2.0 * (gp.y - gp.z * 0.55)), Vector3(0, yp, 0), "tapis_fonce")
-	RemonteeKit.boite_en(cab, Vector3(2.0 * (gp.x - gp.z * 0.55), 0.03, 2.0 * (gp.y - 0.02)), Vector3(0, yp - 0.002, 0), "tapis_fonce")
+	# (dessus 2 cm plus haut, 28/12/2026 : dans une gare de plain-pied, la neige sous la cabine affleurait le tapis à 1,5 cm)
+	RemonteeKit.boite_en(cab, Vector3(2.0 * (gp.x - 0.02), 0.05, 2.0 * (gp.y - gp.z * 0.55)), Vector3(0, yp + 0.01, 0), "tapis_fonce")
+	# (bouts entre les coins coupés : bandes à part, le dessus d'un seul tenant sous l'autre s'y disputait l'affichage à 2 mm)
+	var l_bout: float = gp.z * 0.55 - 0.02
+	for sz in [-1.0, 1.0]:
+		RemonteeKit.boite_en(cab, Vector3(2.0 * (gp.x - gp.z * 0.55), 0.05, l_bout), Vector3(0, yp + 0.01, sz * (gp.y - 0.02 - l_bout * 0.5)), "tapis_fonce")
 	var gh: Vector3 = _gabarit(an, -0.12)
 	RemonteeKit.boite_en(cab, Vector3(2.0 * (gh.x - gh.z * 0.4) - 0.04, 0.02, 2.0 * (gh.y - gh.z * 0.4) - 0.04), Vector3(0, -0.13, 0), "peinture_gris")
 	RemonteeKit.boite_en(cab, Vector3(1.40, 0.03, 0.34), Vector3(0, -0.155, 0), "blanc_plaque")

@@ -212,7 +212,9 @@ static func batiment(lg: LigneRemontee, bat: Node3D, f: Dictionary, hx: float, p
 	const H: float = 5.0
 	var z0: float = 0.3
 	var z1: float = z0 + prof
-	RemonteeKit.boite_en(bat, Vector3(2.0 * hx, -y_bas, prof), Vector3(0, y_bas * 0.5, (z0 + z1) * 0.5), "beton")
+	# (dessus 7,5 cm au-dessus du quai, 3,5 au-dessus du platelage : gare de plain-pied, le relief affleurait la dalle sur 131 m² —
+	# bas de la Saulire, banc_sols_gares, 28/12/2026)
+	RemonteeKit.boite_en(bat, Vector3(2.0 * hx, 0.075 - y_bas, prof), Vector3(0, (0.075 + y_bas) * 0.5, (z0 + z1) * 0.5), "beton")
 	for c in [[Vector2(-hx, z0), Vector2(-hx, z1), Vector2(-1, 0)], [Vector2(hx, z0), Vector2(hx, z1), Vector2(1, 0)],
 			[Vector2(-hx, z1), Vector2(hx, z1), Vector2(0, 1)], [Vector2(-hx, z0), Vector2(hx, z0), Vector2(0, -1)]]:
 		var y: float = 0.0

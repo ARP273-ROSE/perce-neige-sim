@@ -310,6 +310,12 @@ func _pres_d_une_gare(p: Vector2) -> bool:
 	return false
 
 
+## Moniteur parti, ou passé sur une autre piste : l'élève finit sa descente seul (il s'effaçait devant le joueur).
+func _seul(ag: Dictionary) -> void:
+	ag.erase("suit")
+	ag.erase("rang")
+
+
 ## Élèves du moniteur `chef` : de 3 à 6, dans sa trace, PAS_ELEVES m derrière l'un l'autre.
 func _eleves(chef: Dictionary) -> Array:
 	var out: Array = []
@@ -352,6 +358,8 @@ func _relever_stations(c: Vector2) -> void:
 		var reg: float = clampf(lg.regime(), 0.0, 1.0)
 		_stations.append({"lg": lg, "aval": av, "amont": am, "debit": deb, "eff": deb * reg,
 			"marche": reg > 0.05})
+		if not OccupationRemontees.accueille(lg):
+			_stations[-1]["eff"] = 0.0            # (fermée ou qui ferme : plus personne n'en sort ni n'y va)
 		if lg.d_crete > 0.0:
 			# (une ligne, deux versants : on part de chaque gare, tout le monde arrive au sommet)
 			var so: Vector3 = lg.global_transform * Vector3(0, lg.terrain(lg.d_crete), -lg.d_crete)
@@ -377,6 +385,8 @@ func _gare_proche(q: Vector2, r: float) -> Dictionary:
 	var best: Dictionary = {}
 	var d_best: float = r
 	for st0 in _stations:
+		if not is_instance_valid(st0["lg"]) or not OccupationRemontees.accueille(st0["lg"]):
+			continue
 		var a: Vector3 = st0["aval"]
 		var d: float = Vector2(a.x, a.z).distance_to(q)
 		if d < d_best:
@@ -412,6 +422,219 @@ func _vers_remontee(ag: Dictionary, delta: float, n_c: Array, pc: Vector3) -> bo
 	ag["cap_q"] = cap
 	var dd: Dictionary = _dessiner(ag, q, cap, 0.0, n_c)
 	return true
+
+
+# --- remontée qui ferme : tout le monde s'en va (29/12/2026) -----------------------------------------------------------
+## Dès l'ordre de fermer (OccupationRemontees.accueille), personne ne vient plus attendre : ceux de la file et ceux qui
+## arrivaient repartent en skiant vers une piste proche, ou s'éloignent ; ceux qui descendent une piste passant dans la
+## gare la contournent. À la réouverture, la file revient de RETOUR_FILE m.
+const MARGE_EMPRISE: float = 3.0          # m autour des véhicules rangés
+const RETOUR_FILE: float = 22.0           # m — ESTIMÉ
+const D_VUE: float = 160.0                # m : plus loin, un skieur qui s'efface ne se remarque pas — ESTIMÉ
+var _files: Dictionary = {}               # ligne → ceux de sa file à l'image d'avant : [skieur, place, altitude, cap, à pied]
+var _file_de: Array = []                  # file en train d'être dessinée, tant que _releve
+var _releve: bool = false
+var _ouvertes: Dictionary = {}            # ligne → s depuis la réouverture ; −1 : fermée
+var _emprises: Array = []                 # gares fermées proches : [ligne, aval ?, rectangle dans le repère de la ligne]
+var _rects: Dictionary = {}               # [ligne, aval ?, construction] → rectangle
+
+
+func _hors_vue(q: Vector2) -> bool:
+	return q.distance_to(Vector2(_oeil.x, _oeil.z)) > D_VUE or _hors_champ(Vector3(q.x, _hauteur(q), q.y))
+
+
+## Vrai tant que la remontée accueille du monde.
+func _suivre_ouverture(lg: LigneRemontee, delta: float) -> bool:
+	var cle: int = lg.get_instance_id()
+	if not OccupationRemontees.accueille(lg):
+		_ouvertes[cle] = -1.0
+		return false
+	var t: float = float(_ouvertes.get(cle, 1000.0))
+	_ouvertes[cle] = 0.0 if t < 0.0 else t + delta
+	return true
+
+
+## Ce qu'il reste à parcourir à la file qui revient, après la réouverture (m).
+func _recul_retour(lg: LigneRemontee, v: float) -> float:
+	return maxf(0.0, RETOUR_FILE * minf(1.0, v / V_PATIN) - v * maxf(float(_ouvertes.get(lg.get_instance_id(), 1000.0)), 0.0))
+
+
+## Rectangle, dans le repère de la ligne, du parcours des véhicules dans une gare, élargi de MARGE_EMPRISE.
+func _rect_gare(lg: LigneRemontee, aval: bool) -> Rect2:
+	var cle: Array = [lg.get_instance_id(), aval, lg.fois_pret]
+	if _rects.has(cle):
+		return _rects[cle]
+	var r: Rect2
+	if lg.vaetvient() or lg.teleski():
+		r = Rect2(-3.0, (0.0 if aval else -lg.longueur_h()) - 5.0, 6.0, 10.0)
+	else:
+		var l: float = lg.longueur_zone(aval)
+		for k in range(17):
+			var p: Vector3 = lg._point_cable(lg.s_gare(aval, l * float(k) / 16.0))[0]
+			r = Rect2(p.x, p.z, 0.0, 0.0) if k == 0 else r.expand(Vector2(p.x, p.z))
+	r = r.grow(MARGE_EMPRISE)
+	_rects[cle] = r
+	return r
+
+
+func _relever_emprises() -> void:
+	_emprises.clear()
+	var vues: Dictionary = {}
+	for st0 in _stations:
+		if not is_instance_valid(st0["lg"]) or vues.has(st0["lg"]):
+			continue
+		var lg: LigneRemontee = st0["lg"]
+		vues[lg] = true
+		if lg.pret and not lg._vehicules.is_empty() and not OccupationRemontees.accueille(lg):
+			for aval in [true, false]:
+				_emprises.append([lg, aval, _rect_gare(lg, aval)])
+
+
+static func _local(lg: Node3D, q: Vector2) -> Vector2:
+	var p: Vector3 = lg.global_transform.affine_inverse() * Vector3(q.x, lg.global_position.y, q.y)
+	return Vector2(p.x, p.z)
+
+
+static func _monde(lg: Node3D, l: Vector2) -> Vector2:
+	var p: Vector3 = lg.global_transform * Vector3(l.x, 0.0, l.y)
+	return Vector2(p.x, p.z)
+
+
+## Gare fermée à moins de r m du point q ; [] : aucune.
+func _gare_fermee(q: Vector2, r: float) -> Array:
+	for e in _emprises:
+		if (e[2] as Rect2).grow(r).has_point(_local(e[0], q)):
+			return e
+	return []
+
+
+## Un point de piste que l'on peut rejoindre depuis q : sans traverser une gare fermée, et assez de descente devant soi.
+func _piste_libre(e: Array, q: Vector2) -> bool:
+	if pistes_fermees.has(int(e[0])) or not _gare_fermee(e[2], 6.0).is_empty():
+		return false
+	for k in range(1, 8):
+		if not _gare_fermee(q.lerp(e[2], float(k) / 8.0), 0.0).is_empty():
+			return false
+	var l: PackedFloat32Array = _longs[int(e[0])]
+	return ((l[l.size() - 1] - float(e[1])) if _sens(int(e[0]), float(e[1])) > 0.0 else float(e[1])) > 60.0
+
+
+## Trace qui passe dans une gare fermée : déportée le long de son côté, en s'écartant 15 m avant. Deux gares qui se touchent
+## (tronçons enchaînés) : écarté de l'une, il peut tomber dans l'autre — jusqu'à trois passes.
+func _contourner(ag: Dictionary, p: Vector2) -> Vector2:
+	for passe in range(3):
+		var bouge: bool = false
+		for e in _emprises:
+			var r: Rect2 = e[2]
+			var cle: int = (e[0] as Node).get_instance_id() * 2 + int(e[1])
+			var l: Vector2 = _local(e[0], p)
+			var dz: float = maxf(maxf(r.position.y - l.y, l.y - r.end.y), 0.0)
+			if dz > 15.0 or absf(l.x - r.get_center().x) > r.size.x * 0.5 + 15.0:
+				if ag.has("cotes"):
+					(ag["cotes"] as Dictionary).erase(cle)
+				continue
+			var cotes: Dictionary = ag.get_or_add("cotes", {})
+			if not cotes.has(cle):
+				cotes[cle] = 1.0 if l.x > r.get_center().x else -1.0
+			var x: float = maxf(l.x, r.end.x) if float(cotes[cle]) > 0.0 else minf(l.x, r.position.x)
+			if absf(x - l.x) > 0.01:
+				p = _monde(e[0], Vector2(lerpf(l.x, x, smoothstep(15.0, 0.0, dz)), l.y))
+				bouge = bouge or dz <= 0.0
+		if not bouge:
+			break
+	return p
+
+
+## Direction pour s'éloigner d'une remontée depuis q : le plus court chemin hors de la gare, sinon en s'en écartant.
+func _dir_depart(lg: LigneRemontee, q: Vector2, aval: bool) -> Vector2:
+	var r: Rect2 = _rect_gare(lg, aval)
+	var l: Vector2 = _local(lg, q)
+	var ec: Vector2 = l - r.get_center()
+	# (jamais vers la ligne : par le côté ou par le bout de la gare)
+	var bout: float = 1.0 if aval else -1.0
+	var cote: float = signf(ec.x) if absf(ec.x) > 0.1 else 1.0
+	var d: Vector2 = Vector2(cote, 0.35 * bout) if r.size.x * 0.5 - absf(ec.x) < bout * ec.y + r.size.y * 0.5 or not r.has_point(l) else Vector2(0.35 * cote, bout)
+	if not r.has_point(l) and bout * ec.y > r.size.y * 0.5:
+		d = Vector2(0.8 * cote, bout)
+	return (_monde(lg, d) - _monde(lg, Vector2.ZERO)).normalized()
+
+
+## L'agent k quitte la remontée fermée (ses élèves avec lui).
+func _repartir(ag: Dictionary, k: int, n_c: Array) -> void:
+	_agents.remove_at(k)
+	var q: Vector2 = ag["q"] if ag.has("cible") else ag.get("vu", ag["q"])
+	var lg: LigneRemontee = null
+	var aval: bool = true
+	if ag.has("cible") and is_instance_valid(ag["ligne"].get("lg")):
+		lg = ag["ligne"]["lg"]
+	else:
+		var e: Array = _gare_fermee(q, R_GARE_FIN)
+		if not e.is_empty():
+			lg = e[0]
+			aval = e[1]
+	if lg == null or not lg.pret:
+		return
+	var v: Vector2 = _dir_depart(lg, q, aval) * V_PATIN
+	_partir(ag, q, v)
+	_dessiner(_descendus[-1], q, atan2(-v.x, -v.y), 0.0, n_c)
+	for a in _agents:
+		if int(a.get("suit", -1)) == int(ag["id"]) and a.has("vu") and not a.has("retirer"):
+			_partir(a, a["vu"], _dir_depart(lg, a["vu"], aval) * V_PATIN)
+			a["retirer"] = true
+			a.erase("vu")
+
+
+## Débarqués en cours de sortie (ceux qui quittent une remontée fermée ne prennent pas leur place).
+func _n_debarques() -> int:
+	return _descendus.reduce(func(n: int, d: Dictionary) -> int: return n + int(not d.has("part")), 0)
+
+
+func _partir(ag: Dictionary, q: Vector2, v: Vector2) -> void:
+	_n_ids += 1
+	_descendus.append({"id": int(ag["id"]), "type": ag["type"] if String(ag["type"]) != "tombe" else "normal", "ech": ag["ech"], "casque": ag["casque"], "fille": ag["fille"],
+		"q": q, "v": v, "t": 0.0, "e": 0.0, "part": true})
+
+
+## Ceux de la file à l'image d'avant s'en vont, à ski ou à pied ; une seule fois.
+func _disperser(lg: LigneRemontee, f: Array) -> void:
+	if f.is_empty():
+		return
+	var L: float = lg.longueur_h()
+	for e in f:
+		var q: Vector2 = e[1]
+		var aval: bool = _local(lg, q).y > -L * 0.5
+		if not bool(e[4]):
+			_partir(e[0], q, _dir_depart(lg, q, aval) * V_PATIN)
+			continue
+		var fond: Vector3 = lg.global_transform.basis * Vector3(0, 0, 1.0 if aval else -1.0)
+		var d1: Vector2 = Vector2(sin(float(e[3])), cos(float(e[3])))        # (dos à la cabine)
+		var d: Dictionary = (e[0] as Dictionary).duplicate()
+		d.merge({"pied": true, "q": q, "y": float(e[2]), "v": d1 * 0.1, "t": 0.0, "e": 0.0, "dir1": d1, "dir2": Vector2(fond.x, fond.z).normalized(),
+			"e1": 0.6, "e_quai": 10.0, "skie": not aval, "cap": float(e[3]), "part": true}, true)
+		if lg is Funival:
+			d["funi"] = lg
+			d["e_quai"] = 14.0
+		elif lg.vaetvient():
+			d["tph"] = true
+			d["e_quai"] = _long_quai_tph(lg as Telepherique, aval)
+		else:
+			_quai_de_sortie(d, lg, aval, Vector3(q.x, float(e[2]), q.y))
+		_descendus.append(d)
+
+
+## Fin du quai pour un passager à pied d'une télécabine (halle, gare à l'étage, quai au-dessus de sa fosse).
+func _quai_de_sortie(d: Dictionary, lg: LigneRemontee, aval: bool, p: Vector3) -> void:
+	var cotes_h: Dictionary = GareFunitel.cotes(lg, aval) if String(GareFunitel.fiche(lg, aval).get("forme", "ouverte")) == "halle" else {}
+	# (gare à l'étage : ils s'arrêtent au fond de la halle, hors de vue — au-delà, c'est le vide)
+	# (halle à tapis de convoyage, longue : passé 10 m, ils descendaient vers la neige dans la halle même, enfoncés
+	# dans le sol jusqu'au cou ; ils vont au fond)
+	var longue: bool = lg.trainage != null and not cotes_h.is_empty()
+	if (not GareSocle.fiche(lg, aval).is_empty() or longue) and not cotes_h.is_empty():
+		var z_l: float = (lg.global_transform.affine_inverse() * p).z
+		d["e_quai"] = clampf(float(cotes_h["zf"]) - 1.0 - (z_l if aval else -lg.longueur_h() - z_l), 0.5, 30.0 if longue else 10.0)
+		d["tph"] = true
+	if lg.quai_au_dessus():
+		d["quai"] = [lg, aval, (lg.global_transform * Vector3(0, lg.terrain(0.0 if aval else lg.longueur_h()) + 0.05, 0)).y]
 
 
 # --- gares de télésiège : la file, le portillon, l'embarquement, le débarquement (demande du 02/12/2026) ------------
@@ -467,10 +690,18 @@ func _gares_sieges(delta: float, pc: Vector3, n_c: Array) -> void:
 		_descendus.clear()
 		return
 	var rangs_max: int = 2 if PerfManager.allege or OS.has_feature("web") else 4
+	_relever_emprises()
+	var suivies: Dictionary = {}
 	for st0 in _stations:
-		var lg: LigneRemontee = st0["lg"]
-		if not is_instance_valid(lg) or not lg.pret:
+		if not is_instance_valid(st0["lg"]) or not (st0["lg"] as LigneRemontee).pret:
 			continue
+		var lg: LigneRemontee = st0["lg"]
+		_file_de = _files.get_or_add([lg.get_instance_id(), st0.get("versant", true)], [])
+		suivies[[lg.get_instance_id(), st0.get("versant", true)]] = true
+		if not _suivre_ouverture(lg, delta):
+			_disperser(lg, _file_de)
+		_file_de.clear()
+		_releve = true
 		if lg is Funival:
 			for av_f in [true, false]:
 				if (st0["aval" if av_f else "amont"] as Vector3).distance_to(pc) < R_GARES:
@@ -503,6 +734,10 @@ func _gares_sieges(delta: float, pc: Vector3, n_c: Array) -> void:
 			_file_aval(lg, rangs_max, n_c)
 		if (st0["amont"] as Vector3).distance_to(pc) < R_GARES and lg.lien(false) == null:
 			_sortie_amont(lg)
+	_releve = false
+	for kf in _files.keys():
+		if not suivies.has(kf):
+			_files.erase(kf)                  # (remontée quittée des yeux : sa file ne repart pas à notre retour)
 	for k in range(_descendus.size() - 1, -1, -1):
 		var d: Dictionary = _descendus[k]
 		d["t"] = float(d["t"]) + delta
@@ -514,10 +749,27 @@ func _gares_sieges(delta: float, pc: Vector3, n_c: Array) -> void:
 			if _marcher(d, delta, n_c):
 				_descendus.remove_at(k)
 			continue
-		if float(d["e"]) > 14.0 and not d.has("but"):
+		if not _emprises.is_empty():
+			# (sorti d'une gare fermée, il ne retraverse ni celle-là ni sa voisine : il oblique 8 m avant)
+			if not d.has("sorti"):
+				if _gare_fermee(q, 0.0).is_empty():
+					d["sorti"] = true
+			elif v.length() > 0.1:
+				var ob: Array = _gare_fermee(q + v.normalized() * 8.0, 0.0)
+				if not ob.is_empty():
+					var lat: Vector2 = _monde(ob[0], Vector2(1.0, 0.0)) - _monde(ob[0], Vector2.ZERO)
+					lat = lat.normalized() * (1.0 if _local(ob[0], q).x > (ob[2] as Rect2).get_center().x else -1.0)
+					v = v.lerp(lat * 4.0, minf(1.0, 4.0 * delta))
+					d["v"] = v
+		if d.get("but", 0) == null and d.has("part") and float(d["e"]) < 120.0 and _gare_fermee(q, 15.0).is_empty():
+			# (pas de piste à rejoindre : il se laisse descendre, puis file droit — au fond d'un creux, il tournait en rond)
+			var np: Vector3 = relief.normale_sol(q.x, q.y, 4.0)
+			d["v"] = v.lerp((v.normalized() + Vector2(np.x, np.z) * 4.0).normalized() * 4.0, minf(1.0, 0.6 * delta))
+		if float(d["e"]) > 14.0 and not d.has("but") and (float(d["e"]) > 40.0 or _gare_fermee(q, 0.0).is_empty()):
 			# vers la piste la plus proche
 			var ech: Array = _echantillons(q, 0.0, 70.0)
-			if ech.is_empty() or _agents.size() - _n_eleves() > n_voulu + 10:
+			ech = ech.filter(_piste_libre.bind(q))
+			if ech.is_empty() or _agents.filter(func(a: Dictionary) -> bool: return not a.has("suit") and not a.has("retirer")).size() > n_voulu + 10:
 				d["but"] = null
 			else:
 				var best: Array = ech[0]
@@ -529,16 +781,20 @@ func _gares_sieges(delta: float, pc: Vector3, n_c: Array) -> void:
 			var b: Array = d["but"]
 			var vers: Vector2 = (b[2] as Vector2) - q
 			d["v"] = v.lerp(vers.normalized() * 4.0, minf(1.0, 1.2 * delta))
-			if vers.length() < 3.0:
+			if vers.length() < 4.5:             # (plus que son rayon de virage, 3,3 m : il tournait autour)
+				_descendus.remove_at(k)
+				if pistes_fermees.has(int(b[0])):
+					continue
 				var i: int = int(b[0])
 				_agents.append({"id": d["id"], "i": i, "s": float(b[1]), "sens": _sens(i, float(b[1])), "v": 5.0 + 4.0 * float(int(d["id"]) % 7) / 6.0,
 					"amp": 3.0, "per": 20.0, "ph": 0.0, "dec": 0.0, "casque": d["casque"], "fille": d["fille"],
-					"type": "normal" if String(d["type"]) in ["esf", "eleve"] else d["type"], "ech": d["ech"]})
-				_descendus.remove_at(k)
+					"type": "normal" if String(d["type"]) in ["esf", "eleve"] else d["type"], "ech": d["ech"], "vu": q})
 				continue
 		if float(d["e"]) > 90.0 or float(d["t"]) > 60.0:
-			_descendus.remove_at(k)
-			continue
+			d["part"] = true                  # (il ne prend plus la place d'un débarqué, mais ne s'efface pas devant le joueur)
+			if float(d["e"]) > 400.0 or _hors_vue(q):
+				_descendus.remove_at(k)
+				continue
 		_dessiner(d, q, atan2(-(d["v"] as Vector2).x, -(d["v"] as Vector2).y), 0.0, n_c)
 
 
@@ -583,7 +839,13 @@ func _file_aval(lg: LigneRemontee, rangs_max: int, n_c: Array, aval: bool = true
 	var f: Vector3 = lg.global_transform.basis * Vector3(0, 0, -arr)
 	var cap: float = atan2(-f.x, -f.z)
 	var passes: int = int(_rangs_passes.get(cle, 0))
+	var recul: float = _recul_retour(lg, V_PATIN)
+	p0.z += arr * recul
+	if recul > 0.0:
+		u = 0.0
 	if lg.tapis != null:
+		if recul > 0.0:
+			return
 		# (tapis roulant : chaque rang est là où la bande l'a porté, pieds à l'aplomb de sa place)
 		for e in lg.tapis.rangs(ordre, rangs_max):
 			var np: int = _prevus(lg, int(ordre[int(e[0])][1]))
@@ -610,7 +872,7 @@ func _file_aval(lg: LigneRemontee, rangs_max: int, n_c: Array, aval: bool = true
 
 ## Sommet d'un télésiège de crête : ceux du siège qui passe le quai de ce brin se lèvent, tous.
 func _sortie_sommet(lg: LigneRemontee, montee: bool) -> void:
-	if _descendus.size() > PLACES_GARES / 2:
+	if _n_debarques() > PLACES_GARES / 2:
 		return
 	for i in range(lg.nombre_vehicules()):
 		var x: float = lg.crete.avance(i, montee)
@@ -629,7 +891,7 @@ func _sortie_sommet(lg: LigneRemontee, montee: bool) -> void:
 
 
 func _sortie_amont(lg: LigneRemontee) -> void:
-	if _descendus.size() > PLACES_GARES / 2:
+	if _n_debarques() > PLACES_GARES / 2:
 		return
 	var xd: float = lg.x_debarquement(false)
 	for i in _proches(lg, false):
@@ -696,6 +958,12 @@ func _marcher(d: Dictionary, delta: float, n_c: Array) -> bool:
 	# (téléphérique : au fond du quai, on passe la porte du bâtiment ou l'escalier — hors de vue)
 	if d.has("tph") and float(d["e"]) > float(d["e1"]) + float(d["e_quai"]):
 		return true
+	# (passé le quai, il fait le tour d'une gare fermée voisine au lieu de la traverser)
+	if not _emprises.is_empty() and float(d["e"]) > float(d["e1"]) + float(d["e_quai"]):
+		var ob: Array = _gare_fermee(q + (d["dir2"] as Vector2) * 5.0, 0.0)
+		if not ob.is_empty():
+			var ec: float = 1.0 if _local(ob[0], q).x > (ob[2] as Rect2).get_center().x else -1.0
+			d["dir2"] = (_monde(ob[0], Vector2(ec, 0.0)) - _monde(ob[0], Vector2.ZERO)).normalized()
 	# d'abord droit dehors, puis vers le bout de la gare
 	var dir: Vector2 = d["dir1"] if float(d["e"]) < float(d["e1"]) else d["dir2"]
 	d["v"] = (d["v"] as Vector2).lerp(dir * V_PIED, minf(1.0, 3.0 * delta))
@@ -706,14 +974,14 @@ func _marcher(d: Dictionary, delta: float, n_c: Array) -> bool:
 		if absf(float(d["y"]) - sol) < 0.05 and float(d["e"]) > float(d["e1"]) + float(d["e_quai"]) + 2.0:
 			if bool(d["skie"]):
 				d["chausse"] = T_CHAUSSE
-			elif float(d["e"]) > 45.0:
+			elif float(d["e"]) > 45.0 and (_hors_vue(q) or float(d["e"]) > 250.0):
 				return true
 	_dessiner_pied(d, Vector3(q.x, float(d["y"]), q.y), float(d["cap"]), float(d["e"]), 1.0, n_c)
-	return float(d["t"]) > 70.0
+	return float(d["t"]) > 70.0 and (_hors_vue(q) or float(d["t"]) > 220.0)
 
 
 func _sortir_a_pied(p: Vector3, dehors: Vector3, long: Vector3, e1: float, e_quai: float, skie: bool) -> void:
-	if _descendus.size() >= PLACES_GARES / 2:
+	if _n_debarques() >= PLACES_GARES / 2:
 		return
 	_n_ids += 1
 	var d: Dictionary = _profil_skieur(_n_ids)
@@ -738,7 +1006,7 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 	var s_m: float = lg.s_gare(aval, m.y)
 	var L: float = lg.longueur_h()
 	var y: float = (lg.global_transform * Vector3(0, lg.terrain(0.0 if aval else L) + 0.05, 0)).y
-	var moderne: bool = LigneRemontee.GareTcdModerne.quai_releve(lg)
+	var moderne: bool = lg.quai_au_dessus()
 	# halle fermée : les rangs se serrent entre le bord du quai et le mur (le dernier le traversait)
 	var cotes_h: Dictionary = GareFunitel.cotes(lg, aval) if String(GareFunitel.fiche(lg, aval).get("forme", "ouverte")) == "halle" else {}
 	var etage: bool = not GareSocle.fiche(lg, aval).is_empty()
@@ -766,12 +1034,8 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 				p.y = y
 				var n_d: int = _descendus.size()
 				_sortir_a_pied(p, o, fond, 1.6, 10.0, not aval or inter)
-				# (gare à l'étage : ils s'arrêtent au fond de la halle, hors de vue — au-delà, c'est le vide)
-				if etage and _descendus.size() > n_d:
-					_descendus[-1]["e_quai"] = clampf(float(cotes_h["zf"]) - 1.0 - (lg.global_transform.affine_inverse() * p).z, 0.5, 10.0)
-					_descendus[-1]["tph"] = true
-				if moderne and _descendus.size() > n_d:
-					_descendus[-1]["quai"] = [lg, aval, y]
+				if _descendus.size() > n_d:
+					_quai_de_sortie(_descendus[-1], lg, aval, p)
 		_a_bord_prec[cle] = n
 	ordre.sort()
 	# (à l'intermédiaire, on monte dans le sens de la cabine qui traverse : vers le haut au tronçon du dessous)
@@ -780,6 +1044,9 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 	var course: float = m.y - m.x
 	var s_mi: float = lg.s_gare(aval, (m.x + m.y) * 0.5)
 	# (intermédiaire : la cabine qui traverse quitte la boucle de sa ligne, la file suit son chemin — _pos_vehicule)
+	var recul: Vector3 = fond * _recul_retour(lg, V_PIED)
+	if recul != Vector3.ZERO and (etage or not cotes_h.is_empty()):
+		return                                # (gare close : ils en ressortent quand la file y est revenue)
 	var pm: Vector3 = lg.global_transform * ((lg._pos_vehicule(int(ordre[0][1]), s_mi) if inter else lg._point_cable(s_mi)[0]) as Vector3)
 	var om: Vector3 = bg * lg._dehors(lg.s_gare(aval, (m.x + m.y) * 0.5))
 	var tm: Vector3 = om.cross(Vector3.UP)
@@ -792,11 +1059,11 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 			n2 = mini(maxi(ech.z - ech.y, 0), GROUPE_VU)
 		var d2: float = float(ordre[r][0])
 		for k in range(n2):
-			var base: Vector3 = pm + om * (2.2 + serre * (0.8 * float(k / 4) + 2.2 * (float(r) - (smoothstep(0.0, 1.0, u0) if r > 0 else 0.0)))) + tm * ((float(k % 4) - 1.5) * 0.75 + 0.2 * float(k / 4))
+			var base: Vector3 = pm + om * (2.2 + serre * (0.8 * float(k / 4) + 2.2 * (float(r) - (smoothstep(0.0, 1.0, u0) if r > 0 else 0.0)))) + tm * ((float(k % 4) - 1.5) * 0.75 + 0.2 * float(k / 4)) + recul
 			var d_k: float = course * (1.0 - float(k + 1) / float(n2))           # monte quand il reste d_k
 			if d2 <= d_k:
 				continue
-			var u: float = clampf(1.0 - (d2 - d_k) / 1.6, 0.0, 1.0)
+			var u: float = clampf(1.0 - (d2 - d_k) / 1.6, 0.0, 1.0) if recul == Vector3.ZERO else 0.0
 			var but: Vector3 = base
 			if u > 0.0:
 				var vc: VehiculeRemontee = lg.vehicule(i2)
@@ -805,7 +1072,7 @@ func _quai_cabines(lg: LigneRemontee, aval: bool, n_c: Array) -> void:
 			p2.y = y + (LigneRemontee.GareTcdModerne.haut_monde(lg, aval, p2) if moderne else 0.0)
 			var f: Vector3 = (but - base) if u > 0.0 else -om
 			_dessiner_pied(_profil_skieur(hash([lg.get_instance_id(), i2, k, int(lg._pax_veh.get(i2, [0, 0])[1])])), p2,
-				atan2(-f.x, -f.z), u * base.distance_to(but), 1.0 if (u > 0.0 or (r == 1 and u0 > 0.0)) else 0.0, n_c)
+				atan2(-f.x, -f.z), u * base.distance_to(but), 1.0 if (u > 0.0 or recul != Vector3.ZERO or (r == 1 and u0 > 0.0)) else 0.0, n_c)
 
 
 ## Passagers qu'aura le véhicule i au prochain départ dans ce sens.
@@ -937,7 +1204,7 @@ func _file_teleski(lg: LigneRemontee, delta: float, rangs_max: int, n_c: Array) 
 	var f: Vector3 = lg.global_transform.basis * Vector3(0, 0, -1)
 	f.y = 0.0
 	f = f.normalized()
-	var p0: Vector3 = pc0 - f * RemonteesDomaine.RECUL_PERCHE
+	var p0: Vector3 = pc0 - f * (RemonteesDomaine.RECUL_PERCHE + _recul_retour(lg, V_PATIN))
 	var vus: Dictionary = {}
 	for k in range(lg.tires_indices.size()):
 		if lg.tires_positions[k].distance_to(p0) < 12.0:
@@ -982,7 +1249,7 @@ func _sortie_teleski(lg: LigneRemontee) -> void:
 	var f: Vector3 = lg.global_transform.basis * Vector3(0, 0, -1)
 	var cote: Vector3 = lg.global_transform.basis * Vector3(signf(lg._x_brin(true)), 0, 0)
 	for i2 in (e["haut"] as Dictionary):
-		if haut.has(i2) or String(lg.zone(lg._vehicules[i2][1])[0]) == "ligne" or _descendus.size() > PLACES_GARES / 2:
+		if haut.has(i2) or String(lg.zone(lg._vehicules[i2][1])[0]) == "ligne" or _n_debarques() > PLACES_GARES / 2:
 			continue
 		for p in e["haut"][i2]:
 			_n_ids += 1
@@ -1078,17 +1345,20 @@ func _process_corps(delta: float) -> void:
 		if n_libres > n_voulu:
 			_agents[k1]["retirer"] = true
 	for k in range(_agents.size() - 1, -1, -1):
-		if _agents[k].has("retirer"):
+		# (hors de vue seulement : à la fermeture d'une remontée, les skieurs en trop s'effaçaient devant le joueur)
+		if _agents[k].has("retirer") and (n_voulu == 0 or not _agents[k].has("q") or _hors_vue(_agents[k]["q"])):
 			_agents.remove_at(k)
-	# (élèves dont le moniteur est parti : partis aussi)
+	# (élèves dont le moniteur est parti : ils finissent seuls)
 	var vivants: Dictionary = {}
 	for ag0 in _agents:
 		vivants[int(ag0["id"])] = ag0
 	for k0 in range(_agents.size() - 1, -1, -1):
 		if _agents[k0].has("suit") and not vivants.has(int(_agents[k0]["suit"])):
-			_agents.remove_at(k0)
+			_seul(_agents[k0])
 	var essais: int = 0
-	while _agents.size() - _n_eleves() < n_voulu and essais < 4:
+	# (ceux qui quittent une remontée fermée comptent encore : ils vont reprendre une piste)
+	var n_partis: int = _descendus.size() - _n_debarques()
+	while _agents.size() - _n_eleves() + n_partis < n_voulu and essais < 4:
 		essais += 1
 		var ag: Dictionary = _nouvel_agent(c, APPARITION_MIN if not _agents.is_empty() or n_voulu < 2 else 0.0)
 		if ag.is_empty():
@@ -1128,12 +1398,15 @@ func _process_corps(delta: float) -> void:
 			# élève : la position du moniteur, PAS_ELEVES × rang plus haut sur SA trace (même piste, mêmes virages)
 			var chef: Dictionary = vivants.get(int(ag2["suit"]), {})
 			if chef.is_empty() or int(chef["i"]) != i:
-				_agents.remove_at(k2)
+				_seul(ag2)
 				continue
 			s = float(chef["s"]) - float(chef["sens"]) * PAS_ELEVES * float(ag2["rang"])
 			if s < 0.0 or s > l[l.size() - 1]:
 				continue
 		if ag2.has("cible"):
+			if not is_instance_valid(ag2["ligne"].get("lg")) or not OccupationRemontees.accueille(ag2["ligne"]["lg"]):
+				_repartir(ag2, k2, n_c)
+				continue
 			if not _vers_remontee(ag2, delta, n_c, pc):
 				_agents.remove_at(k2)
 			continue
@@ -1148,7 +1421,16 @@ func _process_corps(delta: float) -> void:
 				ag2["q"] = _point(i, float(ag2["s"]))
 				continue
 			if not _enchainer(ag2):
-				_agents.remove_at(k2)
+				if ag2.has("vu") and not _gare_fermee(ag2["vu"], R_GARE_FIN).is_empty():
+					_repartir(ag2, k2, n_c)            # (remontée fermée au bout de la piste : il s'éloigne)
+				else:
+					_agents.remove_at(k2)
+					if ag2.has("vu") and not _hors_vue(ag2["vu"]):
+						# (bout de piste sous les yeux du joueur : il continue sur sa lancée au lieu de s'effacer)
+						var sf: float = float(ag2["s"])
+						var vf: Vector2 = _point(i, sf) - _point(i, clampf(sf - float(ag2["sens"]) * 6.0, 0.0, l[l.size() - 1]))
+						_partir(ag2, ag2["vu"], vf.normalized() * V_PATIN)
+						_dessiner(_descendus[-1], ag2["vu"], atan2(-vf.x, -vf.y), 0.0, n_c)
 			continue
 		ag2["s"] = s
 		var sg: float = float(ag2["sens"])
@@ -1169,6 +1451,9 @@ func _process_corps(delta: float) -> void:
 		var arg: float = s * sg * w + float(ag2["ph"])
 		var lat: float = float(ag2["dec"]) + float(ag2["amp"]) * sin(arg)
 		var p2: Vector2 = q + nrm * lat
+		if not _emprises.is_empty():
+			p2 = _contourner(ag2, p2)
+		ag2["vu"] = p2
 		# cap le long de la trace (axe + balancement)
 		# hors du champ et pas tout près : il avance, mais on ne le pose pas (jambes, skis, sept écritures par skieur —
 		# les deux tiers du temps de cette boucle, mesuré à Tignes le 05/12/2026)
@@ -1523,6 +1808,8 @@ func _hors_champ(pieds: Vector3) -> bool:
 func _dessiner(ag2: Dictionary, p2: Vector2, cap: float, roll: float, n_c: Array) -> Dictionary:
 	var typ: String = ag2["type"]
 	var pos: Vector3 = Vector3(p2.x, _hauteur(p2) + 0.02, p2.y)
+	if _releve:
+		_file_de.append([ag2, p2, pos.y, cap, false])
 	if _hors_champ(pos):
 		return {}
 	# normale de la neige (relevée tous les 3 m) ; repère du skieur : d'aplomb à 70 %, comme le joueur
@@ -1606,6 +1893,8 @@ func _dessiner(ag2: Dictionary, p2: Vector2, cap: float, roll: float, n_c: Array
 
 ## Skieur à pied, skis à la main : ag {id, casque, fille, ech}, pieds en `pos` (monde), `allure` 0..1, `phase` (m).
 func _dessiner_pied(ag: Dictionary, pos: Vector3, cap: float, phase: float, allure: float, n_c: Array) -> void:
+	if _releve:
+		_file_de.append([ag, Vector2(pos.x, pos.z), pos.y, cap, true])
 	if _hors_champ(pos):
 		return
 	var cle: int = (0 if bool(ag["casque"]) else 1) + (2 if bool(ag["fille"]) else 0)

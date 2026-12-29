@@ -1,6 +1,7 @@
 class_name PiquesRemontees
 extends Object
 const _BONUS = preload("res://scripts/piques_bonus.gd")
+const _RANGEMENT = preload("res://scripts/piques_rangement.gd")
 ## Piques sarcastiques des remontées (retour d'utilisateur, 25/10/2026 : « une grosse
 ## liste de messages sarcastiques adaptés à chaque type de remontée, quand on
 ## s'arrête au milieu, qu'on coupe le chemin sans valider le forfait, qu'on
@@ -428,8 +429,8 @@ const PANNE_PINCE_COMMUN: Array = [
 	["Défaut de pince. Une pièce de quinze kilos tient votre vie ; on la laisse se concentrer.", "Grip fault. A fifteen-kilo part holds your life; let it concentrate."],
 ]
 const PANNE_ESPACEMENT_COMMUN: Array = [
-	["Défaut d'espacement : deux véhicules se suivent de trop près. Comme sur l'autoroute, mais en l'air.", "Spacing fault: two carriers too close. Like the motorway, but airborne."],
-	["Les sièges se collent. On remet de la distance, comme en 2020.", "The chairs are bunching up. Back to distancing, 2020 style."],
+	["Défaut d'espacement : le capteur a raté un passage. Il regardait la vue.", "Spacing fault: the sensor missed one. It was enjoying the view."],
+	["Comptage à refaire. La gare sort son boulier.", "Recount needed. The station gets its abacus out."],
 	["Espacement hors tolérance. La gare recompte ses moutons.", "Spacing out of tolerance. The station is recounting its sheep."],
 ]
 const PANNE_PORTES_COMMUN: Array = [
@@ -452,9 +453,9 @@ const PANNE_DEPASSEMENT_COMMUN: Array = [
 	["Dépassement en gare amont. Le perchman lève les yeux au ciel, qui est tout près.", "Overrun at the top. The operator rolls his eyes to heaven, which is close by."],
 ]
 const PANNE_ENROULEUR_COMMUN: Array = [
-	["Un enrouleur est bloqué : une perche pend, molle, vexée.", "A retractor jammed: one pole hangs limp and offended."],
+	["Un enrouleur fatigue : la perche est mise de côté, vexée.", "A tired retractor: the pole is set aside, offended."],
 	["Enrouleur coincé. Prenez la perche suivante, celle-ci fait grève.", "Retractor stuck. Take the next pole, this one is on strike."],
-	["La perche ne remonte plus. Elle traîne, comme vous en fin de journée.", "The pole won't retract. It drags, like you at the end of the day."],
+	["La perche est au repos. Comme vous en fin de journée.", "The pole is resting. Like you at the end of the day."],
 ]
 const PANNE_FREIN_PORTEUR_COMMUN: Array = [
 	["Frein sur câble porteur serré. La cabine est accrochée comme une moule à son rocher.", "Track rope brake applied. The cabin clings like a mussel to its rock."],
@@ -697,6 +698,8 @@ static func pique(evt: String, lg: LigneRemontee, lang: String = "fr") -> String
 ## l'affiche dans sa propre langue, qui peut différer de celle de la vue 3D.
 static func pique_paire(evt: String, lg: LigneRemontee) -> Array:
 	_charger()
+	if evt.begins_with("RANG_"):
+		return _tirer(_RANGEMENT.BONUS[evt], evt) if _RANGEMENT.BONUS.has(evt) else []
 	# piques propres à la ligne (données de la station, réglage « piques ») : tirées six fois sur dix, ou toujours
 	# quand l'évènement n'a pas de liste commune (PULSE)
 	var propres: Array = ((lg.reglage("piques", {}) as Dictionary).get(evt, []) as Array) if lg != null else []

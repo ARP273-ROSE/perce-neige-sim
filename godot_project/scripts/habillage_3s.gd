@@ -50,14 +50,28 @@ static func _y_voute(x: float, W: float, y0: float, H: float) -> float:
 ## Arc d'ellipse en voussoirs, d'axe z (centre zc, longueur lz), d'épaisseur ep, décalé de dn vers l'intérieur.
 static func _arc(g: Node3D, W: float, y0: float, H: float, zc: float, lz: float, ep: float, dn: float, m: String,
 		n: int = 20, t0: float = 0.0, t1: float = PI) -> void:
+	# coque d'une pièce (28/12/2026) : des boîtes qui se recouvraient aux joints, deux surfaces à 4 mm l'une de l'autre
+	# sur 36 m² de toit enneigé
+	var ext: Array = []
+	var inte: Array = []
+	for k in range(n + 1):
+		var t: float = lerpf(t0, t1, float(k) / n)
+		var p: Vector2 = Vector2(W * cos(t), y0 + (H - y0) * sin(t))
+		var nrm: Vector2 = Vector2(cos(t) / W, sin(t) / (H - y0)).normalized()
+		ext.append(p + nrm * (ep * 0.5 - dn))
+		inte.append(p - nrm * (ep * 0.5 + dn))
+	var v3: Callable = func(p: Vector2, s: float) -> Vector3: return Vector3(p.x, p.y, zc + s * lz * 0.5)
+	var q: Array = []
 	for k in range(n):
-		var ta: float = lerpf(t0, t1, float(k) / n)
-		var tb: float = lerpf(t0, t1, float(k + 1) / n)
-		var a: Vector2 = Vector2(W * cos(ta), y0 + (H - y0) * sin(ta))
-		var b: Vector2 = Vector2(W * cos(tb), y0 + (H - y0) * sin(tb))
-		var d: Vector2 = b - a
-		var c: Vector2 = (a + b) * 0.5 + Vector2(-d.y, d.x).normalized() * dn
-		RemonteeKit.boite(g, Vector3(d.length() + 0.5 * ep, ep, lz), Transform3D(Basis(Vector3.BACK, atan2(d.y, d.x)), Vector3(c.x, c.y, zc)), m)
+		q.append([v3.call(ext[k], 1.0), v3.call(ext[k], -1.0), v3.call(ext[k + 1], -1.0), v3.call(ext[k + 1], 1.0)])
+		q.append([v3.call(inte[k], -1.0), v3.call(inte[k], 1.0), v3.call(inte[k + 1], 1.0), v3.call(inte[k + 1], -1.0)])
+		q.append([v3.call(inte[k], 1.0), v3.call(ext[k], 1.0), v3.call(ext[k + 1], 1.0), v3.call(inte[k + 1], 1.0)])
+		q.append([v3.call(ext[k], -1.0), v3.call(inte[k], -1.0), v3.call(inte[k + 1], -1.0), v3.call(ext[k + 1], -1.0)])
+	q.append([v3.call(inte[0], -1.0), v3.call(ext[0], -1.0), v3.call(ext[0], 1.0), v3.call(inte[0], 1.0)])
+	q.append([v3.call(inte[n], 1.0), v3.call(ext[n], 1.0), v3.call(ext[n], -1.0), v3.call(inte[n], -1.0)])
+	for f in q:
+		f.reverse()          # (ordre du tour de _faces : horaire vu du dehors)
+	_faces(g, q, m, false)
 
 
 ## Faces planes (quadrilatères a, b, c, d dans l'ordre du tour), vues des deux côtés si `deux`.

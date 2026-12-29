@@ -61,7 +61,7 @@ func _tick() -> void:
 	var a: PackedByteArray = var_to_bytes(seq)
 	_verif("tri des bâtiments : mêmes octets sur un fil et sur plusieurs (%d bâtiments)" % nb, a == var_to_bytes(par),
 		"%.1f Mo comparés, %d écartés" % [a.size() / 1.0e6, seq.count(null)])
-	_verif("tri du chargement identique", seq.count(null) == d._n_ecartes and nb - seq.count(null) == d._n_bati,
+	_verif("tri du chargement identique", seq.count(null) == d._n_ecartes and nb - seq.count(null) == d._n_bati - d._n_releves,      # (les bâtiments relevés s'ajoutent)
 		"%d bâtiments, %d écartés au chargement" % [d._n_bati, d._n_ecartes])
 	# un carré de bâtiments : mêmes tableaux calculés sur le fil principal et dans une tâche
 	var garde: Array = []
@@ -79,37 +79,28 @@ func _tick() -> void:
 	WorkerThreadPool.wait_for_task_completion(t2)
 	_verif("carré de bâtiments : mêmes tableaux sur le fil principal et dans une tâche", var_to_bytes(b1[0]) == var_to_bytes(b2[0]),
 		"%d bâtiments, %.1f Mo" % [garde.size(), var_to_bytes(b1[0]).size() / 1.0e6])
-	# routes : carrés répartis entre plusieurs tâches, mêmes tableaux qu'en une seule
-	var liste: Array = d.routes_lues
-	t0 = Time.get_ticks_usec()
-	var r1: Array = [null]
-	d._calculer_routes(liste, r1)
-	var t_r1: int = Time.get_ticks_usec() - t0
-	t0 = Time.get_ticks_usec()
-	var ordre: Array = d.carres_routes(liste)
-	var parts: Array = [{}, {}, {}, {}, {}, {}, {}, {}]
-	for j in range(ordre.size()):
-		parts[j % 8][ordre[j]] = true
-	var boites: Array = []
-	var tr: Array = []
-	for g in parts:
-		var bx: Array = [null]
-		boites.append(bx)
-		tr.append(WorkerThreadPool.add_task(d._calculer_routes.bind(liste, bx, g)))
-	for x in tr:
-		WorkerThreadPool.wait_for_task_completion(x)
-	var par_carre: Dictionary = {}
-	for bx in boites:
-		for e in bx[0]:
-			par_carre[e[0]] = e
-	var r8: Array = []
-	for k in ordre:
-		r8.append(par_carre[k])
-	var t_r8: int = Time.get_ticks_usec() - t0
-	var o1: PackedByteArray = var_to_bytes(r1[0])
-	_verif("routes : mêmes tableaux en une tâche et en huit (%d routes, %d carrés)" % [liste.size(), ordre.size()],
-		o1 == var_to_bytes(r8), "%.1f Mo comparés" % (o1.size() / 1.0e6))
-	print("[DecorFils] routes : %.0f ms en une tâche, %.0f ms en huit" % [t_r1 / 1000.0, t_r8 / 1000.0])
+	# routes : un carré donne les mêmes tableaux sur le fil principal et dans une tâche
+	var rd: Variant = d._routes
+	if d._routes_tache >= 0:
+		WorkerThreadPool.wait_for_task_completion(d._routes_tache)
+		d._routes_tache = -1
+	var pareils: bool = true
+	var t_r: int = 0
+	var faits: Array = rd.carres.keys().slice(0, 12)
+	for k in faits:
+		var sols: Dictionary = {}
+		var lire: Dictionary = rd.points_a_lire(k)
+		for cle in lire:
+			sols[cle] = [d._sol(lire[cle][0]), d._sol(lire[cle][1])]
+		var c1: Array = [null]
+		t0 = Time.get_ticks_usec()
+		rd.calculer(k, sols, c1)
+		t_r += Time.get_ticks_usec() - t0
+		var c2: Array = [null]
+		WorkerThreadPool.wait_for_task_completion(WorkerThreadPool.add_task(rd.calculer.bind(k, sols, c2)))
+		pareils = pareils and var_to_bytes(c1[0]) == var_to_bytes(c2[0])
+	_verif("routes : mêmes tableaux sur le fil principal et dans une tâche (%d carrés sur %d)" % [faits.size(), rd.carres.size()], pareils)
+	print("[DecorFils] routes : %.0f ms par carré" % (t_r / 1000.0 / maxi(1, faits.size())))
 	print("[DecorFils] tri de %d bâtiments : %.0f ms sur un fil, %.0f ms en bandes (%d cœurs)" % [nb, t_seq / 1000.0,
 		t_par / 1000.0, OS.get_processor_count()])
 	# attendre la fin du décor (temps affiché par DecorPC._finir)

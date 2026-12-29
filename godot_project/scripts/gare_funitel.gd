@@ -18,10 +18,11 @@ extends RefCounted
 ##    "flancs": bool (false : longs pans ouverts entre les poteaux), "auvent_m": matière du toit des auvents,
 ##    "salle_haut": m en plus pour la salle des poulies,
 ##    "ailes": [{"x", "z": centre (repère de la gare), "l", "p": largeur et longueur, "angle": degrés, "h": hauteur, "y": sol,
-##        "murs": [bande, …], "toit", "forme_toit", "faite", "fleche", "neige", "ouverte": toit sur poteaux, sans mur}]   corps de bâtiment accolés (garage…),
+##        "murs": [bande, …], "toit", "forme_toit", "faite", "fleche", "neige", "ouverte": toit sur poteaux, sans mur, "garage": GareGarage}]   corps de bâtiment accolés (garage…),
 ##    "verriere": matière du treillis   forme ouverte : toit vitré au-dessus des quais, "verriere_ronde": bool,
 ##    "vitres": bool   forme ouverte : longs pans vitrés sur un soubassement, une porte de chaque côté,
 ##    "pilotis": {"m": matière, "piles": [[z haut avant, z haut arrière, z pied avant, z pied arrière, demi-largeur au pied], …]}
+##    "galerie": GareGalerie   long couloir de tôle en porte-à-faux devant la halle, la ligne passe dedans,
 ##    "sol", "sol_voie", "dedans": matières du quai (béton), du chemin des cabines, du parement intérieur des murs pleins,
 ##        gare suspendue : plancher d'acier au niveau du quai, piles en treillis jusqu'au sol, pas de remblai dessous,
 ##    "details": [{"forme": "porte" | "porche" | "descente" | "garde_corps" | "antenne", "mur": "droite" | "gauche" | "salle_droite" |
@@ -38,7 +39,8 @@ const PORTE_COTE: float = 5.0
 
 
 static func fiche(lg: LigneRemontee, aval: bool) -> Dictionary:
-	if not lg.funitel():
+	# (funitel, ou télécabine d'époque dont la station décrit les bâtiments)
+	if not lg.funitel() and (lg.tricable() or not lg.famille.begins_with("cabine")):
 		return {}
 	var r: Variant = lg.reglage("halles", {})
 	return (r as Dictionary).get("aval" if aval else "amont", {}) if r is Dictionary else {}
@@ -49,12 +51,14 @@ static func cotes(lg: LigneRemontee, aval: bool) -> Dictionary:
 	var R: float = lg.voie * 0.5
 	var zf: float = lg.l_gare + R + 4.7
 	var zs: float = lg.l_gare + lg.recul_poulie(aval) + lg.rayon_poulie(aval) + 1.2
+	if not lg.funitel():
+		zs = zf + 0.35                       # (la poulie est dans la halle : fond plat, une porte de chaque côté)
 	# (gare intermédiaire que les cabines traversent vers l'autre tronçon : la halle va d'un trait jusqu'au bout, sans
 	# salle des poulies ni mur de fond)
 	var traverse: bool = lg.lien(aval) != null
 	return {"R": R, "W": R + 4.75, "z0": 0.4 + _devant(lg, aval), "zf": zs if traverse else zf, "zp": zf, "traverse": traverse,
-		"xm": lg.rayon_poulie(aval) + lg.e_funitel() * 0.5 + 0.7, "zs": zs,
-		"y_ouv": lg.H_CABLE_GARE + 1.15, "y_plafond": lg.H_CABLE_GARE + LigneRemontee.Y_CAPOT}
+		"xm": lg.rayon_poulie(aval) + (lg.e_funitel() * 0.5 if lg.funitel() else 0.0) + 0.7, "zs": zs,
+		"y_ouv": lg.h_rail_gare() + 1.15, "y_plafond": lg.h_rail_gare() + LigneRemontee.Y_CAPOT}
 
 
 ## Longueur de voie, depuis le nez, laissée devant la halle fermée (capot ou portiques).
@@ -83,9 +87,19 @@ static func construire(lg: LigneRemontee, g: Node3D, aval: bool) -> void:
 		_detail(n, d, cotes(lg, aval))
 	if f.has("pilotis"):
 		_pilotis(lg, n, f["pilotis"], aval)
+	if f.has("galerie"):
+		GareGalerie.construire(lg, n, f["galerie"])
 	if aval and f.has("socle"):
 		GareSocle.construire(lg, n, f["socle"])
-	MeshMerge.merge(n, [], "Halle")
+	var garages: Array = []
+	for a in f.get("ailes", []):
+		if a.has("garage"):
+			var w: Node3D = Node3D.new()
+			w.transform = _repere_aile(a)
+			n.add_child(w)
+			garages.append(w)
+			GareGarage.construire(w, a, f.get("charpente", "galva_pylone"), lg.livree_ligne())
+	MeshMerge.merge(n, garages, "Halle")
 	var corps: StaticBody3D = StaticBody3D.new()
 	corps.name = "CollisionsHalle"
 	corps.collision_layer = CollisionsJeu.COUCHE_DECOR
@@ -194,9 +208,15 @@ static func boites(lg: LigneRemontee, f: Dictionary, aval: bool) -> Array:
 		if bool(a.get("ouverte", false)):
 			continue
 		var ta: Transform3D = _repere_aile(a)
+		if a.has("garage"):
+			for b in GareGarage.boites(a):
+				out.append([b[0], ta * (b[1] as Vector3), ta.basis])
+			continue
 		out.append([Vector3(a["l"], float(a["h"]) + 3.0, a["p"]), ta * Vector3(0, (float(a["h"]) - 3.0) * 0.5, 0), ta.basis])
 	if aval and f.has("socle"):
 		out.append_array(GareSocle.boites(lg, f["socle"]))
+	if f.has("galerie"):
+		out.append_array(GareGalerie.boites(lg, f["galerie"], aval))
 	if f.has("pilotis"):
 		for g in _garde_vide(c):
 			var d0: Vector2 = ((g[1] as Vector2) - (g[0] as Vector2)).abs()
@@ -231,10 +251,20 @@ static func boites(lg: LigneRemontee, f: Dictionary, aval: bool) -> Array:
 
 ## Tronçons pleins du bas d'un mur latéral : [z0, z1] ; une porte vers le demi-tour si la fiche en a une.
 ## (gare à l'étage : la porte du porche seulement, à droite)
+static func _garage(f: Dictionary, sx: float) -> bool:
+	for a in f.get("ailes", []):
+		if a.has("garage") and float(a["x"]) * sx > 0.0:
+			return true
+	return false
+
+
 static func _cote(f: Dictionary, c: Dictionary, sx: float) -> Array:
 	var z1: float = c["zf"]
-	if not bool(f.get("porte_cote", false)) or (f.has("socle") and sx < 0.0):
+	if not bool(f.get("porte_cote", false)) or (f.has("socle") and sx < 0.0 and not _garage(f, sx)):
 		return [[c["z0"], z1]]
+	for a in f.get("ailes", []):
+		if a.has("garage") and float(a["x"]) * sx > 0.0:
+			return GareGarage.bouts_mur(a, c["z0"], z1)
 	var zp: float = c["zp"]
 	return [[c["z0"], zp - 3.0 - PORTE_COTE], [zp - 3.0, z1]]
 
@@ -358,15 +388,24 @@ static func _aile(n: Node3D, a: Dictionary) -> void:
 				RemonteeKit.boite_en(w, Vector3(0.45, H + 1.5, 0.45), Vector3(sx * (hx - 0.4), H * 0.5 - 0.75, sz * (hz - 0.4)), String(murs[0]["m"]))
 		_toit(w, a, hx, -hz, hz, H, String(murs[-1]["m"]))
 		return
+	var creux: bool = a.has("garage")
 	RemonteeKit.boite_en(w, Vector3(2.0 * hx - 0.1, 8.0, 2.0 * hz - 0.1), Vector3(0, -3.88, 0), "beton")      # (dalle 12 cm au-dessus de la neige nivelée : jamais confondues)
 	var y: float = 0.0
 	var e: float = 0.0
 	for b in murs:
 		for s in [[Vector2(hx, -hz), Vector2(hx, hz), Vector2(1, 0)], [Vector2(-hx, -hz), Vector2(-hx, hz), Vector2(-1, 0)],
 				[Vector2(-hx, hz), Vector2(hx, hz), Vector2(0, 1)], [Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(0, -1)]]:
-			_bande(w, s[0], s[1], s[2], y, e, b)
+			if creux and (s[2] as Vector2).x * GareGarage.cote_halle(a) > 0.5:
+				continue                   # (garage : ouvert sur la halle, dont le mur ferme ce côté)
+			var bs: Dictionary = b
+			if creux and String(b["m"]) == "vitre" and absf((s[2] as Vector2).x) > 0.5:
+				bs = GareGarage.planches(b)
+			_bande(w, s[0], s[1], s[2], y, e, bs)
 		y += float(b["h"])
 		e += float(b.get("dx", 0.0))
+	if creux and (a["garage"] as Dictionary).has("plein"):
+		var pl: Array = a["garage"]["plein"]
+		RemonteeKit.boite_en(w, Vector3(pl[0], pl[1], 0.5), Vector3(GareGarage.cote_halle(a) * (hx - float(pl[0]) * 0.5), float(pl[1]) * 0.5, -hz - 0.16), String(a["garage"].get("plein_m", "beton")))
 	_toit(w, a, hx + e, -hz - e, hz + e, H, String(murs[-1]["m"]))
 
 
@@ -558,7 +597,7 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 		var y: float = 0.0
 		var e: float = 0.0
 		for i in range(l.size()):
-			for s in (porte if i < n_porte else segs):
+			for s in (porte if i < int(l[0].get("ouvertes", n_porte)) else segs):
 				if i == 0:
 					var b0: Dictionary = {"h": pied, "m": String(f["pilotis"]["m"]) if f.has("pilotis") else "beton"}
 					b0["h"] = pied - 0.06
@@ -570,7 +609,7 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 					continue
 				_bande(n, s[0], s[1], o, y, e, l[i])
 			if dedans != "" and not String(l[i]["m"]).contains("vitrage"):
-				for s in (porte if i < n_porte else segs):
+				for s in (porte if i < int(l[0].get("ouvertes", n_porte)) else segs):
 					_doublage(n, s[0], s[1], o, y, e, l[i], dedans)
 			y += float(l[i]["h"])
 			e += float(l[i].get("dx", 0.0))
@@ -579,7 +618,11 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 		for s in (_cote(f, c, sx) if flancs else []):
 			bas.append([Vector2(sx * W, s[0]), Vector2(sx * W, s[1])])
 		if flancs:
-			poser.call(murs, [[Vector2(sx * W, z0), Vector2(sx * W, zf)]], Vector2(sx, 0), bas)
+			var mc: Array = murs
+			for a in f.get("ailes", []):
+				if a.has("garage") and float(a["x"]) * sx > 0.0:
+					mc = GareGarage.bandes_mur(murs, a)
+			poser.call(mc, [[Vector2(sx * W, z0), Vector2(sx * W, zf)]], Vector2(sx, 0), bas)
 		if bool(c["traverse"]):
 			continue
 		# fond : ouvert en bas de part et d'autre de la salle des poulies, bandes hautes en linteau
@@ -646,7 +689,8 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 	for sx in [-1.0, 1.0]:
 		for dxr in [-1.0, 1.0]:
 			RemonteeKit.boite_en(n, Vector3(0.16, 0.24, lg.l_gare), Vector3(sx * (R + dxr), float(c["y_plafond"]) + 0.12, lg.l_gare * 0.5 + 0.4), acier)
-	_piles(lg, n, aval, float(c["y_plafond"]))
+	if lg.trainage == null:                      # (GareTapis : poulie portée par la machine ou pendue, aucune pile au milieu)
+		_piles(lg, n, aval, float(c["y_plafond"]))
 	# toits
 	var deb: float = f.get("debord", 0.35)
 	var et: float = 0.0
@@ -726,17 +770,17 @@ const Y_SOL: float = 0.06      # sol fini au-dessus de la neige nivelée : de pl
 ## (chemin des cabines au même niveau : abaissé à 2 cm, il se confondait avec la neige nivelée sur 150 à 270 m² — banc_sols_gares)
 
 
-static func _dalle(n: Node3D, x0: float, x1: float, z0: float, z1: float, m: String) -> void:
+static func _dalle(n: Node3D, x0: float, x1: float, z0: float, z1: float, m: String, bas: float = 0.0) -> void:
 	if x1 - x0 > 0.02 and z1 - z0 > 0.02:
-		RemonteeKit.boite_en(n, Vector3(x1 - x0, 0.46, z1 - z0), Vector3((x0 + x1) * 0.5, Y_SOL - 0.23, (z0 + z1) * 0.5), m)
+		RemonteeKit.boite_en(n, Vector3(x1 - x0, 0.46, z1 - z0), Vector3((x0 + x1) * 0.5, Y_SOL - bas - 0.23, (z0 + z1) * 0.5), m)
 
 
 ## Dalle à quatre coins : [x, x] en za puis [x, x] en zb, dessus au niveau du sol fini.
-static func _dalle_biaise(n: Node3D, x: Array, za: float, zb: float, m: String) -> void:
+static func _dalle_biaise(n: Node3D, x: Array, za: float, zb: float, m: String, bas: float = 0.0) -> void:
 	var w: Node3D = Node3D.new()
 	w.rotation.x = PI * 0.5
 	n.add_child(w)
-	_prisme(w, PackedVector2Array([Vector2(x[0], za), Vector2(x[1], za), Vector2(x[2], zb), Vector2(x[3], zb)]), -Y_SOL, 0.46 - Y_SOL, m)
+	_prisme(w, PackedVector2Array([Vector2(x[0], za), Vector2(x[1], za), Vector2(x[2], zb), Vector2(x[3], zb)]), bas - Y_SOL, 0.46 + bas - Y_SOL, m)
 
 
 ## Sol fini d'une gare couverte, de za à zb : la neige s'arrête à la façade. Quais (« sol ») autour du chemin des cabines
@@ -745,7 +789,9 @@ static func _dalle_biaise(n: Node3D, x: Array, za: float, zb: float, m: String) 
 static func _sol(lg: LigneRemontee, n: Node3D, f: Dictionary, za: float, zb: float, R: float, W: float) -> void:
 	const LISERE: float = 0.12
 	var quai: String = f.get("sol", "beton")
-	var voie: String = f.get("sol_voie", "tapis_fonce")
+	var voie: String = f.get("sol_voie", "tapis_fonce" if lg.trainage == null else quai)
+	# (voie 1 cm au-dessus des quais : le plancher d'une cabine arrêtée passe à 2,3 cm sous le sol fini, les deux tapis se confondaient)
+	var creux: float = -0.01 if lg.trainage == null else 0.0
 	var r: float = minf(R + 1.60, W - 0.2)
 	if lg.navette():
 		# les quais droits sont déjà là (_quais_navette) : la voie entre eux, et le reste de la halle devant et derrière
@@ -753,7 +799,7 @@ static func _sol(lg: LigneRemontee, n: Node3D, f: Dictionary, za: float, zb: flo
 		var l: float = (LigneRemontee.FunitelMarche.groupe(lg) - 1) * LigneRemontee.FunitelMarche.ecart(lg) + 2.0 * LigneRemontee.FunitelMarche.DEMI_CAISSE + 1.2
 		var q0: float = maxf(zm - l * 0.5, za)
 		var q1: float = minf(zm + l * 0.5, zb)
-		_dalle(n, -r, r, za, q1, voie)
+		_dalle(n, -r, r, za, q1, voie, creux)
 		_dalle(n, -W, W, q1, zb, quai)
 		for sx in [-1.0, 1.0]:
 			_dalle(n, minf(sx * r, sx * W), maxf(sx * r, sx * W), za, q0, quai)
@@ -772,11 +818,12 @@ static func _sol(lg: LigneRemontee, n: Node3D, f: Dictionary, za: float, zb: flo
 		var b: float = tour[i + 1][0]
 		var xa: float = tour[i][1]
 		var xb: float = tour[i + 1][1]
-		_dalle_biaise(n, [-xa, xa, xb, -xb], a, b, voie)
+		_dalle_biaise(n, [-xa, xa, xb, -xb], a, b, voie, creux)
 		# (liseré pris sur la voie : il garde sa largeur en travers jusqu'au fond du demi-tour)
 		for sx in [-1.0, 1.0]:
 			_dalle_biaise(n, [sx * xa, sx * W, sx * W, sx * xb], a, b, quai)
-			RemonteeKit.poutre(n, Vector3(sx * xa, Y_SOL - 0.035, a), Vector3(sx * xb, Y_SOL - 0.035, b), LISERE, 0.15, "jaune_securite")
+			if lg.trainage == null:                  # (pas de bande jaune dans une gare de 1974 : photos)
+				RemonteeKit.poutre(n, Vector3(sx * xa, Y_SOL - 0.035, a), Vector3(sx * xb, Y_SOL - 0.035, b), LISERE, 0.15, "jaune_securite")
 	if z_t < zb:
 		_dalle(n, -W, W, lg.l_gare + r, zb, quai)
 

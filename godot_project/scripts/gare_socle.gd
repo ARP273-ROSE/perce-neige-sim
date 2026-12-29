@@ -107,12 +107,18 @@ static func construire(lg: LigneRemontee, n: Node3D, s: Dictionary) -> void:
 			[Vector2(-xm, c["zf"]), Vector2(-xm, c["zs"]), Vector2(-1, 0)], [Vector2(xm, c["zf"]), Vector2(xm, c["zs"]), Vector2(1, 0)],
 			[Vector2(-xm, c["zs"]), Vector2(xm, c["zs"]), Vector2(0, 1)]]:
 		GareFunitel._bande(n, q[0], q[1], q[2], fond, 0.0, mur)
+	# bavette de tôle au bord avant des deux voies (photos : ni garde-corps ni liseré, un seuil d'acier sur le béton)
+	var rr: float = c["R"]
+	for sx in [-1.0, 1.0]:
+		RemonteeKit.boite_en(n, Vector3(2.0 * GareFunitel.PASSAGE, 0.10, 0.42), Vector3(sx * rr, 0.0, float(c["z0"]) - 0.12), "galva_pylone")
+		RemonteeKit.boite_en(n, Vector3(2.0 * GareFunitel.PASSAGE, 0.22, 0.03), Vector3(sx * rr, -0.13, float(c["z0"]) - 0.34), "galva_pylone")
 	# portes de service dans le socle, à gauche : [z, largeur, hauteur], au niveau de la neige
 	for p in s.get("portes", []):
 		var yb: float = _sol(lg, -W - 0.5, p[0])
 		RemonteeKit.boite_en(n, Vector3(0.10, float(p[2]), float(p[1])), Vector3(-W - 0.10, yb + float(p[2]) * 0.5, p[0]), "galva_sombre")
 	_rampe(lg, n, s, x, fond, m)
-	_porche(n, s, x)
+	if not bool(s.get("brut", false)):
+		_porche(n, s, x)
 	if s.has("loge"):
 		_loge(lg, n, s["loge"], W)
 
@@ -121,6 +127,7 @@ static func _rampe(lg: LigneRemontee, n: Node3D, s: Dictionary, x: Vector2, fond
 	var zh: float = s["rampe"][2]
 	var zp: float = z_pied(lg, s)
 	var ze: float = s["porche"][1]
+	var brut: bool = s.get("brut", false)
 	# corps : profil en long (z, y) extrudé en travers ; le dessus reste sous la neige de la rampe
 	var w: Node3D = Node3D.new()
 	w.transform = Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3.ZERO)      # (x du profil → z de la gare, z → −x)
@@ -134,9 +141,9 @@ static func _rampe(lg: LigneRemontee, n: Node3D, s: Dictionary, x: Vector2, fond
 	for i in range(k):
 		var a: float = lerpf(za, zh, float(i) / k)
 		var b: float = lerpf(za, zh, (i + 1.0) / k)
-		_pan(n, Vector3(x.y, y_rampe(s, a), a), Vector3(x.y, y_rampe(s, b), b))
-	_pan(n, Vector3(x.y, 0, zh), Vector3(x.y, 0, ze))
-	_pan(n, Vector3(x.x, 0, ze), Vector3(x.y, 0, ze))
+		_pan(n, Vector3(x.y, y_rampe(s, a), a), Vector3(x.y, y_rampe(s, b), b), brut)
+	_pan(n, Vector3(x.y, 0, zh), Vector3(x.y, 0, ze), brut)
+	_pan(n, Vector3(x.x, 0, ze), Vector3(x.y, 0, ze), brut)
 	var zm: float = maxf(za, float(GareFunitel.cotes(lg, true)["z0"]) + 0.3)       # (main courante sur le mur : pas au-delà de son coin)
 	RemonteeKit.barre(n, Vector3(x.x + 0.16, y_rampe(s, zm) + 0.95, zm), Vector3(x.x + 0.16, 0.95, zh), 0.025, "galva_pylone", 6)
 	for i in range(k + 1):
@@ -145,7 +152,11 @@ static func _rampe(lg: LigneRemontee, n: Node3D, s: Dictionary, x: Vector2, fond
 
 
 ## Pan de parapet entre deux points de son pied : poteaux, lisse haute, lames.
-static func _pan(n: Node3D, a: Vector3, b: Vector3) -> void:
+## `brut` : muret de béton (gare des années 1970), sans bois.
+static func _pan(n: Node3D, a: Vector3, b: Vector3, brut: bool = false) -> void:
+	if brut:
+		RemonteeKit.poutre(n, a + Vector3(0, H_PARAPET * 0.5 - 0.15, 0), b + Vector3(0, H_PARAPET * 0.5 - 0.15, 0), 0.16, H_PARAPET + 0.3, "beton")
+		return
 	for p in [a, b]:
 		RemonteeKit.boite_en(n, Vector3(0.14, H_PARAPET + 0.3, 0.14), (p as Vector3) + Vector3(0, H_PARAPET * 0.5 - 0.15, 0), "bois_blond")
 	for h in [0.22, 0.52, 0.82]:
@@ -246,7 +257,7 @@ static func boites(lg: LigneRemontee, s: Dictionary) -> Array:
 	o.append([Vector3(E_PARAPET, hp * cos(a), ln), Vector3(x.y, y_rampe(s, (za + zh) * 0.5) + H_PARAPET - hp * 0.5, (za + zh) * 0.5), Basis(Vector3.RIGHT, -a)])
 	o.append([Vector3(E_PARAPET, hp, ze - zh), Vector3(x.y, H_PARAPET - hp * 0.5, (zh + ze) * 0.5)])
 	o.append([Vector3(x.y - x.x, hp, E_PARAPET), Vector3((x.x + x.y) * 0.5, H_PARAPET - hp * 0.5, ze)])
-	for z in [float(s["porche"][0]) + 0.1, ze - 0.12]:
+	for z in ([] if bool(s.get("brut", false)) else [float(s["porche"][0]) + 0.1, ze - 0.12]):
 		o.append([Vector3(0.24, 3.4, 0.24), Vector3(x.y, 1.6, z)])
 	if s.has("loge"):
 		var d: Array = s["loge"]

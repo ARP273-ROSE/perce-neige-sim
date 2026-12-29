@@ -589,6 +589,96 @@
   },
   "FUNICULAIRE": {
    "modele": "perce_neige"
+  },
+  "RANGEMENT": {
+   "olympique": {
+    "type": "accole",
+    "ou": [
+     "aval",
+     "amont"
+    ],
+    "part": "tout"
+   },
+   "tcd10_boisses": {
+    "type": "contour",
+    "ou": [
+     "aval",
+     "amont"
+    ],
+    "part": "tout",
+    "nombre": 13
+   },
+   "tcd10_daille": {
+    "type": "accole",
+    "ou": [
+     "amont"
+    ],
+    "part": "tout",
+    "nombre": 51
+   },
+   "tcd10_solaise": {
+    "type": "souterrain",
+    "ou": [
+     "amont"
+    ],
+    "part": "tout",
+    "nombre": 91
+   },
+   "tcd10_toviere": {
+    "type": "souterrain",
+    "ou": [
+     "amont"
+    ],
+    "part": "tout",
+    "nombre": 70
+   },
+   "tcd10_vallon_iseran": {
+    "type": "souterrain",
+    "ou": [
+     "aval"
+    ],
+    "part": "tout",
+    "nombre": 61
+   },
+   "tcd8_brevieres": {
+    "type": "accole",
+    "ou": [
+     "aval"
+    ],
+    "part": "tout",
+    "nombre": 38
+   },
+   "tsd4_lanches": {
+    "type": "souterrain",
+    "ou": [
+     "aval"
+    ],
+    "part": "tout",
+    "nombre": 157
+   },
+   "tsd4_vanoise": {
+    "type": "accole",
+    "ou": [
+     "aval"
+    ],
+    "part": "tout"
+   },
+   "tsd6_bollin": {
+    "type": "mixte",
+    "ou": [
+     "amont"
+    ],
+    "part": "partie",
+    "nombre": 20
+   },
+   "tsd6_fresse": {
+    "type": "mixte",
+    "ou": [
+     "aval"
+    ],
+    "part": "partie",
+    "nombre": 20
+   }
   }
  }
 }

@@ -48,7 +48,8 @@ VUE LIGNE (T) : autres vues, à bord.
 Téléphérique : PILOTER (E), en route, pour prendre les commandes ; TOIT (G) pour monter sur le toit.
 PUPITRE : marche, arrêt, vitesse, pannes de la remontée la plus proche.
 Vent fort : la ligne ralentit ; au pupitre, TOUT RÉPARER ET REPARTIR rend la vitesse normale dix minutes. Tempête : elle s'arrête.
-Ligne arrêtée loin d'une gare : CORDE pour être évacué jusqu'au sol."""],
+Ligne arrêtée loin d'une gare : CORDE pour être évacué jusqu'au sol.
+FERMETURE : fermer la station ou une seule remontée. Elle se vide, range ses véhicules au garage quand elle en a un, puis s'arrête. La nuit, TOUT RALLUMER, RALLUMER CETTE REMONTÉE ou SORTIR UNE CABINE. Rien ne ferme sans vous le demander."""],
 	"en": ["LIFTS", """Chairlift: move up to the boarding point, you sit down by yourself; on foot, your skis are put on for you.
 Gondola, 3S, cable car: walk into the cabin at the platform. SORTIR (E): get out again while the doors are open.
 Drag lift: enter the departure lane and wait for the pole. LÂCHER (E): let go on the way.
@@ -59,7 +60,8 @@ VUE LIGNE (T): other views, on board.
 Cable car: PILOTER (E), on the way, to take the controls; TOIT (G) to climb onto the roof.
 PUPITRE: start, stop, speed and faults of the nearest lift.
 Strong wind: the line slows down; at the desk, TOUT RÉPARER ET REPARTIR gives normal speed back for ten minutes. Storm: it stops.
-Line stopped away from a station: CORDE, to be lowered to the ground by rope."""]},
+Line stopped away from a station: CORDE, to be lowered to the ground by rope.
+CLOSING: close the whole resort or a single lift. It empties, puts its vehicles away if it has a garage, then stops. At night, TURN EVERYTHING ON, TURN THIS LIFT ON or SEND ONE CABIN OUT. Nothing closes unless you ask."""]},
 	{"fr": ["DAMEUSE", """Le jour, des dameuses sont garées en bas des pistes ; la nuit, elles travaillent.
 Monter ou descendre : E, à moins de 6 m (bouton DAMEUSE). Si quelqu'un conduit déjà, on monte passager (deux places).
 Conduire : Z et S avancer et reculer, Q et D braquer (ou les flèches, ou le joystick).

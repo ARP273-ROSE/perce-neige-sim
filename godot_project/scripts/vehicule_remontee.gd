@@ -83,6 +83,7 @@ var modele_siege: String = ""
 var modele_cabine: String = ""
 ## Télécabine moderne dessinée (CabineModerne, choisie par la ligne) : skis debout dans les fentes du plancher.
 const CabineModerne: GDScript = preload("res://scripts/cabine_moderne.gd")
+const Cabine1974: GDScript = preload("res://scripts/cabine_1974.gd")
 var skis_fentes: MultiMeshInstance3D = null
 var pince_a108: bool = false            # pince A-108 (Tommeuses, Bollin, Fresse)
 var teinte: String = ""                # caisse propre à la ligne : "gris", "noire" (sinon, celle de la famille)
@@ -168,6 +169,8 @@ var psi0_tire: float = 0.0
 var psi0_joueur: float = NAN
 var psi0: float = 0.0
 var limite_psi: float = INF
+## Rappel du roulis d'un cadre tenu par deux câbles écartés (N·m/rad, LigneRemontee.raideur_roulis) ; 0 : un seul câble.
+var raideur_psi: float = 0.0
 ## Air sur la ligne : vent dans le repère de la ligne (m/s) et ½·ρ·Cx·S du véhicule (kg/m), posés par la ligne avant
 ## balancer() (k_aire nul en gare : abrité). La traînée de l'air relatif (vent − vitesse du véhicule − vitesse du
 ## balancement) entre dans le pendule : penche sous le vent de travers ET de face, rafales, amortissement
@@ -530,6 +533,8 @@ func _fabriquer_pince() -> void:
 		return
 	if constructeur() == "fixe":
 		_pince_fixe()
+	elif Cabine1974.est(modele_cabine):
+		Cabine1974.pince(self)
 	else:
 		_pince_debrayable()
 
@@ -1158,7 +1163,7 @@ func ouvrir_pince(t: float) -> void:
 	# pièce mobile (mors et bras) tournée autour de l'articulation ; ressorts entre leurs coupelles (PinceCable)
 	# (pince fixe : rien ne bouge ; gabarit de la famille sur la pièce mobile, PinceCable.geo)
 	var mm: Node3D = _machoire if _machoire != null or _machoires.is_empty() else _machoires[0]
-	var a: float = PinceCable.angle(t, mm.get_meta("geo", {}) if mm != null else {}) if not _ressorts.is_empty() else 0.0
+	var a: float = PinceCable.angle(t, mm.get_meta("geo", {}) if mm != null else {}) if not _ressorts.is_empty() or (_pince != null and _pince.has_meta("pince_vis")) else 0.0
 	if _machoire != null:
 		_machoire.rotation.z = -a
 	for m in _machoires:
@@ -1303,14 +1308,15 @@ func balancer(dt: float, en_gare: bool, libre: bool = false) -> void:
 	var c_a: float = 2.0 * k_axe * w0
 	var k_ml: float = k_aire / (masse * L)
 	var k_mlx: float = k_ml if k_travers < 0.0 else k_travers / (masse * L)
-	var p0: float = psi0
+	var r_psi: float = raideur_psi / (masse * L * L)
+	var p0: float = psi0 + psi_sol
 	var ph: float = phi
 	var ps: float = psi
 	var dph: float = _dphi
 	var dps: float = _dpsi
 	for k in range(n):
 		var ddphi: float = -g_l * sin(ph) - az_l * cos(ph) - c_z * dph - c_a * (dph - dth)
-		var ddpsi: float = -g_l * sin(ps - p0) - ax_l * cos(ps) - c_z * dps
+		var ddpsi: float = -g_l * sin(ps - p0) - r_psi * ps - ax_l * cos(ps) - c_z * dps
 		if k_ml > 0.0:
 			# traînée de l'air relatif à la caisse (phi > 0 : caisse vers −z ; psi > 0 : vers +x)
 			var ux: float = air.x - L * dps * cos(ps)
@@ -1330,6 +1336,21 @@ func balancer(dt: float, en_gare: bool, libre: bool = false) -> void:
 		psi = clampf(psi, -limite_psi, limite_psi)
 		_dpsi = 0.0
 	_susp.rotation = Vector3(phi, 0.0, psi)
+
+
+## Dessous de la caisse posé sur un tapis roulant (GareTapis) : l'appui arrête le balancement en un quart de seconde.
+func caler_sur_tapis(dt: float) -> void:
+	var k: float = exp(-dt / 0.08)
+	_dphi *= k
+	_dpsi *= k
+	phi *= k
+	psi *= k
+	if _susp != null:
+		_susp.rotation = Vector3(phi, 0.0, psi)
+
+
+## Décalage d'équilibre (rad) posé par PhysiquePannes : rafale locale ou passagers qui se balancent.
+var psi_sol: float = 0.0
 
 
 ## Numérateur de ζ = k / masse : sièges 40, cabines (télécabines, 3S, téléphériques) 90 — gardé pour les cabines de
@@ -2250,8 +2271,14 @@ func _siege_glb(nom: String) -> void:
 		pivot = Vector3(0.17, 0.02, 0)          # (monopince, comme _siege_bmf)
 	else:
 		_tige_guidage()
-		pivot = Vector3(A108_PIVOT.x, A108_PIVOT.y, 0)          # (haut de la suspente du modèle, export)
-		_mi_suspente = Vector3(0.26, (pivot.y - hs - 0.12 + 0.30) * 0.5, 0.17)     # (montant droit du modèle, x 0,21–0,31)
+		pivot = _attache_debrayable()
+		if not pivot.is_equal_approx(A108_PIVOT):
+			# (la suspente du modèle s'arrête à x 0,28, z 0,18, derrière le câble ; la pince la reçoit à x 0,50, z 0 :
+			# col de cygne entre les deux — il manquait, banc_pinces du 28/12/2026 ; tracé ESTIMÉ)
+			_oeil_bras()
+			RemonteeKit.tube(self, PackedVector3Array([Vector3(0.281, -0.16, 0.183), Vector3(0.300, -0.11, 0.165),
+				Vector3(0.400, -0.09, 0.090), Vector3(0.480, -0.07, 0.020), Vector3(pivot.x, -0.03, 0), pivot]), 0.036, "acier_noir", 10)
+		_mi_suspente = Vector3(0.26, (A108_PIVOT.y - hs - 0.12 + 0.30) * 0.5, 0.17)     # (montant droit du modèle, x 0,21–0,31)
 	var siege: Node3D = Node3D.new()
 	siege.name = "Siege"
 	siege.position = Vector3(0.0, -hs - 0.12, dz)
@@ -3211,7 +3238,7 @@ func _cabine() -> void:
 ## plancher au niveau de celui de la caisse dessinée (quais inchangés).
 func _glb_caisse() -> String:
 	var nom: String = ""
-	if CabineModerne.est(modele_cabine) and not petite_cabine():
+	if (CabineModerne.est(modele_cabine) or Cabine1974.est(modele_cabine)) and not petite_cabine():
 		return modele_cabine
 	if modele_cabine.begins_with("telecabine_omega") and not petite_cabine():
 		nom = modele_cabine                     # (Omega V : choisie par la ligne, constructeur et année)
@@ -3239,6 +3266,8 @@ const Y_INSCRIPTION_GLB: float = -2.13
 func _cotes_glb() -> Dictionary:
 	if CabineModerne.est(_glb_caisse()):
 		return CabineModerne.cotes(_glb_caisse())
+	if Cabine1974.est(_glb_caisse()):
+		return Cabine1974.cotes()
 	match _glb_caisse():
 		"telecabine_omega5":
 			# (dz_place : dossier à 0,20-0,29 m derrière le bassin, dos à 14 cm — banc_posture du 22/12/2026)
@@ -3321,6 +3350,9 @@ const PORTE_OMEGA_COURSE: float = 0.46
 func _caisse_glb(nom: String, hs: float) -> void:
 	if CabineModerne.est(nom):
 		CabineModerne.poser(self, nom, hs)
+		return
+	if Cabine1974.est(nom):
+		Cabine1974.poser(self, hs)
 		return
 	var cab: Node3D = Node3D.new()
 	cab.name = "Caisse"
@@ -3555,6 +3587,9 @@ func _suspente_modele(hs: float) -> bool:
 	if CabineModerne.est(_glb_caisse()):
 		CabineModerne.suspente(self, hs)
 		return true
+	if Cabine1974.est(_glb_caisse()):
+		Cabine1974.suspente(self, hs)
+		return true
 	if oeuf_complet() and Modeles3D.existe("suspente_oeuf"):
 		var mo: Mesh = _maillages_glb("suspente_oeuf", famille, teinte).get("bras")
 		if mo == null:
@@ -3601,6 +3636,8 @@ func _suspente_modele(hs: float) -> bool:
 static func _maillages_glb(nom: String, fam: String, teinte_: String) -> Dictionary:
 	if CabineModerne.est(nom):
 		return CabineModerne.maillages(nom, fam, teinte_)
+	if Cabine1974.est(nom):
+		return Cabine1974.maillages(fam, teinte_)
 	var cle: String = "glb|" + nom + "|" + fam + "|" + teinte_
 	_caches_verrou.lock()
 	var deja: Dictionary = _cache_cabines.get(cle, {})
@@ -3618,12 +3655,36 @@ static func _maillages_glb(nom: String, fam: String, teinte_: String) -> Diction
 	if nom == "telecabine_omega5" and res.has("caisse"):
 		_omega5_sans_porte_skis(res, src)
 		_omega5_interieur(res)
+	if nom == MODELE_CABINE_3S and res.has("caisse"):
+		res["caisse"] = _fond_3s(res["caisse"], src["caisse"])
 	_caches_verrou.lock()
 	if not _cache_cabines.has(cle):
 		_cache_cabines[cle] = res
 	res = _cache_cabines[cle]
 	_caches_verrou.unlock()
 	return res
+
+
+## 3S : la tôle blanche du dessous de la caisse n'était qu'à 7 mm du plancher sombre, et la bande sombre du pourtour à
+## 1,5 cm de la tôle blanche : elles se disputaient l'affichage à quai (banc_sols_gares, 28/12/2026). La tôle descend
+## de 5 cm, la bande de 3 cm (les tampons, plus bas, ne bougent pas) ; de même le plafond, à 2,5 cm du toit blanc.
+static func _fond_3s(m: ArrayMesh, src: Mesh) -> ArrayMesh:
+	var neuve: ArrayMesh = ArrayMesh.new()
+	for si in range(m.get_surface_count()):
+		var a: Array = m.surface_get_arrays(si)
+		var m0: Material = src.surface_get_material(si)
+		var nom_m: String = m0.resource_name if m0 != null else ""
+		if nom_m == "caisse" or nom_m == "gris_noir":
+			var V: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			for i in range(V.size()):
+				if nom_m == "caisse" and V[i].y < Y_FOND_3S:
+					V[i].y -= 0.05
+				elif nom_m == "gris_noir" and ((V[i].y < Y_BANDE_3S and V[i].y > Y_FOND_3S) or (V[i].y < -0.07 and V[i].y > -0.095)):
+					V[i].y -= 0.03
+			a[Mesh.ARRAY_VERTEX] = V
+		neuve.add_surface_from_arrays(m.surface_get_primitive_type(si), a)
+		neuve.surface_set_material(si, m.surface_get_material(si))
+	return neuve
 
 
 ## Omega V du modèle acheté : sans porte-skis extérieurs, skis dans des fentes du plancher (retour d'utilisateur du
@@ -4050,6 +4111,8 @@ const MODELE_CABINE_3S: String = "cabine_3s"
 ## 0,45 m du plancher (0,36 m à l'échelle 0,70, remontées de 0,09 m par m20_cabine_3s.py ; 0,48 m pour la caisse
 ## dessinée).
 const DY_ASSISE_3S: float = -0.03
+const Y_BANDE_3S: float = -2.045      # bande sombre du pourtour : −2,049 à −2,056
+const Y_FOND_3S: float = -2.07        # tôle du dessous de la caisse du modèle : −2,079 à −2,086
 
 
 func _caisse_3s_modele() -> bool:
@@ -4654,7 +4717,8 @@ func _cabine_tph() -> void:
 		# intérieur : plancher, poste du conducteur à l'avant, barres de maintien
 		var yp: float = -H + 0.12
 		# (bas de caisse rentré de CabineMonoporteur : plancher plus court, pas de plinthes, elles en sortaient)
-		RemonteeKit.boite_en(cab, Vector3(2.85, 0.03, 5.4) if mono == "" else Vector3(2.70, 0.03, 4.95), Vector3(0, yp, 0), "tapis_fonce")
+		# (dessus 2 cm plus haut, 28/12/2026 : dans une gare de plain-pied, la neige sous la cabine affleurait le tapis à 1,5 cm)
+		RemonteeKit.boite_en(cab, Vector3(2.85, 0.05, 5.4) if mono == "" else Vector3(2.70, 0.05, 4.95), Vector3(0, yp + 0.01, 0), "tapis_fonce")
 		# main courante tout autour, sous les vitres, et plinthe sombre (photos d'intérieur des cabines Von Roll)
 		var xi: float = 1.38
 		var zi: float = 2.62

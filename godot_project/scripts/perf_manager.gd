@@ -683,16 +683,15 @@ func _process_corps(delta: float) -> void:
 			Performance.PIPELINE_COMPILATIONS_DRAW, Performance.PIPELINE_COMPILATIONS_SPECIALIZATION]:
 		pip.append(int(Performance.get_monitor(m)))
 	if dt > 1.0:
-		# (« scripts et dessin » : TIME_PROCESS court jusqu'à la fin du dessin de l'image ; en rendu logiciel c'est
-		# presque tout le rendu, pas un script qui cale — vérifié le 26/12/2026, 6 s par image caméra fixe)
+		# (découpage de cette image-là. TIME_PROCESS, écrit ici jusqu'au 28/12/2026, est le maximum publié une fois par
+		# seconde : au moment d'écrire, il ne contenait pas encore l'image longue — 80 ms annoncées pour 8,6 s)
+		var m_i: Array = [_debut_image.arbre_ms, _debut_image.dessin_ms, _debut_image.hors_ms] if _debut_image != null else [0.0, 0.0, 0.0]
 		var dp: Array = []
 		for k in range(pip.size()):
 			dp.append(pip[k] - (int(_pip_prec[k]) if k < _pip_prec.size() else 0))
-		_log("[Gel3D] image de %.1f s, finie à %s — pipelines compilés : maillage %d, surface %d, dessin %d, spécialisation %d ; scripts et dessin %.0f ms, physique %.0f ms, préparation du rendu %.0f ms" % [
+		_log("[Gel3D] image de %.1f s, finie à %s — pipelines compilés : maillage %d, surface %d, dessin %d, spécialisation %d ; physique et scripts %.0f ms, fin de l'arbre %.0f ms, dessin %.0f ms, hors de l'image %.0f ms" % [
 			dt, Time.get_time_string_from_system(), dp[0], dp[1], dp[2], dp[3],
-			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
-			Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
-			RenderingServer.get_frame_setup_time_cpu()])
+			dt * 1000.0 - m_i[0] - m_i[1] - m_i[2], m_i[0], m_i[1], m_i[2]])
 	_pip_prec = pip
 	_horloge += dt
 	_t_retrait += dt

@@ -26,6 +26,7 @@ var _veh: Array = []                # MultiMesh des véhicules, un par surface
 var retard: float = 0.0              # temps à rattraper : ligne lointaine, avancée à tour de rôle
 var _cable: Array = []              # ShaderMaterial du câble
 var _visible: bool = true
+var _vehicules_vus: bool = true
 var _trajet: PackedFloat32Array = PackedFloat32Array()
 var _pas_t: float = 0.5
 var _n_points: int = 0
@@ -212,6 +213,15 @@ func avancer(dt: float) -> void:
 		buf[q + 11] = z
 	for mm in _veh:
 		RenderingServer.multimesh_set_buffer(mm, buf)
+
+
+## Véhicules dessinés ou non (remontée fermée, tout au garage : RangementLigne).
+func vehicules(oui: bool) -> void:
+	if oui == _vehicules_vus:
+		return
+	_vehicules_vus = oui
+	for mm in _veh:
+		RenderingServer.multimesh_set_visible_instances(mm, -1 if oui else 0)
 
 
 func montrer(oui: bool) -> void:

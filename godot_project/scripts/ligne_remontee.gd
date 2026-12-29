@@ -64,6 +64,7 @@ var pret: bool = false
 var roule: bool = false
 signal construite
 var constructions: int = 0             # constructions achevées (mode réseau : véhicules à recaler à chacune)
+var fois_pret: int = 0                 # la même chose, comptée dès que tous les véhicules sont là (rangement)
 
 
 var _construit_ici: bool = false
@@ -371,7 +372,7 @@ func _fil_fini() -> void:
 	_chantier = null
 	fil_pire_ms = maxf(fil_pire_ms, (Time.get_ticks_usec() - t0) / 1000.0)
 	_t_tranche = Time.get_ticks_usec()
-	roule = true
+	_en_route()
 	var t1: int = Time.get_ticks_usec()
 	_finir_construction()
 	fil_pire_fin_ms = maxf(fil_pire_fin_ms, (Time.get_ticks_usec() - t1) / 1000.0)
@@ -413,6 +414,11 @@ func _reglages_trace() -> void:
 		if GareTcdModerne.quai_releve(self):
 			H_CABLE_GARE += GareTcdModerne.RELEVE      # (quai au-dessus de sa fosse)
 	l_gare = l_gare_pour(famille)
+	# gare à tapis roulants et rampes (réglage « trainage ») : le câble passe plus bas que le rail des quais
+	if trainage == null and famille.begins_with("cabine") and reglage("trainage", null) is Dictionary:
+		trainage = GareTapis.new(self, reglage("trainage", {}))
+	if trainage != null:
+		H_CABLE_GARE += GareTapis.RELEVE - trainage.rampe
 	if jumelee != null and role == "bas" and not continu:
 		l_gare += ALLONGE_BAS            # double embarquement, puis le lanceur plus loin
 
@@ -567,6 +573,8 @@ func _galets_pour_angle(i: int) -> void:
 ## loin, à sa place des données, la batterie de 12 galets du Peindeint ne portait plus le brin descendant au bout
 ## (19 mm, banc_batteries). Rend le changement en texte ("" : rien).
 func _eloigner_de_batterie(aval: bool, k: int, i: int) -> String:
+	if bool(pylones[i].get("fixe", false)):
+		return ""
 	var n: int = pylones.size()
 	var d: float = float(pylones[i]["d"])
 	var t: float = terrain(d)
@@ -740,7 +748,7 @@ func _construire_corps() -> void:
 	if _chantier == null:
 		# (pendant le fil, la ligne reste « à l'arrêt » pour le reste du jeu
 		# jusqu'au rattachement : sons, niveaux de détail lisent `roule`)
-		roule = true
+		_en_route()
 		set_process(true)
 	if not (famille.begins_with("cabine") or famille.begins_with("perche")):
 		# (Fresse, jumelé : on n'embarque pas à l'intermédiaire, les sièges
@@ -772,8 +780,23 @@ func _construire_corps() -> void:
 			await _pause("corps des véhicules")
 
 
+## Arbres relevés qui entreraient dans le passage de ses véhicules (décor haute définition) : ôtés.
+func _degager_foret() -> void:
+	if relief_trous != null and relief_trous.fin != null and relief_trous.fin.foret != null and String(famille) != "cabine_funi":
+		relief_trous.fin.foret.degager(self)
+
+
+## Tous les véhicules sont là : la ligne peut tourner. Fermée, ils vont dans leur gare ou leur garage avant d'être vus.
+func _en_route() -> void:
+	roule = true
+	fois_pret += 1
+	if rangement != null:
+		rangement.construite(self)
+
+
 func _finir_construction() -> void:
 	pret = true
+	_degager_foret()
 	_numeroter_vehicules()
 	if construction_cachee:
 		construction_cachee = false
@@ -788,6 +811,8 @@ func _finir_construction() -> void:
 	await _pause("fin : primitives")
 	if not _noyau_fil:
 		_preparer_noyau()
+	if rangement != null:
+		rangement.module_pret(self)
 	set_process(true)
 	await _pause("fin : noyau")
 	_percer_fosses()
@@ -1202,14 +1227,14 @@ func _places_joueurs(i: int, v: VehiculeRemontee) -> Array:
 func x_descente_cabine(l: float, nz: String = "") -> Vector2:
 	if nz != "" and arret_inter(nz):
 		return Vector2(L_FREIN + PORTES_ARRET, L_FREIN + QUAI_ARRET * 0.5)
-	var a: float = L_FREIN + 2.0
+	var a: float = l_frein() + 2.0
 	return Vector2(a, maxf(a + 1.0, minf(a + 6.0, l * 0.46)))
 
 
 func x_montee_cabine(l: float, nz: String = "") -> Vector2:
 	if nz != "" and arret_inter(nz):
 		return Vector2(L_FREIN + QUAI_ARRET * 0.5, fin_quai_arret() - PORTES_ARRET)
-	var b: float = l - L_FREIN - 2.0
+	var b: float = l - l_frein() - 2.0
 	return Vector2(minf(b - 1.0, maxf(b - 6.0, l * 0.54)), b)
 
 
@@ -1370,12 +1395,12 @@ func masse_en_mouvement() -> float:
 
 
 func _n_par_brin() -> float:
-	return float(maxi(_vehicules.size(), 1)) * 0.5
+	return float(maxi(_vehicules.size(), 1)) * 0.5 * (rangement.part_en_ligne(self) if rangement != null else 1.0)
 
 
 func _masse_base() -> float:
 	var L: float = longueur_h()
-	return float(maxi(_vehicules.size(), 1)) * masse_vehicule() + 2.0 * L * 0.0039 * diametre_cable * diametre_cable
+	return 2.0 * _n_par_brin() * masse_vehicule() + 2.0 * L * 0.0039 * diametre_cable * diametre_cable
 
 
 ## Freinage d'urgence (m/s²) : le frein donne A_URGENCE à la charge de référence (OCCUPATION en montée, vide en
@@ -1635,7 +1660,7 @@ func contour_exterieur(i: int) -> bool:
 ## Temps de parcours de la boucle à la vitesse v (régime 1).
 ## Faux dans une sous-classe qui redéfinit zone() et vitesse_en() (téléphérique).
 func _boucle_standard() -> bool:
-	return true
+	return trainage == null
 
 
 ## (Même intégration que vitesse_en() pas à pas, sans ses listes : en ligne,
@@ -2106,7 +2131,8 @@ func _pas_ligne_ordinaire(d: float) -> float:
 		for r in l_r:
 			if absf(d - float(r[0])) < float(r[1]) + 3.0:
 				return 0.5
-	return 3.0
+	# (funitel : un anneau du câble sous chacune des deux pinces du cadre, à 2,3 m l'une de l'autre — CadreFunitel)
+	return 2.0 if funitel() else 3.0
 
 
 func _ajouter(p: Vector3) -> void:
@@ -2143,7 +2169,7 @@ func leve_retour_tkd(d: float) -> float:
 func x_debarquement(aval: bool = true) -> float:
 	if jumelee != null and role == "bas" and not aval:
 		return l_gare + (longueur_zone(false) - 2.0 * l_gare) * 0.5
-	return l_gare - 3.0 if fixe() else L_FREIN + 1.0
+	return l_gare - 3.0 if fixe() else l_frein() + 1.0
 
 
 ## Avance du lanceur de sortie (m) : l'accélération commence d'autant plus tôt et finit d'autant avant le nez.
@@ -2179,6 +2205,8 @@ func vitesse_en(s: float) -> float:
 	var z: Array = zone(s)
 	if z[0] == "ligne" or fixe() or pulsee():
 		return vitesse
+	if trainage != null:
+		return trainage.vitesse(z[1], z[2], vitesse)
 	# sur toute la longueur du lanceur, la vitesse suit profil_lanceur (avant le 14/11/2026, un
 	# « smootherstep ») : dérivée nulle aux deux bouts, donc accélération
 	# nulle à l'entrée et à la sortie, continue et régulière entre les deux —
@@ -2243,15 +2271,21 @@ func _quais_cabine(g: Node3D, aval: bool) -> void:
 	# le pas franchit, SkieurJoueur.MARCHE_MAX)
 	var y: float = H_CABLE_GARE - (VehiculeRemontee.h_susp_cabine_ligne(String(name), famille, places_tc()) + 0.10 + 2.25) + 0.20
 	var faces: PackedVector3Array = PackedVector3Array()
+	# (gare décrite par la station : son sol à elle, « sol » de la fiche — le béton de la Perdrix de 1974 était couvert
+	# de caoutchouc noir ; images du 28/12/2026)
+	var dessus: String = String(GareFunitel.fiche(self, aval).get("quai", GareFunitel.fiche(self, aval).get("sol", "caoutchouc_pastilles")))
+	if trainage != null:
+		trainage.quais(g, aval, GareTcdModerne.mat_quai() if dessus == "caoutchouc_pastilles" else RemonteeKit.mat(dessus))
+		return
 	var bandes: Array = [[QUAI_DEMI_CABINE + QUAI_JEU, QUAI_DEMI_CABINE + QUAI_JEU + QUAI_NEZ, "jaune_securite"],
-		[QUAI_DEMI_CABINE + QUAI_JEU + QUAI_NEZ, QUAI_DEMI_CABINE + QUAI_JEU + QUAI_LARGEUR, "caoutchouc_pastilles"]]
+		[QUAI_DEMI_CABINE + QUAI_JEU + QUAI_NEZ, QUAI_DEMI_CABINE + QUAI_JEU + QUAI_LARGEUR, dessus]]
 	for bd in bandes:
 		var st: SurfaceTool = SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var prec: Array = []
-		var x: float = L_FREIN - 1.0
+		var x: float = l_frein() - 1.0
 		var interieur: bool = bd[2] == "jaune_securite"
-		while x <= l - L_FREIN + 1.01:
+		while x <= l - l_frein() + 1.01:
 			var p: Vector3 = _point_cable(s0 + x)[0]
 			var o: Vector3 = _dehors(s0 + x)
 			var a: Vector3 = Vector3(p.x, 0, p.z) + o * float(bd[0])
@@ -2427,6 +2461,8 @@ func _corps_vehicule(i: int) -> void:
 		corps.add_child(cs)
 		if f[2]:
 			portes.append(cs)
+	if v.cabine and not portes.is_empty():
+		corps.set_meta("portes", portes)          # (portes fermées : on n'y entre pas, SkieurJoueur._cabine_fermee)
 	while _corps.size() < i:
 		_corps.append(null)
 	_corps.append([corps, portes])
@@ -2886,6 +2922,8 @@ func _tourner_pneus(delta: float) -> void:
 	if not (pres_aval or pres_amont):
 		return
 	var reg: float = regime()
+	if trainage != null:
+		trainage.avancer(delta, reg, pres_aval, pres_amont)
 	# (convoyeurs du jumelage : ~1,2 m/s en gare, tous d'un bloc)
 	if not _pneus_conv_mm.is_empty() and reg > 0.01:
 		_pneus_conv_a = fmod(_pneus_conv_a + 1.2 * reg * delta / R_PNEU, TAU)
@@ -2999,14 +3037,13 @@ func _poser_pylones() -> void:
 		# (modèle des retours photo d'un utilisateur, 07/11/2026 : télécabines et télésièges, débrayables ou fixes)
 		py.modele_2026 = not teleski() and not tricable() and famille != "cabine_tph" and not funitel()
 		py.ecart_funitel = e_funitel() if funitel() else 0.0
-		if funitel():
-			py.dessin = PyloneFunitel.fiche(reglage("dessin_pylones", {}), d)
+		py.dessin = PyloneFunitel.fiche(reglage("dessin_pylones", {}), d)       # (funitel, ou monocâble : PyloneTripode)
 		py.compo_montee = p.get("montee", [[8, "S"]])
 		py.compo_descente = p.get("descente", [[8, "S"]])
 		var e: float = 4.0
 		py.pente = atan2(y_cable(d + e) - y_cable(d - e), 2.0 * e)
 		# (croisement : les deux lignes partagent un fût à deux étages, droit)
-		py.inclinaison = 0.0 if p.get("croisement", false) else PyloneRemontee.inclinaison_pour(py.pente)
+		py.inclinaison = 0.0 if p.get("croisement", false) or (not funitel() and not py.dessin.is_empty()) else PyloneRemontee.inclinaison_pour(py.pente)
 		py.pied = _pied_pylone(d, t, py.hauteur, py.inclinaison)
 		if py.pied == Vector3.ZERO:
 			py.inclinaison = 0.0
@@ -3020,6 +3057,11 @@ func _poser_pylones() -> void:
 		# support dessiné par un édifice de la station (pylône suspendu, bâtiment-pylône) : le générique ne se voit pas
 		if i in (reglage("pylones_batis", []) as Array):
 			py.visible = false
+		if funitel() and PyloneRemontee.Cadres.forme(py.dessin):
+			py.inclinaison = 0.0
+			py.pied = Vector3.ZERO
+			py.r_galet = float(py.dessin.get("r_galet", PyloneRemontee.R_GALET))
+			py.sol_local = func(x: float, z: float) -> float: return minf(terrain(d - z), _sol(dx + x, z - d)) - t
 		var y_t0: float = py.position.y + py.hauteur_cable()
 		for brin in [true, false]:
 			py.cable_repos[brin] = func(z: float) -> float:
@@ -3799,6 +3841,8 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 	if famille == "cabine_omega4" and (cons.contains("doppelmayr") or cons.contains("garaventa")) and annee >= 2018 \
 			and places_tc() in [0, 10]:
 		v.modele_cabine = "telecabine_omega5"
+	if String(reglage("caisse", "")) == "annees70":
+		v.modele_cabine = VehiculeRemontee.Cabine1974.NOM
 	if GareTcdModerne.ligne(self):
 		v.modele_cabine = GareTcdModerne.Cab.cle(places_tc())
 	# télécabines « œuf » 4 places des années 1960-1970 (Poma), d'après un modèle 3D s'il est là
@@ -3810,12 +3854,17 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 		v.famille = "cabine_ancienne"
 		v.places_cabine = 4
 		v.modele_cabine = "telecabine_oeuf"
+	# (fabriqué par tranches loin sous terre : à l'origine de la ligne, au sol de la gare aval, on le voyait en morceaux —
+	# quatre pinces sans cabine au départ de Péclet, 28/12/2026 ; _placer le met sur le câble)
+	v.position = Vector3(0.0, -3000.0, 0.0)
 	_enfant(v)
 	await v.construire_par_tranches(_pause.bind("véhicules : fabrication"))
 	if pulsee() and not funitel():
 		chariot_pulse(v)
 	v.tirer_charge(hash(String(name)) + _vehicules.size() * 7919)
 	_vehicules.append([v, s])
+	if rangement != null and not rangement.ouverte() and not vaetvient():
+		return                               # (fermée : montré par _en_route, à sa place rangée)
 	_placer(_vehicules.size() - 1)
 	# déjà à l'équilibre sur le brin montant, sans qu'on voie toute la ligne se mettre à balancer au chargement
 	if not v.cabine and zone(s)[0] == "ligne" and _cote(v.position) == signf(_x_brin(true)):
@@ -3941,6 +3990,9 @@ func _process(delta: float) -> void:
 ## ceux de l'hôte du salon (même place chez tous les joueurs). 1 hors réseau.
 var facteur_temps: float = 1.0
 
+## Fermeture et rangement des véhicules (rangement_ligne.gd), posé par rangement_station.gd ; null : `--sans-rangement`.
+var rangement: RefCounted = null
+
 ## Dernier pas de temps avancé par la ligne (s) : celui de ses skieurs tirés (une image sur pas_lod, plusieurs images).
 var _dt_ligne: float = 1.0 / 60.0
 
@@ -3976,6 +4028,8 @@ func _process_corps(delta: float) -> void:
 	else:
 		_etape_gdscript(delta)
 	_dt = 0.0
+	if rangement != null:
+		rangement.avancer(delta, false, self)
 	if pulsee() and not _vehicules.is_empty():
 		# (pinces du tracteur reposées dans TOUS les états, après la pose des véhicules : à l'arrêt d'urgence, les
 		# trains glissent encore de plusieurs mètres ; elles n'étaient reposées qu'en marche et le tracteur pendait des
@@ -4021,7 +4075,7 @@ static var _noyau_annonce: bool = false
 func _preparer_noyau() -> void:
 	_noyau = null
 	if noyau_desactive or not ClassDB.class_exists("NoyauRemontee") or tricable() \
-			or navette() or vaetvient() or not _au_magasin.is_empty() or _vehicules.is_empty() or axe_coude:          # (le noyau juge le brin au signe de x)
+			or navette() or trainage != null or vaetvient() or not _au_magasin.is_empty() or _vehicules.is_empty() or axe_coude:          # (le noyau juge le brin au signe de x)
 		return
 	var n: RefCounted = ClassDB.instantiate("NoyauRemontee")
 	if teleski():
@@ -4124,7 +4178,7 @@ var _tabs_calage: Dictionary = {}
 
 func _precalculer_calages() -> void:
 	_tabs_calage = {}
-	if noyau_desactive or not calage_noyau or not ClassDB.class_exists("NoyauRemontee") or tricable() 			or navette() or vaetvient() or not _au_magasin.is_empty() or _vehicules.is_empty():
+	if noyau_desactive or not calage_noyau or not ClassDB.class_exists("NoyauRemontee") or tricable() 			or navette() or trainage != null or vaetvient() or not _au_magasin.is_empty() or _vehicules.is_empty():
 		return
 	var n: int = int(ceil(2.0 * CALAGE_DEMI / CALAGE_PAS)) + 1
 	for k in range(_pyl.size()):
@@ -4157,7 +4211,7 @@ func _preparer_calages() -> void:
 
 
 func _noyau_valide() -> bool:
-	return _noyau_n == _vehicules.size() and not noyau_desactive
+	return _noyau_n == _vehicules.size() and not noyau_desactive and (rangement == null or not rangement.masque())
 
 
 var _paquets_prec: PackedFloat32Array = PackedFloat32Array()
@@ -4187,6 +4241,8 @@ func _etape_noyau(delta: float) -> void:
 	if tricable() and _corps_proche:
 		for i3 in range(mini(ss.size(), _vehicules.size())):
 			_articuler_chariot_3s(i3)
+	if funitel():
+		CadreFunitel.suivre(self)
 	if jumele():
 		# tronçons jumelés : en gare, contour extérieur et traversée de la gare
 		# intermédiaire (_pos_vehicule) — reposés en GDScript, sans balancement
@@ -4644,6 +4700,16 @@ func _corps_actif(i: int, actif: bool) -> void:
 	var couche: int = CollisionsJeu.COUCHE_VEHICULE if actif and not construction_cachee else 0
 	if co.collision_layer != couche:
 		co.collision_layer = couche
+
+
+## Cabine i aux portes fermées (vantaux pleins pour les collisions) ; faux pour un véhicule sans porte.
+func portes_fermees(i: int) -> bool:
+	if i >= _corps.size() or _corps[i] == null or (_corps[i][1] as Array).is_empty():
+		return false
+	for cs in _corps[i][1]:
+		if (cs as CollisionShape3D).disabled:
+			return false
+	return true
 
 
 ## Portes d'une cabine ouvertes ou fermées : collisions des vantaux (noyau C++).
@@ -5106,7 +5172,7 @@ func _etape_gdscript(delta: float) -> void:
 		FunitelMarche.avancer(self, vitesse * regime() * delta)
 	var t_boucle: float = (_tab_s.size() - 1) * 0.05
 	for i in range(_vehicules.size() if nav.is_empty() else 0):
-		if tkd and _au_magasin[i] >= 0.0:
+		if tkd and _au_magasin[i] >= 0.0 or rangement != null and rangement.tient(self, i):
 			continue
 		var s: float = _vehicules[i][1]
 		# temps de parcours, pas distance cumulée : à grands pas (images longues, lignes lointaines), s += v·dt
@@ -5143,6 +5209,9 @@ func _etape_gdscript(delta: float) -> void:
 	_lod_preparer()
 	var lod_change: bool = false
 	for i in range(_vehicules.size()):
+		if rangement != null and rangement.cache(self, i):
+			lod_change = rangement.cacher(self, i) or lod_change
+			continue
 		_corps_proche = true
 		if vue_active:
 			var q: Vector3 = _point_cable(_vehicules[i][1])[0]
@@ -5193,6 +5262,8 @@ func _etape_gdscript(delta: float) -> void:
 		if not vue_active:
 			_cacher_loin(i, false)
 		_placer(i)
+	if funitel():
+		CadreFunitel.suivre(self)
 	if lod_change:
 		RenderingServer.multimesh_set_buffer((_lod_mm[0] as MultiMesh).get_rid(), _lod_b1)
 		RenderingServer.multimesh_set_buffer((_lod_mm[1] as MultiMesh).get_rid(), _lod_b2)
@@ -5215,12 +5286,49 @@ func sabots_tph() -> bool:
 
 ## Portée `ip` d'appuis posés aux bouts des sabots : les impaires sont les sabots eux-mêmes.
 func portee_sur_sabot(ip: int) -> bool:
-	return (tricable() or sabots_tph()) and ip % 2 == 1
+	return ((tricable() or sabots_tph()) and ip % 2 == 1) or _portees_posees.has(ip)
+
+
+## Portées de _appuis couchées sur le train d'un grand pylône à cadres (PyloneCadres).
+var _portees_posees: Array = []
+
+
+## Demi-longueur (m, à l'horizontale) du train du pylône à cadres en d, celle de l'arc du câble ; 0 pour tout autre appui.
+func _demi_train_cadres(d: float) -> float:
+	if _fiche_cadres(d).is_empty() or _raccords.size() < 2:
+		return 0.0
+	for r in _raccords[0]:
+		if absf(float(r[0]) - d) < 0.01:
+			return float(r[1])
+	return 0.0
+
+
+## Rappel au roulis (N·m/rad) d'une cabine de funitel en d : son cadre tient à deux câbles écartés de e ; pencher tire l'un
+## vers le bas et l'autre vers le haut, chacun raide comme un fil tendu, H·(1/a + 1/b) à a et b mètres des appuis. Faible au
+## milieu d'une longue portée, très fort près d'un pylône : c'est ce qui la fait passer droite entre les deux trains.
+func raideur_roulis(d: float) -> float:
+	if _n_appuis < 2:
+		return 0.0
+	var a: float = 0.5
+	var b: float = 0.5
+	for i in range(_n_appuis - 1):
+		if d >= _appuis[i] and d <= _appuis[i + 1] and not _portees_posees.has(i):
+			a = maxf(d - _appuis[i], 0.5)
+			b = maxf(_appuis[i + 1] - d, 0.5)
+	return tension_h() * 0.5 * (1.0 / a + 1.0 / b) * e_funitel() * e_funitel() * 0.5
 
 
 func _preparer_charges() -> void:
 	_appuis = PackedFloat32Array()
+	_portees_posees.clear()
 	for p in _points_appui():
+		# (grand pylône à cadres : le câble repose sur tout son train courbe, il n'y fléchit pas — deux appuis, à ses bouts)
+		var h_t: float = _demi_train_cadres(float(p[0]))
+		if h_t > 0.0:
+			_portees_posees.append(_appuis.size())
+			_appuis.append(float(p[0]) - h_t)
+			_appuis.append(float(p[0]) + h_t)
+			continue
 		_appuis.append(float(p[0]))
 	if tricable() or (vaetvient() and not (self is Funival)):
 		# le porteur repose sur tout le sabot : pas de flèche sur sa longueur. Téléphériques aussi (audit
@@ -5264,6 +5372,7 @@ func _preparer_charges() -> void:
 		m.set_shader_parameter("w_m", _w_veh[0])
 		m.set_shader_parameter("w_d", _w_veh[1])
 		m.set_shader_parameter("zone_mode", zone_locale())
+		m.set_shader_parameter("demi_cadre", CadreFunitel.DEMI if funitel() else 0.0)
 		m.set_shader_parameter("w_ref_m", _w_ref[0])
 		m.set_shader_parameter("w_ref_d", _w_ref[1])
 		m.set_shader_parameter("zone_loc", _zone_loc)
@@ -5621,8 +5730,19 @@ const NOMS_CRANS: Array = ["PETITE", "MOYENNE", "GRANDE"]
 
 ## Démarrage lent : environ 50 s de l'arrêt à la vitesse nominale (vidéo d'un TSD
 ## qui redémarre en ligne : « quasi une minute pour accélérer à fond »,
-## retour d'utilisateur, 25/10/2026) — était 0,25 m/s² (20 s).
+## retour d'utilisateur, 25/10/2026) — était 0,25 m/s² (20 s). Depuis le 28/12/2026, seulement les appareils absents
+## de A_DEMARRAGE (funitels).
 const T_DEMARRAGE: float = 50.0
+
+## Démarrage : une ACCÉLÉRATION par type (m/s²), non plus une durée commune (retour d'utilisateur, 28/12/2026) ; la
+## durée suit la vitesse de croisière. Rampe droite, la même après un ralentissement ou à un cran réduit : arrondis
+## mesurés d'une seconde au plus. Règle (guide du STRMTG RM2, A5 - 5.7) : au moins 0,15 m/s² de moyenne au cas de
+## charge le plus défavorable, au plus 0,5 : le variateur tient la rampe, sans effet de la charge ni de la pente.
+##   tsd : MESURÉ, 10 reprises au GPS en ligne (médiane 0,16 ; de 0,11 à 0,39), dont 4 après un arrêt complet ;
+##   tcd : MESURÉ une fois (hauteur du son en gare : 0 → croisière en 40 s) ; m/s² pour une croisière de 7 m/s ;
+##   tsf : ESTIMÉ (2 reprises partielles au GPS, 0,06 à 0,25 et 0,13 à 0,97) ;
+##   3s : ESTIMÉ, minimum de la règle (aucune mesure).
+const A_DEMARRAGE: Dictionary = {"tsf": 0.20, "tsd": 0.16, "tcd": 0.17, "3s": 0.15}
 const A_ARRET: float = 0.4                     # frein de service
 const A_URGENCE: float = 1.5                   # frein de poulie
 
@@ -5646,7 +5766,13 @@ var cran: int = 2
 var vitesse_reelle: float = -1.0               # m/s au câble (-1 : pas encore réglée)
 
 
+## Recul (m/s, compté positif) d'une ligne arrêtée dont le frein glisse : PhysiquePannes, sécurité antidévirage.
+var v_recul: float = 0.0
+
+
 func regime() -> float:
+	if v_recul > 0.0 and vitesse_reelle <= 0.0:
+		return -v_recul / maxf(vitesse, 0.01)
 	return vitesse_reelle / maxf(vitesse, 0.01) if vitesse_reelle >= 0.0 else 1.0
 
 
@@ -5777,6 +5903,21 @@ func _a_demarrage_teleski(delta: float) -> float:
 	return vitesse / T_DEMARRAGE_TK * (2.1 if fposmod(_t_dem_tk, 2.0) < 0.8 else 0.27)
 
 
+## Accélération du câble au démarrage (m/s²), hors téléskis et marches pulsées (leurs lois). Tronçons jumelés : la même
+## montée en régime, celle du plus lent, sinon leurs sièges se rattraperaient à l'échange.
+func a_demarrage() -> float:
+	var r: float = _a_demarrage_seule() / maxf(vitesse, 0.01)
+	for jm in _voisines_couplees():
+		r = minf(r, (jm as LigneRemontee)._a_demarrage_seule() / maxf((jm as LigneRemontee).vitesse, 0.01))
+	return r * vitesse
+
+
+func _a_demarrage_seule() -> float:
+	if funitel() or pulsee() or vaetvient():
+		return vitesse / T_DEMARRAGE
+	return float(A_DEMARRAGE.get(ExploitationRemontee.groupe_de(self), vitesse / T_DEMARRAGE))
+
+
 func _regler_vitesse(delta: float) -> void:
 	_avancer_sonnerie(delta)
 	if vitesse_reelle < 0.0:
@@ -5792,7 +5933,7 @@ func _regler_vitesse(delta: float) -> void:
 		return
 	for jm in _voisines_couplees():
 		cible = minf(cible, vitesse * (jm as LigneRemontee)._cible_regime())
-	var a: float = (_a_demarrage_teleski(delta) if teleski() else vitesse / T_DEMARRAGE) if cible > vitesse_reelle else (a_urgence() if etat == "urgence" else a_arret())
+	var a: float = (_a_demarrage_teleski(delta) if teleski() else a_demarrage()) if cible > vitesse_reelle else (a_urgence() if etat == "urgence" else a_arret())
 	vitesse_reelle = move_toward(vitesse_reelle, cible, a * delta)
 	if etat == "arret_normal" and vitesse_reelle <= 0.0:
 		etat = "arret"
@@ -6088,6 +6229,9 @@ func decaler_phase(ds: float) -> void:
 	if _tab_s.size() < 2 or vaetvient() or jumele() or not _au_magasin.is_empty() or _vehicules.is_empty():
 		return
 	var dt: float = ds / maxf(vitesse, 0.1)
+	if rangement != null and rangement.masque():
+		rangement.decaler(dt)
+		return
 	for e in _vehicules:
 		e[1] = _s_de_t(_t_de_s(float(e[1])) + dt)
 	if _noyau != null:
@@ -6102,6 +6246,9 @@ func decaler_jumelees(dt: float) -> bool:
 	for l2 in ch:
 		if (l2 as LigneRemontee)._tab_s.size() < 2:
 			return false
+	if rangement != null and rangement.masque():
+		rangement.decaler(dt)
+		return true
 	for l2 in ch:
 		for e in l2._vehicules:
 			e[1] = l2._s_de_t(l2._t_de_s(float(e[1])) + dt)
@@ -6736,8 +6883,11 @@ func _placer(i: int) -> void:
 		v.poser_air(vent_en(v.position), _rho_air, int(round(charge / OccupationRemontees.PAX_KG)), z[0] != "ligne")
 		v.dv_pince = dv_pince()
 		v.limite_psi = limite_guide(s)
+		v.raideur_psi = raideur_roulis(-(pt[0] as Vector3).z) if famille == "cabine_funitel" and z[0] == "ligne" else 0.0
 		# siège à pince fixe : pas de guide en gare, il balance librement autour de la poulie
 		v.balancer(_dt, z[0] != "ligne", fixe())
+		if trainage != null and z[0] != "ligne" and trainage.sur_tapis(z[1], z[2]):
+			v.caler_sur_tapis(_dt)
 		v.masse = m0
 	# corps de collision (base directe) : suit aussi le balancement — sur les
 	# lignes proches seulement (déplacer des centaines de corps à chaque
@@ -6760,8 +6910,8 @@ func _placer(i: int) -> void:
 		# garde-corps automatique : relevé à la fin de la décélération, baissé
 		# au début du lanceur d'accélération (retour d'utilisateur, 23/10/2026)
 		# (fixe : relevé avant le débarquement, baissé après l'embarquement)
-		var x_haut: float = x_debarquement() - 3.0 if fixe() else L_FREIN - 2.0
-		var x_bas: float = x_arret(l) + 2.0 if fixe() else l - L_FREIN
+		var x_haut: float = x_debarquement() - 3.0 if fixe() else l_frein() - 2.0
+		var x_bas: float = x_arret(l) + 2.0 if fixe() else l - l_frein()
 		gc = 1.0 - clampf((x - x_haut) / 2.0, 0.0, 1.0) * clampf((x_bas - x) / 2.0, 0.0, 1.0)
 		if traverse(i) and _lie_zone(z[0]):
 			gc = 1.0              # il traverse la gare intermédiaire sans s'arrêter
@@ -6779,7 +6929,7 @@ func _placer(i: int) -> void:
 		if z[0] != "ligne":
 			var x2: float = z[1]
 			var l2: float = z[2]
-			porte = clampf((minf(x2, l2 - x2) - L_FREIN) / 2.0, 0.0, 1.0)
+			porte = clampf((minf(x2, l2 - x2) - l_frein()) / 2.0, 0.0, 1.0)
 			if traverse(i) and arret_inter(z[0]):
 				# (quai court de l'intermédiaire à arrêt : ouvertes le long du quai, fermées avant de repartir)
 				porte = clampf(minf(x2 - L_FREIN, fin_quai_arret() - x2) / PORTES_ARRET, 0.0, 1.0)

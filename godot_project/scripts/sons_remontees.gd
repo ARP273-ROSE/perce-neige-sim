@@ -253,6 +253,7 @@ func _process_corps(delta: float) -> void:
 	_pylone_proche()
 	_arrets()
 	_jouer_file()
+	_sauter_redemarrage()
 
 
 # --- sonnerie de remise en route (LigneRemontee.sonnerie_t) ---------------------------------------------------------
@@ -579,8 +580,8 @@ func _maj_efforts(delta: float) -> void:
 
 
 ## Ouverture des portes (0 à 1) à l'abscisse x d'une gare de longueur l : la loi de LigneRemontee, terminus.
-static func ouverture_portes(x: float, l: float) -> float:
-	return clampf((minf(x, l - x) - LigneRemontee.L_FREIN) / 2.0, 0.0, 1.0)
+static func ouverture_portes(x: float, l: float, lf: float = LigneRemontee.L_FREIN) -> float:
+	return clampf((minf(x, l - x) - lf) / 2.0, 0.0, 1.0)
 
 
 func _noter(son: String, lg: LigneRemontee, i: int, x: float, l: float) -> void:
@@ -638,7 +639,7 @@ func _cabines_en_gare(sk: Vector3, delta: float) -> void:
 				continue
 			var x: float = z[1]
 			var l: float = z[2]
-			var po: float = 0.0 if en_ligne else ouverture_portes(x, l)
+			var po: float = 0.0 if en_ligne else ouverture_portes(x, l, lg.l_frein())
 			ici[i] = [z[0], x, po]
 			if not avant.has(i) or en_ligne or r < 0.05:
 				continue
@@ -646,7 +647,7 @@ func _cabines_en_gare(sk: Vector3, delta: float) -> void:
 			var moi: bool = not bord.is_empty() and bord[0] == lg and int(bord[1]) == i
 			if moi:
 				continue                    # (à bord : prises de l'intérieur)
-			var xs: float = l - LigneRemontee.L_FREIN - lg.avance_lanceur(String(z[0]), l)
+			var xs: float = l - lg.l_frein() - lg.avance_lanceur(String(z[0]), l)
 			if a[0] == "ligne":
 				_cabine_dit(lg, i, pg + "_cabine_a", -5.0, clampf(r, 0.6, 1.0))
 				_noter("entre", lg, i, x, l)
@@ -659,8 +660,8 @@ func _cabines_en_gare(sk: Vector3, delta: float) -> void:
 				_cabine_dit(lg, i, "tcdm_portes_ouvre", -4.0, 1.0)
 				_noter("ouvre", lg, i, x, l)
 			var vq: float = maxf(_v_vehicule(lg, i), 0.05)
-			var tf: float = (l - LigneRemontee.L_FREIN - x) / vq
-			var tf0: float = (l - LigneRemontee.L_FREIN - float(a[1])) / vq
+			var tf: float = (l - lg.l_frein() - x) / vq
+			var tf0: float = (l - lg.l_frein() - float(a[1])) / vq
 			if x > l * 0.5 and tf <= T_CLAQUEMENT and tf0 > T_CLAQUEMENT:
 				_cabine_dit(lg, i, "tcdm_portes_ferme", -4.0, 1.0)
 				_noter("ferme", lg, i, x, l)
@@ -701,7 +702,7 @@ func _portes_a_bord(lg: LigneRemontee, z: Array, v: float, bruit: bool) -> void:
 		return
 	var x: float = z[1]
 	var l: float = z[2]
-	var po: float = ouverture_portes(x, l)
+	var po: float = ouverture_portes(x, l, lg.l_frein())
 	if not bruit:
 		_portes_bord = po
 		return
@@ -710,7 +711,7 @@ func _portes_a_bord(lg: LigneRemontee, z: Array, v: float, bruit: bool) -> void:
 			_portes_dit = 1
 			_coup(lg, "tcdm_portes_ouvre")
 			_noter("bord_ouvre", lg, -1, x, l)
-	elif _portes_dit != 2 and v > 0.05 and (l - LigneRemontee.L_FREIN - x) / v <= T_CLAQUEMENT and x < l - LigneRemontee.L_FREIN + 1.0:
+	elif _portes_dit != 2 and v > 0.05 and (l - lg.l_frein() - x) / v <= T_CLAQUEMENT and x < l - lg.l_frein() + 1.0:
 		_portes_dit = 2
 		_coup(lg, "tcdm_portes_ferme")
 		_noter("bord_ferme", lg, -1, x, l)
@@ -1102,6 +1103,12 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 		var te: float = _temps_avant(lg, s, ecart) if not lg.navette() else ecart / v
 		_approche = maxf(_approche, clampf(1.0 - te / 2.0, 0.0, 1.0))
 		if te > 8.0:
+			continue
+		var cad: PyloneRemontee = _pylone_cadres(lg, dp)
+		if cad != null:
+			var cle_c: String = "%s_%d" % [lg.name, int(dp)]
+			if (not _pyl3s.has(cle_c) or _t - float(_pyl3s[cle_c]) > 20.0) and _salve_cadres(lg, cad, dp, monte, va_haut, ecart, v, false, pref):
+				_pyl3s[cle_c] = _t
 			continue
 		var pr: Array = _prise_pylone(lg, k, monte, pref)
 		if String(pr[0]) == "":
@@ -1561,6 +1568,39 @@ func _indice_pylone(lg: LigneRemontee, d: float) -> int:
 	return -1
 
 
+## Grand pylône à cadres (PyloneCadres) de la ligne en dp, null si c'en est un autre.
+func _pylone_cadres(lg: LigneRemontee, dp: float) -> PyloneRemontee:
+	if not lg.funitel():
+		return null
+	for q in lg._pyl:
+		if absf(float(q[1]) - dp) < 0.5 and q[0] is PyloneRemontee and not (q[0] as PyloneRemontee).roues_fixes.is_empty():
+			return q[0]
+	return null
+
+
+## Long train courbe : un choc par galet, là où il est (la prise entière d'un pylône ordinaire, une poignée de galets,
+## serait finie au tiers des vingt-trois mètres). Mêmes chocs réels que les autres pylônes. Rend vrai une fois la salve
+## lancée, quand le véhicule arrive au premier galet ; `ecart` : m à l'horizontale jusqu'à l'axe du pylône.
+func _salve_cadres(lg: LigneRemontee, py: PyloneRemontee, dp: float, montee: bool, va_haut: bool, ecart: float, v: float,
+		en3d: bool, pref: String) -> bool:
+	var chocs: Array = PyloneRemontee.Cadres.chocs(py, montee)
+	if chocs.is_empty() or v < 0.2:
+		return false
+	var c: float = cos(py.pente)
+	var premier: float = ecart / c + (float(chocs[0][0]) if va_haut else -float(chocs[-1][0]))
+	if premier > v * 0.15 or premier < -2.0:
+		return false
+	for q in chocs:
+		var s: float = float(q[0]) if va_haut else -float(q[0])
+		var nom: String = pref + ("_galet_c" if String(q[1]) == "C" else "_galet_s")
+		if not _sons.has(nom):
+			nom = "galet_compression" if String(q[1]) == "C" else "galet_support"
+		var dq: float = dp + float(q[0]) * c
+		var pos: Vector3 = lg.global_transform * Vector3(lg._x_brin(montee), lg.y_cable(dq, montee), -dq) if en3d else Vector3.ZERO
+		_file.append([_t + maxf(ecart / c + s, 0.0) / v, nom, en3d, pos, -14.0 - (10.0 if en3d else 0.0) + randf_range(-2.0, 1.0), randf_range(0.95, 1.05)])
+	return true
+
+
 ## Salve de chocs au passage d'un balancier : un par galet, au pas des galets.
 func _salve(lg: LigneRemontee, py: Node, montee: bool, v: float, en3d: bool, pos: Vector3) -> void:
 	if v < 0.2:
@@ -1634,14 +1674,25 @@ func _pylone_proche() -> void:
 	# pylône, au dernier calcul, dépasse 6 m plus ce chemin, il n'est pas recalculé (lg.point par véhicule et
 	# par image : sr.pylone_proche, 0,12 ms par image en approche de gare)
 	var vu: Dictionary = _proche[4]
+	var cad: PyloneRemontee = _pylone_cadres(lg, dp)
+	var marge: float = 6.0 if cad == null else 30.0
 	for i in range(lg.nombre_vehicules()):
 		var s: float = lg._vehicules[i][1]
 		var e: Vector2 = vu.get(i, Vector2(INF, 0.0))
-		if e.x != INF and absf(e.y - dp) - 6.0 > absf(s - e.x):
+		if e.x != INF and absf(e.y - dp) - marge > absf(s - e.x):
 			continue
 		var p: Vector3 = lg.point(s)[0]
 		var d: float = -p.z
 		vu[i] = Vector2(s, d)
+		if cad != null:
+			if absf(d - dp) > marge:
+				prec.erase(i)
+			elif not prec.has(i):
+				var brin_m: bool = lg._cote(p) == signf(lg._x_brin(true))
+				var haut_c: bool = LigneRemontee.FunitelMarche.monte(lg, i) if lg.navette() else brin_m
+				if _salve_cadres(lg, cad, dp, brin_m, haut_c, (dp - d) if haut_c else (d - dp), lg.vitesse_en(s) * lg.regime(), true, _prises(lg)):
+					prec[i] = d
+			continue
 		if absf(d - dp) > 6.0:
 			prec.erase(i)
 			continue
@@ -1682,7 +1733,7 @@ func _surveiller(lg: LigneRemontee, a_bord: bool, pos: Vector3) -> void:
 		if (lg.etat == "arret_normal" or lg.etat == "urgence") and avant == "marche":
 			_coup(lg, "tsd_arret")
 		elif lg.etat == "marche" and avant != "marche":
-			_coup(lg, "tsd_redemarrage")
+			_redemarrage_tsd(lg)
 	if _prises(lg) == "tsf":
 		var nom: String = ""
 		if lg.etat == "arret_normal" and avant == "marche":
@@ -1700,6 +1751,39 @@ func _surveiller(lg: LigneRemontee, a_bord: bool, pos: Vector3) -> void:
 			_arret.play()
 		else:
 			_file.append([_t, "arret_urgence", true, pos, -2.0, 1.0])
+
+
+## Prise du redémarrage d'un télésiège débrayable (65 s) : la croisière y arrive à T_CROISIERE_PRISE. La ligne y arrive
+## d'habitude plus tôt (LigneRemontee.a_demarrage) : on saute ce qu'il faut du milieu de la prise, d'un creux à l'autre
+## (niveau mesuré : −45 dB de 3 à 15 s, −43 dB vers 30 s et 40 s), pour que les deux arrivent ensemble.
+const T_CROISIERE_PRISE: float = 54.0
+var _saut_tsd: Array = []                # [joueur, position où sauter (s), saut (s)]
+
+
+## [position où sauter (s), durée du saut (s)] pour une montée en vitesse de `duree` secondes — pur, lu par les bancs.
+static func saut_redemarrage(duree: float) -> Array:
+	var saut: float = clampf(T_CROISIERE_PRISE - duree, 0.0, T_CROISIERE_PRISE - 3.0)
+	return [maxf(30.0 - saut, 3.0), saut]
+
+
+func _redemarrage_tsd(lg: LigneRemontee) -> void:
+	_coup(lg, "tsd_redemarrage")
+	var dv: float = maxf(lg.vitesse * lg._cible_regime() - lg.vitesse_reelle, 0.0)
+	_saut_tsd = saut_redemarrage(dv / maxf(lg.a_demarrage(), 0.01))
+	_saut_tsd.push_front(_coup3s if _coup3s.stream == _sons["tsd_redemarrage"] else _coup3s_b)
+
+
+## Le saut dans la prise, une fois (rien si un autre son a pris sa place).
+func _sauter_redemarrage() -> void:
+	if _saut_tsd.is_empty():
+		return
+	var j: AudioStreamPlayer = _saut_tsd[0]
+	if not j.playing or j.stream != _sons["tsd_redemarrage"]:
+		_saut_tsd = []
+	elif j.get_playback_position() >= float(_saut_tsd[1]):
+		if float(_saut_tsd[2]) > 0.5:
+			j.seek(j.get_playback_position() + float(_saut_tsd[2]))
+		_saut_tsd = []
 
 
 # --- file des chocs ----------------------------------------------------------------------

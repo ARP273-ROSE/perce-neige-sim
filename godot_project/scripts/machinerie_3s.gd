@@ -497,7 +497,7 @@ func maillage_quais(g: Node3D, aval: bool) -> void:
 		var x: float = 0.0
 		while x <= l + 0.01:
 			var p: Vector3 = lg._point_cable(s0 + x)[0] + lg._dehors(s0 + x) * (sgn * DEMI_TRANCHEE)
-			pts.append(Vector3(p.x, yq - 0.12, p.z))
+			pts.append(Vector3(p.x, yq - 0.09, p.z))       # (4 cm au-dessus de la dalle : 1 cm se confondait avec elle)
 			x += 0.5
 		pts = pts.slice(int((LigneRemontee.L_FREIN - 2.0) / 0.5), int((l - LigneRemontee.L_FREIN + 2.0) / 0.5) + 1)
 		RemonteeKit.tube(g, pts, 0.13, "jaune_securite", 4)

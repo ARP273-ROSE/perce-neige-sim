@@ -887,11 +887,18 @@ func _lignes_a_publier() -> Array:
 			out.append(base)
 			# (pannes de nos lignes : une ligne à part, ignorée des versions d'avant ; tant qu'il y en a eu)
 			var xp: Array = lg.exploitation().pannes_reseau()
-			if not xp.is_empty() or _a_eu_pannes.has(n):
+			var xr: Array = _rangement.entree_ligne(lg)
+			if not xr.is_empty():
+				out.push_front(xr)
+			# (nom de plus de 40 signes avec son suffixe : le relais refuserait tout le message)
+			if (not xp.is_empty() or _a_eu_pannes.has(n)) and n.length() + SUITE_PANNES.length() <= 40:
 				_a_eu_pannes[n] = true
 				out.push_front([n + SUITE_PANNES, 0.0, 0.0, 0.0, 0, 0, 0.0, xp])
 	if hote_id == mon_id:
 		out.push_front([NOM_MONDE, 0.0, 0.0, 0.0, 0, 0, 0.0, _monde_local()])
+	var xs: Array = _rangement.entree_station()
+	if not xs.is_empty():
+		out.push_front(xs)
 	var sol: Array = _sol_local()
 	if not sol.is_empty():
 		out.push_front([NOM_SOL, 0.0, 0.0, 0.0, 0, 0, 0.0, sol])
@@ -1005,6 +1012,9 @@ func place_pres_d_un_joueur(p: Vector3) -> Vector3:
 
 
 var _a_eu_pannes: Dictionary = {}
+## Fermeture et rangement (rangement_station.gd) : entrées à part, ignorées des versions d'avant.
+var _rangement: GDScript = load("res://scripts/rangement_station.gd")
+const K_UNE: int = 9                      # « demarrer » de ce cran : sortir une seule cabine (avant : simple départ)
 # (14,3 m mesurés au sommet de Leissières entre le relief fin et la maille à 50 m)
 const ECART_SOL_MAX: float = 30.0
 
@@ -1059,6 +1069,9 @@ func _caler(d: Dictionary, id: int) -> void:
 			continue
 		if n == NOM_SOL:
 			_recevoir_sol(id, e[7])
+			continue
+		if _rangement.recevoir(e, id == hote_id, age, func(nl: String) -> bool: return pilote_de(nl) == id \
+				and not (_prise.has(nl) and tl - float(_prise[nl]) < ATTENTE_PRISE)):
 			continue
 		if n.ends_with(SUITE_PANNES):
 			var np: String = n.trim_suffix(SUITE_PANNES)
@@ -1213,6 +1226,8 @@ func _geste_ligne(lg: LigneRemontee, ordre: String = "", arg: Variant = null) ->
 		# (bouton des usagers : « urgence » de cran K_USAGER, que le relais laisse passer tel quel)
 		if ordre == "urgence" and arg is String and arg == "usager":
 			k = K_USAGER
+		elif ordre == "demarrer":
+			k = K_UNE if arg is String and arg == "une" else 0
 		_envoyer_txt(JSON.stringify({"t": "cmd", "l": String(lg.name), "a": 2, "o": ordre, "k": k, "tc": maintenant()}), true)
 
 
@@ -1233,7 +1248,8 @@ func _executer_ordre(d: Dictionary) -> void:
 	_ordre_distant = true
 	var k: int = int(d.get("k", lg.cran))
 	var usager: bool = o == "urgence" and k == K_USAGER
-	lg.exploitation().commande(o, k if o == "cran" else ("usager_distant" if usager else null))
+	var une: bool = o == "demarrer" and k == K_UNE
+	lg.exploitation().commande(o, k if o == "cran" else ("usager_distant" if usager else ("une" if une else null)))
 	_ordre_distant = false
 
 

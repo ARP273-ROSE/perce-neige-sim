@@ -1078,6 +1078,7 @@ func _poser(D: Dictionary) -> void:
 	var fwd: Vector3 = Vector3(dirh.x, 0.0, dirh.y)
 	lg.transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), Vector3(a.x, h0, a.y))
 	lg.y_origine = h0
+	lg.bouts_monde = [a, a + dirh * L]
 	lg.avec_collisions = true
 	lg.progressif = true
 	if OS.has_feature("web"):
@@ -1251,6 +1252,7 @@ func _charge_joueur(ab: Array, present: bool) -> void:
 
 
 func _ready() -> void:
+	load("res://scripts/rangement_station.gd").poser(self)
 	message.connect(_noter_message)
 	if not OS.has_feature("web") and (PerfManager.cran_courant >= PerfManager.CRAN_MAX_PC or PerfManager.allege):
 		set_portees_reduites(true)
@@ -1522,6 +1524,12 @@ func _gerer_cuites(delta: float) -> void:
 			continue
 		var lc: LigneCuite = _cuites[nom]
 		lc.montrer(montrer_tout and not lg.pret)
+		# (fermée : rien ne bouge, et rien sur le câble si tout est au garage)
+		var ferme: bool = lg.rangement != null and lg.rangement.au_repos()
+		lc.vehicules(not (ferme and lg.rangement.tout_au_garage()))
+		if ferme:
+			lc.retard = 0.0
+			continue
 		if bouge and montrer_tout and not lg.pret:
 			if _distance_ligne(lg, p) < VEHICULES_JUSQUA + 50.0:
 				lc.avancer(dt_veh + lc.retard)
@@ -1994,6 +2002,8 @@ func _embarquement() -> void:
 			continue
 		# (Funival : on y marche librement, porté par le véhicule comme dans le Perce-Neige — pas de place assignée)
 		if lg is Funival:
+			continue
+		if lg.rangement != null and lg.rangement.refuse(p):
 			continue
 		if lg.teleski():
 			if _prendre_perche(lg, p):
@@ -2566,7 +2576,11 @@ func _surveiller_reste_cabine() -> void:
 	# tronçon — la suivre jetait le skieur à 61 m, banc du 11/12/2026, Jardin Alpin ; le relais le pose dans celle
 	# du tronçon voisin, au même endroit)
 	if lg.zone_vehicule(i) != "ligne":
-		skieur.global_position = xf * loc
+		# (le véhicule peut être reposé une image avant que sa zone change : on ne le suit pas à l'autre bout de la gare —
+		# 62 m pendant une image, Olympe 2 → 3, banc du 28/12/2026)
+		var p: Vector3 = xf * loc
+		if p.distance_to(skieur.global_position) < 15.0:
+			skieur.global_position = p
 		return
 	var aval: bool = _reste_cabine[2]
 	_reste_cabine = []
@@ -2643,6 +2657,9 @@ func _entrer_cabine(lg: LigneRemontee, p: Vector3) -> bool:
 		# (téléphérique portes fermées : on n'y entre pas à travers la paroi — comme _rejoindre_cabine ; relevé au banc
 		# Blauherd–Rothorn du 13/12/2026)
 		if lg.vaetvient() and lg is Telepherique and not (lg as Telepherique).portes_ouvertes():
+			continue
+		# (toutes les cabines, 28/12/2026 : poussé contre une cabine de 10 places aux portes fermées, il s'y retrouvait assis)
+		if not lg.vaetvient() and lg.portes_fermees(i):
 			continue
 		var v: VehiculeRemontee = lg.vehicule(i)
 		var loc: Vector3 = v.global_transform.affine_inverse() * p
@@ -2749,8 +2766,8 @@ func ressortie_cabine() -> int:
 	if lg.traverse(i) and lg._lie_zone(String(z[0])):
 		return 0              # (intermédiaire traversée sans arrêt)
 	if x < l * 0.5:
-		return 1 if x - LigneRemontee.L_FREIN > 0.0 else 0
-	return 1 if l - x - LigneRemontee.L_FREIN >= 2.0 else 2
+		return 1 if x - lg.l_frein() > 0.0 else 0
+	return 1 if l - x - lg.l_frein() >= 2.0 else 2
 
 
 ## Touche E / bouton SORTIR : ressortir de la cabine (ressortie_cabine), ou le refus. "" : sans objet.
@@ -2826,6 +2843,8 @@ var _inter_embarque: Array = []
 func _relais_jumele() -> bool:
 	var lg: LigneRemontee = a_bord[0]
 	var i: int = a_bord[1]
+	if lg.rangement != null and lg.rangement.masque():
+		return false                   # (la ligne se range : c'est elle qui fait passer le skieur au tronçon suivant)
 	var monte: bool = bool(a_bord[3])
 	var h: LigneRemontee = lg.lien(not monte)
 	if h == null or not lg.traverse(i) or not h.roule or (not monte and not lg.continu):

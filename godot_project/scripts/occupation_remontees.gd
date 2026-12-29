@@ -30,6 +30,9 @@ static func ete() -> bool:
 ## Remontées fermées par réglage (PlanPistesPanneau.fermer_remontee, `--remontees-fermees=Nom;Nom`) : nom de la ligne
 ## en minuscules → vrai. Le même dictionnaire que PlanPistesPanneau.remontees_fermees.
 static var fermees: Dictionary = {}
+## Remontées dont la fermeture est ordonnée (RangementStation), dès l'annonce de la dernière montée : le joueur peut
+## encore monter, mais les skieurs du décor n'y viennent plus.
+static var derniere: Dictionary = {}
 
 
 ## La remontée prend-elle des passagers à l'heure h ? Non hors des heures d'exploitation (celles des panneaux :
@@ -42,6 +45,11 @@ static func embarque(lg: Node, h: float = -1.0) -> bool:
 	if h < OUVERTURE or h > FERMETURE:
 		return false
 	return lg == null or not fermees.has(String(lg.get("nom_ligne")).to_lower())
+
+
+## Les skieurs du décor viennent-ils encore à cette remontée ?
+static func accueille(lg: Node, h: float = -1.0) -> bool:
+	return embarque(lg, h) and (lg == null or not derniere.has(String(lg.get("nom_ligne")).to_lower()))
 
 
 ## Genre de ligne pour la loi de charge.
@@ -64,7 +72,7 @@ static func _facteur_ligne(lg: Node) -> float:
 static func taux(lg: Node, montee: bool, h: float = -1.0) -> float:
 	if h < 0.0:
 		h = heure()
-	if not embarque(lg, h):
+	if not accueille(lg, h):
 		return 0.0
 	var g: String = genre(lg)
 	var f: float = _facteur_ligne(lg)

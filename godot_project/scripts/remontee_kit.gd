@@ -42,6 +42,7 @@ const COULEURS: Dictionary = {
 	"joint": [Color(0.04, 0.04, 0.04), 0.9, 0.0],
 	# d'après photos de lignes Doppelmayr (Commons, Bürserberg 2024) :
 	"galva_pylone": [Color(0.66, 0.68, 0.69), 0.55, 0.75],     # acier galvanisé brut, mat
+	"galva_mat": [Color(0.49, 0.51, 0.49), 0.88, 0.20],        # galvanisé vieilli, gris moyen sans reflet (photos de funitel)
 	"galva_patine": [Color(0.55, 0.53, 0.48), 0.75, 0.55],     # flasques ternies, rouille légère
 	"galva_sombre": [Color(0.34, 0.35, 0.35), 0.62, 0.60],     # flasques de balancier patinées (modèle 2026)
 	"garniture": [Color(0.80, 0.78, 0.70), 0.70, 0.0],         # garniture de galet claire
@@ -122,6 +123,18 @@ const COULEURS: Dictionary = {
 	# funiculaire ancien (voiture de bois, gares et machinerie de 1898) : teintes ESTIMÉES d'après photos d'un reportage
 	"vert_bouteille": [Color(0.11, 0.42, 0.19), 0.45, 0.0],     # caisse
 	"vert_wagon_fonce": [Color(0.05, 0.19, 0.13), 0.55, 0.15],  # châssis, ferronneries
+	# télécabine de 1974 en fin de carrière : peintures ternies, béton usé et humide (teintes ESTIMÉES sur photos)
+	"jaune_rail_use": [Color(0.74, 0.47, 0.07), 0.70, 0.10],
+	"neon": [Color(0.95, 0.97, 1.0), 0.5, 0.0],
+	"beton_use": [Color(0.36, 0.35, 0.32), 0.60, 0.0],
+	"beton_tache": [Color(0.78, 0.75, 0.67), 0.92, 0.0],         # massif de béton clair, taché (contrepoids de 1974, photo)
+	"beton_gras": [Color(0.19, 0.185, 0.17), 0.70, 0.0],         # sol gras et sombre sous les tapis (même gare, photo)
+	"crepi_use": [Color(0.44, 0.42, 0.38), 0.92, 0.0],
+	"blanc_use": [Color(0.74, 0.73, 0.68), 0.70, 0.0],
+	"alu_use": [Color(0.42, 0.42, 0.41), 0.80, 0.15],
+	"vert_machine": [Color(0.09, 0.27, 0.15), 0.60, 0.10],
+	"tole_machine": [Color(0.19, 0.23, 0.21), 0.65, 0.15],
+	"bleu_chassis": [Color(0.13, 0.22, 0.46), 0.60, 0.10],
 	"creme_interieur": [Color(0.93, 0.90, 0.78), 0.60, 0.0],
 	"rouge_carmin": [Color(0.55, 0.07, 0.10), 0.50, 0.0],       # bancs de lattes
 	"bois_verni": [Color(0.46, 0.25, 0.11), 0.30, 0.0],
@@ -234,6 +247,36 @@ static func _mat(nom: String) -> StandardMaterial3D:
 		m.emission_enabled = true
 		m.emission = Color(1.0, 0.80, 0.52)
 		m.emission_energy_multiplier = 0.55
+	elif nom in ["beton_use", "beton_tache", "beton_gras"]:
+		# sols et murs de gare anciens : usure et taches d'humidité, en coordonnées du monde (carreau de 6 m)
+		var nu: int = 128
+		var iu: Image = Image.create(nu, nu, false, Image.FORMAT_RGB8)
+		var fn: FastNoiseLite = FastNoiseLite.new()
+		fn.seed = 74
+		fn.frequency = 0.035
+		var base: Color = COULEURS[nom][0]
+		var tache: float = 1.0 if nom == "beton_use" else 2.0
+		for yu in range(nu):
+			for xu in range(nu):
+				# (raccord aux bords : quatre tirages fondus)
+				var u: float = float(xu) / nu
+				var w: float = float(yu) / nu
+				var g: float = lerpf(lerpf(fn.get_noise_2d(xu, yu), fn.get_noise_2d(xu - nu, yu), u), lerpf(fn.get_noise_2d(xu, yu - nu), fn.get_noise_2d(xu - nu, yu - nu), u), w)
+				var k2: float = 1.0 + 0.30 * g - 0.16 * tache * smoothstep(0.08, 0.40, g) + 0.05 * (float((xu * 73 + yu * 151 + xu * yu * 7) % 17) / 17.0 - 0.5)
+				iu.set_pixel(xu, yu, Color(base.r * k2, base.g * k2, base.b * k2))
+		iu.generate_mipmaps()
+		m.albedo_texture = ImageTexture.create_from_image(iu)
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3.ONE / (6.0 if nom == "beton_use" else 2.5)
+		m.roughness = COULEURS[nom][1]
+		m.metallic = 0.0
+	elif nom == "neon":
+		# tube fluorescent allumé (plafonds de gare)
+		m.albedo_color = Color(0.95, 0.97, 1.0)
+		m.emission_enabled = true
+		m.emission = Color(0.93, 0.97, 1.0)
+		m.emission_energy_multiplier = 1.6
 	elif nom == "bardage_clair":
 		# bardage de mélèze clair à lames verticales de 14 cm (chalet d'opérateur récent, d'après photo d'utilisateur du
 		# 23/12/2026) : quatre lames par carreau de 56 cm, teintes légèrement inégales, joint sombre ; triplanaire en

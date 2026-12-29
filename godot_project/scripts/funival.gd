@@ -731,7 +731,21 @@ func _teinte_paroi(d: float, k_anneau: int) -> Color:
 func construire() -> void:
 	actif = self
 	vitesse = V_FUNI
+	_oublier_machinerie()
 	await super.construire()
+
+
+## (les poulies d'une ligne démontée restaient dans la liste : « previously freed instance » à chaque image une fois
+## reconstruite)
+func demolir(poubelle: Array) -> void:
+	_oublier_machinerie()
+	super.demolir(poubelle)
+
+
+func _oublier_machinerie() -> void:
+	_roues_mach.clear()
+	_mats_mach = {}
+	_s_mach = NAN
 
 
 func _construire_corps() -> void:
@@ -1578,8 +1592,8 @@ func _salle_machinerie(g: Node3D, c_h: Dictionary, y_sol: float) -> void:
 	var tri: SurfaceTool = SurfaceTool.new()
 	tri.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var zv0: float = -(L + 2.4 + R_DEV_MACH)
-	for v in [Vector3(-0.3, y_sol + 0.01, zv0), Vector3(-2.6, y_sol + 0.01, zv0 - 2.4), Vector3(2.6, y_sol + 0.01, zv0 - 2.4),
-			Vector3(-0.3, y_sol + 0.01, zv0), Vector3(2.6, y_sol + 0.01, zv0 - 2.4), Vector3(0.3, y_sol + 0.01, zv0)]:
+	for v in [Vector3(-0.3, y_sol + 0.035, zv0), Vector3(-2.6, y_sol + 0.035, zv0 - 2.4), Vector3(2.6, y_sol + 0.035, zv0 - 2.4),
+			Vector3(-0.3, y_sol + 0.035, zv0), Vector3(2.6, y_sol + 0.035, zv0 - 2.4), Vector3(0.3, y_sol + 0.035, zv0)]:
 		tri.set_normal(Vector3.UP)
 		tri.add_vertex(v)
 	var mi_t: MeshInstance3D = MeshInstance3D.new()
@@ -1999,6 +2013,7 @@ func _amenager_batiment(g: Node3D, ys: float, ys_sol: float, zs: float, hx: floa
 	for sxl in [-1.0, 0.0, 1.0]:
 		b.call(Vector3(0.12, 0.25, 21.0), Vector3(sxl * (xi - 3.5), yp - 0.55, zs), "acier_noir")     # pannes
 	# sol : chemin de sortie en caoutchouc noir, des escaliers aux deux portes
+	# (4 cm d'épaisseur : à 2 cm du sol clair, 92 m² se disputaient l'affichage de loin — banc_sols_gares, 28/12/2026)
 	# chemins de sortie : un couloir de chaque côté de la fosse de la machinerie, depuis le débouché de chaque quai,
 	# puis au milieu jusqu'à la porte du fond
 	var L: float = longueur_h()
@@ -2006,8 +2021,8 @@ func _amenager_batiment(g: Node3D, ys: float, ys_sol: float, zs: float, hx: floa
 	var zf1: float = -(L + FOSSE_D1)
 	var xcl: float = (FOSSE_X + xi) * 0.5
 	for sxc2 in [-1.0, 1.0]:
-		b.call(Vector3(2.4, 0.02, za - zf1), Vector3(sxc2 * xcl, y0 + 0.01, (za + zf1) * 0.5), "toit_bardeaux")
-	b.call(Vector3(3.0, 0.02, zf1 - zf), Vector3(0, y0 + 0.01, (zf1 + zf) * 0.5), "toit_bardeaux")
+		b.call(Vector3(2.4, 0.04, za - zf1), Vector3(sxc2 * xcl, y0 + 0.02, (za + zf1) * 0.5), "toit_bardeaux")
+	b.call(Vector3(3.0, 0.04, zf1 - zf), Vector3(0, y0 + 0.02, (zf1 + zf) * 0.5), "toit_bardeaux")
 	# garde-corps de la fosse : poteaux et main courante galvanisés, panneaux de verre (on voit les poulies d'en haut)
 	var verre: Material = mat_funi("verre_porte")
 	var bords: Array = [[Vector3(-FOSSE_X, y0, zf0), Vector3(-FOSSE_X, y0, zf1)], [Vector3(FOSSE_X, y0, zf0), Vector3(FOSSE_X, y0, zf1)],
@@ -2028,7 +2043,8 @@ func _amenager_batiment(g: Node3D, ys: float, ys_sol: float, zs: float, hx: floa
 	var plq: MeshInstance3D = RemonteeKit.texte_fige(g, "MACHINERIE  ·  4 POULIES MOTRICES", 40, 0.005, Color(0.95, 0.95, 0.95))
 	plq.transform = Transform3D(Basis.IDENTITY, Vector3(0, y0 + 1.25, zf1 + 0.06))
 	garder.append(plq)
-	b.call(Vector3(xi, 0.02, 3.0), Vector3(-xi * 0.5, y0 + 0.012, zs), "toit_bardeaux")
+	# (jusqu'au bord du chemin du milieu, sans passer dessous : deux tapis à 2 mm l'un de l'autre clignotaient)
+	b.call(Vector3(xi - 1.5, 0.04, 3.0), Vector3(-(xi + 1.5) * 0.5, y0 + 0.02, zs), "toit_bardeaux")
 	# portes vitrées à cadre noir (ouvertes : cadres, imposte et vantaux repliés contre les tableaux)
 	var porte := func(c: Vector3, le_long_x: bool, larg: float) -> void:
 		var ax: Vector3 = Vector3.RIGHT if le_long_x else Vector3.BACK

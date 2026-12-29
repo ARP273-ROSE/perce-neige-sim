@@ -65,7 +65,7 @@ static func ajouter_niveau_bas(v: VehiculeRemontee, cab: Node3D, mailles: Dictio
 	# mains courantes sous les vitres, plinthes, plafonnier, barres de maintien au plafond et colonnes
 	var H: float = 2.70
 	var yp: float = -H + 0.12
-	RemonteeKit.boite_en(bas, Vector3(2.85, 0.03, 5.4), Vector3(0, yp, 0), "tapis_fonce")
+	RemonteeKit.boite_en(bas, Vector3(2.85, 0.05, 5.4), Vector3(0, yp + 0.01, 0), "tapis_fonce")
 	var xi: float = 1.38
 	var zi: float = 2.62
 	var yh: float = yp + 1.0

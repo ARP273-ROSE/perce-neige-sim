@@ -1820,9 +1820,61 @@ func _trouver_support() -> void:
 				and loc_f.y > -0.5 and loc_f.y < VehiculeFunival.H_TOIT:
 			trouve = support
 	if trouve != support:
+		if trouve != null and support == null and _cabine_fermee(trouve):
+			_sortir_cabine_fermee(trouve)
+			return
+		if support != null:
+			_support_quitte = support
+			_support_quitte_ms = Time.get_ticks_msec()
 		support = trouve
 		if support != null:
 			_support_xf = support.global_transform
+
+
+## Cabine de remontée aux portes fermées où il n'était pas : il en a traversé la paroi (6 cm, poussé contre le bord du
+## quai par une cabine qui tourne). Elle devenait son support et l'emmenait en ligne, debout, sans qu'il soit compté à
+## bord (Grangettes, télécabine de 10 places ; 400 m une fois). Il n'y entre plus : reposé dehors.
+var _support_quitte: Node3D = null
+var _support_quitte_ms: int = -100000
+var cabines_refusees: int = 0
+
+
+func _cabine_fermee(c: Node3D) -> bool:
+	if not c.has_meta("portes"):
+		return false
+	# (en gare seulement : en ligne, on n'y est que parce qu'on y est monté ; téléphérique : on y est debout, libre)
+	var lg: LigneRemontee = c.get_parent() as LigneRemontee
+	if lg == null or lg.vaetvient() or lg.zone_vehicule(int(String(c.name).trim_prefix("Corps_"))) == "ligne":
+		return false
+	for cs in c.get_meta("portes"):
+		if (cs as CollisionShape3D).disabled:
+			return false
+	# (il y était l'instant d'avant : un rayon a touché autre chose, il y reste)
+	if is_instance_valid(_support_quitte) and _support_quitte == c and Time.get_ticks_msec() - _support_quitte_ms < 1500:
+		return false
+	# (sur le toit : ce n'est pas une entrée)
+	return _dans_cabine(c, global_position)
+
+
+func _dans_cabine(c: Node3D, p: Vector3) -> bool:
+	var porte: CollisionShape3D = (c.get_meta("portes") as Array)[0]
+	var t: Vector3 = (porte.shape as BoxShape3D).size
+	var l: Vector3 = c.global_transform.affine_inverse() * p
+	return absf(l.x) < absf(porte.position.x) and absf(l.z) < t.z * 0.5 and l.y > porte.position.y - t.y * 0.5 - 0.3 \
+			and l.y < porte.position.y
+
+
+func _sortir_cabine_fermee(c: Node3D) -> void:
+	cabines_refusees += 1
+	velocity = Vector3.ZERO
+	if dernier_sol != Vector3.ZERO and dernier_sol.distance_to(global_position) < 4.0 and not _dans_cabine(c, dernier_sol):
+		global_position = dernier_sol
+		return
+	# (pas de sol sûr tout près : devant la porte)
+	var porte: CollisionShape3D = (c.get_meta("portes") as Array)[0]
+	var l: Vector3 = c.global_transform.affine_inverse() * global_position
+	l.x = signf(porte.position.x) * (absf(porte.position.x) + RAYON + 0.10)
+	global_position = c.global_transform * l
 
 
 # --- glisse ---------------------------------------------------------------------------

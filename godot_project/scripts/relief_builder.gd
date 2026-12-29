@@ -87,9 +87,10 @@ float bruit(vec2 p) {
 }
 vec3 en_hiver(vec3 c, vec2 uv, vec3 cam) {
 	vec3 n = normalize(nw);
-	float dam = avec_pistes > 0.5 ? texture(pistes, uv).r : 0.0;
+	vec2 masques = avec_pistes > 0.5 ? texture(pistes, uv).ra : vec2(0.0, 1.0);      // piste damée ; 0 aux abords d'un bâtiment
+	float dam = masques.r;
 	float neige = smoothstep(0.62, 0.80, n.y) * smoothstep(limite_neige.x, limite_neige.y, pw.y);
-	neige = max(neige, dam);
+	neige = max(neige, max(dam, 0.94 * (1.0 - masques.g)));
 	// ombrage marqué (la neige ne se lit que par ses ombres)
 	float l = 0.36 + 0.74 * max(dot(n, normalize(soleil)), 0.0);
 	// hors-piste : gris bleuté, avec le grain de la photo (bosses, rochers
@@ -3812,6 +3813,55 @@ func _hiver_mat(m: ShaderMaterial, pistes_ok: bool) -> void:
 	if not _volumes.is_empty():
 		_poser_volumes_sur(m)
 	_ombres_sur(m)
+
+
+## Abords des bâtiments sous la neige : le modèle de terrain garde des éclats presque verticaux au pied des murs, pris pour de la
+## roche et peints avec l'ombre du bâtiment sur la photo (bosses noires d'Arc 1600 et de Belle Plagne, 29/12/2026). Ils vont dans
+## l'opacité du masque des pistes. Rend la tâche à attendre (-1 : rien à faire) ; ensuite, `poser_abords`.
+const MARGE_ABORDS: float = 4.0
+var _abords: Array = [null]
+
+
+func calculer_abords(contours: Array) -> int:
+	if _tex_pistes == null or contours.is_empty():
+		return -1
+	var im: Image = _tex_pistes.get_image()
+	if im == null:
+		return -1
+	return WorkerThreadPool.add_task(_peindre_abords.bind(im, contours, _abords))
+
+
+static func _peindre_abords(im: Image, contours: Array, boite: Array) -> void:
+	if im.is_compressed() and im.decompress() != OK:
+		return
+	im.clear_mipmaps()
+	im.convert(Image.FORMAT_L8)
+	var l: int = im.get_width()
+	var h: int = im.get_height()
+	im.convert(Image.FORMAT_LA8)               # (L8 → alpha 255 partout : loin de tout bâtiment)
+	var la: PackedByteArray = im.get_data()
+	var kx: float = float(l) / (ReliefDonnees.X_EST - ReliefDonnees.X_OUEST)
+	var kz: float = float(h) / (ReliefDonnees.Z_SUD - ReliefDonnees.Z_NORD)
+	for pts: PackedVector2Array in contours:
+		var r: Rect2 = Rect2(pts[0], Vector2.ZERO)
+		for p in pts:
+			r = r.expand(p)
+		r = r.grow(MARGE_ABORDS)
+		for py in range(maxi(int((r.position.y - ReliefDonnees.Z_NORD) * kz), 0), mini(int((r.end.y - ReliefDonnees.Z_NORD) * kz) + 1, h)):
+			for px in range(maxi(int((r.position.x - ReliefDonnees.X_OUEST) * kx), 0), mini(int((r.end.x - ReliefDonnees.X_OUEST) * kx) + 1, l)):
+				la[2 * (py * l + px) + 1] = 0
+	boite[0] = Image.create_from_data(l, h, false, Image.FORMAT_LA8, la)
+
+
+func poser_abords() -> void:
+	if _abords[0] == null:
+		return
+	var t: ImageTexture = ImageTexture.create_from_image(_abords[0])
+	for m in _mats_hiver:
+		if (m as ShaderMaterial).get_shader_parameter("pistes") == _tex_pistes:
+			(m as ShaderMaterial).set_shader_parameter("pistes", t)
+	_tex_pistes = t
+	_abords = [null]
 
 
 ## Neige, relief ombré et pistes damées (skieur jouable) : 1 ; été

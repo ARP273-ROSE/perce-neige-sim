@@ -117,6 +117,7 @@ static func preparer_blocs(cases: Array) -> Array:
 func demarrer(rel: ReliefBuilder, cases: Array, blocs: Array) -> void:
 	name = "ReliefForet"
 	_rel = rel
+	var rang_bloc: Dictionary = {}          # case de blocs → [rang du bloc, arbres déjà comptés]
 	for c in cases:
 		nb_arbres += int(c[2])
 		var tc: PackedFloat32Array = c[3]
@@ -125,11 +126,102 @@ func demarrer(rel: ReliefBuilder, cases: Array, blocs: Array) -> void:
 			if not _cases_tr.has(kc):
 				_cases_tr[kc] = []
 			(_cases_tr[kc] as Array).append(tc)
-		_a_poser.append([1, c[3], c[2], 0.0, _pres_base()])                  # près
-		_a_poser.append([2, c[3], c[2], _pres_base(), _moyen_base()])        # moyen
-	for b in blocs:
-		_a_poser.append([3, b[0], b[1], _moyen_base() - 200.0, PORTEE_LOIN])
+		var kb: Vector2i = Vector2i(int(c[0]) / BLOC, int(c[1]) / BLOC)      # (rangement des blocs : preparer_blocs)
+		if not rang_bloc.has(kb):
+			rang_bloc[kb] = [rang_bloc.size(), 0]
+		if tc.size() >= 16:
+			_cases.append([Vector2(tc[3], tc[11]), tc, _a_poser.size() / 2, rang_bloc[kb][0], rang_bloc[kb][1]])
+		rang_bloc[kb][1] += int(c[2])
+		_a_poser.append([1, c[3], c[2], 0.0, _pres_base(), _a_poser.size() / 2])                # près
+		_a_poser.append([2, c[3], c[2], _pres_base(), _moyen_base(), _a_poser.size() / 2])      # moyen
+	for k in range(blocs.size()):
+		_a_poser.append([3, blocs[k][0], blocs[k][1], _moyen_base() - 200.0, PORTEE_LOIN, k])
 	print("[ReliefForet] %d arbres, %d cases, %d blocs" % [nb_arbres, cases.size(), blocs.size()])
+
+
+## --- dégagement des lignes (DegagementLignes) : arbres qui entreraient dans le passage des véhicules, ôtés dès que
+## les hauteurs de la ligne sont connues, une case par image ---
+var _cases: Array = []                  # [un arbre en plan, tampon, rang à près / moyen, rang du bloc, rang dans le bloc]
+var _poses: Dictionary = {}             # Vector2i(niveau, rang) → MultiMesh posé
+var _a_degager: Array = []              # [gabarit, rang dans _cases]
+var _vues: Dictionary = {}              # lignes déjà passées
+var nb_otes: int = 0
+var us_degager: PackedInt32Array = PackedInt32Array()      # coût (µs) : gabarit d'une ligne, puis une case
+var us_pas: PackedInt32Array = PackedInt32Array()
+const RAYON_CASE: float = 400.0         # m : au plus, entre deux arbres d'une même case (marge comprise)
+
+
+func _rangs_pres(g: Dictionary) -> PackedInt32Array:
+	var o: PackedInt32Array = PackedInt32Array()
+	var inv: Transform3D = g["inv"]
+	for i in range(_cases.size()):
+		var q: Vector2 = _cases[i][0]
+		if q.distance_to(g["c"]) > float(g["r"]) + RAYON_CASE:
+			continue
+		if absf(inv.basis.x.x * q.x + inv.basis.z.x * q.y + inv.origin.x) < RAYON_CASE:
+			o.append(i)
+	return o
+
+
+func tampons_pres(g: Dictionary) -> Array:
+	var o: Array = []
+	for i in _rangs_pres(g):
+		o.append(_cases[i][1])
+	return o
+
+
+func degager(lg: Node3D) -> void:
+	if _vues.has(lg.name) or "--sans-degager" in OS.get_cmdline_user_args():      # (banc : comparer avant et après)
+		return
+	_vues[lg.name] = true
+	var t0: int = Time.get_ticks_usec()
+	var g: Dictionary = DegagementLignes.gabarit(lg)
+	for i in _rangs_pres(g):
+		_a_degager.append([g, i])
+	us_degager.append(Time.get_ticks_usec() - t0)
+	set_process(true)
+
+
+func degagee() -> bool:
+	return _a_degager.is_empty()
+
+
+func _degager_pas() -> void:
+	var e: Array = _a_degager.pop_back()
+	var c: Array = _cases[e[1]]
+	var t: PackedFloat32Array = c[1]
+	var l: PackedInt32Array = DegagementLignes.touches(e[0], t)
+	if l.is_empty():
+		return
+	nb_otes += l.size()
+	# (réduits à presque rien sur place : ni trou dans les tampons, ni boîte englobante changée)
+	for cible in [[1, c[2], 0], [2, c[2], 0], [3, c[3], c[4]]]:
+		var mm: MultiMesh = _poses.get(Vector2i(cible[0], cible[1]))
+		if mm != null:
+			for i in l:
+				var x: Transform3D = mm.get_instance_transform(i + int(cible[2]))
+				mm.set_instance_transform(i + int(cible[2]), Transform3D(Basis.from_scale(Vector3.ONE * 0.001), x.origin))
+			continue
+		for a in _a_poser:
+			if int(a[0]) == int(cible[0]) and int(a[5]) == int(cible[1]):
+				a[1] = _reduire(a[1], l, cible[2])
+	c[1] = _reduire(t, l, 0)
+	var kc: Vector2i = Vector2i(floori(t[3] / CASE_TRONCS), floori(t[11] / CASE_TRONCS))
+	if _cases_tr.has(kc):
+		for i in range((_cases_tr[kc] as Array).size()):
+			if _cases_tr[kc][i] == t:
+				_cases_tr[kc][i] = c[1]
+
+
+static func _reduire(t: PackedFloat32Array, l: PackedInt32Array, debut: int) -> PackedFloat32Array:
+	for i in l:
+		var o: int = (i + debut) * 16
+		for q in [0, 2, 8, 10]:
+			t[o + q] = 0.0
+		t[o] = 0.001
+		t[o + 5] = 0.001
+		t[o + 10] = 0.001
+	return t
 
 
 ## --- troncs, pour les heurts de la dameuse pilotée (16/12/2026) ---
@@ -207,18 +299,28 @@ var repli_voulu: int = 0
 
 
 func _process(_dt: float) -> void:
-	if _pas_prepa < 3:
+	if _pas_prepa < 3 and DisplayServer.get_name() != "headless":
 		_preparer_pas()
 		return
-	if _a_poser.is_empty():
-		set_process(false)
+	if not _a_degager.is_empty():
+		var t0: int = Time.get_ticks_usec()
+		_degager_pas()
+		us_pas.append(Time.get_ticks_usec() - t0)
+	if DisplayServer.get_name() == "headless" or _a_poser.is_empty():
+		set_process(not _a_degager.is_empty())
+		if _repli_pose or DisplayServer.get_name() == "headless":
+			return
+		_repli_pose = true
 		if repli_voulu > 0:
 			regler_repli(repli_voulu)      # posée en entier : le repli de départ s'applique à tout
 		return
 	var fin: int = Time.get_ticks_usec() + BUDGET_US
 	while not _a_poser.is_empty() and Time.get_ticks_usec() < fin:
 		var e: Array = _a_poser.pop_back()
-		_poser(int(e[0]) - 1, e[1], e[2], e[3], e[4])
+		_poser(int(e[0]) - 1, e[1], e[2], e[3], e[4], e[5])
+
+
+var _repli_pose: bool = false
 
 
 ## Repli en jeu : 0 tel quel ; 1 sans ombre des arbres, proches à 200 m ; 2 forêt lointaine à 1,2 km et
@@ -242,13 +344,14 @@ func regler_repli(n: int) -> void:
 			mi.visibility_range_end = loin
 
 
-func _poser(niveau: int, tampon: PackedFloat32Array, nb: int, debut: float, fin_portee: float) -> void:
+func _poser(niveau: int, tampon: PackedFloat32Array, nb: int, debut: float, fin_portee: float, rang: int) -> void:
 	var mm: MultiMesh = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = _meshes[niveau]
 	mm.instance_count = nb
 	mm.buffer = tampon
+	_poses[Vector2i(niveau + 1, rang)] = mm
 	var mi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.material_override = _mats[niveau]

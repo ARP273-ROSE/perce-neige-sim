@@ -128,7 +128,7 @@ static func motrice(l: LigneRemontee, g: Node3D, c: Vector3, xb: float, sg: floa
 	for k2 in range(nt):
 		# ondes des tuiles : baguettes en travers de la pente
 		var u: float = (float(k2) + 0.5) / nt - 0.5
-		RemonteeKit.boite(g, Vector3(0.05, 0.03, t.z + 0.9), pan.translated_local(Vector3(u * lx / cos(pente), 0.045, 0)), "rouge_rondelle")
+		RemonteeKit.boite(g, Vector3(0.05, 0.045, t.z + 0.9), pan.translated_local(Vector3(u * lx / cos(pente), 0.05, 0)), "rouge_rondelle")
 	_limiter(g, n0)
 	# remplissage entre les murs et le toit incliné (côté haut)
 	RemonteeKit.boite(g, Vector3((t.x + 0.06) / cos(pente), 0.50, t.z + 0.06), pan.translated_local(Vector3(0, -0.36, 0)), "bois_fonce")

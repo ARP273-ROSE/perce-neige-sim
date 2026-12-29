@@ -5,6 +5,30 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.92.10 — 29 décembre 2026
+
+- **Même moteur que Cimes 0.2.38** (les 0.2.36 et 0.2.37 sont comprises).
+- **Fermer une remontée ou toute la station** : bouton FERMETURE au pupitre, et boutons dans la 3D. Les skieurs partent,
+  la ligne se vide, les cabines et les sièges qui ont un garage s'y rangent un à un, puis le câble s'arrête. On peut
+  rallumer, ou sortir une seule cabine la nuit. Rien ne ferme tout seul : la fermeture automatique du soir est au choix.
+- **Pannes** : la cause d'abord (rafale, passagers, freinage, chauffe), la panne ensuite ; la cabine balance vraiment.
+- **Démarrage** : chaque type de remontée a son accélération.
+- **Villages** : bâtiments relevés (volumes et toits d'après le LiDAR), routes d'hiver, lampadaires, églises et
+  chapelles éclairées la nuit.
+- **Haute montagne** : nouveaux itinéraires, au tracé estimé (leur nom le dit).
+- **Chargement** : écran d'attente redessiné ; quitter pendant le chargement ne fige plus le jeu.
+- **Télésiège qui poussait le skieur** : pris juste après une autre remontée, le siège l'assoit.
+- **Départ du jeu à ski** : dehors, sur la neige, face à la gare.
+- **Corrigé** : sols qui clignotaient dans les gares, pinces sans cabine au sol, arbres dans le passage des câbles ;
+  plantage à la fermeture contourné.
+- **Rapports d'incident** : un vrai plantage n'est plus passé sous silence, une mise en veille n'est plus prise pour un
+  gel, les rapports en attente partent au lieu d'être effacés, et ils repassent par l'anonymat avant l'envoi.
+- **Menus et listes** : la police du programme ne change plus avec le thème de Windows (pas essayé sur un vrai Windows).
+- **Vérifié** : 120 bancs 3D (119 du premier coup ; celui des pannes en réseau, tiré au hasard sans regarder la météo,
+  corrigé puis passé six fois), fermeture et réouverture complètes des télécabines des Boisses et de Solaise, 220 scripts et
+  29 modèles chargés, fils 67/67, empreinte du Funival inchangée, 7 chemins de nuanceurs ; tests Python 301 réussis et
+  1 ignoré (sortie audio absente), sur 302 ; test de confidentialité.
+
 ## 1.92.9 — 28 décembre 2026
 
 - **Mise à jour** : quand la vérification échoue, le programme dit « Impossible de vérifier… », avec la raison et un

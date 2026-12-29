@@ -789,13 +789,25 @@ func _draw() -> void:
 		var pos: Vector2 = n[1]
 		if not Rect2(Vector2.ZERO, TAILLE).has_point(pos):
 			continue
-		var rn: Rect2 = Rect2(pos + Vector2(4, -17), _police.get_string_size(n[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13))
+		# (haute montagne : nom entier dans le cadre, à gauche des boutons ; trop long : sa parenthèse, « (tracé estimé) », passe à la ligne)
+		var place: float = TAILLE.x - (54.0 if pos.y < 6.0 + 46.0 * 4.0 + 17.0 else 8.0)
+		var lignes: PackedStringArray = PackedStringArray([n[0]])
+		var coupe: int = String(n[0]).rfind(" (")
+		if n[2] == ORANGE_HM and coupe > 0 and _police.get_string_size(n[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > place:
+			lignes = PackedStringArray([String(n[0]).left(coupe), String(n[0]).substr(coupe + 1)])
+		var taille_nom: Vector2 = Vector2.ZERO
+		for t in lignes:
+			taille_nom = Vector2(maxf(taille_nom.x, _police.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x), taille_nom.y + 15.0)
+		if n[2] == ORANGE_HM:
+			pos.x = maxf(minf(pos.x, place - taille_nom.x - 4.0), 0.0)
+		var rn: Rect2 = Rect2(pos + Vector2(4, -17), taille_nom + Vector2(0, 3))
 		if n[2] == ORANGE_HM and occupes.any(func(r: Rect2) -> bool: return r.intersects(rn)):
 			continue
 		occupes.append(rn)
-		draw_string_outline(_police, pos + Vector2(4, -4), n[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4,
-			Color(0, 0, 0, 0.85))
-		draw_string(_police, pos + Vector2(4, -4), n[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1))
+		for t in range(lignes.size()):
+			var ici: Vector2 = pos + Vector2(4, -4 + 15 * t)
+			draw_string_outline(_police, ici, lignes[t], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.85))
+			draw_string(_police, ici, lignes[t], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1))
 	# points de départ des édifices : un losange blanc cerclé de noir, et leur nom
 	for dep in _departs():
 		var pd: Vector2 = _carte(Vector2((dep[0] as Vector3).x, (dep[0] as Vector3).z), c, o)

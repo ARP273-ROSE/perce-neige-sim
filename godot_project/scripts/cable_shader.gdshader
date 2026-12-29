@@ -97,6 +97,9 @@ uniform vec2 zone_loc = vec2(1.0, 0.0);
 uniform float w_ref_m = 0.0;
 uniform float w_ref_d = 0.0;
 uniform float w_d = 0.0;
+// funitel : demi-écart des deux pinces d'un câble sur leur cadre rigide ; la charge se partage entre elles, le câble est
+// droit de l'une à l'autre (CadreFunitel). 0 : une seule pince.
+uniform float demi_cadre = 0.0;
 
 // téléphérique pulsé (Panoramic) : le tracteur, bien moins tendu que le porteur, pend entre deux pinces (ou une pince et
 // un appui) d'une flèche de plus k_tracteur·(d−x1)(x2−d)/2 que la géométrie de base (celle du porteur) ; k_tracteur =
@@ -113,7 +116,7 @@ float appui(int i) {
 	return k == 0 ? v.x : (k == 1 ? v.y : (k == 2 ? v.z : v.w));
 }
 
-float fleche_points(float d, bool montee) {
+float fleche_points(float d, bool montee, float zc) {
 	if (n_appuis < 2) {
 		return 0.0;
 	}
@@ -143,6 +146,10 @@ float fleche_points(float d, bool montee) {
 			continue;
 		}
 		f += q.y * (d < a ? (d - x1) * (x2 - a) : (a - x1) * (x2 - d)) / l;
+		if (zc > 0.0) {
+			// (près d'un appui, corde raccourcie : elle s'arrête sur lui)
+			f -= q.y * 0.5 * max(min(zc, min(a - x1, x2 - a)) - abs(d - a), 0.0);
+		}
 	}
 	if (onde_amp > 0.0) {
 		float w = 3.14159265 * onde_c / l;
@@ -201,7 +208,7 @@ float chute_tracteur(float d, bool montee) {
 // accrochage (UV2 = pente dy/dd, demi-pas de l'anneau ; 0 : non) : l'anneau le plus proche d'une charge de sa portée,
 // à moins d'un demi-pas, glisse jusque sous elle — la cassure reste sous le véhicule au lieu de sauter d'un anneau à
 // l'autre (« une onde qui se propage », 24/11/2026)
-float accrocher(float d, bool montee, float h) {
+float accrocher(float d, bool montee, float h, float zc) {
 	if (h <= 0.0 || n_appuis < 2) {
 		return d;
 	}
@@ -228,6 +235,12 @@ float accrocher(float d, bool montee, float h) {
 		float a = (j - (j / 2) * 2) == 0 ? c.x : c.z;
 		if (a <= x1 || a >= x2) {
 			continue;
+		}
+		if (zc > 0.0) {
+			a += d < a ? -zc : zc;       // (la pince de ce côté du cadre)
+			if (a <= x1 || a >= x2) {
+				continue;
+			}
 		}
 		float e = abs(a - d);
 		if (e < best) {
@@ -293,7 +306,8 @@ void vertex() {
 		bool montee = sign(VERTEX.x - x_axe(-VERTEX.z)) == signe_montee;
 		// (décision prise au centre de l'anneau, NORMAL radiale : tout l'anneau glisse d'un bloc)
 		float dc = -VERTEX.z + rayon_tube * NORMAL.z;
-		float dd = slack > 0.0 ? 0.0 : accrocher(dc, montee, UV2.y) - dc;
+		float zc = demi_cadre / sqrt(1.0 + UV2.x * UV2.x);       // (le long du câble → à plat)
+		float dd = slack > 0.0 ? 0.0 : accrocher(dc, montee, UV2.y, zc) - dc;
 		if (dd != 0.0) {
 			VERTEX.y += UV2.x * dd;
 			VERTEX.z -= dd;
@@ -301,7 +315,7 @@ void vertex() {
 			// glisser dans la pince — retour d'essai du 03/12/2026 ; la boucle monte sur le brin montée)
 			UV.y += (montee ? 1.0 : -1.0) * dd * sqrt(1.0 + UV2.x * UV2.x) / uv_y_to_meters;
 		}
-		VERTEX.y -= fleche_points(-VERTEX.z, montee) + chute_tracteur(-VERTEX.z, montee);
+		VERTEX.y -= fleche_points(-VERTEX.z, montee, zc) + chute_tracteur(-VERTEX.z, montee);
 	}
 	if (n_levees_m + n_levees_d > 0) {
 		VERTEX.y += levee(-VERTEX.z, sign(VERTEX.x - x_axe(-VERTEX.z)) == signe_montee);

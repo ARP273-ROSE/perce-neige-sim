@@ -15,11 +15,13 @@ extends RefCounted
 ##    "virole": m, "manchon": [r, h]    monofût : hauteur constante des tronçons boulonnés, comptée depuis le haut ; pied élargi,
 ##    "balcons": "trains" | "secours" | ""       passerelle le long de chaque train ; nacelle d'accès au brin extérieur,
 ##    "echelle": "droite" | "crinoline" | "gainee", "matelas": bool, "matiere": nom de RemonteeKit.COULEURS,
+##    "pas": m, "r_galet": m           entraxe et rayon des galets, quand ils ne sont pas à la norme des débrayables,
+##    "cadres", "jambes", "bouts"      forme « cadres » : grand pylône de crête à train courbe (PyloneCadres),
 ##    "troncons": [{"de": d, "a": d, …}]         mêmes champs, pour les pylônes entre ces abscisses (m depuis l'aval)}
 ## Les jambes restent hors du passage des cabines : elles ne s'écartent que sous leur plancher.
 
-const FORMES: Array = ["monofut", "treillis", "tubes", "portique", "tripode"]
-const MATIERES: Array = ["galva_pylone", "galva_patine", "galva_sombre", "peinture_gris", "peinture_anthracite", "blanc_plaque", "acier_noir"]
+const FORMES: Array = ["monofut", "treillis", "tubes", "portique", "tripode", "suspendu", "fut", "cadres"]
+const MATIERES: Array = ["galva_mat", "galva_pylone", "galva_patine", "galva_sombre", "peinture_gris", "peinture_anthracite", "blanc_plaque", "acier_noir", "beton"]
 ## Du câble au dessous des cabines (m), et de l'axe d'une voie à la face intérieure de sa cabine, balancement compris.
 const SOUS_CABINE: float = 5.0
 const DEMI_CABINE: float = 2.0
@@ -38,6 +40,11 @@ static func fiche(reglage: Variant, d: float) -> Dictionary:
 		if d >= float(t.get("de", -INF)) and d <= float(t.get("a", INF)):
 			f.merge(t, true)
 	return f if String(f["forme"]) in FORMES and String(f["matiere"]) in MATIERES else {}
+
+
+## Entraxe des galets d'un train (m) : celui de la fiche, ou la norme des débrayables.
+static func pas_galets(f: Dictionary) -> float:
+	return float(f.get("pas", PyloneRemontee.PAS_GALET))
 
 
 ## Demi-côtés du fût à la hauteur y (repère du pylône) : col d'aplomb, puis fruit ; `yt` : haut du fût.

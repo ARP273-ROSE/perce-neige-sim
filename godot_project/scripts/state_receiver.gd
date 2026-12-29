@@ -457,6 +457,9 @@ func _apply(d: Dictionary) -> void:
 			if n <= ex.ack:
 				continue
 			ex.ack = n
+			if String(c[2]) == "rangement":
+				(load("res://scripts/rangement_station.gd") as GDScript).ordre_pc(lg, String(c[3]) if (c as Array).size() > 3 and c[3] is String else "")
+				continue
 			var refus: String = ex.commande(String(c[2]), c[3] if (c as Array).size() > 3 else null)
 			if refus != "" and refus != "?":
 				pass   # (le refus est dans les événements de la ligne)

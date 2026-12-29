@@ -208,11 +208,12 @@ func _poser_bande() -> void:
 	add_child(fixe)
 	var zm: float = (z_debut + z_fin) * 0.5
 	for sx in [-1.0, 1.0]:
-		RemonteeKit.boite_en(fixe, Vector3(0.05, 0.05, l), Vector3(sx * (larg * 0.5 + 0.025), 0.02, zm), "alu_pince")
+		RemonteeKit.boite_en(fixe, Vector3(0.05, 0.12, l), Vector3(sx * (larg * 0.5 + 0.025), 0.0, zm), "alu_pince")
 		var lc: float = 0.55
-		RemonteeKit.boite_en(fixe, Vector3(lc, 0.03, l), Vector3(sx * (larg * 0.5 + 0.05 + lc * 0.5), 0.012, zm), "gris_noir")
-	RemonteeKit.boite_en(fixe, Vector3(larg, 0.04, SEUIL), Vector3(0, 0.012, z_debut + SEUIL * 0.5), "blanc_plaque")
-	RemonteeKit.boite_en(fixe, Vector3(larg, 0.04, 0.5), Vector3(0, 0.012, z_fin - 0.25), "blanc_plaque")
+		# (dessus à 5 cm du sol, pied dessous : à 2,7 cm la neige lui disputait l'affichage — banc_sols_gares, 28/12/2026)
+		RemonteeKit.boite_en(fixe, Vector3(lc, 0.12, l), Vector3(sx * (larg * 0.5 + 0.05 + lc * 0.5), -0.01, zm), "gris_noir")
+	RemonteeKit.boite_en(fixe, Vector3(larg, 0.12, SEUIL), Vector3(0, -0.01, z_debut + SEUIL * 0.5), "blanc_plaque")
+	RemonteeKit.boite_en(fixe, Vector3(larg, 0.12, 0.5), Vector3(0, -0.01, z_fin - 0.25), "blanc_plaque")
 	# cordes entre poteaux de bois, du portillon vers la file, des deux côtés
 	for sx in [-1.0, 1.0]:
 		var xa: float = sx * (larg * 0.5 + 0.12)

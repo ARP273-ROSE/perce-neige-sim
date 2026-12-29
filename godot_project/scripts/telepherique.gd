@@ -764,6 +764,7 @@ func _construire_corps() -> void:
 
 func _finir_construction() -> void:
 	pret = true
+	_degager_foret()
 	# construite cachée derrière sa version cuite (PWA) : ses corps de cabine, posés sans couche, reprennent la leur —
 	# sans cela le plancher des cabines n'arrêtait rien et l'on tombait en sortant (retour d'utilisateur du 19/11/2026)
 	if construction_cachee:
@@ -853,6 +854,8 @@ func _process_corps(delta: float) -> void:
 		v_max = minf(v_max, maxf(sqrt(2.0 * 0.3 * maxf(reste - 0.05, 0.0)), 0.08))
 		if pr.has("v_pylone"):
 			v_max = minf(v_max, _v_pylones(pr, a_f))
+		if _exploit != null and etat == "marche":
+			v_max = _exploit.phys.entree_tph(v_max, reste)
 		if etat != "marche":
 			v_max = 0.0
 		var a_frein: float = a_urgence() if etat == "urgence" else maxf(a_f, A_ROUTE)

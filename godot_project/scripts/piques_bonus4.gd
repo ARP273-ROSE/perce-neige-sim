@@ -654,8 +654,8 @@ const BONUS: Dictionary = {
 		 "The grip is unsure about gripping. Wrong job for that."],
 	],
 	"PANNE_ESPACEMENT_COMMUN": [
-		["Deux sièges trop proches. La ligne n'aime pas les couples.",
-		 "Two chairs too close. The line dislikes couples."],
+		["Le compte n'est pas bon. Il était pourtant simple.",
+		 "The numbers don't add up. They were easy ones."],
 	],
 	"PANNE_PORTES_COMMUN": [
 		["La porte refuse de fermer. Elle veut rester ouverte au dialogue.",
