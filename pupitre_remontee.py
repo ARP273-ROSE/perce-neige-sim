@@ -35,6 +35,56 @@ def groupe_evacuation(g: str) -> bool:
     return g not in ("tk", "tkd")
 
 
+# Fermeture et rangement des véhicules (clé "rangement" de la télémesure, absente d'une vue 3D d'avant) :
+# {etat, ranges, nombre, range, cabine, station, fermees, total, hote}. Commande "rangement", argument ci-dessous.
+_ETATS_RANGEMENT = {
+    "ouverte": ("Open", "Ouverte"),
+    "derniere_montee": ("Last ride", "Dernière montée"),
+    "se_vide": ("Closed, emptying", "Fermée, elle se vide"),
+    "range": ("Closed, putting vehicles away", "Fermée, elle se range"),
+    "arretee": ("Closed, stopped", "Fermée, à l'arrêt"),
+    "sort_un": ("Closed to the public, running for you", "Fermée au public, elle tourne pour vous"),
+    "remet": ("Open, vehicles coming back out", "Ouverte, les véhicules ressortent"),
+}
+
+
+def rangement(d: dict | None) -> dict | None:
+    """Clé « rangement » de la télémesure, si elle est lisible."""
+    rg = (d or {}).get("rangement")
+    return rg if isinstance(rg, dict) and rg.get("etat") in _ETATS_RANGEMENT else None
+
+
+def etat_rangement(rg: dict) -> tuple[str, str]:
+    """État de la remontée en mots simples (anglais, français), avec ce qui reste à faire."""
+    en, fr = _ETATS_RANGEMENT[rg["etat"]]
+    n, r = int(rg.get("nombre") or 0), int(rg.get("ranges") or 0)
+    if rg.get("range") and n > 0 and rg["etat"] in ("range", "remet"):
+        k = r if rg["etat"] == "range" else n - r
+        en, fr = f"{en} ({k} / {n})", f"{fr} ({k} / {n})"
+    return en, fr
+
+
+def etat_station(rg: dict) -> tuple[str, str]:
+    f, n = int(rg.get("fermees") or 0), int(rg.get("total") or 0)
+    en, fr = f"{f} of {n} lifts closed", f"{f} remontées sur {n} fermées"
+    if rg.get("station") and f < n:
+        en, fr = "Closing: " + en, "Fermeture en cours : " + fr
+    return en, fr
+
+
+def choix_rangement(rg: dict) -> list[tuple[str, str, str, bool]]:
+    """Boutons du menu FERMETURE : (anglais, français, argument, possible maintenant)."""
+    e, hote = rg["etat"], rg.get("hote", True)
+    out = [("Close this lift", "Fermer cette remontée", "fermer", bool(hote) and e in ("ouverte", "sort_un", "remet")),
+           ("Turn this lift on", "Rallumer cette remontée", "rallumer", e not in ("ouverte", "remet"))]
+    if rg.get("range"):
+        out.append(("Send one cabin out", "Sortir une cabine", "une", e == "arretee") if rg.get("cabine")
+                   else ("Send one chair out", "Sortir un siège", "une", e == "arretee"))
+    out.append(("Close the whole resort", "Fermer toute la station", "fermer_station", bool(hote) and not rg.get("station")))
+    out.append(("Turn everything on", "Tout rallumer", "rallumer_tout", bool(rg.get("station") or rg.get("fermees"))))
+    return out
+
+
 class ModeleRemontee:
     """Dernière télémesure reçue, journal, commandes en attente d'acquittement."""
 

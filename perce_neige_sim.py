@@ -7478,6 +7478,55 @@ class PannesRemonteeDialog(QDialog):
         lay.addWidget(close)
 
 
+class RangementRemonteeDialog(QDialog):
+    """Menu FERMETURE : fermer ou rallumer la remontée ou toute la station, sortir une seule cabine. La vue 3D
+    fait le travail (elle vide la ligne, range les véhicules, puis arrête) ; l'état affiché vient d'elle."""
+
+    def __init__(self, modele, choisir, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._modele = modele
+        nom = str((modele.d or {}).get("nom", ""))
+        self.setWindowTitle(T(f"Closing — {nom}", f"Fermeture — {nom}"))
+        self.setModal(True)
+        self.setMinimumWidth(420)
+        lay = QVBoxLayout(self)
+        self._etat = QLabel(self)
+        self._etat.setWordWrap(True)
+        lay.addWidget(self._etat)
+        self.boutons: dict[str, QPushButton] = {}
+        import pupitre_remontee as pr
+        for en, fr, arg, _possible in pr.choix_rangement(pr.rangement(modele.d) or {"etat": "ouverte"}):
+            btn = QPushButton(T(en, fr), self)
+            btn.setStyleSheet("QPushButton { padding: 8px; text-align: left; }")
+            btn.clicked.connect(lambda _=False, a=arg: (choisir("rangement", a), self.accept()))
+            self.boutons[arg] = btn
+            lay.addWidget(btn)
+        close = QPushButton(T("Back", "Retour"), self)
+        close.clicked.connect(self.accept)
+        lay.addWidget(close)
+        self._minuteur = QTimer(self)
+        self._minuteur.timeout.connect(self.relire)
+        self._minuteur.start(500)
+        self.relire()
+
+    def relire(self) -> None:
+        import pupitre_remontee as pr
+        rg = pr.rangement(self._modele.d)
+        if rg is None:
+            self.accept()
+            return
+        en, fr = pr.etat_rangement(rg)
+        sen, sfr = pr.etat_station(rg)
+        nom = str((self._modele.d or {}).get("nom", ""))
+        txt = f"<b>{nom}</b> — " + T(en, fr) + "<br>" + T(sen, sfr)
+        if rg.get("hote") is False:
+            txt += "<br>" + T("Only the player who created the room can close.", "Seul celui qui a créé le salon peut fermer.")
+        self._etat.setText(txt)
+        for _en, _fr, arg, possible in pr.choix_rangement(rg):
+            if arg in self.boutons:
+                self.boutons[arg].setEnabled(possible)
+
+
 class FaultPickerDialog(QDialog):
     """Manual fault picker used in 'panne' mode. Lists every fault kind
     with a button, plus a toggle for the auto-scheduler. Fires the chosen
@@ -16995,6 +17044,9 @@ class GameWidget(QWidget):
             dlg = PannesRemonteeDialog(str(self._remontee.d.get("nom", "")), self._remontee.catalogue_courant(),
                                        self._commande_remontee, self)
             dlg.exec()
+        elif action[0] == "menu_rangement":
+            if self._remontee.d is not None:
+                RangementRemonteeDialog(self._remontee, self._commande_remontee, self).exec()
         elif action[0] == "cmd":
             self._commande_remontee(action[1], action[2])
 
@@ -17303,6 +17355,15 @@ class GameWidget(QWidget):
             p.drawText(QRectF(x0 + 16, y - 4, wr - 32, 14), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
                        T("Start refused: ", "Départ refusé : ") + refus)
             y += 12
+        # fermeture et rangement en cours (vue 3D qui les connaît)
+        rg = pr.rangement(d)
+        if rg is not None and rg["etat"] != "ouverte":
+            en_r, fr_r = pr.etat_rangement(rg)
+            p.setFont(_cached_font("Segoe UI", 8))
+            p.setPen(_cached_pen(COLOR_WARN))
+            p.drawText(QRectF(x0 + 16, y - 4, wr - 32, 14), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                       T(en_r, fr_r))
+            y += 12
         # voyants
         voy = d.get("voyants") or {}
         cles = [c for c in self._VOYANTS_REMONTEE if c[0] in voy
@@ -17341,6 +17402,8 @@ class GameWidget(QWidget):
             (T("FAULTS", "PANNES"), "menu_pannes", None, False, QColor(200, 120, 60)),
             (T("BACKUP", "SECOURS"), "secours", None, bool(d.get("secours")), COLOR_WARN),
         ]
+        if rg is not None:
+            boutons.append((T("CLOSING", "FERMETURE"), "menu_rangement", None, rg["etat"] not in ("ouverte", "remet"), COLOR_WARN))
         if d.get("portes_pilotables"):
             pv = (d.get("va_et_vient") or {}).get("portes") if isinstance(d.get("va_et_vient"), dict) else None
             ouv = (any(x == "ouvertes" for x in pv) if isinstance(pv, list) else d.get("portes") == "ouvertes")
@@ -17387,7 +17450,7 @@ class GameWidget(QWidget):
                 p.restore()
                 continue
             self._draw_button(p, r.x(), r.y(), r.width(), r.height(), lb, on, cl, QColor(10, 10, 10))
-            self._zone_remontee(r, ("menu_pannes",) if cmd == "menu_pannes" else ("cmd", cmd, arg))
+            self._zone_remontee(r, (cmd,) if cmd.startswith("menu_") else ("cmd", cmd, arg))
         y += ((len(boutons) + 2) // 3) * (bh + 4) + 2
         # arrêt d'urgence (champignon)
         ra = QRectF(x0 + 16, y, wr - 32, 40)
