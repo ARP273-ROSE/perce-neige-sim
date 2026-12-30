@@ -47,6 +47,7 @@ except ImportError:         # paquet incomplet : la vue profil se passe du relie
 from PyQt6.QtCore import (QEvent, QPointF, QRectF, Qt, QTimer, QUrl,
                           pyqtSignal)
 from PyQt6.QtGui import (
+    QCursor,
     QBrush,
     QColor,
     QConicalGradient,
@@ -7952,6 +7953,11 @@ class GameWidget(QWidget):
         # 09/10/2026 : « je ne peux ni klaxonner ni allumer des phares »)
         Qt.Key.Key_K, Qt.Key.Key_H, Qt.Key.Key_J, Qt.Key.Key_C,
     ))
+    # Ce qui arrête la rame coupe l'exploitation AUTO et rend la main, comme dans une vraie cabine : frein (Espace, B),
+    # urgence (Maj, 4), arrêt électrique (3), bouton ARRÊT (0). Le reste de la conduite est refusé, et on dit pourquoi
+    # (retour d'utilisateur du 30/12/2026 : « les boutons arrêt sont figés »).
+    AUTO_OPS_ARRETS = frozenset(int(k) for k in (
+        Qt.Key.Key_Space, Qt.Key.Key_B, Qt.Key.Key_Shift, Qt.Key.Key_4, Qt.Key.Key_3, Qt.Key.Key_0))
     # Mode skieur : le clavier fait marcher le skieur ; seules ces touches
     # gardent leur rôle (menus, pause, son, langue, éclairages)
     SKIEUR_GARDE = frozenset(int(k) for k in (
@@ -8572,7 +8578,7 @@ class GameWidget(QWidget):
                 qk = Qt.Key.Key_C
             else:
                 return                      # geste seul (clé, écran, secours…)
-        if self.auto_ops.enabled and int(qk) not in self.AUTO_OPS_META_KEYS:
+        if enfonce and self._auto_tient(qk):
             return                          # l'exploitation AUTO tient la rame
         if tenu and enfonce:
             self._mouse_hold.add(qk)
@@ -8582,6 +8588,53 @@ class GameWidget(QWidget):
             self._sim_release(qk)
         else:
             self._virtual_key(qk)
+
+    # valeurs que la 3D remet à zéro quand un message ne les porte pas
+    GARDES_EN_PAUSE = ("el_x1", "el_v1", "el_x2", "arret_elec", "ghost_portes")
+
+    def _compteurs_3d(self) -> dict:
+        """Compteurs d'appuis du skieur : la 3D agit quand l'un d'eux CHANGE."""
+        return {"skieur_vue": self._skieur_vue_n, "skieur_ski": self._skieur_ski_n,
+                "skieur_evacuer": self._skieur_evac_n, "skieur_auto": self._skieur_boucle_n,
+                "skieur_vue_ligne": self._skieur_vue_ligne_n, "skieur_poste_fermer": self._skieur_poste_fermer_n,
+                "pn_main": self._pn_main_n, "skieur_carte": self._skieur_carte_n,
+                "skieur_cmd": list(self._skieur_cmd)}
+
+    def _battement_3d(self) -> dict:
+        """Message à la 3D hors voyage (pause, menu). Il porte les compteurs : la 3D lit un compteur absent comme 0,
+        donc comme un appui — carte ouverte, vue changée, skis chaussés tout seuls à chaque pause (30/12/2026)."""
+        return {**getattr(self, "_etat_pause_3d", {}), **self._compteurs_3d(), "hb": 1}
+
+    def _auto_tient(self, qk, repete: bool = False) -> bool:
+        """Commande de conduite pendant l'exploitation AUTO : un arrêt coupe AUTO et passe (faux), le reste est refusé
+        avec un message (vrai : ne rien faire de plus)."""
+        k = int(qk)
+        if not self.auto_ops.enabled or k in self.AUTO_OPS_META_KEYS:
+            return False
+        st = self.state
+        if k in self.AUTO_OPS_ARRETS and st.mode == MODE_RUN:
+            if repete:
+                return True                 # (touche déjà tenue quand AUTO a été remis : il faut un nouvel appui)
+            self.auto_ops.toggle()
+            add_event(st, "ops", "AUTO off: you drive (X to resume AUTO)",
+                      "AUTO coupé : vous conduisez (X pour le remettre)", "warn")
+            self._dire_au_curseur("AUTO off: you drive (X to resume AUTO)",
+                                  "AUTO coupé : vous conduisez (X pour le remettre)")
+            # (arrêt déjà verrouillé, par une panne par exemple : l'appui rend la main, il ne le relâche pas)
+            tr = st.train
+            return (k == int(Qt.Key.Key_4) and tr.emergency) or (k == int(Qt.Key.Key_3) and tr.electric_stop)
+        if not repete and k in self._key_tooltips and st.mode in (MODE_RUN, MODE_PAUSED):
+            en = "AUTO is driving: press X, or a stop button, to take over"
+            fr = "AUTO conduit : X, ou un bouton d'arrêt, pour reprendre la main"
+            if time.monotonic() - getattr(self, "_t_refus_auto", -10.0) > 3.0:
+                self._t_refus_auto = time.monotonic()
+                add_event(st, "ops", en, fr, "warn")
+            self._dire_au_curseur(en, fr)
+        return True
+
+    def _dire_au_curseur(self, en: str, fr: str) -> None:
+        """Bulle à côté du pointeur : le journal du pupitre peut être replié (plein écran 3D)."""
+        QToolTip.showText(QCursor.pos(), T(en, fr), self)
 
     def _skieur_touches(self) -> int:
         if not self._skieur:
@@ -9477,10 +9530,14 @@ class GameWidget(QWidget):
                 self._godot_hb_acc += dt
                 if self._godot_hb_acc >= 1.0:
                     self._godot_hb_acc = 0.0
-                    self._godot_bridge.send_state({"hb": 1})
+                    self._godot_bridge.send_state(self._battement_3d())
                 if self._saisie_file:
-                    self._godot_bridge.send_state({"hb": 1, "saisie": self._saisie_file})
+                    self._godot_bridge.send_state({**self._battement_3d(), "saisie": self._saisie_file})
                     self._saisie_file = []
+                # (la station vit pendant la pause du funiculaire : les commandes des remontées partent quand même)
+                cmds = self._remontee.a_envoyer() if self._faux_remontee is None else []
+                if cmds:
+                    self._godot_bridge.send_state({**self._battement_3d(), "remontee_cmd": cmds})
             # retour de la 3D : boutons du pupitre, mode skieur
             if _g_running:
                 for msg in self._godot_bridge.poll_messages():
@@ -9541,15 +9598,7 @@ class GameWidget(QWidget):
                 if getattr(self, "_g_arr", False):
                     state_dict["ghost_portes"] = bool(self._g_ouvert)
                 state_dict["skieur_touches"] = self._skieur_touches()
-                state_dict["skieur_vue"] = self._skieur_vue_n
-                state_dict["skieur_ski"] = self._skieur_ski_n
-                state_dict["skieur_evacuer"] = self._skieur_evac_n
-                state_dict["skieur_auto"] = self._skieur_boucle_n
-                state_dict["skieur_vue_ligne"] = self._skieur_vue_ligne_n
-                state_dict["skieur_poste_fermer"] = self._skieur_poste_fermer_n
-                state_dict["pn_main"] = self._pn_main_n
-                state_dict["skieur_carte"] = self._skieur_carte_n
-                state_dict["skieur_cmd"] = list(self._skieur_cmd)
+                state_dict.update(self._compteurs_3d())
                 state_dict["echelle_ui"] = self._facteur_ui()
                 state_dict["exploitation"] = bool(self.auto_ops.enabled)
                 # panneau des départs de la gare aval en rouge « fermé »
@@ -9558,6 +9607,7 @@ class GameWidget(QWidget):
                 if self._saisie_file:
                     state_dict["saisie"] = self._saisie_file
                     self._saisie_file = []
+                self._etat_pause_3d = {k: state_dict[k] for k in self.GARDES_EN_PAUSE if k in state_dict}
                 self._godot_bridge.send_state(state_dict)
             if not self._pn_suivi_actif():
                 self._autopilot_tick(dt)
@@ -10542,10 +10592,14 @@ class GameWidget(QWidget):
         # the state machine mid-cycle. Only a small whitelist of
         # meta keys is still accepted : X (toggle auto), F-keys (menus
         # & log viewer), language / pause / escape / help / ann menu.
+        # A stop key (AUTO_OPS_ARRETS) hands the train back to the
+        # driver ; any other driving key is refused with a message.
         if (getattr(self, "auto_ops", None) is not None
                 and self.auto_ops.enabled
-                and not self._show_annmenu):
-            if int(k) not in self.AUTO_OPS_META_KEYS:
+                and not self._show_annmenu
+                # (0 au vrai clavier : zoom de la coupe, pas ARRÊT)
+                and not (k == Qt.Key.Key_0 and ev.spontaneous())):
+            if self._auto_tient(k, ev.isAutoRepeat()):
                 ev.accept()
                 return
         # Announcement console hotkeys (only when menu is visible).
@@ -11386,8 +11440,7 @@ class GameWidget(QWidget):
             if rect.contains(pos):
                 # Mouse clicks on cockpit buttons are filtered through
                 # the same auto-ops lockout as the keyboard path.
-                if (self.auto_ops.enabled
-                        and int(qk) not in self.AUTO_OPS_META_KEYS):
+                if self._auto_tient(qk):
                     return True
                 if hold:
                     self._mouse_hold.add(qk)

@@ -69,7 +69,8 @@ def test_touches_relayees_a_la_3d(jeu):
     from PyQt6.QtCore import Qt
     assert int(Qt.Key.Key_C) not in g.SKIEUR_GARDE
     src = (ICI / "perce_neige_sim.py").read_text(encoding="utf-8")
-    assert 'state_dict["skieur_cmd"]' in src and 'state_dict["skieur_carte"]' in src
+    assert "state_dict.update(self._compteurs_3d())" in src
+    assert {"skieur_cmd", "skieur_carte"} <= set(g._compteurs_3d())
     sr = (SCRIPTS / "state_receiver.gd").read_text(encoding="utf-8")
     assert "main.agir()" in sr and "main.commande_vehicule(" in sr and "basculer_carte()" in sr
 
