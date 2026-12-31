@@ -83,6 +83,9 @@ var _scenario_rame2: bool = false
 # l'état via UDP. La physique locale + l'auto-op + les annonces auto sont
 # désactivés. Le HUD est masqué (Python a son propre HUD).
 var client_mode: bool = false
+const PanneauSon: GDScript = preload("res://scripts/panneau_son.gd")
+var _panneau_son: PanelContainer = null
+var pupitre_funi: CanvasLayer = null      # pupitre du funiculaire dans une station Cimes (pupitre_funiculaire.gd)
 
 # Préréglage de rendu (--quality=low|medium|high en arg projet) :
 #   high   (défaut) : SDFGI + fog volumétrique — machines Vulkan solides
@@ -391,7 +394,15 @@ func _ready() -> void:
 		# (--tactile : rendus de contrôle de la disposition iPad)
 		# (ce sont les commandes de conduite du funiculaire : sans objet dans une station qui n'en a pas, où les
 		# commandes du skieur suffisent — page web de la station de démonstration, 06/12/2026)
-		if avec_funiculaire and (DisplayServer.is_touchscreen_available() or OS.has_feature("web") \
+		if porte != null and porte.station != null:
+			_poser_son()
+		# station Cimes : le funiculaire a le même pupitre que les autres remontées (le Simulateur Perce-Neige, sans
+		# CimesPorte, garde ses commandes de conduite)
+		if avec_funiculaire and porte != null and porte.station != null:
+			pupitre_funi = (load("res://scripts/pupitre_funiculaire.gd") as GDScript).new()
+			pupitre_funi.main = self
+			add_child(pupitre_funi)
+		elif avec_funiculaire and (DisplayServer.is_touchscreen_available() or OS.has_feature("web") \
 				or OS.get_cmdline_user_args().has("--tactile")):
 			var touch: TouchControls = TouchControls.new()
 			touch.name = "TouchControls"
@@ -813,7 +824,7 @@ func _placer_bandeau() -> void:
 	var vh: float = get_viewport().get_visible_rect().size.y
 	# taille gardée quand l'interface est réduite (4K : content_scale_factor < 1) ; PC plein écran : la barre de boutons Qt
 	# recouvre le haut de la vue sans que Godot la connaisse → bandeau en bas (retour d'essai PC/PWA du 02/12/2026)
-	var taille: int = roundi(18.0 / clampf(get_tree().root.content_scale_factor, 0.4, 1.0)) if client_mode else 13
+	var taille: int = roundi(18.0 / clampf(get_tree().root.content_scale_factor, 0.4, 1.0)) if client_mode else PolicesJeu.lisible(13)
 	if _bandeau.get_theme_font_size("font_size") != taille:
 		_bandeau.add_theme_font_size_override("font_size", taille)
 	var ht: float = _bandeau.get_combined_minimum_size().y if client_mode else 18.0
@@ -1208,6 +1219,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mode_skieur and event.keycode == KEY_P and commandes_skieur != null:
 			commandes_skieur.rejoindre()
 			return
+		if event.keycode in [KEY_F7, KEY_F8] and _panneau_son != null:
+			PanneauSon.regler(PanneauSon.niveau + (0.1 if event.keycode == KEY_F8 else -0.1))
+			_flash(PanneauSon.dire())
+			return
 		if event.keycode == KEY_F10 and perf_manager != null:
 			perf_manager.releve()
 			return
@@ -1327,6 +1342,29 @@ func basculer_exploitation(on: bool) -> void:
 		auto_operator.toggle()
 
 
+## Panneau du son (bouton SON), à ski comme au poste.
+func ouvrir_son() -> void:
+	if _panneau_son != null:
+		_panneau_son.visible = not _panneau_son.visible
+
+
+## Son réglé par le jeu lui-même : partout sauf dans la fenêtre du programme PC.
+func _poser_son() -> void:
+	PanneauSon.charger()
+	var cl: CanvasLayer = CanvasLayer.new()
+	cl.name = "Son"
+	cl.layer = 95
+	var fond: Control = Control.new()
+	fond.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fond.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(fond)
+	_panneau_son = PanneauSon.new()
+	_panneau_son.visible = false
+	fond.add_child(_panneau_son)
+	_panneau_son.position = Vector2(620.0, 60.0)
+	add_child(cl)
+
+
 ## AUTO du skieur (bouton AUTO, touche X) : la boucle complète toute seule.
 func basculer_skieur_auto() -> void:
 	if skieur == null or not mode_skieur or domaine == null:
@@ -1405,9 +1443,8 @@ func aller_a_remontee(lg: LigneRemontee) -> void:
 		# la gare, on tombait dans la tour du téléski voisin — Signal 1 et 2)
 		var qd: Vector3 = lg.point_depart_teleski() if not lg._zones.is_empty() \
 			else Vector3(lg._x_brin(true), 0.0, LigneRemontee.l_gare_pour(lg.famille))
-		# (TKD : la file d'attente est à côté de l'axe du départ, sous lequel pend le magasin des perches)
-		var dx_file: float = signf(qd.x) * (TeleskiGare.DECALE_FILE_TKD + 1.0) if lg.famille == "perche_debrayable" else 0.0
-		p = xf * Vector3(qd.x + dx_file, 0.0, qd.z + 11.0)
+		# (la file d'attente est à côté de l'axe du départ, où pendent le magasin des perches ou la boucle des enrouleurs)
+		p = xf * (TeleskiGare.place_file(lg, 6.6) if not lg._zones.is_empty() else qd + Vector3(signf(qd.x) * (TeleskiGare.decale_file(lg) + 1.0), 0.0, 11.0))
 	var amont: Vector3 = -xf.basis.z
 	# (gare à l'étage : au pied de la rampe d'accès, tourné vers elle — GareSocle)
 	var pied_rampe: Vector3 = GareSocle.acces(lg)
@@ -1793,6 +1830,8 @@ func agir() -> void:
 		return
 	# assis dans une cabine à quai, portes pas encore en fermeture : on en ressort (refus poli sinon)
 	if remontees != null and remontees.ressortir_cabine() != "":
+		return
+	if commandes_skieur != null and commandes_skieur.vient_de_lacher():
 		return
 	if arret_usager():
 		return
@@ -2208,7 +2247,7 @@ func _pique_meteo() -> void:
 		cle = "meteo_neige"
 	elif temp > 3.0:
 		cle = "meteo_doux"
-	elif Meteo.a_altitude("nuages", p.y) < 0.2 and temp > -10.0:
+	elif Meteo.a_altitude("nuages", p.y) < 0.2 and temp > -10.0 and float(etat_jour.get("h_soleil", 90.0)) > 5.0:   # (pas de grand soleil la nuit)
 		cle = "meteo_beau"
 	if cle == "":
 		return
@@ -2540,6 +2579,8 @@ func _mode_skieur_ui(on: bool) -> void:
 	var touch: Node = get_node_or_null("TouchControls")
 	if touch != null and touch.has_method("set_mode_skieur"):
 		touch.set_mode_skieur(on)
+	if pupitre_funi != null:
+		pupitre_funi.set_mode_skieur(on)
 
 
 ## Abscisse (le long de la ligne) du skieur, recalculée toutes les 0,5 s.

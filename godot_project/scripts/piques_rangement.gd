@@ -2,6 +2,15 @@ extends RefCounted
 ## Piques de la fermeture et du rangement des remontées, [français, anglais]. Produit depuis outils/piques_rangement.json.
 
 const BONUS: Dictionary = {
+	"RANG_BANDEROLE_FORCEE": [
+		["C'est écrit FERMÉ. En rouge. En grand. Devant vous.", "It says CLOSED. In red. In big letters. Right in front of you."],
+		["La banderole est plus têtue que vous. Et elle est payée pour ça.", "The banner is more stubborn than you are. And it gets paid for it."],
+		["Pousser ne l'ouvre pas. Lire, peut-être.", "Pushing won't open it. Reading might help."],
+		["Vous venez de vous incliner devant deux piquets et un bout de toile.", "You have just been defeated by two poles and a strip of canvas."],
+		["Le préposé est déjà à l'apéro. La banderole, non.", "The attendant has already gone for drinks. The banner hasn't."],
+		["Fermé, c'est fermé. Sauf si vous savez où est le bouton FERMETURE.", "Closed means closed. Unless you know where the CLOSING button is."],
+		["La remontée a fini sa journée. Vos jambes, pas encore.", "The lift is done for the day. Your legs aren't."],
+	],
 	"RANG_DERNIERE_MONTEE_RATEE": [
 		["Dernière montée ratée. De peu. C'est toujours de peu.", "Missed the last ride. Only just. It's always only just."],
 		["Le portillon vient de se fermer. Il attendait que vous arriviez.", "The gate just closed. It was waiting for you to show up."],

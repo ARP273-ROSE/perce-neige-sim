@@ -102,16 +102,17 @@ static func construire(lg: LigneRemontee, n: Node3D, s: Dictionary) -> void:
 	# murs du socle, au nu des murs de la halle
 	var mur: Dictionary = {"h": -fond - 0.02, "m": m}
 	for q in [[Vector2(-W, c["z0"]), Vector2(-W, c["zf"]), Vector2(-1, 0)], [Vector2(W, c["z0"]), Vector2(W, c["zf"]), Vector2(1, 0)],
-			[Vector2(-W, c["z0"]), Vector2(W, c["z0"]), Vector2(0, -1)],
 			[Vector2(-W, c["zf"]), Vector2(-xm, c["zf"]), Vector2(0, 1)], [Vector2(xm, c["zf"]), Vector2(W, c["zf"]), Vector2(0, 1)],
 			[Vector2(-xm, c["zf"]), Vector2(-xm, c["zs"]), Vector2(-1, 0)], [Vector2(xm, c["zf"]), Vector2(xm, c["zs"]), Vector2(1, 0)],
 			[Vector2(-xm, c["zs"]), Vector2(xm, c["zs"]), Vector2(0, 1)]]:
 		GareFunitel._bande(n, q[0], q[1], q[2], fond, 0.0, mur)
-	# bavette de tôle au bord avant des deux voies (photos : ni garde-corps ni liseré, un seuil d'acier sur le béton)
+	GareFunitel.FosseFunitel.mur_avant(lg, n, true, float(c["z0"]), W, fond, m)
+	# bavette de tôle au bord avant des deux voies, au fond de la fosse (photos : ni garde-corps ni liseré, un seuil d'acier sur le béton)
 	var rr: float = c["R"]
+	var yb0: float = -GareFunitel.FosseFunitel.PROF - 0.04 if GareFunitel.FosseFunitel.active(lg, true) else 0.0
 	for sx in [-1.0, 1.0]:
-		RemonteeKit.boite_en(n, Vector3(2.0 * GareFunitel.PASSAGE, 0.10, 0.42), Vector3(sx * rr, 0.0, float(c["z0"]) - 0.12), "galva_pylone")
-		RemonteeKit.boite_en(n, Vector3(2.0 * GareFunitel.PASSAGE, 0.22, 0.03), Vector3(sx * rr, -0.13, float(c["z0"]) - 0.34), "galva_pylone")
+		RemonteeKit.boite_en(n, Vector3(2.0 * GareFunitel.PASSAGE, 0.10, 0.42), Vector3(sx * rr, yb0, float(c["z0"]) - 0.12), "galva_pylone")
+		RemonteeKit.boite_en(n, Vector3(2.0 * GareFunitel.PASSAGE, 0.22, 0.03), Vector3(sx * rr, yb0 - 0.13, float(c["z0"]) - 0.34), "galva_pylone")
 	# portes de service dans le socle, à gauche : [z, largeur, hauteur], au niveau de la neige
 	for p in s.get("portes", []):
 		var yb: float = _sol(lg, -W - 0.5, p[0])

@@ -75,7 +75,7 @@ uniform float slack_wave_len = 7.3;
 uniform int n_appuis = 0;
 uniform float rayon_tube = 0.0;   // rayon du tube (accrochage des anneaux sous les véhicules)
 uniform vec4 appuis[12];          // d des appuis, 4 par vec4, croissants
-uniform float signe_montee = 1.0; // signe de x du brin montée
+uniform float signe_montee = 1.0; // signe de x du brin montée ; 0 : voie unique (axe à x = 0), un seul brin
 uniform int n_charges_m = 0;
 uniform vec4 charges_m[32];       // (d, P/H) × 2 par vec4, brin montée
 uniform int n_charges_d = 0;
@@ -83,6 +83,7 @@ uniform vec4 charges_d[32];       // brin descente
 uniform float onde_amp = 0.0;     // arrêt : onde de portée amortie (LigneRemontee._onde)
 uniform float onde_t = 0.0;
 uniform float onde_c = 88.0;
+uniform float onde_appui = 0.0;   // téléskis : demi-longueur posée sur les roues d'un pylône, que l'onde ne soulève pas
 // 3S : le tracteur soulevé par chaque pince (remontée au-dessus des galets) et reposé de part et d'autre sur le galet
 // d'appui suivant par une chaînette : (d de la pince, levée, longueur vers l'aval, vers l'amont), par brin
 uniform int n_levees_m = 0;
@@ -153,7 +154,7 @@ float fleche_points(float d, bool montee, float zc) {
 	}
 	if (onde_amp > 0.0) {
 		float w = 3.14159265 * onde_c / l;
-		f += onde_amp * (montee ? 1.0 : 0.5) * sin(w * onde_t + (montee ? 0.0 : 1.5708)) * sin(3.14159265 * (d - x1) / l);
+		f += onde_amp * (montee ? 1.0 : 0.5) * sin(w * onde_t + (montee ? 0.0 : 1.5708)) * sin(3.14159265 * clamp((d - x1 - onde_appui) / max(l - 2.0 * onde_appui, 0.01), 0.0, 1.0));
 	}
 	return f;
 }
@@ -171,6 +172,13 @@ float x_axe(float d) {
 		}
 	}
 	return 0.0;
+}
+
+// Brin d'un sommet, d'après son côté de l'axe. Voie unique : tous les câbles sont sur le même brin (le signe de x n'y
+// veut rien dire : seuls les sommets à x = 0 suivaient la flèche, le reste du tube et les porteurs restaient à la hauteur
+// du câble à vide — nappe grise et chariot sous le câble, retour d'utilisateur du 30/12/2026, banc_nappe_cables).
+bool brin_montee(vec3 p) {
+	return signe_montee == 0.0 || sign(p.x - x_axe(-p.z)) == signe_montee;
 }
 
 float chute_tracteur(float d, bool montee) {
@@ -225,6 +233,9 @@ float accrocher(float d, bool montee, float h, float zc) {
 			x2 = a1;
 			break;
 		}
+	}
+	if (d < x1 + 0.01 || d > x2 - 0.01) {
+		return d;       // (l'anneau posé sur l'appui y reste ; même règle que LigneRemontee._anneau_libre)
 	}
 	bool locale = zone_mode && x1 >= zone_loc.x - 1e-3 && x2 <= zone_loc.y + 1e-3;
 	int n = (zone_mode && !locale) ? 0 : (montee ? n_charges_m : n_charges_d);
@@ -303,7 +314,7 @@ void vertex() {
 			+ droite * (amp * onde * UV2.y * slack);
 	}
 	if (n_appuis >= 2) {
-		bool montee = sign(VERTEX.x - x_axe(-VERTEX.z)) == signe_montee;
+		bool montee = brin_montee(VERTEX);
 		// (décision prise au centre de l'anneau, NORMAL radiale : tout l'anneau glisse d'un bloc)
 		float dc = -VERTEX.z + rayon_tube * NORMAL.z;
 		float zc = demi_cadre / sqrt(1.0 + UV2.x * UV2.x);       // (le long du câble → à plat)
@@ -318,7 +329,7 @@ void vertex() {
 		VERTEX.y -= fleche_points(-VERTEX.z, montee, zc) + chute_tracteur(-VERTEX.z, montee);
 	}
 	if (n_levees_m + n_levees_d > 0) {
-		VERTEX.y += levee(-VERTEX.z, sign(VERTEX.x - x_axe(-VERTEX.z)) == signe_montee);
+		VERTEX.y += levee(-VERTEX.z, brin_montee(VERTEX));
 	}
 }
 

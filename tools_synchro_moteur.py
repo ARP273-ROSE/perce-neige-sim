@@ -29,7 +29,8 @@ PROJET = RACINE / "godot_project"
 CPP = RACINE / "gdextension" / "src"
 
 # chemins de moteur/ jamais recopiés (relatifs à moteur/)
-EXCLUS_DOSSIERS = ("cimes/", "modeles_prives/")
+# (logos/ : marques des stations et des exploitants, pas dans ce depot public ; le moteur s'en passe sans rien dessiner)
+EXCLUS_DOSSIERS = ("cimes/", "modeles_prives/", "logos/")
 PRIVES = PROJET / "modeles_prives"
 DOSSIERS_PRIVES = ("complet/", "leger/", "sons/")
 EXCLUS_FICHIERS = {"ORIGINE", "cimes.gdextension", "export_presets.cfg"}

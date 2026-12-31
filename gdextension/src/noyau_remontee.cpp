@@ -217,6 +217,9 @@ void NoyauRemontee::_bind_methods() {
 			&NoyauRemontee::etape);
 	ClassDB::bind_method(D_METHOD("get_paquets"), &NoyauRemontee::get_paquets);
 	ClassDB::bind_method(D_METHOD("fleche_en", "d", "montee"), &NoyauRemontee::fleche_en);
+	ClassDB::bind_method(D_METHOD("fleche_affichee_en", "d", "montee"), &NoyauRemontee::fleche_affichee_en);
+	ClassDB::bind_method(D_METHOD("poser_charges", "montee", "descente", "zone", "onde_amp", "onde_t", "a_montee"),
+			&NoyauRemontee::poser_charges);
 	ClassDB::bind_method(D_METHOD("points", "s"), &NoyauRemontee::points);
 	ClassDB::bind_method(D_METHOD("touches", "pylones_d", "voie"), &NoyauRemontee::touches);
 	ClassDB::bind_method(D_METHOD("en_gare"), &NoyauRemontee::en_gare);
@@ -294,7 +297,10 @@ double NoyauRemontee::fleche_affichee(double d, bool montee, double onde_amp, do
 	const size_t jp = std::abs(t[j] - d) < std::abs(d - t[j - 1]) ? j : j - 1;
 	const double hj = sommets_demi[b][jp];
 	const double u = (d - t[j - 1]) / (t[j] - t[j - 1]);
-	if (hj > 0.0 && std::abs(t[jp] - d) < hj) {
+	// (seulement s'il est dans la portée de la charge et pas sur l'appui : LigneRemontee._anneau_libre)
+	const int ipd = portee_de(d);
+	const bool libre = ipd >= 0 && t[jp] > appuis[ipd] + 0.01 && t[jp] < appuis[ipd + 1] - 0.01;
+	if (hj > 0.0 && libre && std::abs(t[jp] - d) < hj) {
 		const double yd = sommets_y[b][jp] + sommets_pente[b][jp] * (d - t[jp]) - fleche(d, montee, onde_amp, onde_t, a_montee);
 		const double ys = sommets_y[b][j - 1] + (sommets_y[b][j] - sommets_y[b][j - 1]) * u;
 		return ys - yd;
@@ -554,6 +560,44 @@ int NoyauRemontee::portee_de(double d) const {
 	return -1;
 }
 
+// Abscisse où le véhicule i est posé : câble élastique, le véhicule pincé (pince fixe partout, débrayable en ligne) suit
+// l'écart du câble. Même calcul que LigneRemontee.s_pose.
+double NoyauRemontee::s_pose(size_t i) const {
+	const double s = s_veh[i];
+	if (el_q == 0.0 || el_l <= 1.0 || !(fixe || zone(s).idx < 0)) {
+		return s;
+	}
+	const double d = std::fmod(std::fmod(s - el_s0, el_l) + el_l, el_l);
+	return std::fmod(std::fmod(s + el_q * std::sin(Math_PI * d / el_l), longueur) + longueur, longueur);
+}
+
+// Charges calculées par la boucle GDScript (véhicules rangés à la fermeture : le module n'avance plus la ligne) : la
+// flèche et le calage des galets restent lus ici, sur le câble dessiné du moment.
+void NoyauRemontee::poser_charges(const PackedVector2Array &p_montee, const PackedVector2Array &p_descente,
+		const Vector2 &zone, double onde_amp, double onde_t, double a_montee) {
+	d_onde_amp = onde_amp;
+	d_onde_t = onde_t;
+	d_a_montee = a_montee;
+	if (zone_mode) {
+		zone_lo = zone.x;
+		zone_hi = zone.y;
+	}
+	for (int b = 0; b < 2; b++) {
+		charges[b].clear();
+		for (auto &l : charges_portee[b]) {
+			l.clear();
+		}
+		const PackedVector2Array &p = b == 0 ? p_montee : p_descente;
+		for (int64_t i = 0; i < p.size() && i < 64; i++) {
+			charges[b].push_back(p[i]);
+			const int ip = portee_de(p[i].x);
+			if (ip >= 0) {
+				charges_portee[b][ip].push_back(p[i]);
+			}
+		}
+	}
+}
+
 double NoyauRemontee::fleche(double d, bool montee, double onde_amp, double onde_t, double a_montee) const {
 	const size_t n = appuis.size();
 	if (n < 2 || d <= appuis[0] || d >= appuis[n - 1]) {
@@ -699,11 +743,14 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 		std::vector<Vector3> en_ligne;
 		en_ligne.reserve(n);
 		for (size_t i = 0; i < n; i++) {
-			if (zone(s_veh[i]).idx >= 0) {
+			// (la charge est SOUS la pince : à l'abscisse où le véhicule est posé, écart élastique compris — à la sienne sur
+			// la boucle, le câble cassait à côté de la pince, 3 cm près des pylônes à l'arrêt et à la reprise)
+			const double sp = s_pose(i);
+			if (zone(sp).idx >= 0) {
 				continue;
 			}
 			Vector3 p, d;
-			point_cable(s_veh[i], p, d);
+			point_cable(sp, p, d);
 			// (appuis aux bouts des sabots : les portées impaires sont les sabots, qui portent le véhicule)
 			if (sabots_impairs && (portee_de(-p.z) % 2) == 1) {
 				continue;
@@ -799,12 +846,7 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 		if (v == nullptr) {
 			continue;
 		}
-		double s = s_veh[i];
-		// câble élastique : le véhicule pincé sur le câble (pince fixe partout, débrayable en ligne) suit son écart
-		if (el_q != 0.0 && el_l > 1.0 && (fixe || zone(s).idx < 0)) {
-			const double d = std::fmod(std::fmod(s - el_s0, el_l) + el_l, el_l);
-			s = std::fmod(std::fmod(s + el_q * std::sin(Math_PI * d / el_l), longueur) + longueur, longueur);
-		}
+		const double s = s_pose(i);
 		Vector3 p, d3;
 		point_cable(s, p, d3);
 		bool proche = true;
@@ -846,12 +888,17 @@ PackedFloat64Array NoyauRemontee::etape(double dt, double regime, const Vector3 
 			// au-delà de 700 m, seul le MultiMesh le dessine, jusqu'à sa portée : sa pose suit, une image sur quatre
 			if (d2 > 700.0 * 700.0) {
 				if (!(loin && d2 < mm_jusqua * mm_jusqua)) {
+					// (jamais posé, il gardait la position zéro de la ligne : une cabine fantôme dans la gare du bas)
+					pose_veh[i].origin = p;
 					continue;
 				}
 				au_dela = true;
 			}
 			if (d2 > 250.0 * 250.0) {
 				if ((i + tour) % 4 != 0) {
+					if (pose_veh[i].origin == Vector3()) {
+						pose_veh[i].origin = p;
+					}
 					continue;
 				}
 				dt_i = 0.0;

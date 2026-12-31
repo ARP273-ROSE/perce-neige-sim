@@ -20,6 +20,7 @@ var domaine: RemonteesDomaine = null
 const DOSSIER: String = "res://sounds/remontees/"
 const N_GARES: int = 4                 # gares entendues à la fois
 const PAS_GALET: float = 0.52
+const V_PRISE_P74: float = 2.5
 var _gares: Array = []                 # AudioStreamPlayer3D
 var _repos: AudioStreamPlayer3D = null  # Funival, machinerie : la ventilation, hauteur fixe
 var _ligne: AudioStreamPlayer = null   # à bord : vent / intérieur
@@ -76,6 +77,8 @@ const NOMS: Array = ["gare_debrayable", "gare_fixe", "lanceur", "ligne_siege", "
 	# Télécabine débrayable moderne : prises réelles (outils/sons_telecabine_moderne.py)
 	"tcdm_gare", "tcdm_ligne", "tcdm_gare_dehors", "tcdm_gare_effort", "tcdm_cabine_a", "tcdm_cabine_b",
 	"tcdm_lanceur_acc", "tcdm_lanceur_dec", "tcdm_portes_ouvre", "tcdm_portes_ferme",
+	# Télécabine de la Perdrix, 1974 : prises réelles à 2,5 m/s (outils/sons_perdrix.py)
+	"p74_gare", "p74_convoyage", "p74_lanceur_acc", "p74_lanceur_dec",
 	# 3S : la gare depuis le quai et une cabine qui arrive (outils/sons_gare_3s.py)
 	"3s_gare_dehors", "3s_cabine_a", "3s_cabine_b",
 	# Télésiège fixe à tapis : prises réelles, portillons adaptés (outils/sons_tapis_tsf.py)
@@ -120,13 +123,17 @@ func _ready() -> void:
 				"ligne_3s", "teleski", "3s_gare", "3s_ligne", "3s_motrice", "tcd_gare", "tcd_ligne", "tkd_gare", "tkd_ligne", "tsf_motrice", "tsf_arrivee", "tsf_ligne", "tsf_ruisseau",
 				"tsd_gare", "tsd_ligne", "tsd_arrete", "tsd_gare_haut", "boisses_gare", "boisses_ligne", "tke_gare", "tke_ligne", "tph_quai", "skis_teleski",
 				"tph_cabine", "tph_quai_marche", "tph_quai_effort",
-				"pano_ligne", "pano_gare", "tcdm_gare", "tcdm_ligne", "tcdm_gare_dehors", "tcdm_gare_effort", "3s_gare_dehors", "tsft_gare", "tsft_motrice"]:
+				"pano_ligne", "pano_gare", "p74_gare", "p74_convoyage", "tcdm_gare", "tcdm_ligne", "tcdm_gare_dehors", "tcdm_gare_effort", "3s_gare_dehors", "tsft_gare", "tsft_motrice"]:
 			var w: AudioStreamWAV = (st as AudioStreamWAV).duplicate()
 			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			w.loop_begin = 0
 			w.loop_end = maxi(int(w.get_length() * w.mix_rate) - 1, 0)
 			st = w
 		_sons[nom] = st
+	# (Perdrix 1974 : ce qui n'a pas sa propre prise reste celle des télécabines)
+	for nom in NOMS:
+		if String(nom).begins_with("tcd_") and not _sons.has("p74_" + String(nom).trim_prefix("tcd_")):
+			_sons["p74_" + String(nom).trim_prefix("tcd_")] = _sons[nom]
 	for e in SONS_FUNI:
 		var st2: AudioStream = load("res://sounds/%s.wav" % e[1])
 		if st2 is AudioStreamWAV and bool(e[2]):
@@ -470,6 +477,9 @@ func _maj_gares(delta: float) -> void:
 		# (Funival, en haut : la hauteur du son EST la vitesse — mesuré sur la vidéo : 8 m/s au croisement = 2/3 de la hauteur)
 		if p3.stream == _sons["funi_quai_haut"] or p3.stream == _sons["funi_machines_pleine"]:
 			p3.pitch_scale = clampf(r, 0.12, 1.1)
+		elif p3.stream == _sons["p74_gare"]:
+			# (prise à 2,5 m/s : ronflement et claquements suivent la vitesse vraie du câble)
+			p3.pitch_scale = clampf(lg.vitesse_reelle / V_PRISE_P74, 0.2, 1.4)
 		elif _gare_quai(p3):
 			p3.pitch_scale = float(accord("tcdm_gare_dehors", r)[1])
 		elif p3.stream == _sons["tph_quai_marche"]:
@@ -1054,6 +1064,8 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 		_portes_a_bord(lg, z, v, pref == "tcdm")
 	# boucle d'ambiance : changement de prise en fondu ; abaissée pendant les coups
 	var son: String = (pg if zone != "ligne" else pref) + "_" + zone
+	if pref == "p74" and zone != "ligne":
+		son = "p74_convoyage"             # (à bord : le claquement régulier des tapis)
 	if pref in PREFS_QUAI and zone != "ligne" and _portes_bord > 0.5:
 		# portes ouvertes : on entend la gare elle-même (son 3D, le même qu'à pied : pas de saut à l'assise)
 		_sans_ambiance(delta)

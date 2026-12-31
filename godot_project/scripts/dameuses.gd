@@ -825,6 +825,36 @@ func _echantillons(c: Vector2, r0: float, r1: float) -> Array:
 	return out
 
 
+## Fait partir au travail une dameuse garée près de la vue (posé par DameusePilote) ; faux : aucune, il en apparaît une au loin.
+var partir: Callable = Callable()
+
+
+static func _en_vue(cam: Camera3D, p: Vector3, loin: float) -> bool:
+	return loin < 60.0 or loin < 700.0 and cam.is_position_in_frustum(p + Vector3(0, 1.5, 0))
+
+
+## Silhouette d'une dameuse garée au loin (une surface, une centaine de triangles) : mêmes volumes que le modèle.
+static var _silhouette: ArrayMesh = null
+static func silhouette() -> ArrayMesh:
+	if _silhouette != null:
+		return _silhouette
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rouge: Color = Color(0.86, 0.15, 0.06)
+	var noir: Color = Color(0.05, 0.05, 0.06)
+	for b in [[Vector3(2.1, 0.75, 4.6), Vector3(0, 1.15, 0.1), rouge], [Vector3(2.0, 1.15, 1.7), Vector3(0, 2.1, -1.1), noir],
+			[Vector3(2.05, 0.12, 1.8), Vector3(0, 2.75, -1.1), rouge], [Vector3(CH_LARG, 0.95, 4.6), Vector3(-CH_X, 0.5, 0), noir],
+			[Vector3(CH_LARG, 0.95, 4.6), Vector3(CH_X, 0.5, 0), noir], [Vector3(5.0, 0.95, 0.25), Vector3(0, 0.55, -3.5), noir],
+			[Vector3(5.2, 0.55, 1.0), Vector3(0, 0.4, 3.6), noir], [Vector3(0.35, 0.35, 3.6), Vector3(0, 2.75, 1.6), rouge]]:
+		st.set_color((b[2] as Color).srgb_to_linear())
+		_boite(st, b[0], _xf(b[1]))
+	_silhouette = st.commit()
+	var m: StandardMaterial3D = _mat_std(Color.WHITE, 0.6)
+	m.vertex_color_use_as_albedo = true
+	_silhouette.surface_set_material(0, m)
+	return _silhouette
+
+
 func _process(delta: float) -> void:
 	if not _prete or relief == null or not is_inside_tree():
 		return
@@ -843,16 +873,19 @@ func _process(delta: float) -> void:
 				continue
 			var loin: float = Vector2(pk.x, pk.z).distance_to(Vector2(pc.x, pc.z))
 			# (bloquée entre les arbres, ARBRES_RETRAIT m hors de vue : retirée, une autre apparaîtra ailleurs)
+			# (partie de sa place le soir : DameusePilote la ramène ; au matin, aucune ne disparaît sous les yeux du joueur)
+			if engins[k].has("origine") and loin <= RETRAIT or k >= n_voulu and _en_vue(cam, pk, loin):
+				continue
 			if k >= n_voulu or loin > RETRAIT or (bool(engins[k].get("bloquee", false)) and loin > ARBRES_RETRAIT):
 				_retirer(k)
-		if actives and engins.size() < n_voulu:
+		if actives and engins.size() < n_voulu and not (partir.is_valid() and bool(partir.call(pc))):
 			var ech: Array = _echantillons(Vector2(pc.x, pc.z), APPARITION_MIN, APPARITION_MAX)
 			if not ech.is_empty():
 				var e0: Array = ech[_rng.randi_range(0, ech.size() - 1)]
 				_creer(int(e0[0]), float(e0[1]), 1.0 if _rng.randf() < 0.5 else -1.0)
 	_retenir(delta)
 	for e in engins:
-		if not bool(e.get("pilote", false)):     # pilotée ou laissée là par le joueur : DameusePilote la pose
+		if not bool(e.get("pilote", false)) and not bool(e.get("hors_piste", false)):     # pilotée ou laissée là par le joueur : DameusePilote la pose
 			_poser(e, delta)
 	_phares(pc)
 	_maj_lointaines(delta, pc)

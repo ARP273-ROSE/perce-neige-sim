@@ -238,7 +238,7 @@ func _ready() -> void:
 func _detect_lang() -> void:
 	# (affichage toujours en français, comme le reste de l'interface : retour d'essai PWA du 29/11/2026, « l'anglais et le
 	# français sont mélangés » sur un appareil réglé en anglais)
-	lang = "fr"
+	lang = "en" if "--langue=en" in OS.get_cmdline_user_args() else "fr"
 
 
 func set_physics(p: TrainPhysics) -> void:

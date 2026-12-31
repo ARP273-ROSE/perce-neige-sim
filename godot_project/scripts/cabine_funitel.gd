@@ -18,15 +18,16 @@ extends RefCounted
 const FORMES: Array = ["diamant", "bandeau", "galbee", "bulle", "bulle_haute", "anguleux", "dmc"]
 ## Par forme : places (fiches) ; assis : places par banquette (0 : tout le monde debout) ; pas des places ; hs : du plan
 ## des câbles au toit ; ecart : entre les deux câbles d'une voie (3,4 et 3,2 m relevés à Péclet et à la Grande
-## Rochette, ESTIMÉ ailleurs) ; masse à vide avec le chariot (fiches ; DMC : ESTIMÉE) ; bras : dessin de la suspente.
+## Rochette, ESTIMÉ ailleurs) ; masse à vide avec le chariot (fiches ; DMC : ESTIMÉE) ; bras : dessin du cadre et
+## de la suspente ; axe : hauteur de l'axe de la cabine sous les câbles ; ressort : couleur de ceux des pinces (photos).
 const FICHES: Dictionary = {
-	"diamant": {"places": 20, "assis": 5, "pas": 0.46, "hs": 0.60, "ecart": 3.4, "masse": 1600.0, "bras": "court"},
-	"bandeau": {"places": 33, "assis": 0, "hs": 1.00, "ecart": 3.4, "masse": 2016.0, "bras": "courbe"},
-	"galbee": {"places": 24, "assis": 6, "pas": 0.42, "hs": 1.00, "ecart": 3.4, "masse": 2200.0, "bras": "courbe"},
-	"bulle": {"places": 26, "assis": 6, "pas": 0.42, "hs": 1.00, "ecart": 3.2, "masse": 2500.0, "bras": "haut"},
-	"bulle_haute": {"places": 32, "assis": 0, "hs": 1.50, "ecart": 3.2, "masse": 2470.0, "bras": "haut"},
-	"anguleux": {"places": 40, "assis": 0, "hs": 0.80, "ecart": 3.4, "masse": 2310.0, "bras": "court"},
-	"dmc": {"places": 25, "assis": 0, "hs": 2.00, "ecart": 0.9, "masse": 1500.0, "bras": "mat"}}
+	"diamant": {"places": 20, "assis": 5, "pas": 0.46, "hs": 0.60, "ecart": 3.4, "masse": 1600.0, "bras": "tube", "axe": -0.24},
+	"bandeau": {"places": 33, "assis": 0, "hs": 1.00, "ecart": 3.4, "masse": 2016.0, "bras": "pont", "axe": -0.42},
+	"galbee": {"places": 24, "assis": 6, "pas": 0.42, "hs": 1.00, "ecart": 3.4, "masse": 2200.0, "bras": "cadre", "axe": -0.34},
+	"bulle": {"places": 26, "assis": 6, "pas": 0.42, "hs": 1.00, "ecart": 3.2, "masse": 2500.0, "bras": "longeron", "axe": -0.26, "ressort": "bleu_ressort"},
+	"bulle_haute": {"places": 32, "assis": 0, "hs": 1.50, "ecart": 3.2, "masse": 2470.0, "bras": "longeron", "axe": -0.26, "ressort": "bleu_ressort"},
+	"anguleux": {"places": 40, "assis": 0, "hs": 0.80, "ecart": 3.4, "masse": 2310.0, "bras": "col", "axe": -0.24, "ressort": "jaune_ressort"},
+	"dmc": {"places": 25, "assis": 0, "hs": 2.00, "ecart": 0.9, "masse": 1500.0, "bras": "mat", "axe": -0.45}}
 const E_COMMUN: float = 3.4             # caisse commune (sans livrée de funitel)
 const HS_COMMUN: float = 1.30
 const PLACES_COMMUN: int = 30
@@ -219,6 +220,78 @@ static func _contour(r: Array, n: int, plus: float = 0.0) -> Array:
 
 ## Caisse, vantaux, intérieur et numéros, dans `cab` (toit à y = 0) ; `v` : le véhicule (portes, numéros).
 static func caisse(v: VehiculeRemontee, cab: Node3D) -> void:
+	_caisse(v, cab)
+	_logos(v, cab)
+
+
+const Logos: GDScript = preload("res://scripts/logos_remontees.gd")
+## Hauteur des logos sous le toit de la caisse (m) et place laissée [largeur, hauteur], par emplacement (ESTIMÉ sur photos).
+const PLACES_LOGOS: Dictionary = {"bout": [1.70, 1.7, 0.60], "bout_haut": [0.30, 0.6, 0.16], "vitre_bout": [1.02, 1.5, 0.9]}
+const SANS_PHOTO: Array = ["3s_funitel_3_vallees"]       # aucune photo de ses logos : rien de posé, ni cabine ni gare
+static var _bouts: Dictionary = {}            # « livrée|hauteur » → [z, pente] de la face de bout
+static var _bouts_verrou: Mutex = Mutex.new()
+
+
+## Logos de la vraie ligne sur les deux bouts de la caisse, posés sur la tôle : la face est cherchée sur le dessin même.
+static func _logos(v: VehiculeRemontee, cab: Node3D) -> void:
+	var cle: String = ""
+	var teintes: Dictionary = DonneesStation.table("TEINTES_CABINES")
+	for k in teintes:
+		if String(teintes[k]) == v.teinte:
+			cle = String(k)
+			break
+	var faces: Array = []
+	for p in ([] if cle in SANS_PHOTO else Logos.liste("cabine", cle)):
+		if not PLACES_LOGOS.has(String(p[1])):
+			continue
+		var pl: Array = PLACES_LOGOS[String(p[1])]
+		var f: Array = _face_bout(cab, v.teinte, -float(pl[0]))
+		if f.is_empty():
+			continue
+		var n: Vector3 = Vector3(0, -float(f[1]), 1.0).normalized()
+		for sz in [1.0, -1.0]:
+			faces.append([p[0], Vector3(0, -float(pl[0]), sz * (float(f[0]) + 0.004)), Vector3(0, n.y, sz * n.z), Logos.largeur_dans(p[0], float(p[2]), pl[1], pl[2])])
+	if not faces.is_empty():
+		Logos.poser_groupe(cab, faces)
+
+
+## Face de bout (z > 0) à la hauteur y, au milieu : [z, dz/dy] ; vide si rien.
+static func _face_bout(cab: Node3D, teinte: String, y: float) -> Array:
+	var c: String = "%s|%.2f" % [teinte, y]
+	_bouts_verrou.lock()
+	var deja: Variant = _bouts.get(c)
+	_bouts_verrou.unlock()
+	if deja != null:
+		return deja
+	var z: Array = [-INF, -INF]
+	for m in cab.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.mesh == null:
+			continue
+		var t: Transform3D = mi.transform
+		var q: Node = mi.get_parent()
+		while q != cab and q is Node3D:
+			t = (q as Node3D).transform * t
+			q = q.get_parent()
+		var tri: PackedVector3Array = mi.mesh.get_faces()
+		for k in range(0, tri.size(), 3):
+			var a: Vector3 = t * tri[k]
+			var b: Vector3 = t * tri[k + 1]
+			var d: Vector3 = t * tri[k + 2]
+			if maxf(a.z, maxf(b.z, d.z)) < 0.5:
+				continue
+			for j in range(2):
+				var h: Variant = Geometry3D.ray_intersects_triangle(Vector3(0.21, y + (0.12 if j == 1 else -0.12), 4.0), Vector3(0, 0, -1), a, b, d)
+				if h != null:
+					z[j] = maxf(z[j], (h as Vector3).z)
+	var r: Array = [] if is_inf(z[0]) or is_inf(z[1]) else [(float(z[0]) + float(z[1])) * 0.5, (float(z[1]) - float(z[0])) / 0.24]
+	_bouts_verrou.lock()
+	_bouts[c] = r
+	_bouts_verrou.unlock()
+	return r
+
+
+static func _caisse(v: VehiculeRemontee, cab: Node3D) -> void:
 	var t: String = v.teinte
 	var f: String = forme(t)
 	if avec_modele(t):
@@ -590,92 +663,262 @@ static func caisse_modele(v: VehiculeRemontee, cab: Node3D) -> void:
 
 # --- cadre et suspente ----------------------------------------------------------------------------------------------
 
-## Cadre sur les deux câbles (x = ±e/2, y = 0) : quatre pinces, deux par câble ; nœud « Pince », qui suit la pente. Dessous,
-## la suspente de la ligne jusqu'au toit, qui balance. `v.lien` : barres de liaison vers la cabine de devant (x) et de
-## derrière (y), demi-écart des cabines du train (0 : pas de voisine).
+## Cadre sur les deux câbles (x = ±e/2, y = 0) : quatre pinces, deux par câble ; nœud « Pince », qui suit la pente. La cabine
+## pend à un axe TRANSVERSAL (x), au milieu du cadre, à `axe` sous les câbles (FICHES) : elle reste d'aplomb quand le cadre
+## s'incline. Rien du cadre ne descend au-dessus du toit ailleurs qu'à cet axe (défaut signalé le 29/12/2026 : des traverses
+## basses, à 1,15 m du milieu, entraient dans la cabine dès que le câble montait). D'après photos, par constructeur :
+##   tube      Poma (Perdrix) : un chariot moulé de chaque côté, hors du toit ; un gros tube les relie, tenu au toit par deux
+##             pieds courts ; deux galets blancs sous chaque chariot.
+##   pont      Poma (Grand Fond) : deux traverses au niveau des câbles, tube d'axe dessous, deux pieds en triangle.
+##   cadre     Péclet : cadre plat au niveau des câbles, croisillon, disque et galets jaunes dessus ; deux pieds cintrés.
+##   longeron  Doppelmayr (Grande Rochette, Marmottes III) : un longeron par câble qui pivote en son milieu en haut d'un bras.
+##   col       Bartholet (Thorens) : bras en col de cygne, moyeu rond, ressorts jaunes.
+##   mat       DMC : un corps entre les deux câbles rapprochés, une seule tige — ESTIMÉ (pas de photo du cadre).
+## `v.lien` : barres de liaison vers la cabine de devant (x) et de derrière (y), demi-écart des cabines du train (0 : aucune).
 static func cadre(v: VehiculeRemontee) -> void:
 	var t: String = v.teinte
 	var fi: Dictionary = fiche(t)
-	var style: String = fi.get("bras", "court")
-	v.pivot = Vector3(0, -0.45, 0)
+	var style: String = fi.get("bras", "pont")
+	var ya: float = axe(t)
+	v.pivot = Vector3(0, ya, 0)
+	v.ressort_pince = fi.get("ressort", "")
 	var ch: Node3D = Node3D.new()
 	ch.name = "Pince"
 	v.add_child(ch)
 	var e: float = v.ecart_funitel * 0.5
-	var zc: float = 1.15
+	var zc: float = CadreFunitel.DEMI
 	var m: String = matiere(t, 3) if not fi.is_empty() else "peinture_anthracite"
-	var piv: Vector3 = VehiculeRemontee.A108_PIVOT
-	var mat_central: bool = style == "mat"
-	var xc: float = e - piv.x
+	var xc: float = e - VehiculeRemontee.A108_PIVOT.x        # chape des pinces, en dedans du câble
 	for sx in [-1.0, 1.0]:
-		# longeron sous chaque câble, en dedans, au droit des chapes des pinces
-		if not mat_central:
-			RemonteeKit.boite_en(ch, Vector3(0.14, 0.18, 2.0 * zc + 0.5), Vector3(sx * xc, -0.34, 0), m)
 		for sz in [-1.0, 1.0]:
 			# (DMC : câbles à 0,9 m, corps des pinces tournés vers le dedans ; décalés le long du câble, ils se croisent
 			# sans se toucher)
-			var z: float = sz * zc if not mat_central else sz * 0.80 + sx * 0.28
 			var g: Node3D = Node3D.new()
 			g.name = "PinceFunitel"
-			g.position = Vector3(sx * e, 0, z)
+			g.position = Vector3(sx * e, 0, sz * zc + (sx * 0.25 if style == "mat" else 0.0))
 			if sx > 0.0:
 				g.basis = Basis(Vector3.UP, PI)
 			ch.add_child(g)
 			v._machoires.append(v._pince_debrayable_dans(g))
-			RemonteeKit.boite_en(ch, Vector3(0.10, 0.30, 0.12), Vector3(sx * xc, piv.y - 0.17, z), m)
-	if mat_central:
-		RemonteeKit.boite_en(ch, Vector3(0.44, 0.20, 2.5), Vector3(0, -0.36, 0), m)
-	else:
-		for sz2 in [-zc, 0.0, zc] if style == "court" else [-0.62, 0.62]:
-			RemonteeKit.boite_en(ch, Vector3(2.0 * e - 0.2, 0.16, 0.16), Vector3(0, -0.34, sz2), m)
-	# train de cabines liées : deux longerons prolongés jusqu'à mi-chemin de la voisine, une entretoise au bout
+	match style:
+		"tube":
+			_chariots_moules(ch, m, xc, zc, ya)
+		"longeron":
+			_longerons(ch, m, xc, zc, ya)
+		"col":
+			_chariots_moyeu(ch, m, xc, zc, ya)
+		"cadre":
+			_cadre_plat(ch, m, xc, zc, ya)
+		"mat":
+			_corps_dmc(ch, m, xc, zc, ya)
+		_:
+			_pont(ch, m, xc, zc, ya)
+	# plaque de friction des pneus de gare, dessus à la hauteur de celle des pinces (LigneRemontee._y_plaque), sur deux traverses
+	if v.lien == Vector2.ZERO and style != "mat":
+		var yp: float = VehiculeRemontee.A108_Y_PATIN
+		RemonteeKit.boite_en(ch, Vector3(0.26, 0.024, 2.0 * zc + 0.5), Vector3(0, yp - 0.012, 0), "acier")
+		for sz2 in [-1.0, 1.0]:
+			RemonteeKit.boite_en(ch, Vector3(2.0 * xc, 0.07, 0.09), Vector3(0, yp - 0.059, sz2 * (zc - 0.12)), m)
+			for sx3 in [-1.0, 1.0]:
+				RemonteeKit.boite_en(ch, Vector3(0.07, yp + 0.02, 0.09), Vector3(sx3 * xc, (yp - 0.02) * 0.5 - 0.04, sz2 * (zc - 0.12)), m)
+	# train de cabines liées : une barre par chariot jusqu'à mi-chemin de la voisine, une entretoise au bout
 	for q in [[v.lien.x, -1.0], [v.lien.y, 1.0]]:
 		if float(q[0]) <= zc + 0.3:
 			continue
-		var z0: float = zc + 0.20
 		for sx2 in [-1.0, 1.0]:
-			RemonteeKit.boite_en(ch, Vector3(0.10, 0.14, float(q[0]) - z0), Vector3(sx2 * xc, -0.34, float(q[1]) * (z0 + float(q[0])) * 0.5), m)
-			RemonteeKit.barre(ch, Vector3(sx2 * xc, -0.34, float(q[1]) * z0), Vector3(0, -0.34, float(q[1]) * float(q[0])), 0.035, m, 6)
-	_suspente(v, style, m, xc)
+			RemonteeKit.barre(ch, Vector3(sx2 * xc, -0.10, float(q[1]) * zc), Vector3(sx2 * xc, -0.10, float(q[1]) * float(q[0])), 0.045, m, 8)
+		RemonteeKit.barre(ch, Vector3(-xc, -0.10, float(q[1]) * float(q[0])), Vector3(xc, -0.10, float(q[1]) * float(q[0])), 0.035, m, 8)
+	_suspente(v, style, m, xc, ya)
 
 
-## Partie qui balance : du cadre (y −0,45) au toit de la caisse.
-static func _suspente(v: VehiculeRemontee, style: String, m: String, xc: float) -> void:
+## Hauteur de l'axe transversal de la cabine sous le plan des câbles (m, < 0) : ESTIMÉE sur les photos.
+static func axe(teinte: String) -> float:
+	return float(fiche(teinte).get("axe", -0.42))
+
+
+## Profil plein (z, y) tenu entre x0 et x1 : flasque moulée, pied découpé. Points dans l'ordre, sans trou.
+static func _flasque(n: Node3D, x: float, ep: float, prof: PackedVector2Array, m: String) -> void:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var ix: PackedInt32Array = Geometry2D.triangulate_polygon(prof)
+	var tri := func(a: Vector3, b: Vector3, c: Vector3, nr: Vector3) -> void:
+		# (Godot : face avant dans le sens horaire vue de la normale)
+		var o: Array = [a, b, c] if (b - a).cross(c - a).dot(nr) < 0.0 else [a, c, b]
+		for q in o:
+			st.set_normal(nr)
+			st.add_vertex(q)
+	for s in [-1.0, 1.0]:
+		var xs: float = x + s * ep * 0.5
+		for k in range(0, ix.size(), 3):
+			tri.call(Vector3(xs, prof[ix[k]].y, prof[ix[k]].x), Vector3(xs, prof[ix[k + 1]].y, prof[ix[k + 1]].x),
+				Vector3(xs, prof[ix[k + 2]].y, prof[ix[k + 2]].x), Vector3(s, 0, 0))
+	var sens: float = -1.0 if Geometry2D.is_polygon_clockwise(prof) else 1.0
+	for i in range(prof.size()):
+		var a: Vector2 = prof[i]
+		var b: Vector2 = prof[(i + 1) % prof.size()]
+		var d: Vector2 = (b - a).normalized()
+		var nr: Vector3 = Vector3(0, -d.x, d.y) * sens
+		var p: Array = [Vector3(x - ep * 0.5, a.y, a.x), Vector3(x + ep * 0.5, a.y, a.x), Vector3(x + ep * 0.5, b.y, b.x), Vector3(x - ep * 0.5, b.y, b.x)]
+		tri.call(p[0], p[1], p[2], nr)
+		tri.call(p[0], p[2], p[3], nr)
+	var mesh: ArrayMesh = MeshMerge.valider(st)
+	mesh.surface_set_material(0, RemonteeKit.mat(m))
+	RemonteeKit._mi(n, mesh, Transform3D.IDENTITY, m)
+
+
+## Axe couché en travers (x), de x0 à x1.
+static func _axe_x(n: Node3D, x0: float, x1: float, y: float, z: float, r: float, m: String, seg: int = 14) -> void:
+	RemonteeKit.barre(n, Vector3(x0, y, z), Vector3(x1, y, z), r, m, seg)
+
+
+## Poma, Perdrix : corps moulé court sous chaque câble, bossage au milieu sur le tube, deux galets blancs en bas.
+static func _chariots_moules(n: Node3D, m: String, xc: float, zc: float, ya: float) -> void:
+	for sx in [-1.0, 1.0]:
+		var x: float = sx * (xc - 0.02)
+		_flasque(n, x, 0.11, PackedVector2Array([Vector2(-zc - 0.05, 0.05), Vector2(-zc + 0.10, 0.05), Vector2(-zc + 0.22, -0.10), Vector2(-0.16, ya + 0.17),
+			Vector2(0.16, ya + 0.17), Vector2(zc - 0.22, -0.10), Vector2(zc - 0.10, 0.05), Vector2(zc + 0.05, 0.05), Vector2(zc + 0.02, -0.07),
+			Vector2(0.30, ya - 0.13), Vector2(0.14, ya - 0.19), Vector2(-0.14, ya - 0.19), Vector2(-0.30, ya - 0.13), Vector2(-zc - 0.02, -0.07)]), m)
+		_axe_x(n, x - sx * 0.05, x + sx * 0.13, ya, 0.0, 0.17, m, 18)
+		_axe_x(n, x + sx * 0.13, x + sx * 0.16, ya, 0.0, 0.09, "acier", 12)
+		for sz in [-1.0, 1.0]:
+			_axe_x(n, x, x + sx * 0.05, -0.36, sz * 0.27, 0.085, "polyurethane", 14)
+			RemonteeKit.boite_en(n, Vector3(0.05, 0.16, 0.10), Vector3(x - sx * 0.02, -0.30, sz * 0.27), m)
+
+
+## Doppelmayr : un longeron par câble, creux, qui pivote en son milieu ; montants aux pinces, barre ronde entre elles.
+static func _longerons(n: Node3D, m: String, xc: float, zc: float, ya: float) -> void:
+	for sx in [-1.0, 1.0]:
+		var x: float = sx * (xc - 0.02)
+		_flasque(n, x, 0.15, PackedVector2Array([Vector2(-zc - 0.12, ya + 0.09), Vector2(zc + 0.12, ya + 0.09), Vector2(zc + 0.12, ya - 0.02),
+			Vector2(zc - 0.18, ya - 0.11), Vector2(-zc + 0.18, ya - 0.11), Vector2(-zc - 0.12, ya - 0.02)]), m)
+		_axe_x(n, x - sx * 0.10, x + sx * 0.10, ya, 0.0, 0.065, "acier_noir", 16)
+		for sz in [-1.0, 1.0]:
+			RemonteeKit.boite_en(n, Vector3(0.10, -ya - 0.02, 0.11), Vector3(x, (ya + 0.09 + 0.05) * 0.5, sz * zc), m)
+			RemonteeKit.barre(n, Vector3(x + sx * 0.03, ya - 0.02, sz * (zc + 0.05)), Vector3(x + sx * 0.03, ya - 0.13, sz * (zc + 0.12)), 0.03, "acier", 8)
+		RemonteeKit.barre(n, Vector3(x, 0.05, -zc), Vector3(x, 0.05, zc), 0.028, "acier", 10)
+
+
+## Bartholet : corps noir entre les deux pinces, moyeu rond boulonné sur le côté.
+static func _chariots_moyeu(n: Node3D, m: String, xc: float, zc: float, ya: float) -> void:
+	for sx in [-1.0, 1.0]:
+		var x: float = sx * (xc - 0.02)
+		_flasque(n, x, 0.12, PackedVector2Array([Vector2(-zc - 0.08, 0.06), Vector2(zc + 0.08, 0.06), Vector2(zc + 0.08, -0.06),
+			Vector2(0.24, ya - 0.10), Vector2(-0.24, ya - 0.10), Vector2(-zc - 0.08, -0.06)]), "acier_noir")
+		_axe_x(n, x - sx * 0.10, x + sx * 0.09, ya, 0.0, 0.19, m, 20)
+		_axe_x(n, x + sx * 0.09, x + sx * 0.12, ya, 0.0, 0.07, "acier", 12)
+		for k in range(6):
+			var a: float = TAU * float(k) / 6.0
+			_axe_x(n, x + sx * 0.09, x + sx * 0.11, ya + 0.135 * sin(a), 0.135 * cos(a), 0.018, "acier", 6)
+
+
+## Péclet : cadre plat au niveau des câbles, deux traverses en caisson, croisillon, disque au centre, galets jaunes couchés.
+static func _cadre_plat(n: Node3D, m: String, xc: float, zc: float, ya: float) -> void:
+	for sz in [-1.0, 1.0]:
+		RemonteeKit.boite_en(n, Vector3(2.0 * xc + 0.10, 0.17, 0.20), Vector3(0, 0.0, sz * zc), m)
+		for sx in [-1.0, 1.0]:
+			RemonteeKit.poutre(n, Vector3(sx * (xc - 0.45), 0.0, sz * (zc - 0.08)), Vector3(0, 0.0, 0), 0.12, 0.13, m)
+			RemonteeKit.barre(n, Vector3(sx * (xc - 0.42), 0.08, sz * zc), Vector3(sx * (xc - 0.42), 0.27, sz * zc), 0.022, "acier", 8)
+			RemonteeKit.cylindre(n, 0.10, 0.10, 0.055, Transform3D(Basis.IDENTITY, Vector3(sx * (xc - 0.42), 0.27, sz * zc)), "jaune_securite", 16)
+	RemonteeKit.cylindre(n, 0.17, 0.17, 0.11, Transform3D(Basis.IDENTITY, Vector3(0, 0.12, 0)), m, 18)
+	for sx2 in [-1.0, 1.0]:
+		# longeron et chape de l'axe
+		RemonteeKit.boite_en(n, Vector3(0.11, 0.15, 2.0 * zc), Vector3(sx2 * (xc - 0.45), 0.0, 0), m)
+		_flasque(n, sx2 * (xc - 0.45), 0.09, PackedVector2Array([Vector2(-0.24, -0.05), Vector2(0.24, -0.05), Vector2(0.10, ya - 0.10), Vector2(-0.10, ya - 0.10)]), m)
+		_axe_x(n, sx2 * (xc - 0.56), sx2 * (xc - 0.28), ya, 0.0, 0.055, "acier", 12)
+
+
+## Poma, Grand Fond : traverses hautes, longerons courts, chapes qui descendent au tube d'axe.
+static func _pont(n: Node3D, m: String, xc: float, zc: float, ya: float) -> void:
+	# (cadre ajouré, photos de Grand Fond : deux tubes par traverse, croisillon à plat, grands anneaux de levage aux quatre coins)
+	for sz in [-1.0, 1.0]:
+		for dz in [-0.075, 0.075]:
+			RemonteeKit.barre(n, Vector3(-xc - 0.05, 0.02, sz * zc + dz), Vector3(xc + 0.05, 0.02, sz * zc + dz), 0.032, m, 8)
+		for k in range(5):
+			RemonteeKit.boite_en(n, Vector3(0.05, 0.09, 0.20), Vector3(lerpf(-xc, xc, k / 4.0), 0.02, sz * zc), m)
+		for sx0 in [-1.0, 1.0]:
+			RemonteeKit.tube(n, RemonteeKit.arc(Vector3(sx0 * (xc - 0.24), 0.17, sz * zc), Vector3.RIGHT, Vector3.UP, 0.12, 0.0, TAU, 18), 0.026, m, 6)
+	for sx in [-1.0, 1.0]:
+		var x: float = sx * (xc - 0.40)
+		RemonteeKit.boite_en(n, Vector3(0.08, 0.10, 2.0 * zc), Vector3(x, 0.02, 0), m)
+		RemonteeKit.poutre(n, Vector3(x, 0.0, -zc), Vector3(0, 0.0, 0), 0.05, 0.06, m)
+		RemonteeKit.poutre(n, Vector3(x, 0.0, zc), Vector3(0, 0.0, 0), 0.05, 0.06, m)
+		_flasque(n, x, 0.10, PackedVector2Array([Vector2(-0.34, 0.0), Vector2(0.34, 0.0), Vector2(0.12, ya - 0.11), Vector2(-0.12, ya - 0.11)]), m)
+
+
+## Double monocâble : un seul corps entre les deux câbles, chape sur l'axe.
+static func _corps_dmc(n: Node3D, m: String, xc: float, zc: float, ya: float) -> void:
+	RemonteeKit.boite_en(n, Vector3(maxf(2.0 * xc + 0.08, 0.34), 0.14, 2.0 * zc + 0.66), Vector3(0, -0.20, 0), m)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			RemonteeKit.boite_en(n, Vector3(0.09, 0.20, 0.11), Vector3(sx * xc, -0.06, sz * zc + sx * 0.25), m)
+		_flasque(n, sx * 0.17, 0.05, PackedVector2Array([Vector2(-0.26, -0.18), Vector2(0.26, -0.18), Vector2(0.10, ya - 0.11), Vector2(-0.10, ya - 0.11)]), m)
+	_axe_x(n, -0.23, 0.23, ya, 0.0, 0.06, "acier", 14)
+
+
+## Partie qui balance avec la cabine : de l'axe au toit de la caisse.
+static func _suspente(v: VehiculeRemontee, style: String, m: String, xc: float, ya: float) -> void:
 	var modele: bool = avec_modele(v.teinte)
 	var y_toit: float = -suspente(v.teinte) - 0.08 + (0.10 if modele else 0.0)
 	match style:
-		"courbe":
-			# quatre bras cintrés, écartés en haut, ramenés au toit ; semelles sur le toit
+		"tube":
+			_axe_x(v, -xc + 0.08, xc - 0.08, ya, 0.0, 0.10, m, 18)
 			for sx in [-1.0, 1.0]:
-				for sz in [-1.0, 1.0]:
-					var pts: PackedVector3Array = PackedVector3Array()
-					for k in range(9):
-						var u: float = float(k) / 8.0
-						pts.append(Vector3(sx * lerpf(minf(xc, 1.30), 0.70, sin(u * PI * 0.5)), lerpf(-0.44, y_toit + 0.02, 1.0 - cos(u * PI * 0.5)), sz * 0.62))
-					RemonteeKit.caisson(v, pts, 0.20, 0.16, 0.10, m, Vector3.BACK)
-				RemonteeKit.boite_en(v, Vector3(0.20, 0.06, 1.60), Vector3(sx * 0.72, y_toit + 0.02, 0), m)
-			RemonteeKit.boite_en(v, Vector3(2.0 * minf(xc, 1.30), 0.10, 0.12), Vector3(0, -0.47, 0.62), m)
-			RemonteeKit.boite_en(v, Vector3(2.0 * minf(xc, 1.30), 0.10, 0.12), Vector3(0, -0.47, -0.62), m)
-		"haut":
-			# un seul long bras plat par côté, œil d'articulation sous le cadre, pied large sur le toit
+				_flasque(v, sx * 0.80, 0.20, PackedVector2Array([Vector2(-0.12, ya + 0.12), Vector2(0.12, ya + 0.12), Vector2(0.17, ya - 0.02),
+					Vector2(0.34, y_toit), Vector2(-0.34, y_toit), Vector2(-0.17, ya - 0.02)]), m)
+				RemonteeKit.boite_en(v, Vector3(0.42, 0.04, 0.84), Vector3(sx * 0.80, y_toit + 0.02, 0), m)
+			RemonteeKit.boite_en(v, Vector3(0.34, 0.22, 0.30), Vector3(0.10, y_toit + 0.11, 0.42), m)
+		"longeron":
+			# embase en travers, basse sur le toit ; un bras par côté, droit sur une suspente courte, coudé sur une longue
+			var haut: bool = suspente(v.teinte) > 1.2
+			RemonteeKit.boite_en(v, Vector3(1.90, 0.13, 0.26), Vector3(0, y_toit + 0.09, 0), m)
 			for sx2 in [-1.0, 1.0]:
-				var p2: PackedVector3Array = PackedVector3Array()
+				var xh: float = sx2 * (xc - 0.17)
+				var bras: PackedVector3Array = PackedVector3Array([Vector3(sx2 * 0.80, y_toit + 0.06, 0), Vector3(xh, lerpf(y_toit, ya, 0.45), 0), Vector3(xh, ya - 0.02, 0)]) if haut \
+					else PackedVector3Array([Vector3(sx2 * 0.86, y_toit + 0.06, 0), Vector3(lerpf(sx2 * 0.86, xh, 0.6), lerpf(y_toit, ya, 0.5), 0), Vector3(xh, ya - 0.02, 0)])
+				RemonteeKit.caisson(v, bras, 0.24, 0.13, 0.22, m, Vector3.BACK)
+				_axe_x(v, xh - sx2 * 0.07, xh + sx2 * 0.065, ya, 0.0, 0.11, m, 16)
+				RemonteeKit.boite_en(v, Vector3(0.24, 0.06, 1.10), Vector3(sx2 * 0.78, y_toit + 0.03, 0), m)
+		"col":
+			for sx3 in [-1.0, 1.0]:
+				var xh3: float = sx3 * (xc - 0.17)
+				var col: PackedVector3Array = PackedVector3Array()
+				for k in range(9):
+					var u: float = float(k) / 8.0 * PI * 0.5
+					col.append(Vector3(lerpf(sx3 * 0.62, xh3, sin(u)), lerpf(y_toit + 0.13, ya, 1.0 - cos(u)), 0))
+				RemonteeKit.caisson(v, col, 0.26, 0.20, 0.13, m, Vector3.BACK)
+				_axe_x(v, xh3 - sx3 * 0.06, xh3 + sx3 * 0.06, ya, 0.0, 0.17, m, 20)
+				RemonteeKit.boite_en(v, Vector3(0.50, 0.05, 0.80), Vector3(sx3 * 0.62, y_toit + 0.025, 0), m)
+				RemonteeKit.boite_en(v, Vector3(0.36, 0.20, 0.16), Vector3(sx3 * 0.56, y_toit + 0.10, 0), m)
+		"cadre":
+			# deux pieds cintrés, étroits à l'axe et larges au toit, liés par deux tubes en travers
+			for sx4 in [-1.0, 1.0]:
+				var prof: PackedVector2Array = PackedVector2Array()
 				for k2 in range(9):
 					var u2: float = float(k2) / 8.0
-					p2.append(Vector3(sx2 * lerpf(xc - 0.02, 0.72, smoothstep(0.0, 0.85, u2)), lerpf(-0.42, y_toit + 0.02, u2), 0))
-				RemonteeKit.caisson(v, p2, 0.16, 0.24, 0.26, m, Vector3.BACK)
-				RemonteeKit.barre(v, Vector3(sx2 * (xc - 0.12), -0.45, 0), Vector3(sx2 * (xc + 0.12), -0.45, 0), 0.10, "acier", 14)
-				RemonteeKit.boite_en(v, Vector3(0.26, 0.08, 1.50), Vector3(sx2 * 0.72, y_toit + 0.03, 0), m)
-			RemonteeKit.barre(v, Vector3(-0.72, y_toit + 0.10, 0), Vector3(0.72, y_toit + 0.10, 0), 0.05, m, 8)
+					prof.append(Vector2(-lerpf(0.13, 0.78, u2 * u2 * u2 * 0.75 + u2 * 0.25), lerpf(ya + 0.12, y_toit, u2)))
+				for k3 in range(9):
+					var u3: float = 1.0 - float(k3) / 8.0
+					prof.append(Vector2(lerpf(0.13, 0.78, u3 * u3 * u3 * 0.75 + u3 * 0.25), lerpf(ya + 0.12, y_toit, u3)))
+				_flasque(v, sx4 * (xc - 0.34), 0.07, prof, m)
+				RemonteeKit.boite_en(v, Vector3(0.24, 0.05, 1.60), Vector3(sx4 * (xc - 0.38), y_toit + 0.025, 0), m)
+			for sz4 in [-0.30, 0.30]:
+				_axe_x(v, -xc + 0.34, xc - 0.34, y_toit + 0.17, sz4, 0.075, m, 14)
 		"mat":
-			# double monocâble : une seule tige entre les deux câbles
-			var p3: PackedVector3Array = PackedVector3Array([Vector3(0, -0.40, 0), Vector3(0, (y_toit - 0.4) * 0.5, 0), Vector3(0, y_toit + 0.02, 0)])
+			var p3: PackedVector3Array = PackedVector3Array([Vector3(0, ya + 0.02, 0), Vector3(0, (y_toit + ya) * 0.5, 0), Vector3(0, y_toit + 0.02, 0)])
 			RemonteeKit.caisson(v, p3, 0.24, 0.30, 0.20, m, Vector3.BACK)
-			RemonteeKit.barre(v, Vector3(0, -0.45, -0.22), Vector3(0, -0.45, 0.22), 0.11, "acier", 14)
+			_axe_x(v, -0.13, 0.13, ya, 0.0, 0.12, m, 16)
 			RemonteeKit.boite_en(v, Vector3(1.10, 0.09, 0.20), Vector3(0, y_toit + 0.04, 0), m)
 			RemonteeKit.boite_en(v, Vector3(0.20, 0.09, 1.10), Vector3(0, y_toit + 0.04, 0), m)
 		_:
-			for sx3 in [-1.0, 1.0]:
-				for sz3 in [-1.0, 1.0]:
-					RemonteeKit.barre(v, Vector3(sx3 * 0.55, -0.42, sz3 * 0.75), Vector3(sx3 * 0.85, y_toit + 0.02, sz3 * 0.85), 0.06, m, 8)
-			RemonteeKit.boite_en(v, Vector3(1.3, 0.14, 1.7), Vector3(0, -0.45, 0), m)
+			# tube d'axe et deux pieds en triangle ajouré, longs comme le toit
+			_axe_x(v, -xc + 0.12, xc - 0.12, ya, 0.0, 0.085, m, 16)
+			for sx5 in [-1.0, 1.0]:
+				var xp: float = sx5 * (xc - 0.24)
+				var yb: float = y_toit + 0.10
+				for sz5 in [-1.0, 1.0]:
+					RemonteeKit.poutre(v, Vector3(xp, ya, 0), Vector3(xp, yb, sz5 * 0.52), 0.10, 0.15, m, Vector3.RIGHT)
+				_axe_x(v, xp - 0.06, xp + 0.06, ya, 0.0, 0.15, m, 16)
+				RemonteeKit.boite_en(v, Vector3(0.12, 0.17, 2.00), Vector3(xp, y_toit + 0.085, 0), m)
+				for z6 in [-0.86, -0.5, 0.0, 0.5, 0.86]:
+					_axe_x(v, xp - 0.065, xp + 0.065, y_toit + 0.09, z6, 0.035, "acier", 8)

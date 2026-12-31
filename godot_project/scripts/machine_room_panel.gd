@@ -87,10 +87,14 @@ func _draw() -> void:
 	var h: float = size.y
 
 	# Fond + bezel + bandeau doré
-	draw_rect(Rect2(Vector2.ZERO, Vector2(w, h)), bg_color, true)
-	HUD.contour(self, Rect2(Vector2.ZERO, Vector2(w, h)), bezel_color, 2.0)
-	draw_rect(Rect2(Vector2.ZERO, Vector2(w, 28.0)), Color(0.18, 0.16, 0.10, 0.92), true)
-	_draw_text_center(Vector2(w * 0.5, 18.0), "SALLE DES MACHINES", 12, Color(0.95, 0.85, 0.25))
+	if HUD.neuf:
+		draw_style_box(HUD.fond_neuf(), Rect2(Vector2.ZERO, Vector2(w, h)))
+		draw_string(PolicesJeu.grasse(), Vector2(12.0, 22.0), "SALLE DES MACHINES", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1))
+	else:
+		draw_rect(Rect2(Vector2.ZERO, Vector2(w, h)), bg_color, true)
+		HUD.contour(self, Rect2(Vector2.ZERO, Vector2(w, h)), bezel_color, 2.0)
+		draw_rect(Rect2(Vector2.ZERO, Vector2(w, 28.0)), Color(0.18, 0.16, 0.10, 0.92), true)
+		_draw_text_center(Vector2(w * 0.5, 18.0), "SALLE DES MACHINES", 12, Color(0.95, 0.85, 0.25))
 
 	# 1. Vue en coupe de la machinerie (portée du PC)
 	var room_w: float = w - 8.0
@@ -132,7 +136,7 @@ func _draw_room(rect: Rect2) -> void:
 	var x0: float = rect.position.x
 	var y0: float = rect.position.y
 	draw_rect(rect, Color(22.0 / 255.0, 28.0 / 255.0, 42.0 / 255.0, 0.94), true)
-	HUD.contour(self, rect, bezel_color, 1.5)
+	HUD.contour(self, rect, Color(0.30, 0.38, 0.50) if HUD.neuf else bezel_color, 1.5)
 	# lueur de fond (mur de béton)
 	draw_rect(Rect2(x0 + 2.0, y0 + 16.0, rect.size.x - 4.0, rect.size.y * 0.45),
 		Color(32.0 / 255.0, 38.0 / 255.0, 54.0 / 255.0, 0.45), true)
@@ -140,7 +144,7 @@ func _draw_room(rect: Rect2) -> void:
 	# En-tête et lectures
 	var dim: Color = Color(0.62, 0.66, 0.72)
 	_draw_text(Vector2(x0 + 8.0, y0 + 12.0), "Machinerie — 3032 m", 9, label_color)
-	_draw_text_right(Vector2(rect.end.x - 8.0, y0 + 12.0), "3 × 800 kW DC", 9, label_color)
+	_draw_text_right(Vector2(rect.end.x - (20.0 if HUD.neuf else 8.0), y0 + 12.0), "3 × 800 kW DC", 9, label_color)
 	var v_abs: float = absf(physics.machine_v)
 	var rpm: float = v_abs / (TAU * SHEAVE_R_M) * 60.0
 	_draw_text(Vector2(x0 + 8.0, y0 + 25.0), "∅ 4,2 m   %5.1f tr/min   v %4.1f m/s" % [rpm, v_abs], 8, dim)
@@ -278,8 +282,7 @@ func _draw_bullwheel(cx: float, cy: float, r: float, drive: bool, k: float) -> v
 
 func _draw_motor_bank(x: float, y: float, w: float, h: float) -> void:
 	# Cadre
-	draw_rect(Rect2(Vector2(x, y), Vector2(w, h)), Color(0.04, 0.05, 0.07), true)
-	HUD.contour(self, Rect2(Vector2(x, y), Vector2(w, h)), bezel_color, 1.2)
+	HUD.cadre(self, Rect2(Vector2(x, y), Vector2(w, h)), bezel_color)
 	_draw_text(Vector2(x + 6, y + 14), "GROUPES MOTEURS", 11, label_color)
 	_draw_text(Vector2(x + 6, y + 28), "3 × DC 800 kW (Von Roll)", 9, Color(0.75, 0.78, 0.82))
 
@@ -311,13 +314,13 @@ func _draw_motor_bank(x: float, y: float, w: float, h: float) -> void:
 		draw_rect(Rect2(Vector2(mx, my), Vector2(motor_w, mh * 0.45)), motor_col, true)
 		HUD.contour(self, Rect2(Vector2(mx, my), Vector2(motor_w, mh * 0.45)), bezel_color, 1.0)
 		# Label (M1/M2/M3)
-		_draw_text_center(Vector2(mx + motor_w * 0.5, my + 13), "M%d" % (i + 1), 11, Color(0.95, 1.0, 0.95))
+		_draw_text_center(Vector2(mx + motor_w * (0.36 if HUD.neuf else 0.5), my + (9.0 if HUD.neuf else 13.0)), "M%d" % (i + 1), 11, Color(0.95, 1.0, 0.95))
 
 		# LED état
 		var led_col: Color = Color(0.20, 0.85, 0.35) if p_per_motor[i] > 0.0 else Color(0.18, 0.18, 0.20)
 		if (motor_degraded and i == 2):
 			led_col = Color(1.0, 0.20, 0.18)
-		HUD.disque(self, Vector2(mx + motor_w * 0.5, my + mh * 0.33), 4.0, led_col)
+		HUD.disque(self, Vector2(mx + motor_w * (0.74 if HUD.neuf else 0.5), my + mh * (0.22 if HUD.neuf else 0.33)), 4.0, led_col)
 
 		# Mini bar de puissance verticale en bas
 		var bar_y: float = my + mh * 0.45 + 4.0
@@ -333,18 +336,20 @@ func _draw_motor_bank(x: float, y: float, w: float, h: float) -> void:
 			Vector2(motor_w - 2.0, bar_h * p_norm)), fill_col, true)
 		HUD.contour(self, Rect2(Vector2(mx, bar_y), Vector2(motor_w, bar_h)), Color(0.55, 0.60, 0.65), 1.0)
 		# Lecture kW
-		_draw_text_center(Vector2(mx + motor_w * 0.5, bar_y + bar_h - 4.0),
+		_draw_text_center(Vector2(mx + motor_w * 0.5, bar_y + bar_h - (8.0 if HUD.neuf else 4.0)),
 			"%.0f" % p_per_motor[i], 10, Color(1.0, 1.0, 1.0))
 
 
 func _draw_text(pos: Vector2, text: String, size_pt: int, color: Color) -> void:
-	var font: Font = ThemeDB.fallback_font
+	size_pt = maxi(size_pt, 11) if HUD.neuf else size_pt
+	var font: Font = HUD.police()
 	if font != null:
 		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_pt, color)
 
 
 func _draw_text_right(pos: Vector2, text: String, size_pt: int, color: Color) -> void:
-	var font: Font = ThemeDB.fallback_font
+	size_pt = maxi(size_pt, 11) if HUD.neuf else size_pt
+	var font: Font = HUD.police()
 	if font == null:
 		return
 	var sz: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_pt)
@@ -352,7 +357,8 @@ func _draw_text_right(pos: Vector2, text: String, size_pt: int, color: Color) ->
 
 
 func _draw_text_center(pos: Vector2, text: String, size_pt: int, color: Color) -> void:
-	var font: Font = ThemeDB.fallback_font
+	size_pt = maxi(size_pt, 11) if HUD.neuf else size_pt
+	var font: Font = HUD.police()
 	if font == null:
 		return
 	var sz: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_pt)
@@ -396,6 +402,7 @@ var _trace: PackedVector2Array = PackedVector2Array()
 var _trace_long: float = 0.0
 var _trace_r: float = 0.0
 var _pose_attente: Array = []
+var _zoom: float = 1.0
 
 
 ## Depuis _draw : ne touche à l'arbre qu'en dehors du dessin.
@@ -409,6 +416,11 @@ func _appliquer_pose() -> void:
 	var r: float = _pose_attente[2]
 	var k: float = _pose_attente[3]
 	_pose_attente = []
+	# (ces nœuds sont posés sur l'image du panneau, agrandie ou non : HUD._zoom_panneaux)
+	var hote: Control = get_viewport().get_parent() as Control
+	_zoom = hote.size.x / size.x if get_viewport() is SubViewport and hote != null and size.x > 1.0 else 1.0
+	r *= _zoom
+	k *= _zoom
 	if _rayons.is_empty():
 		var vp: Viewport = get_viewport()
 		var porteur: Node = vp.get_parent() if vp is SubViewport else self
@@ -422,7 +434,7 @@ func _appliquer_pose() -> void:
 		porteur.add_child(_repere)
 	for i in range(2):
 		var n: RayonsPoulie = _rayons[i]
-		n.position = c1 if i == 0 else c2
+		n.position = (c1 if i == 0 else c2) * _zoom
 		if n.r != r or n.k != k:
 			n.r = r
 			n.k = k
@@ -449,6 +461,6 @@ func _tourner_rayons() -> void:
 	for i in range(_trace.size() - 1):
 		var seg: float = _trace[i].distance_to(_trace[i + 1])
 		if acc + seg >= d:
-			_repere.position = _trace[i].lerp(_trace[i + 1], (d - acc) / maxf(seg, 0.001))
+			_repere.position = _trace[i].lerp(_trace[i + 1], (d - acc) / maxf(seg, 0.001)) * _zoom
 			return
 		acc += seg

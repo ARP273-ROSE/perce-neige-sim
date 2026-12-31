@@ -324,6 +324,7 @@ func _fut(r0: float, r1: float, y_tete: float) -> void:
 var a_echelle: bool = false
 var echelle_bas: Vector3 = Vector3.ZERO
 var echelle_haut: Vector3 = Vector3.ZERO
+var echelle_face: float = 1.0                # côté du grimpeur : +1 aval, −1 amont
 
 
 ## Point de l'échelle, ou de son prolongement vers le pied du mât (fût incliné), à l'altitude y.
@@ -518,6 +519,10 @@ func _train_galets(montee: bool) -> Array:
 		while k2 < zs.size():
 			var za: float = zs[k2]
 			var zb: float = zs[mini(k2 + 1, zs.size() - 1)]
+			# (contre-galets aux deux bouts du train : seuls deux voisins font une paire)
+			var seul: bool = s > 0.0 and absf(za - zb) > PAS_GALET * 1.5
+			if seul:
+				zb = za
 			var zp: float = (za + zb) * 0.5
 			var piv: Node3D = Node3D.new()
 			piv.name = "Paire%s%d" % ["S" if s < 0.0 else "C", k2 / 2]
@@ -559,9 +564,11 @@ func _train_galets(montee: bool) -> Array:
 			mobiles.append(piv)
 			(_paires[montee] as Array).append([piv, base_pos, base_rot, za, zb, s])
 			pivots.append(zp)
-			k2 += 2
+			k2 += 1 if seul else 2
 		if ecart_funitel > 0.0 and style != "gare":
 			_piv_funitel[s] = _palonniers_funitel(tete, (_paires[montee] as Array).slice(-pivots.size()), s, ext)
+		elif s > 0.0 and not dessous.is_empty() and pivots.size() == 2 and float(pivots[0]) > float(dessous[0]) and float(pivots[1]) < float(dessous[-1]):
+			_bras_contre_galets(tete, pivots, dessous, y_axe, ext)
 		else:
 			_palonniers(tete, pivots, y_axe, s)
 		if modele_2026 and s > 0.0:
@@ -813,15 +820,24 @@ func _train_structure(c: Array) -> void:
 ## télécabine de Lognan, d'après ses photos de pylônes de télécabine : avant, 0,6 m plus longue que le train et posée sur
 ## la traverse ; sur le modèle acheté, celles du modèle, 7 m de long et 1,45 m sous le câble, au niveau du toit des
 ## cabines). Largeur 0,75 m et jeu de 0,22 m aux galets : ESTIMÉS sur les photos.
-func _passerelle_train(tete: Node3D, dessous: Array, _dessus: Array, dy: float, ext: float, L: float, y_trav: float) -> void:
+func _passerelle_train(tete: Node3D, dessous: Array, dessus: Array, dy: float, ext: float, L: float, y_trav: float) -> void:
 	var lc: float = maxf(L, 0.0) + 2.0 * R_GALET
 	var y_p: float = -(dy + R_GALET) if not dessous.is_empty() else -0.25
+	# tête du modèle : caillebotis sous la traverse, qui est au niveau du train (photos), garde-corps interrompu devant elle
+	var sous: bool = _tsd and not dessous.is_empty() and dessus.is_empty()
+	if sous:
+		y_p = minf(y_p, y_trav - 0.02 * _k_tsd - 0.06)
 	var xo: float = -ext * 0.22                  # bord côté galets
 	var xi: float = -ext * 0.97                  # bord côté fût
 	var nv: Node3D = _n
 	_n = tete
 	_passerelle(Vector3((xo + xi) * 0.5, y_p, 0), Vector3(absf(xi - xo), 0.0, lc))
-	_rambarde(Vector3(xi, y_p, -lc * 0.5), Vector3(xi, y_p, lc * 0.5), 1.0)
+	var z_t: float = 0.46 * _k_tsd               # demi-longueur de la traverse, le long du câble
+	if not sous:
+		_rambarde(Vector3(xi, y_p, -lc * 0.5), Vector3(xi, y_p, lc * 0.5), 1.0)
+	elif lc * 0.5 > z_t + 0.25:
+		for sz in [-1.0, 1.0]:
+			_rambarde(Vector3(xi, y_p, sz * z_t), Vector3(xi, y_p, sz * lc * 0.5), 1.0)
 	for sz in [-1.0, 1.0]:
 		_rambarde(Vector3(xi, y_p, sz * lc * 0.5), Vector3(-ext * 0.40, y_p, sz * lc * 0.5), 1.0)
 	# suspentes : du bord intérieur à la traverse (dessous de la traverse du modèle ; dessus de la traverse dessinée)
@@ -911,6 +927,31 @@ func _palonniers(tete: Node3D, niveaux: Array, y_axe: float, s: float) -> void:
 		niveaux = suivants
 	var y_piv: float = s * (R_GALET + R_CABLE + 0.36)
 	RemonteeKit.boite_en(tete, Vector3(0.20, absf(y_piv - y) + 0.06, 0.24), Vector3(0, (y_piv + y) * 0.5, niveaux[0]), "galva_pylone")
+
+
+## Contre-galets aux deux bouts d'un train de support (télécabine de 1974, photos) : chacun au bout d'un bras court fixé au
+## dernier balancier, du côté du fût, hors du passage des pinces.
+func _bras_contre_galets(tete: Node3D, pivots: Array, dessous: Array, y_axe: float, ext: float) -> void:
+	var x: float = -ext * 0.17
+	for k in 2:
+		var zc: float = pivots[k]
+		var z0: float = float(dessous[0]) if k == 0 else float(dessous[-1])
+		var haut: Vector3 = Vector3(x, y_axe + 0.11, zc)
+		var bas: Vector3 = Vector3(x, -y_axe - 0.05, lerpf(z0, zc, 0.25))
+		RemonteeKit.poutre(tete, bas, haut, 0.022, 0.13, "galva_pylone")
+		RemonteeKit.barre(tete, haut, Vector3(-x * 0.7, haut.y, zc), 0.05, "acier_noir", 8)
+		RemonteeKit.barre(tete, bas, Vector3(-x * 0.7, bas.y, bas.z), 0.05, "acier_noir", 8)
+
+
+## Fiche « 6S / 2C » d'un pylône de cette époque : les contre-galets ne sont pas à la suite des autres mais aux deux bouts, au-dessus
+## du câble (photos ; un seul bout connu pour 1C : côté aval, ESTIMÉ).
+static func contre_galets_aux_bouts(compo: Array) -> Array:
+	if compo.size() != 2 or String(compo[0][1]) != "S" or String(compo[1][1]) != "C":
+		return compo
+	var c: int = int(compo[1][0])
+	if c == 1:
+		return [[1, "C"], compo[0]]
+	return [[c - c / 2, "C"], compo[0], [c / 2, "C"]]
 
 
 # --- passage d'une pince --------------------------------------------------------
@@ -1173,6 +1214,9 @@ var tkd: bool = false
 ## de chaque brin en arrivant et en repartant [entrée, sortie], pour mettre chaque poulie dans le plan du câble.
 var dy_retour: float = 0.0
 var dirs_cable: Dictionary = {}
+## Téléskis : roues de chaque brin et câble qui les enroule (PouliesTk.preparer), repère du pylône ; rayon du câble (m).
+var appuis_tk: Dictionary = {}
+var r_cable: float = 0.010
 const DESSUS_BRAS_TELESKI: float = 0.75   # bras au-dessus du câble
 ## TKD dessiné d'après les photos du 15/12/2026 (LigneRemontee.tkd_dessin_2026) : détails du fût en plus.
 var tkd_2026: bool = false
@@ -1180,7 +1224,8 @@ var tkd_2026: bool = false
 
 ## Pylône de TKD d'après des photos prises sur place (15/12/2026) : fût galvanisé en sections emboîtées (bagues aux
 ## emboîtements), platine boulonnée sur le massif, échelle le long du fût, une passerelle grillagée sous chaque bras
-## (entre le fût et la poulie, hors du chemin des perches), crosse de guidage au-dessus du fût. Cotes ESTIMÉES.
+## (entre le fût et la poulie, hors du chemin des perches). Le fût finit net : les deux crosses en demi-cercle posées dessus
+## n'existent sur aucune photo (demande d'utilisateur du 30/12/2026, téléskis du Ferrand Sud et de la Dore 1). Cotes ESTIMÉES.
 func _details_tkd_2026(h_fut: float) -> void:
 	# sections emboîtées : la section du bas, plus grosse, recouvre le pied du fût ; bagues aux deux emboîtements
 	RemonteeKit.cylindre(self, 0.20, 0.19, h_fut * 0.38, Transform3D(Basis.IDENTITY, Vector3(x_fut, h_fut * 0.19, 0)), "galva", 14)
@@ -1205,7 +1250,7 @@ func _details_tkd_2026(h_fut: float) -> void:
 		y += 0.30
 	for yf in [2.4, (2.0 + y_haut) * 0.5, y_haut - 0.3]:
 		RemonteeKit.barre(self, Vector3(x_fut, yf, -0.15), Vector3(x_fut, yf, -0.32), 0.02, "galva", 4)
-	# passerelles grillagées, une par poulie, garde-corps sur trois côtés ; crosse au-dessus du fût vers chaque brin
+	# passerelles grillagées, une par poulie, garde-corps sur trois côtés
 	for mt in [true, false]:
 		if (cote != 0 and mt != (cote == 1)) or genre_poulie_tkd(mt) == "":
 			continue
@@ -1225,12 +1270,6 @@ func _details_tkd_2026(h_fut: float) -> void:
 			RemonteeKit.barre(self, Vector3(x_fut + s * 0.2, yp + 1.0, z), Vector3(x1, yp + 1.0, z), 0.018, "galva", 5)
 			RemonteeKit.barre(self, Vector3(x1, yp, z), Vector3(x1, yp + 1.0, z), 0.018, "galva", 5)
 		RemonteeKit.barre(self, Vector3(x1, yp + 1.0, -0.45), Vector3(x1, yp + 1.0, 0.45), 0.018, "galva", 5)
-		var pts: PackedVector3Array = PackedVector3Array([Vector3(x_fut, h_fut - 0.1, 0)])
-		for k in range(9):
-			var a: float = PI * k / 8.0
-			pts.append(Vector3(x_fut + s * (0.35 - 0.35 * cos(a)), h_fut + 0.55 + 0.35 * sin(a), 0))
-		pts.append(Vector3(x_fut + s * 0.7, h_fut + 0.25, 0))
-		RemonteeKit.tube(self, pts, 0.035, "galva", 6)
 
 
 const BRAS_TKD: float = 0.45      # hauteur du treillis du bras des TKD (membrure basse sous le dessus)
@@ -1270,6 +1309,11 @@ const R_POULIE_PYL_TKD: float = 0.50
 const R_POULIE_COMP_TKD: float = 0.40
 
 
+## Du centre d'une grande poulie à l'axe du câble posé au fond de sa gorge.
+func _r_axe_cable(R: float) -> float:
+	return R + LigneRemontee.PouliesTk.FOND_TKD + r_cable
+
+
 static func r_poulie_tkd(compression: bool) -> float:
 	return R_POULIE_COMP_TKD if compression else R_POULIE_PYL_TKD
 
@@ -1277,7 +1321,8 @@ static func r_poulie_tkd(compression: bool) -> float:
 ## TKD : rien que de grandes poulies, jamais les petits galets des téléskis (retour d'utilisateur du 27/11/2026 :
 ## « les TKD n'ont pas les petits galets des TKE sur les pylônes, que des grosses poulies »). Le coude du câble
 ## décide comme aux trains : sommet → poulie porteuse sous le câble ("S"), creux → poulie de compression dessus
-## ("C") ; le brin retour n'a jamais de compression : à un creux il passe au-dessus, sans poulie ("").
+## ("C") ; le brin retour passe libre au-dessus d'un petit creux, sans poulie (""), et n'est tenu par une compression que là où
+## il monterait trop haut (LigneRemontee.HAUT_RETOUR_LIBRE, 30/12/2026 ; jamais auparavant).
 var retour_libre: bool = false
 
 
@@ -1290,7 +1335,7 @@ func genre_poulie_tkd(montee: bool) -> String:
 		var q_av: float = di.y / di.z if absf(di.z) > 1e-4 else 0.0
 		var q_am: float = do_.y / do_.z if absf(do_.z) > 1e-4 else 0.0
 		if q_av > q_am + 1e-4:
-			return "S" if not montee else "C"
+			return "C"
 	return "S"
 
 
@@ -1307,7 +1352,7 @@ func _grande_poulie_tkd(c: Vector3, tilt: float, y_bras: float, montee: bool = t
 	n.name = "PoulieTKD"
 	n.transform = Transform3D(Basis(Vector3.BACK, tilt), c)
 	add_child(n)
-	var o: Vector3 = Vector3(0, -R - 0.012, 0)          # centre : le câble repose au fond de la gorge
+	var o: Vector3 = Vector3(0, -_r_axe_cable(R), 0)          # centre : le câble repose au fond de la gorge
 	_monture_poulie_tkd(n, o, y_bras, montee)
 
 
@@ -1316,6 +1361,20 @@ func _grande_poulie_tkd(c: Vector3, tilt: float, y_bras: float, montee: bool = t
 ## sur l'angle de sa déviation, tangent des deux côtés.
 func _poulie_tkd_dans_le_plan(c: Vector3, e: Vector3, s: Vector3, y_bras: float, montee: bool = true, dessus: bool = false) -> void:
 	var R: float = r_poulie_tkd(dessus)
+	var ra: float = _r_axe_cable(R)
+	if appuis_tk.has(montee):
+		# roue calculée avec le tracé du câble (PouliesTk) : le câble est au fond de sa gorge, tangent des deux côtés
+		var q: Array = appuis_tk[montee]["roues"][0]
+		var y_r: Vector3 = -(q[1] as Vector3)
+		var x_r: Vector3 = (q[2] as Vector3).cross(q[1]).normalized()
+		var nr: Node3D = Node3D.new()
+		nr.name = "PoulieTKD"
+		nr.transform = Transform3D(Basis(x_r, y_r, x_r.cross(y_r).normalized()), (q[0] as Vector3) + y_r * ra)
+		add_child(nr)
+		_sortie_tkd = nr.transform.basis.inverse() * (s.normalized() if montee else -e.normalized())
+		_monture_poulie_tkd(nr, Vector3(0, -ra, 0), y_bras, montee, not dessus)
+		_sortie_tkd = Vector3.ZERO
+		return
 	e = e.normalized()
 	s = s.normalized()
 	var axe: Vector3 = e.cross(s)
@@ -1346,7 +1405,7 @@ func _poulie_tkd_dans_le_plan(c: Vector3, e: Vector3, s: Vector3, y_bras: float,
 	add_child(n)
 	# sortie du câble (repère de la poulie) : il file vers l'amont au brin montant (s), vers l'aval au retour (−e)
 	_sortie_tkd = n.transform.basis.inverse() * (s if montee else -e)
-	_monture_poulie_tkd(n, Vector3(0, -R - 0.012, 0), y_bras, montee, not dessus)
+	_monture_poulie_tkd(n, Vector3(0, -ra, 0), y_bras, montee, not dessus)
 	_sortie_tkd = Vector3.ZERO
 
 
@@ -1354,7 +1413,7 @@ func _poulie_tkd_dans_le_plan(c: Vector3, e: Vector3, s: Vector3, y_bras: float,
 func _y_centre_poulie_tkd(montee: bool) -> float:
 	var yc: float = hauteur - DESSUS_BRAS_TELESKI + (0.0 if montee else dy_retour)
 	var comp: bool = genre_poulie_tkd(montee) == "C"
-	return yc + (r_poulie_tkd(comp) + 0.012) * (1.0 if comp else -1.0)
+	return yc + _r_axe_cable(r_poulie_tkd(comp)) * (1.0 if comp else -1.0)
 
 
 ## Poulie de ligne d'un TKD et sa monture (retour d'utilisateur du 26/11/2026 : « la roue est reliée au pylône par
@@ -1465,13 +1524,13 @@ func _securite_poulie_tkd(n: Node3D, o: Vector3, R: float, si: float, sens: floa
 	var nr: Vector3 = Vector3(0, so.z, -so.y)
 	if nr.y < 0.0:
 		nr = -nr
-	var T: Vector3 = o + nr * (R + 0.012)
+	var T: Vector3 = o + nr * _r_axe_cable(R)
 	var p_sortie: Vector3 = T + so * 0.32
 	if support:
 		var rg: float = 0.075
 		var galet: Node3D = Node3D.new()
 		galet.name = "Detecteur"
-		galet.position = p_sortie + nr * (0.012 + rg)
+		galet.position = p_sortie + nr * (r_cable + rg)
 		n.add_child(galet)
 		RemonteeKit.cylindre(galet, rg, rg, 0.065, Transform3D(axe_x, Vector3.ZERO), "jaune_securite", 16)
 		RemonteeKit.cylindre(galet, 0.022, 0.022, 0.08, Transform3D(axe_x, Vector3.ZERO), "galva", 8)
@@ -1593,12 +1652,18 @@ func _construire_teleski() -> void:
 			var nv: int = clampi(int(virage / 0.04) + 2, 3, 10)
 			var lv: float = (nv - 1) * 0.36
 			var yv: float = h + dessus_traverse
-			for k in range(nv):
-				var z: float = lv * 0.5 - k * 0.36
-				var c: Vector3 = Vector3(x + cote_corde * (0.14 + 0.03), yv, z)
-				RemonteeKit.galet(self, c, 0.14, 0.06)
-				var g: MeshInstance3D = get_child(get_child_count() - 1)
-				g.transform.basis = Basis.IDENTITY.scaled(Vector3.ONE * 0.14 / RollerMesh.R_BANDE)
+			if appuis_tk.has(true):
+				# (galets du tracé, dans le plan des deux portées : à plat, penchés de ce qu'il faut pour porter aussi le câble)
+				nv = (appuis_tk[true]["roues"] as Array).size()
+				lv = (nv - 1) * 0.36
+				_galets_enroules(true)
+			else:
+				for k in range(nv):
+					var z: float = lv * 0.5 - k * 0.36
+					var c: Vector3 = Vector3(x + cote_corde * (0.14 + 0.03), yv, z)
+					RemonteeKit.galet(self, c, 0.14, 0.06)
+					var g: MeshInstance3D = get_child(get_child_count() - 1)
+					g.transform.basis = Basis.IDENTITY.scaled(Vector3.ONE * 0.14 / RollerMesh.R_BANDE)
 			RemonteeKit.boite_en(self, Vector3(0.10, 0.10, lv + 0.3), Vector3(x + cote_corde * 0.17, yv + 0.20, 0), "galva")
 			RemonteeKit.boite_en(self, Vector3(0.10, yv + 0.25 - h, 0.10), Vector3(x + cote_corde * 0.17, h + (yv + 0.25 - h) * 0.5, 0), "galva")
 			continue
@@ -1645,11 +1710,16 @@ func _construire_teleski() -> void:
 		# z > 0 vers l'aval) : il appuie dessus, galets dessous ; creux : il tire vers le haut, galets dessus
 		if dirs_cable.has(montee):
 			dessus = q_av > q_am + 1e-4
+		if appuis_tk.has(montee):
+			n = (appuis_tk[montee]["roues"] as Array).size()
+			Lt = (n - 1) * 0.36
 		for k in range(genres.size()):
 			genres[k] = "C" if dessus else "S"
 		var yg: float = yc2 + (0.14 if dessus else -0.14)
 		var y_c := func(z: float) -> float: return yc2 + z * (q_av if z > 0.0 else q_am)
-		for k in range(n):
+		if appuis_tk.has(montee):
+			_galets_enroules(montee)
+		for k in range(0 if appuis_tk.has(montee) else n):
 			var zk: float = Lt * 0.5 - k * 0.36
 			var cg: Vector3 = Vector3(x, float(y_c.call(zk)) + (0.14 if String(genres[k]) == "C" else -0.14), zk)
 			if tilt != 0.0:
@@ -1679,6 +1749,25 @@ func _construire_teleski() -> void:
 	haut_fut = h_fut                  # (le numéro se pose en tête de fût : PanneauxRemontees)
 
 
+## Galets d'un téléski à enrouleurs, aux places du tracé (PouliesTk.enrouler) : le câble au fond de chaque gorge ; chacun tourne
+## avec le câble qui le touche.
+func _galets_enroules(montee: bool) -> void:
+	for q in appuis_tk[montee]["roues"]:
+		var axe: Vector3 = (q[2] as Vector3).cross(q[1]).normalized()
+		var y_r: Vector3 = -(q[1] as Vector3)
+		RemonteeKit.galet(self, q[0], LigneRemontee.PouliesTk.R_TKE, 0.06)
+		var gi: Node3D = get_child(get_child_count() - 1)
+		gi.transform.basis = Basis(axe, y_r, axe.cross(y_r).normalized()) * gi.transform.basis
+		# (le point qui touche le câble, +y_r du centre, file vers l'amont au brin montant : ω × y_r = ±dir, ω porté par l'axe)
+		var sg: float = signf(axe.cross(y_r).dot(q[2])) * (1.0 if montee else -1.0)
+		var porteur: Node3D = Node3D.new()
+		porteur.name = "GaletTk"
+		add_child(porteur)
+		remove_child(gi)
+		porteur.add_child(gi)
+		_galets_tk.append([gi, sg * R_GALET / LigneRemontee.PouliesTk.R_TKE, porteur])
+
+
 # --- pylône d'après le modèle 3D acheté --------------------------------------------------------------------------
 
 ## Pylône monotube d'après un modèle 3D acheté (Modeles3D « pylone_tsd », res://modeles_prives/, hors dépôt ; sans lui,
@@ -1688,7 +1777,7 @@ func _construire_teleski() -> void:
 ## brides boulonnées entre eux), pied et massif, échelle (montants, échelons). Les trains de galets restent ceux du
 ## moteur (galets, paires, palonniers, poutre maîtresse, roues tournantes ; retour d'utilisateur du 17/12/2026 :
 ## « garde nos galets »), posés sur le câble comme avant ; leurs consoles montent au pivot du bout de la traverse.
-## Tête à l'échelle de la voie (voie du modèle 6,30 m, de 0,7 à 1,4 fois), juste au-dessus des trains.
+## Tête à l'échelle de la voie (voie du modèle 6,30 m, hauteur et longueur de 0,7 à 1,4 fois), au niveau des trains.
 const MODELE_TSD: String = "pylone_tsd"
 static var sans_modele: bool = "--sans-pylone-modele" in OS.get_cmdline_user_args()
 ## Cotes du modèle (m, après mise à l'échelle ; sorties de m24_pylone_tsd.py).
@@ -1709,12 +1798,17 @@ const TSD_ECH_ECHELON: float = 0.0431
 var _tsd: bool = false
 var _k_tsd: float = 1.0
 var _y_h_tsd: float = 0.0        # origine de la tête du modèle (pivots des trains), repère du mât
-## Pivot du bout de traverse au-dessus de l'axe du câble : train porteur ; train de compression (au-dessus des galets).
-## Tête au plus bas que permet le passage des véhicules (retour d'utilisateur du 18/12/2026 : « les galets pendent trop
-## bas sous la traverse ») : banc_pylones_modele, Les 3 Vallées, garde tête ↔ véhicules 0,08 m (TCD) et 0,11 m (TSD)
-## à 0,15 ; 0,22 à 0,24 m à 0,45 (avant). --tsd-pivot=H pour essayer une autre hauteur.
-static var TSD_PIVOT_SUPPORT: float = _arg_flottant("--tsd-pivot=", 0.15)
-const TSD_PIVOT_COMPRESSION: float = 0.35
+## Traverse au niveau des trains de galets, son pivot dans l'axe de la poutre maîtresse : sous le câble pour un train
+## porteur, au-dessus pour un train de compression, le portique de levage au-dessus du tout (retour d'essai du
+## 30/12/2026, siège bloqué par la console : « remonte le support des galets au niveau de la tête horizontale des
+## pylônes, et pas accroché en dessous, regarde les photos » ; photos de reportages Poma — avant, tête au-dessus du
+## câble, 0,15 m, le train pendu à sa console). --tsd-pivot=H pour essayer une autre hauteur (m au-dessus du câble).
+static var TSD_PIVOT_SUPPORT: float = _arg_flottant("--tsd-pivot=", -(R_GALET + R_CABLE + 0.36))
+## Point le plus écarté de la tête du modèle, et son retrait en dedans du câble : à côté du train de galets (axes compris,
+## 0,18 m de demi-épaisseur), jamais dedans (retour d'essai du 30/12/2026 : « ton support traverse les galets »).
+const TSD_BOUT_X: float = 3.11
+const TSD_RETRAIT: float = 0.28
+var _kx: float = 1.0
 
 
 static func _arg_flottant(cle: String, defaut: float) -> float:
@@ -1888,15 +1982,30 @@ func _phases_tsd() -> Array:
 	]
 
 
+## Échelle de la tête en travers : à la voie de la ligne, sans borne (l'échelle bornée laissait la traverse d'une voie
+## étroite dépasser de 25 cm au-delà du câble, dans le passage des sièges).
+func _kx_tsd() -> float:
+	return _kx
+
+
+func _caler_kx_tsd() -> void:
+	# (ligne coudée : paires décalées vers le fût)
+	var dec: float = 0.0
+	for montee in [true, false]:
+		for e in _paires[montee]:
+			dec = maxf(dec, -signf(_x_brin(montee)) * (e[1] as Vector3).x)
+	_kx = (voie * 0.5 - TSD_RETRAIT - dec) / TSD_BOUT_X
+
+
 ## Pivot du bout de traverse du côté de la tête `tete`, repère du mât.
 func _tsd_bras(tete: Node3D, y_h: float) -> Vector3:
-	return Vector3(signf(tete.position.x) * TSD_PIVOT_X * _k_tsd, y_h, 0.0)
+	return Vector3(signf(tete.position.x) * TSD_PIVOT_X * _kx_tsd(), y_h, 0.0)
 
 
-## Tête du modèle à la hauteur où chaque pivot de bout de traverse est au moins à TSD_PIVOT_SUPPORT au-dessus du câble
-## (au-dessus des galets et de la console d'un train de compression), puis le fût.
+## Tête du modèle à la hauteur où chaque pivot de bout de traverse est au moins à celle du pivot de son train, puis le fût.
 func _tete_tsd(mat: Node3D) -> void:
 	var k: float = _k_tsd
+	_caler_kx_tsd()
 	var y_h: float = hauteur_cable() + 0.5
 	for _it in range(5):
 		var manque: float = -INF
@@ -1905,13 +2014,13 @@ func _tete_tsd(mat: Node3D) -> void:
 			var P: Vector3 = tete.transform.affine_inverse() * (_xf_tete * _tsd_bras(tete, y_h))
 			var besoin: float = TSD_PIVOT_SUPPORT
 			if not (t[3] as Array).is_empty():
-				besoin = float(t[4]) + 0.36 + TSD_PIVOT_COMPRESSION
+				besoin = float(t[4]) + 0.36
 			manque = maxf(manque, besoin - P.y)
 		if manque == -INF:
 			break
 		y_h += manque
 	_y_h_tsd = y_h
-	_tsd_mi(mat, _tsd_maille("tete", "galva_pylone"), Transform3D(Basis.from_scale(Vector3(k, k, k)), Vector3(0, y_h, 0)), "TeteModele")
+	_tsd_mi(mat, _tsd_maille("tete", "galva_pylone"), Transform3D(Basis.from_scale(Vector3(_kx_tsd(), k, k)), Vector3(0, y_h, 0)), "TeteModele")
 	_fut_tsd(mat, y_h + TSD_HAUT_FUT * k)
 
 

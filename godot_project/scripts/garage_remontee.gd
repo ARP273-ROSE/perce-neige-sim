@@ -157,8 +157,7 @@ func montres() -> int:
 
 func _process(delta: float) -> void:
 	if not is_instance_valid(lg) or not lg.pret:
-		queue_free()
-		return
+		return                                 # (« prête » vient après « en route » : la gare se construit encore)
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	_veh.visible = cam != null and cam.global_position.distance_to(to_global(Vector3(d["porte"][0], _y, d["porte"][1]))) < PORTEE + 40.0
 	var change: bool = _relever()

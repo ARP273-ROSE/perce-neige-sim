@@ -33,3 +33,13 @@ static func equiper(l: Label3D) -> void:
 	if l.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS \
 			or l.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC:
 		l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+
+
+## Échelle de l'interface (main.facteur_interface : 0,6 environ sur un écran 1080p d'ordinateur, 1 sur le web).
+static func echelle() -> float:
+	return clampf((Engine.get_main_loop() as SceneTree).root.content_scale_factor, 0.5, 1.0)
+
+
+## Taille d'écriture qui reste lisible quand l'interface est réduite : 12 points d'écran au moins en 1080p.
+static func lisible(taille: int) -> int:
+	return maxi(taille, roundi(10.2 / echelle()))

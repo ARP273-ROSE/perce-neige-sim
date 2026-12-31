@@ -20,8 +20,36 @@ extends RefCounted
 
 var lg: LigneRemontee
 
+const Logos: GDScript = preload("res://scripts/logos_remontees.gd")
+const ParcoursDepart: GDScript = preload("res://scripts/parcours_depart.gd")          # tracé de la file d'attente
 const DECALE_FILE_TKD: float = 0.55   # bord intérieur de la file des TKD, à côté de l'axe du départ (sous le magasin)
-const PAS_MAGASIN: float = 0.12       # entraxe des perches à la glissière : un rideau serré (photos du Chardonnet)
+const DECALE_FILE_TKE: float = 1.35   # celle des enrouleurs : au-delà des jambes de la gare et des archets qui font le tour
+const PAS_FILE: float = 1.6           # m entre deux skieurs de la file
+
+
+## La file d'attente est À CÔTÉ de l'axe du départ, côté extérieur, au téléski débrayable (le rideau des perches pend
+## au-dessus de l'axe) comme à l'enrouleur (les perches y font le tour de la poulie).
+static func decale_file(l: LigneRemontee) -> float:
+	return DECALE_FILE_TKD if l.famille == "perche_debrayable" else DECALE_FILE_TKE
+
+
+## Place du rang `rg` de la file (repère de la ligne, x et z ; y nul), sur le tracé de ParcoursDepart : 0, au point de prise ; de
+## 0 à 1, il s'y rend depuis le portillon ; 1 et plus, dans la file.
+static func place_file(l: LigneRemontee, rg: float) -> Vector3:
+	var c: PackedVector2Array = ParcoursDepart.de(l).chemin()
+	var p: Vector2 = c[3].lerp(c[2], clampf(rg, 0.0, 1.0)) + Vector2(0.0, PAS_FILE * maxf(rg - 1.0, 0.0))
+	return l.vers_ligne_aval(Vector3(p.x, 0.0, p.y))
+
+
+## Entrée de la file (repère de la ligne) : [milieu, y nul ; largeur]. La banderole d'une ligne fermée s'y tend, en travers.
+static func entree_file(l: LigneRemontee) -> Array:
+	var e: Array = ParcoursDepart.de(l).entree()
+	return [l.vers_ligne_aval(e[0]), e[1]]
+
+
+## Entraxe des perches à la glissière : rideau douille contre douille (téléski de la Dore 1 fermé : une soixantaine de perches,
+## tout le parc, sur 4 m environ ; 30/12/2026, 0,12 avant).
+const PAS_MAGASIN: float = 0.07
 const ECART_PREMIERE: float = 0.55   # la première perche, seule au bout, détachée du paquet
 
 
@@ -812,17 +840,14 @@ func _depart(g: Node3D, znez: float, zc: float) -> void:
 	# Montet). TKD : le magasin des perches pend au-dessus de l'axe du départ ; la file attend À CÔTÉ, côté extérieur,
 	# séparée du rideau des perches, et rejoint le tapis par l'avant (photos du Chardonnet ; mesures du 16/11/2026 :
 	# le couloir passait sous 5 à 17 perches, à 1,2-1,6 m du sol, et autour du pied de l'arceau de la roue)
-	var c_int: float = xb - sx * 1.0
-	var c_ext: float = xb + sx * 1.0
-	var za_int: float = q.z - 0.5
-	if tkd():
-		c_int = xb + sx * DECALE_FILE_TKD
-		c_ext = xb + sx * (DECALE_FILE_TKD + 2.0)
-		za_int = q.z + 1.6
+	var pc: RefCounted = ParcoursDepart.de(lg)
+	var c_int: float = pc.x_int
+	var c_ext: float = pc.x_ext
+	var za_int: float = q.z + ParcoursDepart.Z_PORTILLON
 	for cote in [c_int, c_ext]:
 		var x: float = cote
 		var za: float = za_int if cote == c_int else q.z - 0.5
-		var zb: float = q.z + 9.0
+		var zb: float = q.z + ParcoursDepart.Z_ENTREE
 		var n: int = 6
 		for k in range(n + 1):
 			var z: float = lerpf(za, zb, float(k) / n)
@@ -834,17 +859,13 @@ func _depart(g: Node3D, znez: float, zc: float) -> void:
 				var mid: Vector3 = Vector3(x, (yp + y2) * 0.5 + 0.6, (z + z2) * 0.5)
 				var pan: Transform3D = Transform3D(Basis(Vector3.RIGHT, atan2(y2 - yp, -(z2 - z))), mid)
 				RemonteeKit.boite(g, Vector3(0.02, 0.85, absf(z2 - z)), pan, "filet_orange")
-	# portillon de départ : poteau jaune et barre basculante, en tête de la file
-	var xpo: float = xb + sx * 0.75
-	var xbar: float = xb - sx * 0.55
-	var zpo: float = q.z + 1.4
-	if tkd():
-		xpo = c_ext
-		xbar = c_int + sx * 0.1
-		zpo = za_int
+	# portillon de départ, en tête de la file : poteau jaune et barre, ouverte, rabattue le long du filet (fermée en travers du
+	# passage, les gens la traversaient)
+	var xpo: float = c_ext
+	var zpo: float = za_int
 	var yp2: float = _gy(g, xpo, zpo)
 	RemonteeKit.cylindre(g, 0.08, 0.08, 1.0, Transform3D(Basis.IDENTITY, Vector3(xpo, yp2 + 0.5, zpo)), "mousse_jaune", 10)
-	RemonteeKit.barre(g, Vector3(xpo, yp2 + 0.6, zpo), Vector3(xbar, yp2 + 0.6, zpo), 0.03, "rouge_val", 6)
+	RemonteeKit.barre(g, Vector3(xpo - sx * 0.06, yp2 + 0.6, zpo), Vector3(xpo - sx * 0.10, yp2 + 0.6, zpo - 1.7), 0.03, "rouge_val", 6)
 	# feu vert / rouge et coup-de-poing d'arrêt sur un poteau au bord de la trace
 	var xf: float = xb - sx * 1.1
 	var zf: float = q.z - 0.8
@@ -855,11 +876,33 @@ func _depart(g: Node3D, znez: float, zc: float) -> void:
 	RemonteeKit.boite_en(g, Vector3(0.10, 0.10, 0.02), Vector3(xf, yf + 1.67, zf + 0.08), "rouge_val")
 	RemonteeKit.boite_en(g, Vector3(0.22, 0.22, 0.16), Vector3(xf, yf + 1.15, zf), "jaune_securite")
 	RemonteeKit.cylindre(g, 0.06, 0.06, 0.05, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(xf, yf + 1.15, zf + 0.09)), "rouge_val", 12)
-	# panneau « départ » sur le poteau du couloir
-	plaque(g, "DÉPART\n%s" % lg.nom_court(), 56, Color(0.08, 0.20, 0.55), Vector3(c_ext, _gy(g, c_ext, q.z + 9.0) + 1.6, q.z + 9.0))
+	# panneau « départ » et logo de la station à CÔTÉ de la file, sur leur poteau (avant : à cheval sur le filet)
+	var zp3: float = pc.q.z + ParcoursDepart.Z_ENTREE - 0.3
+	var xp3: float = c_ext + sx * 0.95
+	plaque(g, "DÉPART\n%s" % lg.nom_court(), 56, Color(0.08, 0.20, 0.55), Vector3(xp3, _gy(g, xp3, zp3) + 1.6, zp3), _gy(g, xp3, zp3))
+	_logo_station(g, Vector3(xp3, _gy(g, xp3, zp3), zp3))
+	# borne de contrôle des forfaits, dans la file, contre le filet extérieur
+	var bo: Vector2 = pc.borne()
+	Abords.borne_forfait(g, Vector3(bo.x, _gy(g, bo.x, bo.y), bo.y), 0.0)
 	_cabane(g, Vector3(xb + sx * x_cabane(), 0, q.z + 2.5), sx)
-	if not montaval() and Abords.hors_tignes():
-		Abords.depart_teleski(g, xb, q.z, sx, c_ext, x_cabane(), func(x2: float, z2: float) -> float: return _gy(g, x2, z2))
+
+
+## Logo de la station (LogosRemontees : fiche de la ligne, sinon du secteur) sur un panneau au-dessus de « DÉPART », face à
+## la file. Le premier de la fiche est celui de la station ; le constructeur, relevé sur des télésièges, n'est pas repris.
+## ESTIMÉ : aucune photo de téléski ne montre la place ni la taille.
+func _logo_station(g: Node3D, pied: Vector3) -> void:
+	var fiche: Array = Logos.liste("panneau", String(lg.name), lg.quartier)
+	if fiche.is_empty():
+		return
+	var logo: String = String(fiche[0][0])
+	var t: Vector3 = Vector3(0.80, 0.42, 0.03)
+	var c: Vector3 = pied + Vector3(0, 2.25, 0)
+	var l: float = Logos.largeur_dans(logo, 0.70, t.x - 0.08, t.y - 0.08)
+	if l <= 0.0:
+		return
+	RemonteeKit.boite_en(g, t, c, "peinture_anthracite" if logo.ends_with("_blanc") else "blanc_plaque")
+	RemonteeKit.barre(g, pied + Vector3(0, 0, -t.z), c + Vector3(0, t.y * 0.5, -t.z), 0.03, "peinture_gris", 6)
+	Logos.poser_groupe(g, [[logo, c + Vector3(0, 0, t.z * 0.5), Vector3.BACK, l]])
 
 
 ## Arrivée : fanions de l'aire de lâcher et panneau « lâchez la perche ».
@@ -949,7 +992,7 @@ func _cabane(g: Node3D, c: Vector3, cote: float) -> void:
 
 ## Écart latéral de la cabane du perchman à l'axe du départ (TKD : au-delà de la file d'attente décalée).
 func x_cabane() -> float:
-	return DECALE_FILE_TKD + 3.3 if tkd() else 3.2
+	return decale_file(lg) + 3.3
 
 
 func xb0_bois() -> float:

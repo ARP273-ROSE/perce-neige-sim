@@ -117,23 +117,33 @@ const COULEURS: Dictionary = {
 	"bois_fonce": [Color(0.36, 0.22, 0.14), 0.85, 0.0],
 	"bois_grise": [Color(0.47, 0.44, 0.40), 0.85, 0.0],       # bardage de mélèze vieilli (Fornet amont)
 	"bleu_ardoise": [Color(0.30, 0.36, 0.43), 0.60, 0.35],     # charpente des sabots de gare (Fornet amont)
+	"rouge_roue": [Color(0.66, 0.018, 0.014), 0.62, 0.0],        # roues en tôle pleine de 1974 : rouge franc (photo)
+	"cercle_roue": [Color(0.86, 0.85, 0.84), 0.20, 0.55],
+	"jante_roue": [Color(0.07, 0.07, 0.075), 0.55, 0.20],
 	"rouge_poulie": [Color(0.76, 0.07, 0.08), 0.30, 0.25],     # roue de demi-tour ajourée (photos du 22/12/2026)
 	"orange_sabot": [Color(0.78, 0.33, 0.18), 0.70, 0.10],     # garnitures des sabots de porteurs
 	"panneau_solaire": [Color(0.08, 0.10, 0.16), 0.25, 0.6],
 	# funiculaire ancien (voiture de bois, gares et machinerie de 1898) : teintes ESTIMÉES d'après photos d'un reportage
 	"vert_bouteille": [Color(0.11, 0.42, 0.19), 0.45, 0.0],     # caisse
+	"vert_pylone_1975": [Color(0.17, 0.29, 0.24), 0.60, 0.10],  # charpentes peintes de Charlannes (photos)
 	"vert_wagon_fonce": [Color(0.05, 0.19, 0.13), 0.55, 0.15],  # châssis, ferronneries
 	# télécabine de 1974 en fin de carrière : peintures ternies, béton usé et humide (teintes ESTIMÉES sur photos)
-	"jaune_rail_use": [Color(0.74, 0.47, 0.07), 0.70, 0.10],
+	"jaune_rail_use": [Color(0.66, 0.43, 0.13), 0.88, 0.0],      # ocre sali et mat, relevé sur six photos des rails
 	"neon": [Color(0.95, 0.97, 1.0), 0.5, 0.0],
 	"beton_use": [Color(0.36, 0.35, 0.32), 0.60, 0.0],
+	"parpaing": [Color(0.50, 0.485, 0.45), 0.96, 0.0],           # murs de parpaings bruts (photos de la Perdrix)
+	"beton_banche": [Color(0.47, 0.46, 0.43), 0.93, 0.0],       # béton coffré à la planche
+	"tole_ondulee": [Color(0.50, 0.52, 0.53), 0.60, 0.25],      # dessous de couverture en tôle ondulée
 	"beton_tache": [Color(0.78, 0.75, 0.67), 0.92, 0.0],         # massif de béton clair, taché (contrepoids de 1974, photo)
+	"beton_garage": [Color(0.31, 0.30, 0.275), 0.97, 0.0],       # sol usé et mat du garage (photos)
 	"beton_gras": [Color(0.19, 0.185, 0.17), 0.70, 0.0],         # sol gras et sombre sous les tapis (même gare, photo)
 	"crepi_use": [Color(0.44, 0.42, 0.38), 0.92, 0.0],
 	"blanc_use": [Color(0.74, 0.73, 0.68), 0.70, 0.0],
 	"alu_use": [Color(0.42, 0.42, 0.41), 0.80, 0.15],
 	"vert_machine": [Color(0.09, 0.27, 0.15), 0.60, 0.10],
 	"tole_machine": [Color(0.19, 0.23, 0.21), 0.65, 0.15],
+	"bleu_marine": [Color(0.085, 0.125, 0.22), 0.55, 0.10],     # chariots et suspentes de la Meije (photos)
+	"rouille_vive": [Color(0.46, 0.19, 0.09), 0.85, 0.0],        # mors et galets des pinces de 1974 (photo)
 	"bleu_chassis": [Color(0.13, 0.22, 0.46), 0.60, 0.10],
 	"creme_interieur": [Color(0.93, 0.90, 0.78), 0.60, 0.0],
 	"rouge_carmin": [Color(0.55, 0.07, 0.10), 0.50, 0.0],       # bancs de lattes
@@ -247,7 +257,7 @@ static func _mat(nom: String) -> StandardMaterial3D:
 		m.emission_enabled = true
 		m.emission = Color(1.0, 0.80, 0.52)
 		m.emission_energy_multiplier = 0.55
-	elif nom in ["beton_use", "beton_tache", "beton_gras"]:
+	elif nom in ["beton_use", "beton_garage", "beton_tache", "beton_gras"]:
 		# sols et murs de gare anciens : usure et taches d'humidité, en coordonnées du monde (carreau de 6 m)
 		var nu: int = 128
 		var iu: Image = Image.create(nu, nu, false, Image.FORMAT_RGB8)
@@ -255,7 +265,7 @@ static func _mat(nom: String) -> StandardMaterial3D:
 		fn.seed = 74
 		fn.frequency = 0.035
 		var base: Color = COULEURS[nom][0]
-		var tache: float = 1.0 if nom == "beton_use" else 2.0
+		var tache: float = 1.0 if nom in ["beton_use", "beton_garage"] else 2.0
 		for yu in range(nu):
 			for xu in range(nu):
 				# (raccord aux bords : quatre tirages fondus)
@@ -268,9 +278,45 @@ static func _mat(nom: String) -> StandardMaterial3D:
 		m.albedo_texture = ImageTexture.create_from_image(iu)
 		m.uv1_triplanar = true
 		m.uv1_world_triplanar = true
-		m.uv1_scale = Vector3.ONE / (6.0 if nom == "beton_use" else 2.5)
+		m.uv1_scale = Vector3.ONE / (6.0 if nom in ["beton_use", "beton_garage"] else 2.5)
 		m.roughness = COULEURS[nom][1]
 		m.metallic = 0.0
+	elif nom in ["parpaing", "beton_banche", "tole_ondulee"]:
+		# maçonnerie et tôles des gares de 1974, dessinées d'après photos : blocs de 50 × 20 cm à joints creux ; empreinte des
+		# planches de coffrage de 20 cm ; ondes de 15 cm. Coordonnées de la pièce posée dans le monde (même échelle partout)
+		var np: int = 128
+		var ip: Image = Image.create(np, np, false, Image.FORMAT_RGB8)
+		var bp: Color = COULEURS[nom][0]
+		var fp: FastNoiseLite = FastNoiseLite.new()
+		fp.seed = 1974
+		fp.frequency = 0.05
+		for yp in range(np):
+			for xp in range(np):
+				var kp: float = 1.0 + 0.05 * (float((xp * 37 + yp * 91 + xp * yp * 5) % 19) / 19.0 - 0.5)
+				var up: float = float(xp) / np
+				var gp: float = lerpf(fp.get_noise_2d(xp, yp), fp.get_noise_2d(xp - np, yp), up)
+				if nom == "parpaing":                 # carreau de 1 m : deux blocs, cinq rangs
+					var rg: int = yp * 5 / np
+					var dy: float = absf(fposmod(yp * 5.0 / np, 1.0) - 0.5)
+					var dx: float = absf(fposmod(xp * 2.0 / np + 0.5 * (rg % 2), 1.0) - 0.5)
+					kp *= 0.94 + 0.05 * float((rg * 7 + int(xp * 2.0 / np + 0.5 * (rg % 2)) % 2 * 3) % 5) / 2.0 + 0.10 * gp
+					if dy > 0.455 or dx > 0.482:
+						kp *= 0.66
+				elif nom == "beton_banche":           # carreau de 1 m : cinq planches
+					var pl: int = yp * 5 / np
+					kp *= [1.0, 0.93, 1.05, 0.96, 1.02][pl] + 0.14 * gp
+					if fposmod(yp * 5.0 / np, 1.0) < 0.05:
+						kp *= 0.78
+				else:                                 # carreau de 60 cm : quatre ondes, coulures
+					kp *= 0.86 + 0.26 * cos(TAU * 4.0 * up) + 0.10 * gp
+				ip.set_pixel(xp, yp, Color(bp.r * kp, bp.g * kp, bp.b * kp))
+		ip.generate_mipmaps()
+		m.albedo_texture = ImageTexture.create_from_image(ip)
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = nom != "tole_ondulee"
+		m.uv1_scale = Vector3.ONE / (0.6 if nom == "tole_ondulee" else 1.0)
+		m.roughness = COULEURS[nom][1]
+		m.metallic = COULEURS[nom][2]
 	elif nom == "neon":
 		# tube fluorescent allumé (plafonds de gare)
 		m.albedo_color = Color(0.95, 0.97, 1.0)

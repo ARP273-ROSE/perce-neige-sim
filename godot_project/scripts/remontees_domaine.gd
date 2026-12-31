@@ -647,6 +647,10 @@ func _pylone_impose(lg: LigneRemontee, d: float, h_min: float, h_max: float) -> 
 		if bool((p as Dictionary).get("compo_estimee", false)):
 			n["compo_estimee"] = true
 			break
+	# (ligne aux hauteurs mesurées, « pylones_bas » : lui seul est à calculer ; sans cela elles étaient toutes oubliées et
+	# la ligne entière recalculée — Blanchets, 15 pylônes mesurés sur 21 déplacés de plus de 1 m)
+	if lg.pylones_bas():
+		n["h_calcul"] = true
 	# (axe coudé : écart à l'axe interpolé entre les voisins, comme PYLONES_AJOUTES)
 	if not py.is_empty() and (py[0] as Dictionary).has("x"):
 		var k: int = 0
@@ -910,7 +914,7 @@ func _poser(D: Dictionary) -> void:
 			var bas: float = INF
 			for xl in [-demi_r, -demi_r * 0.5, 0.0, demi_r * 0.5, demi_r]:
 				var q3: Vector2 = o2 + dirb * (bq + t2) + lat * xl
-				bas = minf(bas, relief.hauteur_sol(q3.x, q3.y) - h0)
+				bas = minf(bas, relief.hauteur_relief(q3.x, q3.y) - h0)
 			if bas >= y_q - LigneRemontee.PENTE_RAMPE * t2:
 				break
 			t2 += 1.0
@@ -957,7 +961,7 @@ func _poser(D: Dictionary) -> void:
 	lg.relief_trous = relief
 	lg.sol_local = func(x: float, z: float) -> float:
 		var w: Vector3 = xf0 * Vector3(x, 0.0, z)
-		return relief.hauteur_sol(w.x, w.z) - h0
+		return relief.hauteur_relief(w.x, w.z) - h0
 	lg.sol_garde = func(x: float, z: float) -> float:
 		var w: Vector3 = xf0 * Vector3(x, 0.0, z)
 		return relief.hauteur_ligne(w.x, w.z) - h0
@@ -1677,7 +1681,9 @@ func _process_corps(delta: float) -> void:
 	# sous terre (trajet en funiculaire, galerie) : rien des remontées n'est
 	# visible — tout est caché et figé (le défilement du tunnel n'était pas
 	# fluide sur la PWA, retour d'utilisateur, 24/10/2026)
-	_sous_terre = relief != null and p.y < relief.hauteur_sol(p.x, p.z) - 6.0 and a_bord.is_empty() \
+	# (sous le relief ET sous le terrain posé par un édifice : ni une salle creusée sous un piton rapporté, ni un sommet
+	# rapporté plus haut que le relief ne cachent les lignes)
+	_sous_terre = relief != null and p.y < minf(relief.hauteur_sol(p.x, p.z), relief.hauteur_relief(p.x, p.z)) - 6.0 and a_bord.is_empty() and not relief.dans_salle(p) \
 		and not (Funival.actif != null and is_instance_valid(Funival.actif) and Funival.actif.skieur_dedans(skieur.global_position))
 	if _sous_terre:
 		# (sauf le funiculaire dont on est dans le souterrain — tunnel, salle, quais : il continue de tourner et reste
@@ -2547,6 +2553,22 @@ func ligne_courante(p: Vector3) -> LigneRemontee:
 				dm = dd
 				best = lg
 	return best
+
+
+## Remontées dont une gare est à moins de `rayon` m, de la plus proche à la plus lointaine.
+func lignes_proches(p: Vector3, rayon: float = 150.0) -> Array:
+	var l: Array = []
+	for e in lignes:
+		var lg: LigneRemontee = e[0]
+		if not lg.pret:
+			continue
+		var dd: float = INF
+		for d in [0.0, lg.longueur_h()]:
+			dd = minf(dd, (lg.global_transform * Vector3(0, (lg as Funival).y_voie(d) if lg is Funival else lg.terrain(d), -d)).distance_to(p))
+		if dd < rayon:
+			l.append([dd, lg])
+	l.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	return l.map(func(x: Array) -> LigneRemontee: return x[1])
 
 
 ## Resté dans la cabine au-delà de la gare : assis pour le retour, avec le commentaire de rigueur.

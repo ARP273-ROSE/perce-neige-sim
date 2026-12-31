@@ -1821,7 +1821,7 @@ func _recalage_pas(job: Dictionary, fin_us: int) -> bool:
 ## Sol sans la fenêtre fine (celui sur lequel les objets du domaine sont posés au chargement).
 func hauteur_sol_ref(x: float, z: float) -> float:
 	if not _f_active or _h_aff0.is_empty():
-		return hauteur_sol(x, z)
+		return hauteur_relief(x, z)
 	for k in _pieces_case(x, z):
 		if (_pieces[k][0] as Rect2).has_point(Vector2(x, z)):
 			var tp: Array = terrain_piece(x, z, true)
@@ -1836,9 +1836,9 @@ func hauteur_sol_ref(x: float, z: float) -> float:
 	return _tri_sur(_h_aff0, x, z)
 
 
-## Écart du sol affiché au sol de référence (0 hors de la fenêtre fine).
+## Écart du sol affiché au sol de référence (0 hors de la fenêtre fine et des terrains posés par les édifices).
 func ecart_sol(x: float, z: float) -> float:
-	if not _f_active or _h_aff0.is_empty():
+	if (not _f_active or _h_aff0.is_empty()) and (_sols_edifices.is_empty() or is_nan(sol_edifices(x, z))):
 		return 0.0
 	return hauteur_sol(x, z) - hauteur_sol_ref(x, z)
 
@@ -2027,6 +2027,12 @@ const SORTIE_L: float = 40.0
 ## (télécabines seulement : les cabines roulent en gare entre des quais surélevés, leur bas sous le niveau du quai ;
 ## dehors, le sol du couloir est d'autant plus bas)
 const SORTIE_FOSSE: float = 1.2
+## Funitel, gare du haut : le câble plonge dès le nez, le sol aussi (m du nez, m sous le quai) — à Pic Blanc et aux
+## 3 Vallées, les cabines passaient 1 à 1,6 m sous la neige à 11 m du nez (retour d'utilisateur, 30/12/2026).
+const SORTIE_LOIN: float = 26.0
+const SORTIE_FOSSE_LOIN: float = 2.9
+## … et, si le versant tombe déjà plus bas que cela à 18 m, le bord du remblai de la gare est rasé en gradins jusqu'à lui.
+const SORTIE_BORDS: Array = [[13.0, 3.9], [17.0, 5.5]]
 # bâtiments existants ; 3S : machinerie en fosse, gare posée à son niveau (creux de 10 m, PC 03/11/2026)
 ## Gares amont sans déblai : TKD du 3000, posée devant la bouche est du tunnel de la piste (RemonteesDomaine
 ## ._amont_impose) — son déblai creusait la bouche de 7 m (bench_tunnel_piste, 29/11/2026).
@@ -2082,7 +2088,7 @@ func _creuser_gares_corps() -> void:
 				# deux mailles autour (fusion_relief, mailles « tenues ») — jusqu'au quai du train du Montenvers, 09/12/2026
 				if "%s:%s" % [cle, "aval" if bool(bout[0]) else "amont"] in DonneesStation.table("GARES_ACCROCHEES"):
 					continue
-				chantier.append([cle, bool(bout[0]), bout[1], bout[2], demi, lg, SORTIE_FOSSE if _telecabine(String(D["famille"])) else 0.0, String(D["famille"])])
+				chantier.append([cle, bool(bout[0]), bout[1], bout[2], demi, lg, SORTIE_FOSSE if _a_fosse(String(D["famille"])) else 0.0, String(D["famille"])])
 	# (quai au relevé : niveaux visés par toutes les gares pris sur le relief d'origine, avant le premier déblai)
 	var premier: bool = _quai_releve_voulu() and _viser_gares(chantier)
 	for c in chantier:
@@ -2283,6 +2289,32 @@ func _amenagements_arrets_trains() -> Dictionary:
 const FONDU_CRETE: float = 14.0         # m, raccord du replat au versant — ESTIMÉ (photos : talus raide au bord)
 
 
+## Gare à demi enterrée avec son garage (table GARAGES, clé « terrain ») : le sol relevé autour d'elle — terrasse sur le toit,
+## piste devant la façade — remplace le replat des gares de plain-pied.
+func _plats_garages(hors: Dictionary, cands: Array) -> void:
+	var t: Dictionary = DonneesStation.table("GARAGES")
+	for D in RemonteesDonnees.LIGNES:
+		var cle: String = String(D["cle"])
+		for bout in t.get(cle, {}):
+			var aval: bool = bout == "aval"
+			var fi: Dictionary = t[cle][bout]
+			if not fi.has("terrain"):
+				continue
+			hors[[cle, aval]] = true
+			var a: Vector2 = RemonteesDomaine.monde(float(D["aval"][0]), float(D["aval"][1]))
+			var b: Vector2 = RemonteesDomaine.monde(float(D["amont"][0]), float(D["amont"][1]))
+			var u: Vector2 = (b - a).normalized()
+			var o: Vector2 = a + u * float(DonneesStation.table("AVANCES_AVAL").get(cle, 0.0)) if aval else b - u * float(DonneesStation.table("RECULS_AMONT").get(cle, 0.0))
+			var vers: Vector2 = -u if aval else u
+			var lat: Vector2 = Vector2(-vers.y, vers.x)
+			for p in fi["terrain"]:                # [altitude, raccord, x0, d0, x1, d1]
+				var poly: PackedVector2Array = PackedVector2Array([o + lat * float(p[2]) + vers * float(p[3]), o + lat * float(p[4]) + vers * float(p[3]),
+					o + lat * float(p[4]) + vers * float(p[5]), o + lat * float(p[2]) + vers * float(p[5])])
+				var bb: Rect2 = _bb_poly(poly).grow(float(p[1]) + 6.0)
+				cands.append({"rect": bb, "plat": [poly, float(p[0]), float(p[1])], "seul": true, "y_gare": float(p[0]), "replat": false, "rabot": [],
+					"r_seule": bb, "emprise": PackedVector2Array(), "point": o, "nom": "%-26s %-5s garage enterré, sol à %.1f m" % [cle, bout, p[0]]})
+
+
 func _amenagements_gares_plain_pied() -> Dictionary:
 	var hors: Dictionary = {}
 	# gare intermédiaire de deux lignes jumelées : une seule pièce, sous les deux gares dos à dos
@@ -2295,6 +2327,7 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 			hors[[String(g[0]), bool(g[1])]] = true
 	var liste: bool = "--liste-plain-pied" in OS.get_cmdline_user_args()
 	var cands: Array = []           # {rect, plat, seul} : `seul` faux = posée seulement si une voisine l'atteint
+	_plats_garages(hors, cands)
 	for D in RemonteesDonnees.LIGNES:
 		var cle: String = String(D["cle"])
 		var fam: String = String(D["famille"])
@@ -2442,12 +2475,15 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 			var pn: Rect2 = Rect2(o + vers * t0n, Vector2.ZERO).expand(o + vers * t0n + lat * hln).expand(o + vers * t0n - lat * hln) 				.expand(o + vers * t1n + lat * hln).expand(o + vers * t1n - lat * hln)
 			# télécabines : couloir de sortie rasé sous le quai devant le nez (voir SORTIE_FOSSE)
 			var rabot: Array = []
-			if _telecabine(fam):
+			var rabot2: Array = []
+			if _a_fosse(fam):
 				var hs: float = float(D["voie"]) * 0.5 + 1.5
 				rabot = [PackedVector2Array([o - vers * 0.5 - lat * hs, o - vers * 0.5 + lat * hs,
 					o - vers * (SORTIE_PLAT + 2.0) + lat * hs, o - vers * (SORTIE_PLAT + 2.0) - lat * hs]),
 					y_plat - SORTIE_FOSSE, 6.0]
-			cands.append({"rect": bb.grow(fondu + 6.0), "plat": [poly, y_plat, fondu], "seul": seul, "y_gare": y_gare, "replat": not is_nan(y_rp), "rabot": rabot,
+				if fam == "cabine_funitel" and not aval:
+					rabot2 = _rabot_loin(o, vers, lat, hs, y_plat)
+			cands.append({"rect": bb.grow(fondu + 6.0), "plat": [poly, y_plat, fondu], "seul": seul, "y_gare": y_gare, "replat": not is_nan(y_rp), "rabot": rabot, "rabot2": rabot2,
 				"r_seule": pn.grow(fondu + 6.0),
 				"emprise": _poly_emprise([cle, aval, o, vers, float(D["voie"]) * 0.5 + 1.5, lgg + 2.0]) if _vise0.has([cle, aval]) and is_nan(y_rp) else PackedVector2Array(),
 				"point": o,
@@ -2480,6 +2516,8 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 			c["plat"][1] = float(y_groupe[g_emp[i]][0]) / float(y_groupe[g_emp[i]][1])
 			if not (c["rabot"] as Array).is_empty():
 				c["rabot"][1] = float(c["plat"][1]) - SORTIE_FOSSE
+				for rl in c.get("rabot2", []):
+					rl[1] = float(c["plat"][1]) - float(rl[3])
 	# pas sur un aménagement déjà posé (palier du Fornet à côté du départ des Pyramides : le socle du Vallon se
 	# retrouvait à nu, 35 bords ouverts à bench_garde_fous)
 	var deja: Array = amenagements.duplicate()
@@ -2523,7 +2561,7 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 		if not bool(c["seul"]):
 			continue
 		var touche: Array = deja.filter(func(am0: Dictionary) -> bool: return (am0["rect"] as Rect2).grow(GRANDI_PIECE).intersects(c["rect"]))
-		if touche.size() != 1 or not (touche[0] as Dictionary).keys().all(func(k2) -> bool: return k2 in ["rect", "plats", "masque", "melange"]):
+		if touche.size() != 1 or not (touche[0] as Dictionary).has("plats") or not (touche[0] as Dictionary).keys().all(func(k2) -> bool: return k2 in ["rect", "plats", "rabots", "masque", "melange"]):
 			continue
 		var am1: Dictionary = touche[0]
 		var r1: Rect2 = (am1["rect"] as Rect2).merge(c["rect"])
@@ -2531,6 +2569,8 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 			continue
 		am1["rect"] = r1
 		(am1["plats"] as Array).append(c["plat"])
+		if not (c["rabot"] as Array).is_empty():
+			am1["rabots"] = (am1.get("rabots", []) as Array) + _rabots(c)
 		am1["melange"] = true
 		c["fondue"] = true
 		gares_plain_pied += 1
@@ -2584,7 +2624,7 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 		if membres.size() == 1:
 			var am_s: Dictionary = {"rect": membres[0]["rect"], "plats": [membres[0]["plat"]], "masque": true}
 			if not (membres[0]["rabot"] as Array).is_empty():
-				am_s["rabots"] = [membres[0]["rabot"]]       # (clé absente sinon : elle empêche les fusions de pièces)
+				am_s["rabots"] = _rabots(membres[0])       # (clé absente sinon : elle empêche les fusions de pièces)
 			amenagements.append(am_s)
 			gares_plain_pied += 1
 			n_pieces += 1
@@ -2631,7 +2671,7 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 				poses.append(c["rect"])
 				var am_c: Dictionary = {"rect": c["rect"], "plats": [c["plat"]], "masque": true}
 				if not (c["rabot"] as Array).is_empty():
-					am_c["rabots"] = [c["rabot"]]
+					am_c["rabots"] = _rabots(c)
 				amenagements.append(am_c)
 				gares_plain_pied += 1
 				n_pieces += 1
@@ -2639,7 +2679,7 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 		var rabots_g: Array = []
 		for c in membres:
 			if not (c["rabot"] as Array).is_empty():
-				rabots_g.append(c["rabot"])
+				rabots_g.append_array(_rabots(c))
 		var am_g: Dictionary = {"rect": r_g, "plats": plats, "masque": true, "melange": true}
 		if not rabots_g.is_empty():
 			am_g["rabots"] = rabots_g
@@ -2676,6 +2716,7 @@ func _amenagement_palier(k: int) -> Dictionary:
 	var y: float = float(pl[1])
 	var fondu: float = float(pl[3])
 	var coins: PackedVector2Array = PackedVector2Array()
+	var rabots: Array = []
 	for g in pl[0]:
 		for D in RemonteesDonnees.LIGNES:
 			if String(D["cle"]) != String(g[0]):
@@ -2691,6 +2732,18 @@ func _amenagement_palier(k: int) -> Dictionary:
 			var t0: float = fondu if bool(g[3]) else -8.0
 			var t1: float = LigneRemontee.l_gare_pour(String(D["famille"])) + 2.0 + float(g[2])
 			var hl: float = float(D["voie"]) * 0.5 + float(pl[2])
+			if String(D["famille"]) == "cabine_funitel":
+				# (tronçons en jumelage : le nez y est reculé, comme RemonteesDomaine pose la ligne)
+				for j in DonneesStation.table("JUMELAGES"):
+					if String(j[1]) == String(g[0]) and bool(g[1]):
+						o += u * (LigneRemontee.L_GARE + 7.0)
+					elif String(j[0]) == String(g[0]) and not bool(g[1]):
+						o -= u * (LigneRemontee.L_GARE + (0.0 if (j as Array).size() > 2 and String(j[2]) == "continu" else LigneRemontee.ALLONGE_BAS) + 7.0)
+				var hs: float = float(D["voie"]) * 0.5 + 1.5
+				rabots.append([PackedVector2Array([o - vers * 0.5 - lat * hs, o - vers * 0.5 + lat * hs,
+					o - vers * (SORTIE_PLAT + 2.0) + lat * hs, o - vers * (SORTIE_PLAT + 2.0) - lat * hs]), y - SORTIE_FOSSE, 6.0])
+				if not bool(g[1]):
+					rabots.append_array(_rabot_loin(o, vers, lat, hs, y))
 			for t in [t0, t1]:
 				for sx in [-1.0, 1.0]:
 					coins.append(o + vers * t + lat * (sx * hl))
@@ -2700,7 +2753,10 @@ func _amenagement_palier(k: int) -> Dictionary:
 	var bb: Rect2 = Rect2(poly[0], Vector2.ZERO)
 	for v in poly:
 		bb = bb.expand(v)
-	return {"rect": bb.grow(fondu + 6.0), "plats": [[poly, y - SOUS_PALIER, fondu]]}
+	var am: Dictionary = {"rect": bb.grow(fondu + 6.0), "plats": [[poly, y - SOUS_PALIER, fondu]]}
+	if not rabots.is_empty():
+		am["rabots"] = rabots                    # (clé absente sinon : elle empêche les fusions de pièces)
+	return am
 
 
 ## Terrain mis au niveau du replat sous l'emprise de chaque gare (remblai comme déblai), raccord doux autour.
@@ -2835,6 +2891,25 @@ func _araser(a: Vector2, u: Vector2, ar: Array) -> void:
 ## Télécabine débrayable (couloir de sortie des gares) : ni téléphérique, ni 3S, ni funiculaire.
 static func _telecabine(fam: String) -> bool:
 	return fam.begins_with("cabine") and not fam in ["cabine_tph", "cabine_3s", "cabine_funi", "cabine_funitel"]
+
+
+## Gares où le bas des cabines passe sous le niveau du quai, dans une fosse : le sol devant le nez est rasé d'autant.
+static func _a_fosse(fam: String) -> bool:
+	return _telecabine(fam) or fam == "cabine_funitel"
+
+
+## Rabots au-delà du premier couloir : [emprise, niveau, raccord, m sous le quai].
+func _rabot_loin(o: Vector2, vers: Vector2, lat: Vector2, hs: float, y: float) -> Array:
+	var out: Array = []
+	var q18: Vector2 = o - vers * 18.0
+	for e in [[SORTIE_PLAT, SORTIE_FOSSE_LOIN]] + (SORTIE_BORDS if _hauteur_tri(q18.x, q18.y) < y - SORTIE_FOSSE_LOIN else []):
+		out.append([PackedVector2Array([o - vers * float(e[0]) - lat * hs, o - vers * float(e[0]) + lat * hs,
+			o - vers * SORTIE_LOIN + lat * hs, o - vers * SORTIE_LOIN - lat * hs]), y - float(e[1]), 8.0 if e[0] == SORTIE_PLAT else 4.0, float(e[1])])
+	return out
+
+
+static func _rabots(c: Dictionary) -> Array:
+	return [c["rabot"]] + (c.get("rabot2", []) as Array)
 
 
 ## Quai au relevé (table TERRASSEMENT_GARES, « quai_au_releve » ; mise par la porte pour les stations dont les données
@@ -3162,6 +3237,17 @@ static func _emprise_boites(boites: Array) -> Rect2:
 			else:
 				r = r.expand(Vector2(w.x, w.z))
 	return r
+
+
+## Ce point du monde est-il dans une salle percée où le relief ne porte pas (gare sous une terrasse, garage enterré) ? On y
+## est chez soi, pas sous la roche.
+func dans_salle(p: Vector3) -> bool:
+	for cle in _volumes_sans_sol:
+		for xf in _volumes.get(cle, []):
+			var q: Vector3 = ((xf as Transform3D).affine_inverse() * p).abs()
+			if q.x <= 1.0 and q.y <= 1.0 and q.z <= 1.0:
+				return true
+	return false
 
 
 ## Volumes où le relief ne porte pas : inverses des boîtes (un point p est dedans si |inv * p| ≤ 1 sur les trois axes).
@@ -3822,6 +3908,17 @@ const MARGE_ABORDS: float = 4.0
 var _abords: Array = [null]
 
 
+## Déblai et raccord des gares enterrées (table GARAGES) : neige sur les talus, jamais la roche des pentes raides.
+func contours_garages() -> Array:
+	var r: Array = []
+	var cands: Array = []
+	_plats_garages({}, cands)
+	for c in cands:
+		for p in Geometry2D.offset_polygon(c["plat"][0], float(c["plat"][2])):
+			r.append(p)
+	return r
+
+
 func calculer_abords(contours: Array) -> int:
 	if _tex_pistes == null or contours.is_empty():
 		return -1
@@ -3966,10 +4063,10 @@ func set_hiver(f: float) -> void:
 ## de scie et angles à l'arrivée en gare (Loyes P15-P17, Fontaine Froide P9-P10).
 func hauteur_ligne(x: float, z: float) -> float:
 	if _pas <= 1 or _h25.is_empty() or _etape < 1:
-		return hauteur_sol(x, z)
+		return hauteur_relief(x, z)
 	for k in _pieces_case(x, z):
 		if (_pieces[k][0] as Rect2).has_point(Vector2(x, z)):
-			return hauteur_sol(x, z)
+			return hauteur_relief(x, z)
 	# (trace d'un TKD : le sol affiché, fin — là où la trace colle au relief (rien de relevé), le relief à 25 m passait
 	# jusqu'à 5 m au-dessus de la neige, des bosses fantômes sous le câble : pylônes relevés à 6,5 m et câble à 8-9 m
 	# des hanches au Chardonnet et à la Combe Folle, la perche ne tenait plus le skieur, 28/11/2026)
@@ -3977,7 +4074,7 @@ func hauteur_ligne(x: float, z: float) -> float:
 	# pas ; avant, à 50 m au calcul de la ligne puis à 25 m la fenêtre passée, les têtes des pylônes du Chardonnet
 	# sortaient de 1 à 3 m de la neige : « on skie quasiment en haut du pylône », 28/11/2026)
 	if couloirs != null and couloirs.sur_trace(x, z):
-		return hauteur_sol(x, z)
+		return hauteur_relief(x, z)
 	var h25: float = _tri_sur(_h25, x, z, 1)
 	if couloirs != null:
 		var hc2: float = couloirs.hauteur(x, z, h25)
@@ -3994,7 +4091,18 @@ func hauteur_sol_fenetre(x: float, z: float) -> float:
 	return _hauteur_tri(x, z)
 
 
+## Le sol qu'on voit et qu'on touche : terrain posé par un édifice, sinon le relief de la station. LA fonction à appeler
+## pour poser ou suivre quelque chose (skieur, dépose, jalon, dameuse, joueur du réseau).
 func hauteur_sol(x: float, z: float) -> float:
+	if _sols_rect.has_point(Vector2(x, z)):
+		var he: float = sol_edifices(x, z)
+		if not is_nan(he):
+			return he
+	return hauteur_relief(x, z)
+
+
+## Le relief de la station seul (pièces fines des gares et traces comprises), sans les terrains posés par les édifices.
+func hauteur_relief(x: float, z: float) -> float:
 	if _etape < 1:
 		return -INF
 	for k in _pieces_case(x, z):
@@ -4009,6 +4117,70 @@ func hauteur_sol(x: float, z: float) -> float:
 		if not is_nan(hc):
 			return hc
 	return hb
+
+
+## Terrains posés par la station autour d'un édifice (pièce « relief » solide, EdificesDomaine) : le relief y est percé,
+## c'est eux qu'on voit et qu'on touche. hauteur_sol les connaît ; hauteur_ligne et hauteur_sol_ref non (les lignes et le
+## balisage sont calculés avant eux : le balisage est reposé dessus par sol_modifie et ecart_sol).
+## [clé, emprise en plan, repère inverse, nx, nz, pas, hauteurs (< 0 : trou), altitude] ; repère : premier nœud à l'origine.
+var _sols_edifices: Array = []
+var _sols_rect: Rect2 = Rect2()          # leur emprise commune (vide : aucun)
+
+
+func poser_sol_edifice(cle: String, pose: Transform3D, nx: int, nz: int, pas: float, hs: PackedFloat32Array) -> void:
+	var r: Rect2 = Rect2(pose.origin.x, pose.origin.z, 0.0, 0.0)
+	for q in [Vector3((nx - 1) * pas, 0, 0), Vector3(0, 0, (nz - 1) * pas), Vector3((nx - 1) * pas, 0, (nz - 1) * pas)]:
+		var w: Vector3 = pose * (q as Vector3)
+		r = r.expand(Vector2(w.x, w.z))
+	# (tableau refait et non complété : d'autres fils le lisent)
+	_sols_edifices = _sols_edifices.filter(func(e: Array) -> bool: return e[0] != cle) + [[cle, r, pose.affine_inverse(), nx, nz, pas, hs, pose.origin.y]]
+	_sols_rect = r if _sols_edifices.size() == 1 else _sols_rect.merge(r)
+	sol_modifie.emit(r)
+
+
+func retirer_sol_edifice(cle: String) -> void:
+	for e in _sols_edifices:
+		if e[0] == cle:
+			_sols_edifices = _sols_edifices.filter(func(q: Array) -> bool: return q[0] != cle)
+			sol_modifie.emit(e[1])
+			return
+
+
+## Emprises en plan de ces terrains.
+func rects_sols_edifices() -> Array:
+	return _sols_edifices.map(func(e: Array) -> Rect2: return e[1])
+
+
+## Hauteur du terrain d'édifice en (x, z), NAN s'il n'y en a pas.
+func sol_edifices(x: float, z: float) -> float:
+	for e in _sols_edifices:
+		if (e[1] as Rect2).has_point(Vector2(x, z)):
+			var h: float = _sol_edifice(e, x, z)
+			if not is_nan(h):
+				return h
+	return NAN
+
+
+## Hauteur de ce terrain en (x, z), sur les mêmes triangles que le dessin ; NAN dehors ou dans un trou.
+func _sol_edifice(e: Array, x: float, z: float) -> float:
+	var q: Vector3 = (e[2] as Transform3D) * Vector3(x, 0.0, z)
+	var u: float = q.x / float(e[5])
+	var v: float = q.z / float(e[5])
+	var i: int = floori(u)
+	var j: int = floori(v)
+	var nx: int = e[3]
+	if i < 0 or j < 0 or i >= nx - 1 or j >= int(e[4]) - 1:
+		return NAN
+	var hs: PackedFloat32Array = e[6]
+	var a: float = hs[j * nx + i]
+	var b: float = hs[j * nx + i + 1]
+	var c: float = hs[(j + 1) * nx + i]
+	var d: float = hs[(j + 1) * nx + i + 1]
+	if minf(minf(a, b), minf(c, d)) < 0.0:
+		return NAN
+	u -= i
+	v -= j
+	return float(e[7]) + (a + (b - a) * u + (d - b) * v if u >= v else a + (c - a) * v + (d - c) * u)
 
 
 ## Normale lissée du sol (différences centrées sur ± e mètres).

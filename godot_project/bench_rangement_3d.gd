@@ -639,6 +639,6 @@ func _ph_entiere() -> void:
 func _ph_tout() -> void:
 	var reste: Array = _st.toutes().filter(func(r: RefCounted) -> bool: return not r.ouverte())
 	if reste.is_empty() or _t > 1500.0:
-		_verif("tout rallumé", reste.is_empty() and not _st.fermee and OccupationRemontees.fermees.is_empty(), "en %.0f s ; restent %d ; fermées %s" % [
-			_t, reste.size(), OccupationRemontees.fermees.keys()])
+		_verif("tout rallumé", reste.is_empty() and not _st.fermee and OccupationRemontees.closes.is_empty(), "en %.0f s ; restent %d ; fermées %s" % [
+			_t, reste.size(), OccupationRemontees.closes.keys()])
 		_fin()

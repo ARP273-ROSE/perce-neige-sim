@@ -70,6 +70,11 @@ func _preparer_bati() -> void:
 		var hl: float = float(D["voie"]) * 0.5 + 3.5
 		a += u * float(DonneesStation.table("AVANCES_AVAL").get(String(D["cle"]), 0.0))
 		b -= u * float(DonneesStation.table("RECULS_AMONT").get(String(D["cle"]), 0.0))
+		if String(D["famille"]).begins_with("perche"):
+			# file d'attente et son entrée évasée (ParcoursDepart) : aucun jalon ni panneau de piste dedans
+			var dr: Vector2 = Vector2(-u.y, u.x) * (1.0 if bool(D.get("sens_droite", true)) else -1.0)
+			var ce: Vector2 = a - u * 9.0 + dr * (float(D["voie"]) * 0.5 + 3.0)
+			_bati.append([ce, 13.0, [[ce, u, 10.0, 4.2, NAN, NAN]]])
 		for bout in [[a, -u], [b, u]]:
 			var c: Vector2 = (bout[0] as Vector2) + (bout[1] as Vector2) * (lg * 0.5 - 1.5)
 			_bati.append([c, Vector2(lg * 0.5 + 1.5, hl).length(), [[c, u, lg * 0.5 + 1.5, hl, NAN, NAN]]])

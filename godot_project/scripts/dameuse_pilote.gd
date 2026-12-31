@@ -100,6 +100,10 @@ var _mat_trace: ShaderMaterial = null
 var bloque: bool = false                   # heurté un obstacle du décor à la dernière image
 var _places: Array = []                    # [Vector2, cap] des dameuses garées
 var _places_faites: bool = false
+var _rechange: Array = []                  # par place : la liste [x, z, cap, sortie] de son groupe
+const PENTE_GAREE: float = 8.0             # ° : au-delà, une place de rechange
+const ECART_GAREES: float = 8.5            # m entre deux centres : la longueur d'une dameuse
+const PENTE_REFUS: float = 9.0             # ° : au-delà, la place reste vide
 var _t_garees: float = 0.0
 var _distantes: Dictionary = {}            # id du joueur → engin dessiné (dameuse pilotée par un autre)
 var _forme: BoxShape3D = null
@@ -1472,8 +1476,108 @@ func _lumiere_cabine() -> void:
 
 # --- dameuses garées (le jour) ------------------------------------------------------------------------------------
 
+## Places de la station (dameuses.json, outils/placer_dameuses.py) : une au moins au pied de chaque groupe de remontées, les
+## mêmes pour tous les joueurs. Station fabriquée avant : l'ancienne règle, deux au bas des pistes de chaque zone.
+const FICHIER_PLACES: String = "res://data/station/dameuses.json"
+const PLACES_MAX: int = 400
+
+
+func _places_de_la_station() -> bool:
+	var brut: PackedByteArray = DonneesStation.octets("dameuses.json", FICHIER_PLACES)
+	if brut.is_empty() or brut.size() > 262144:
+		return false
+	var lu: Variant = JSON.parse_string(brut.get_string_from_utf8())
+	if not (lu is Dictionary and (lu as Dictionary).get("places") is Array):
+		return false
+	var groupes: Array = lu["groupes"] if (lu as Dictionary).get("groupes") is Array else []
+	_rechange.clear()
+	for p in (lu["places"] as Array).slice(0, PLACES_MAX):
+		if not (p is Dictionary and DonneesStation.nombres([p.get("x"), p.get("z"), p.get("cap")])):
+			continue
+		_places.append([Vector2(float(p["x"]), float(p["z"])), float(p["cap"]), p.get("sortie") == true])
+		# (un groupe a une liste, partagée par ses dameuses : la même Array, vidée au fur et à mesure)
+		var g: Variant = p.get("groupe")
+		var liste: Array = []
+		if DonneesStation.nombres([g]) and int(g) >= 0 and int(g) < groupes.size() and groupes[int(g)] is Dictionary:
+			if (groupes[int(g)] as Dictionary).get("rechange") is Array:
+				liste = groupes[int(g)]["rechange"]
+		_rechange.append(liste)
+	return not _places.is_empty()
+
+
+## Inclinaison (°) d'une dameuse posée là, sur le sol du jeu ; INF hors du relief.
+func _penchee(q: Vector2, cap: float) -> float:
+	var dm: Dameuses = _dm()
+	var d: Vector2 = Vector2(cos(cap), -sin(cap))        # sa droite
+	var a: Vector2 = Vector2(sin(cap), cos(cap))         # son arrière
+	var lg: float = float(CONTACTS[2]) - float(CONTACTS[0])
+	var av: float = 0.0
+	var ar: float = 0.0
+	var dr: float = 0.0
+	for x in [-Dameuses.CH_X, Dameuses.CH_X]:
+		for i in range(3):
+			var h: float = dm._h(q + d * float(x) + a * float(CONTACTS[i]))
+			if not is_finite(h):
+				return INF
+			dr += h * signf(float(x)) / 3.0
+			if i == 0:
+				av += h * 0.5
+			elif i == 2:
+				ar += h * 0.5
+	return rad_to_deg(atan(Vector2(dr / (2.0 * Dameuses.CH_X), (ar - av) / lg).length()))
+
+
+## Le sol est nivelé autour des gares, avec des talus que le calcul des places ne connaît pas : une place trop penchée
+## ici cède à la première place de rechange assez plate de son groupe, sinon à la plus plate de toutes ; au-delà de
+## PENTE_REFUS, personne ne se gare là.
+func _redresser() -> void:
+	var refus: PackedStringArray = []
+	for k in range(mini(_places.size(), _rechange.size())):
+		var pire: float = _penchee(_places[k][0], float(_places[k][1]))
+		if pire <= PENTE_GAREE:
+			continue
+		var choix: int = -1
+		var liste: Array = _rechange[k]
+		for i in range(liste.size()):
+			var r: Variant = liste[i]
+			if not (r is Array and (r as Array).size() >= 4 and DonneesStation.nombres([r[0], r[1], r[2]])):
+				continue
+			# (deux groupes voisins peuvent proposer le même coin)
+			var ou: Vector2 = Vector2(float(r[0]), float(r[1]))
+			if _places.any(func(p: Array) -> bool: return not p.is_empty() and ou.distance_to(p[0]) < ECART_GAREES):
+				continue
+			var pe: float = _penchee(ou, float(r[2]))
+			if pe < pire - 0.5:
+				pire = pe
+				choix = i
+				if pe <= PENTE_GAREE:
+					break
+		if choix >= 0:
+			var c: Array = liste[choix]
+			_places[k] = [Vector2(float(c[0]), float(c[1])), float(c[2]), c[3] == true]
+			liste.remove_at(choix)
+		if pire > PENTE_REFUS:
+			refus.append("%s (%.0f°)" % [str((_places[k][0] as Vector2).round()), pire])
+			_places[k] = []
+	var gardees: Array = _places.filter(func(p: Array) -> bool: return not p.is_empty())
+	if not refus.is_empty():
+		print("[Dameuses] %d place(s) trop pentue(s), sans dameuse : %s" % [refus.size(), ", ".join(refus)])
+	_places = gardees
+
+
 func _calculer_places() -> void:
 	var dm: Dameuses = _dm()
+	if _places.is_empty() and _places_de_la_station():
+		if not is_finite(dm._h(_places[0][0])):
+			return                                  # relief pas prêt : plus tard
+		_redresser()
+		_places_faites = true
+		return
+	if not _places.is_empty():
+		if is_finite(dm._h(_places[0][0])):
+			_redresser()
+			_places_faites = true
+		return
 	var bouts: Array = []
 	for i in range(dm._axes.size()):
 		var L: float = dm._long(i)
@@ -1557,14 +1661,27 @@ func _engin_libre() -> Dictionary:
 	return en
 
 
+## Garées : l'engin complet à moins de PRES_GAREE m de la vue, une silhouette au-delà (rien par image). Elles restent là la
+## nuit ; celles du voisinage partent travailler (_partir) et reviennent le matin (_maj_sorties).
+const PRES_GAREE: float = 300.0
+const LOIN_GAREE: float = 400.0
+const PORTEE_SILHOUETTE: float = 1800.0
+var _silhouettes: Array = []
+var _dite: bool = false
+var _prises: Dictionary = {}                 # places dont la dameuse est conduite par un autre joueur
+
+
 func _maj_garees(delta: float) -> void:
 	var dm: Dameuses = _dm()
 	if dm == null or not dm._prete:
 		return
+	if not dm.partir.is_valid():
+		dm.partir = _partir
+	_maj_sorties(delta)
 	_t_garees -= delta
 	if _t_garees > 0.0:
 		return
-	_t_garees = 1.0
+	_t_garees = 0.5
 	if not _places_faites:
 		_calculer_places()
 		if not _places_faites:
@@ -1572,33 +1689,249 @@ func _maj_garees(delta: float) -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	if _silhouettes.is_empty():
+		_poser_silhouettes(dm)
 	var pc: Vector2 = Vector2(cam.global_position.x, cam.global_position.z)
-	var presentes: Dictionary = {}
+	var absentes: Dictionary = {}                       # présentes en entier, ou parties travailler
 	for k in range(dm.garees.size() - 1, -1, -1):
 		var g: Dictionary = dm.garees[k]
 		var gn: Node3D = g["noeud"]
-		var garder: bool = bool(g.get("a_bord", false)) or (not dm.actives and is_instance_valid(gn)
-			and Vector2(gn.global_position.x, gn.global_position.z).distance_to(pc) < Dameuses.RETRAIT + 300.0)
+		var garder: bool = bool(g.get("a_bord", false))
+		if is_instance_valid(gn) and not garder:
+			var ici: Vector2 = Vector2(gn.global_position.x, gn.global_position.z)
+			var a_sa_place: bool = ici.distance_to(_places[int(g["garee"])][0]) < 0.5
+			garder = ici.distance_to(pc) < (LOIN_GAREE if a_sa_place else Dameuses.RETRAIT + 300.0)
 		if not garder:
 			if is_instance_valid(gn):
 				gn.queue_free()
 			dm.garees.remove_at(k)
 		else:
-			presentes[int(g["garee"])] = true
-	if dm.actives:
-		return                                          # la nuit, rien ne change : les dameuses travaillent
+			absentes[int(g["garee"])] = true
+	for en0 in dm.engins:
+		if en0.has("origine"):
+			absentes[int(en0["origine"])] = true
+	var k1: int = -1
+	var d1: float = PRES_GAREE
+	var d0: float = INF
 	for k2 in range(_places.size()):
-		if presentes.has(k2):
+		var d: float = (_places[k2][0] as Vector2).distance_to(pc)
+		(_silhouettes[k2] as Node3D).visible = not absentes.has(k2) and not _prises.has(k2)
+		d0 = minf(d0, d)
+		if d < d1 and not absentes.has(k2):
+			d1 = d
+			k1 = k2
+	if k1 >= 0:                                         # (une à la fois, la plus proche d'abord)
+		_garer(k1)
+	if d0 < 25.0 and not dm.actives and not _dite and not a_bord and not passager and bool(main.get("mode_skieur")):
+		_dite = true
+		_msg("Dameuse garée : approchez-vous, E pour la conduire", 5.0)
+
+
+func _poser_silhouettes(dm: Dameuses) -> void:
+	for p in _places:
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		mi.mesh = Dameuses.silhouette()
+		mi.layers = 1 | Cabin.LAYER_VOIE
+		mi.visibility_range_end = PORTEE_SILHOUETTE
+		dm.add_child(mi)
+		_pose({"noeud": mi}, Vector3(p[0].x, 0.0, p[0].y), float(p[1]))
+		_silhouettes.append(mi)
+	if dm.relief != null and not dm.relief.sol_modifie.is_connected(_reposer):
+		dm.relief.sol_modifie.connect(_reposer)
+
+
+## Sol changé dans `rect` (terrain posé autour d'une gare après le relief, trace damée) : les garées y sont reposées.
+func _reposer(rect: Rect2) -> void:
+	var dm: Dameuses = _dm()
+	if dm == null:
+		return
+	for k in range(mini(_places.size(), _silhouettes.size())):
+		if rect.has_point(_places[k][0]):
+			_pose({"noeud": _silhouettes[k]}, place(k), float(_places[k][1]))
+	for g in dm.garees:
+		var gn: Node3D = g["noeud"]
+		var k2: int = int(g["garee"])
+		if is_instance_valid(gn) and not bool(g.get("a_bord", false)) and rect.has_point(_places[k2][0]) \
+				and Vector2(gn.global_position.x, gn.global_position.z).distance_to(_places[k2][0]) < 0.5:
+			_pose(g, place(k2), float(_places[k2][1]))
+
+
+func _garer(k: int) -> Dictionary:
+	var dm: Dameuses = _dm()
+	var q: Vector2 = _places[k][0]
+	var en: Dictionary = _engin_libre()
+	en["garee"] = k
+	en["lame_h"] = 0.0                                  # (garée : lame et fraise posées)
+	en["fraise_h"] = 0.0
+	_poser_outils(en, 0.0, 0.0)
+	dm.garees.append(en)
+	(en["son"] as AudioStreamPlayer3D).stop()
+	_feux(en, false, false)
+	_pose(en, Vector3(q.x, 0.0, q.y), float(_places[k][1]))
+	(_silhouettes[k] as Node3D).visible = false
+	return en
+
+
+## Où la dameuse garée k rejoint les pistes damées : [piste, abscisse, point], [] sans chemin libre.
+func _sortie(k: int) -> Array:
+	if (_places[k] as Array).size() < 3 or not bool(_places[k][2]):
+		return []
+	var dm: Dameuses = _dm()
+	var q: Vector2 = _places[k][0]
+	var best: Array = []
+	var dmin: float = 200.0
+	for i in range(dm._axes.size()):
+		if dm._long(i) < 250.0 or int(PistesDonnees.PISTES[i][1]) >= PistesDonnees.ITINERAIRE:
 			continue
+		var a: PackedVector2Array = dm._axes[i]
+		for j in range(a.size() - 1):
+			var p: Vector2 = Geometry2D.get_closest_point_to_segment(q, a[j], a[j + 1])
+			if p.distance_to(q) < dmin:
+				dmin = p.distance_to(q)
+				best = [i, float(dm._longs[i][j]) + a[j].distance_to(p), p]
+	return best
+
+
+## Le soir (Dameuses._process) : la dameuse garée la plus proche de la vue part au travail sur sa piste.
+func _partir(pc: Vector3) -> bool:
+	var dm: Dameuses = _dm()
+	if dm == null or not _places_faites or _silhouettes.is_empty():
+		return false
+	var ordre: Array = []
+	for k in range(_places.size()):
+		var d: float = (_places[k][0] as Vector2).distance_to(Vector2(pc.x, pc.z))
+		if d < Dameuses.APPARITION_MAX and not dm.engins.any(func(x: Dictionary) -> bool: return int(x.get("origine", -1)) == k):
+			ordre.append([d, k])
+	ordre.sort()
+	for o in ordre:
+		var k2: int = o[1]
+		if _prises.has(k2):
+			continue
+		var so: Array = _sortie(k2)
+		if so.is_empty():
+			continue
+		var la: Dictionary = {}
+		for g in dm.garees:
+			if int(g["garee"]) == k2:
+				la = g
+		if not la.is_empty():
+			# (conduite ou déplacée par un joueur : elle reste à lui)
+			var ici: Vector3 = (la["noeud"] as Node3D).global_position
+			if bool(la.get("a_bord", false)) or Vector2(ici.x, ici.z).distance_to(_places[k2][0]) > 0.5 or is_same(la, e) or is_same(la, _p_en):
+				continue
+			(la["noeud"] as Node3D).queue_free()
+			dm.garees.erase(la)
+		var en: Dictionary = dm._creer(int(so[0]), clampf(float(so[1]), 3.0, dm._long(int(so[0])) - 3.0), 1.0)
+		en["origine"] = k2
+		en["dec"] = 0.0
+		en["dec_vise"] = 0.0
+		en["pose"] = true
+		en.erase("bloquee")
 		var q: Vector2 = _places[k2][0]
-		if q.distance_to(pc) > Dameuses.RETRAIT:
-			continue
-		var en: Dictionary = _engin_libre()
-		en["garee"] = k2
-		dm.garees.append(en)
-		(en["son"] as AudioStreamPlayer3D).stop()
-		_feux(en, false, false)
 		_pose(en, Vector3(q.x, 0.0, q.y), float(_places[k2][1]))
+		_route(en, [so[2]], _cap_piste(en, so[2], q), "travail")
+		(_silhouettes[k2] as Node3D).visible = false
+		return true
+	return false
+
+
+## Cap sur la piste, dans le sens qui demande le moins de tourner en y arrivant de `depuis`.
+func _cap_piste(en: Dictionary, p: Vector2, depuis: Vector2) -> float:
+	var dm: Dameuses = _dm()
+	var t: Vector2 = (dm._point(int(en["i"]), float(en["s"]) + 3.0) - dm._point(int(en["i"]), float(en["s"]) - 3.0)).normalized()
+	en["sens"] = 1.0 if t.dot(p - depuis) >= 0.0 else -1.0
+	t *= float(en["sens"])
+	return atan2(-t.x, -t.y)
+
+
+func _route(en: Dictionary, points: Array, cap_final: float, fin: String) -> void:
+	en["hors_piste"] = true
+	en["route"] = points.duplicate()
+	en["cap_final"] = cap_final
+	en["fin"] = fin
+	en["yaw_route"] = _yaw_de((en["noeud"] as Node3D).global_transform)
+	en["v_route"] = 0.0
+
+
+## Dameuses entre leur place et la piste : elles roulent, pivotent sur leurs chenilles, s'arrêtent pour un piéton. Le matin,
+## chacune redescend sa piste jusqu'à son entrée puis rentre ; loin des yeux, elle est rangée tout de suite.
+func _maj_sorties(delta: float) -> void:
+	var dm: Dameuses = _dm()
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam == null or dm.engins.is_empty():
+		return
+	for j in range(dm.engins.size() - 1, -1, -1):
+		var en: Dictionary = dm.engins[j]
+		if not en.has("origine") or bool(en.get("a_bord", false)) or not is_instance_valid(en["noeud"]):
+			continue
+		if bool(en.get("pilote", false)):
+			en.erase("origine")                          # (prise par un joueur : elle n'a plus de tournée)
+			continue
+		var k: int = en["origine"]
+		var p: Vector3 = (en["noeud"] as Node3D).global_position
+		if not dm.actives and (en.get("fin", "") != "garee" or not bool(en.get("hors_piste", false))):
+			var loin: float = Vector2(p.x, p.z).distance_to(Vector2(cam.global_position.x, cam.global_position.z))
+			var place3: Vector3 = place(k)
+			if not Dameuses._en_vue(cam, p, loin) and not Dameuses._en_vue(cam, place3, place3.distance_to(cam.global_position)):
+				_rentrer(j, en, k)
+				continue
+			var so: Array = _sortie(k)
+			if so.is_empty():
+				_rentrer(j, en, k)
+				continue
+			var ecart: float = float(so[1]) - float(en["s"])
+			if absf(ecart) < 3.0 or bool(en.get("hors_piste", false)):
+				dm._lacher(en)
+				_route(en, [_places[k][0]], float(_places[k][1]), "garee")
+			elif float(en["sens"]) * ecart < 0.0:
+				en["sens"] = signf(ecart)
+		if bool(en.get("hors_piste", false)) and _suivre_route(en, minf(delta, 0.1)):
+			if en["fin"] == "garee":
+				_rentrer(j, en, k)
+			else:
+				en["hors_piste"] = false
+
+
+func _rentrer(j: int, en: Dictionary, k: int) -> void:
+	var dm: Dameuses = _dm()
+	if passager and is_same(en, _p_en):
+		descendre_passager("La dameuse est rentrée à sa place")
+	var proche: bool = (en["noeud"] as Node3D).global_position.distance_to(place(k)) < 2.0
+	dm._retirer(j)
+	if proche:
+		_garer(k)                                        # (sous les yeux du joueur : l'engin garé prend sa place à l'image même)
+
+
+## Un pas de route ; vrai quand le dernier point est atteint et le cap final pris.
+func _suivre_route(en: Dictionary, dt: float) -> bool:
+	var fr: float = move_toward(float(en.get("frein", 1.0)), 0.0 if bool(en.get("retenue", false)) else 1.0, dt / Dameuses.T_FREIN)
+	en["frein"] = fr
+	var p3: Vector3 = (en["noeud"] as Node3D).global_position
+	var p: Vector2 = Vector2(p3.x, p3.z)
+	var route: Array = en["route"]
+	var vise: float = float(en["cap_final"])
+	var reste: float = 0.0
+	if not route.is_empty():
+		reste = p.distance_to(route[0])
+		if reste < 0.3:
+			route.pop_front()
+			reste = 0.0
+		else:
+			var u: Vector2 = (route[0] as Vector2) - p
+			vise = atan2(-u.x, -u.y)
+	var yaw: float = float(en["yaw_route"])
+	var err: float = angle_difference(yaw, vise)
+	yaw += clampf(err, -W_MAX * 0.6 * fr * dt, W_MAX * 0.6 * fr * dt)
+	en["yaw_route"] = yaw
+	# (elle pivote d'abord, puis avance ; freine avant le point)
+	var v: float = minf(Dameuses.V * 0.8, sqrt(2.0 * 0.6 * reste)) * fr if absf(err) < 0.12 else 0.0
+	en["v_route"] = move_toward(float(en["v_route"]), v, ACC * 0.4 * dt)
+	en["v_vraie"] = en["v_route"]
+	var av: float = minf(float(en["v_route"]) * dt, reste)
+	if reste > 0.0:
+		p += ((route[0] as Vector2) - p).normalized() * av
+	_pose(en, Vector3(p.x, 0.0, p.y), yaw)
+	return route.is_empty() and absf(angle_difference(yaw, float(en["cap_final"]))) < 0.02
 
 
 # --- multijoueur --------------------------------------------------------------------------------------------------
@@ -1696,6 +2029,7 @@ func _maj_distantes(delta: float) -> void:
 			_feux(en, int(d[6]) != 0, int(d[8]) != 0)
 			if passager and is_same(en, _p_en):
 				_vitres_passager(_skieur() != null and _skieur().premiere_personne)
+	_prises = prises
 	for g in dm.garees:
 		var prise: bool = prises.has(int(g["garee"])) and not bool(g.get("a_bord", false))
 		g["prise"] = prise

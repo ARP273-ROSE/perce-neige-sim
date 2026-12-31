@@ -1,5 +1,6 @@
 #include "noyau_decor.h"
 #include "noyau_funi.h"
+#include "noyau_perches.h"
 #include "noyau_remontee.h"
 #include "outils_maillage.h"
 #include "outils_texte.h"
@@ -19,6 +20,7 @@ void initialiser_module(ModuleInitializationLevel p_level) {
 	}
 	GDREGISTER_CLASS(NoyauDecor);
 	GDREGISTER_CLASS(NoyauFuni);
+	GDREGISTER_CLASS(NoyauPerches);
 	GDREGISTER_CLASS(NoyauRemontee);
 	GDREGISTER_CLASS(OutilsMaillage);
 	GDREGISTER_CLASS(OutilsTexte);

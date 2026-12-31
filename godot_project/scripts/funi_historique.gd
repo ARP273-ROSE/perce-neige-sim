@@ -148,8 +148,8 @@ func ea_tracteur() -> float:
 ## portes restent ouvertes, les voyageurs du trajet fini sortent d'abord, ceux du suivant montent au fil de l'attente.
 func _duree_arret_bout() -> float:
 	var cad: float = float(reglage("cadence", 0.0))
-	if cad <= 0.0:
-		return T_QUAI
+	if cad <= 0.0 or OccupationRemontees.etat_public(self) != OccupationRemontees.OUVERTE:
+		return T_QUAI                         # (fermée : plus personne à attendre, le dernier voyage n'attend pas l'horaire)
 	return maxf(T_QUAI, cad - float(reglage("duree_trajet", 525.0)))
 
 

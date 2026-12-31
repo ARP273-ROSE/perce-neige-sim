@@ -156,7 +156,7 @@ func air_ici() -> Array:
 	if not Meteo.actif:
 		return [Vector3.ZERO, 1.0]
 	var y: float = global_position.y
-	return [Meteo.vent_sol(Time.get_ticks_msec() / 1000.0, y), Meteo.rho(y) / Meteo.RHO_REF]
+	return [Meteo.vent_sol(Meteo.horloge(), y), Meteo.rho(y) / Meteo.RHO_REF]
 
 
 ## Décélération de l'air le long de la vitesse à la dernière image (m/s², > 0 : freine ; < 0 : le vent pousse) : lue
@@ -885,7 +885,7 @@ func echelle_en_haut() -> bool:
 
 ## Prend l'échelle là où l'on est et monte, dans l'axe de l'échelle.
 func prendre_echelle(py) -> void:    # PyloneRemontee ou PyloneTreillis (même contrat d'échelle)
-	var n: Vector3 = (py.global_transform.basis.z * Vector3(1, 0, 1)).normalized() * RECUL_ECHELLE
+	var n: Vector3 = (py.global_transform.basis.z * Vector3(1, 0, 1)).normalized() * RECUL_ECHELLE * (py.echelle_face if py is PyloneRemontee else 1.0)
 	_echelle_haut = (py.global_transform * py.echelle_haut) + n
 	_echelle_bas = py.echelle_a_hauteur(global_position.y) + n
 	_echelle_s = 0.0
@@ -2519,4 +2519,4 @@ static func lieu_dehors(relief: ReliefBuilder, p: Vector3) -> bool:
 		if bool(tp[1]):
 			return false          # dans un bâtiment
 		h = float(tp[0])
-	return p.y > h - 3.0
+	return p.y > h - 3.0 or relief.dans_salle(p)

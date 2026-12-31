@@ -27,7 +27,7 @@ func _tick() -> void:
 	var a := ExploitationRemontee.new(lg)
 	var b := ExploitationRemontee.new(lg)
 	var ok: bool = true
-	var id: String = PannesRemontees.au_hasard("funival", a._facteur)   # (comme le jeu : selon le temps qu'il fait)
+	var id: String = PannesRemontees.au_hasard("funival", a._facteur)      # (la météo du moment refuse certaines pannes)
 	ok = a.declencher(id) and ok
 	b.recevoir_pannes(a.pannes_reseau())
 	ok = ok and b.pannes.size() == 1 and String(b.pannes[0]["id"]) == id and b.miroir

@@ -32,8 +32,7 @@ func _ready() -> void:
 
 
 func _detect_lang() -> void:
-	var loc: String = OS.get_locale().to_lower()
-	lang = "fr" if loc.begins_with("fr") else "en"
+	lang = "en" if "--langue=en" in OS.get_cmdline_user_args() else "fr"
 
 
 func _t(en: String, fr: String) -> String:
@@ -42,6 +41,8 @@ func _t(en: String, fr: String) -> String:
 
 func _build_ui() -> void:
 	# --- Console cockpit (bandeau bas, full-width) ---
+	var porte: Node = get_tree().root.get_node_or_null("CimesPorte")
+	neuf = porte != null and porte.get("station") != null
 	_cockpit = CockpitPanel.new()
 	_cockpit.name = "CockpitPanel"
 	add_child(_cockpit)
@@ -69,7 +70,7 @@ func _build_ui() -> void:
 	top_style.corner_radius_top_right = 6
 	top_style.corner_radius_bottom_left = 6
 	top_style.corner_radius_bottom_right = 6
-	top_panel.add_theme_stylebox_override("panel", top_style)
+	top_panel.add_theme_stylebox_override("panel", fond_neuf() if neuf else top_style)
 	add_child(top_panel)
 
 	var top_vbox: VBoxContainer = VBoxContainer.new()
@@ -93,7 +94,7 @@ func _build_ui() -> void:
 	# --- Help bar (raccourcis CLAVIER — masquée sur écran tactile : les
 	# boutons tactiles couvrent tout, et F1/F2… n'ont pas de sens) ---
 	_help_label = Label.new()
-	_help_label.visible = not DisplayServer.is_touchscreen_available()
+	_help_label.visible = not neuf and not DisplayServer.is_touchscreen_available()
 	_help_label.text = _t(
 		"Up/Down Setpoint · Space Brake · Shift Emerg · Enter Depart · D Doors · I Reverse · H Headlights · C Cabin lights · J Tunnel lights · V View · M Mode · F Fault picker · R New trip · F1 Fault · F2 Clear · F3 Auto-op · K Skier",
 		"Haut/Bas Consigne · Espace Frein · Shift Urgence · Entrée Départ · D Portes · I Inverser · H Phares · C Éclairage cabine · J Éclairage tunnel · V Vue · M Mode · F Choisir panne · R Nouveau voyage · F1 Panne · F2 Clear · F3 Exploitation auto · K Skieur · Molette Loupe pupitre"
@@ -206,10 +207,23 @@ func cache_panel(p: Control) -> TextureRect:
 	return tr
 
 
+## Station de Cimes : instruments agrandis quand l'interface est réduite (leurs textes tombaient à 6 points d'écran en
+## 1080p), dans la hauteur de l'écran.
+func _zoom_panneaux(hauteur: float) -> float:
+	return clampf(minf(0.9 / PolicesJeu.echelle(), (hauteur - MachineRoomPanel.HAUT - 24.0) / 880.0), 1.0, 1.6) if neuf else 1.0
+
+
 ## Taille de la SubViewport = taille du panneau × facteur d'étirement de
 ## l'écran (1,7 sur un iPad) : le texte reste net.
 func _fit_cache(tr: TextureRect, sv: SubViewport) -> void:
 	var virt: Vector2 = tr.get_viewport_rect().size
+	var z: float = _zoom_panneaux(virt.y)
+	if neuf:
+		tr.offset_left = -CockpitPanel.LARGEUR * z
+		if tr.name == &"MachineRoomPanelCache":
+			tr.offset_bottom = MachineRoomPanel.HAUT + MachineRoomPanel.HAUTEUR * z
+		else:
+			tr.offset_top = MachineRoomPanel.HAUT + MachineRoomPanel.HAUTEUR * z + 8.0
 	var win: Vector2 = Vector2(DisplayServer.window_get_size())
 	var k: float = 1.0
 	if virt.x > 1.0 and win.x > 1.0:
@@ -218,7 +232,7 @@ func _fit_cache(tr: TextureRect, sv: SubViewport) -> void:
 	if sz.x < 1.0 or sz.y < 1.0:
 		return
 	sv.size = Vector2i(ceili(sz.x * k), ceili(sz.y * k))
-	sv.size_2d_override = Vector2i(roundi(sz.x), roundi(sz.y))
+	sv.size_2d_override = Vector2i(roundi(sz.x / z), roundi(sz.y / z))
 	sv.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
@@ -275,6 +289,35 @@ static func segment(c: CanvasItem, a: Vector2, b: Vector2, couleur: Color, large
 		PackedColorArray([couleur]), PackedVector2Array())
 
 
+## Station de Cimes : les panneaux de conduite prennent l'habillage du pupitre des remontées (PosteRemontee). Le Simulateur
+## Perce-Neige garde le sien.
+static var neuf: bool = false
+static var _fonds: Array = []
+
+
+static func fond_neuf() -> StyleBoxFlat:
+	if _fonds.is_empty():
+		var a: StyleBoxFlat = PosteRemontee.fond_poste()
+		var b: StyleBoxFlat = StyleBoxFlat.new()
+		b.bg_color = Color(0.03, 0.05, 0.08)
+		b.set_corner_radius_all(6)
+		_fonds = [a, b]
+	return _fonds[0]
+
+
+static func cadre(ci: CanvasItem, r: Rect2, bord: Color) -> void:
+	if neuf:
+		fond_neuf()
+		ci.draw_style_box(_fonds[1], r)
+	else:
+		ci.draw_rect(r, Color(0.04, 0.05, 0.07), true)
+		contour(ci, r, bord, 1.2)
+
+
+static func police() -> Font:
+	return PolicesJeu.reguliere() if neuf else ThemeDB.fallback_font
+
+
 ## Contour de rectangle sans draw_rect(…, false) : même raison que segment().
 static func contour(c: CanvasItem, r: Rect2, couleur: Color, largeur: float = 1.0) -> void:
 	var m: float = maxf(largeur, 1.0) * 0.5
@@ -286,10 +329,15 @@ static func contour(c: CanvasItem, r: Rect2, couleur: Color, largeur: float = 1.
 	segment(c, Vector2(x1.x, x0.y), Vector2(x1.x, x1.y), couleur, largeur)
 
 
+## Commandes au clavier du poste de conduite (volet MANUEL du pupitre dans une station de Cimes).
+func aide_clavier() -> String:
+	return _help_label.text if _help_label != null else ""
+
+
 ## Vue skieur : les instruments de conduite (colonne de droite) s'effacent.
 func set_mode_skieur(on: bool) -> void:
 	if _help_label != null:
-		_help_label.visible = not on and not DisplayServer.is_touchscreen_available()
+		_help_label.visible = not on and not neuf and not DisplayServer.is_touchscreen_available()
 	for nom in ["TopStatus", "CockpitPanelCache", "MachineRoomPanelCache"]:
 		var n: CanvasItem = get_node_or_null(nom) as CanvasItem
 		if n != null:

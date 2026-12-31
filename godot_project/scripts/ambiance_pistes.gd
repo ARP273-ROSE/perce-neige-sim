@@ -22,6 +22,7 @@ const Atlas: GDScript = preload("res://scripts/panneaux_atlas.gd")
 const PORTEE: float = 260.0           # barrière de piste fermée
 const PORTEE_CRETE: float = 240.0     # jalons et cordes, mesurée au centre de la case (plus sa demi-diagonale)
 const RECUL_ENTREE: float = 14.0      # la barrière est à cette distance sous le haut de la piste (ESTIMÉ)
+const COLONNES_FILET: int = 8           # entre deux piquets, pour que le filet se gonfle
 const PAS_PIQUET: float = 2.5         # entre deux piquets du filet (ESTIMÉ)
 const H_PIQUET: float = 1.45          # (ESTIMÉ)
 const H_FILET: float = 1.10           # (ESTIMÉ)
@@ -62,7 +63,7 @@ var n_noeuds: int = 0
 var _t: float = 0.0
 var _etat: int = -1
 var _pris: Dictionary = {}
-var _mat_filet: StandardMaterial3D = null
+var _mat_filet: ShaderMaterial = null
 var _bords: Dictionary = {}            # case → [origine, sommets, normales, indices] du bourrelet
 var n_bourrelet: int = 0               # segments de bourrelet
 var bourrelets: Array = []             # un segment sur 200 : [crête (Vector3), dehors (Vector2)] (bancs)
@@ -144,12 +145,11 @@ func _souffle() -> void:
 
 ## Banderole orange de 2,7 × 0,9 m centrée sur b (face +Z) : bande du haut (« avalanches ») ou du bas (« passage
 ## interdit ») des cases « avis » ; dos orange uni.
-static func _banderole_orange(l: RefCounted, b: Transform3D, bas: bool) -> void:
+static func _banderole_orange(l: RefCounted, b: Transform3D, bas: bool, tenue: Array = []) -> void:
 	var c: int = Atlas.rang("avis_a")
 	for s in [-1.0, 1.0]:
-		l.quad(b * Transform3D(Basis.IDENTITY, Vector3(s * 0.675, 0, 0.0)), c if s < 0.0 else c + 1,
-				Rect2(0.5 if s < 0.0 else 0.0, (64.5 if bas else 0.5), 95.5, 63), 1.35, 0.90)
-		l.quad(b * Transform3D(Basis(Vector3.UP, PI), Vector3(s * 0.675, 0, -0.01)), Atlas.RANG_UNIS2, Rect2(58, 8, 24, 16), 1.35, 0.90)
+		l.pan(b, Atlas.Lot, c if s < 0.0 else c + 1, Rect2(0.5 if s < 0.0 else 0.0, (64.5 if bas else 0.5), 95.5, 63),
+				Atlas.RANG_UNIS2, Rect2(58, 8, 24, 16), 2.70, 0.90, s, tenue, tenue.is_empty())
 
 
 # --- piste fermée ----------------------------------------------------------------------------------------------------
@@ -188,24 +188,18 @@ func _entrees() -> void:
 			d -= l
 
 
-func _matiere_filet() -> StandardMaterial3D:
+func _matiere_filet() -> ShaderMaterial:
 	if _mat_filet == null:
 		var img: Image = Image.create(32, 32, false, Image.FORMAT_RGBA8)
 		img.fill(Color(0.95, 0.36, 0.07, 0.0))
 		img.fill_rect(Rect2i(0, 0, 32, 4), Color(0.95, 0.36, 0.07, 1.0))
 		img.fill_rect(Rect2i(0, 0, 4, 32), Color(0.95, 0.36, 0.07, 1.0))
 		img.generate_mipmaps()
-		_mat_filet = StandardMaterial3D.new()
-		_mat_filet.resource_name = "filet_orange"
-		_mat_filet.albedo_texture = ImageTexture.create_from_image(img)
-		_mat_filet.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_mat_filet.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_mat_filet.texture_repeat = true
-		_mat_filet.roughness = 0.8
+		_mat_filet = ToileVent.matiere_filet(ImageTexture.create_from_image(img))
 	return _mat_filet
 
 
-## Barrière en travers de l'entrée de la piste ip : deux nœuds (pièces pleines, filet).
+## Barrière en travers de l'entrée de la piste ip : trois nœuds (pièces pleines, toiles et filet au vent).
 func _barriere(ip: int) -> Node3D:
 	var p: Vector2 = entrees[ip][0]
 	var t: Vector2 = entrees[ip][1]
@@ -215,12 +209,15 @@ func _barriere(ip: int) -> Node3D:
 	var centre: Vector3 = Vector3(p.x, dir._sol(p), p.y)
 	var l: RefCounted = Atlas.Lot.new()
 	l.o = centre
+	var toile: RefCounted = ToileVent.Lot.new()
+	toile.o = centre
 	var demi: float = PistesDonnees.LARGEUR * 0.5 + 2.0
 	var nb: int = ceili(demi * 2.0 / PAS_PIQUET)
 	var pas: float = demi * 2.0 / nb
 	var V: PackedVector3Array = PackedVector3Array()
 	var N: PackedVector3Array = PackedVector3Array()
 	var U: PackedVector2Array = PackedVector2Array()
+	var W: PackedVector2Array = PackedVector2Array()
 	var I: PackedInt32Array = PackedInt32Array()
 	var nf: Vector3 = Vector3(-t.x, 0, -t.y)
 	var prec: Vector3 = Vector3.ZERO
@@ -229,23 +226,28 @@ func _barriere(ip: int) -> Node3D:
 		var s: Vector3 = Vector3(q.x, dir._sol(q), q.y)
 		l.barre(s + Vector3(0, -0.4, 0), s + Vector3(0, H_PIQUET, 0), 0.03, 0.03, 2)
 		if i > 0:
-			var j: int = V.size()
-			for e in [[prec, 0.0, 0.0], [prec, 0.0, 1.0], [s, 1.0, 0.0], [s, 1.0, 1.0]]:
-				V.append((e[0] as Vector3) - centre + Vector3(0, 0.2 + H_FILET * float(e[2]), 0))
-				N.append(nf)
-				U.append(Vector2(float(e[1]) * pas, (1.0 - float(e[2])) * H_FILET) / MAILLE)
-			I.append_array([j, j + 1, j + 2, j + 1, j + 3, j + 2])
+			for k in range(COLONNES_FILET + 1):
+				var x: float = float(k) / COLONNES_FILET
+				var j: int = V.size()
+				for h in [0.0, 1.0]:
+					V.append(prec.lerp(s, x) - centre + Vector3(0, 0.2 + H_FILET * float(h), 0))
+					N.append(nf)
+					U.append(Vector2(x * pas, (1.0 - float(h)) * H_FILET) / MAILLE)
+					W.append(Vector2(4.0 * x * (1.0 - x) * pas, 1.0 + x))
+				if k > 0:
+					I.append_array([j - 2, j - 1, j, j - 1, j + 1, j])
 		prec = s
 	# banderole de 2,7 × 0,9 m au milieu, face à qui arrive d'en haut ; dos blanc
 	var b: Transform3D = Transform3D(Basis.looking_at(Vector3(t.x, 0, t.y), Vector3.UP), centre + Vector3(0, 0.2 + H_FILET * 0.5 + 0.1, 0))
 	var c: int = Atlas.rang("ferme_a")
 	for s in [-1.0, 1.0]:
-		l.quad(b * Transform3D(Basis.IDENTITY, Vector3(s * 0.675, 0, 0.04)), c if s < 0.0 else c + 1, Rect2(0.5 if s < 0.0 else 0.0, 0.5, 95.5, 63), 1.35, 0.90)
-		l.quad(b * Transform3D(Basis(Vector3.UP, PI), Vector3(s * 0.675, 0, -0.04)), 2, Rect2(10, 8, 24, 16), 1.35, 0.90)
+		toile.pan(b * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.04)), Atlas.Lot, c if s < 0.0 else c + 1, Rect2(0.5 if s < 0.0 else 0.0, 0.5, 95.5, 63),
+				2, Rect2(10, 8, 24, 16), 2.70, 0.90, s, [demi - 1.35, pas])
 	# pistes rouges et noires : banderole orange « avalanches » sur le filet, à gauche de la première
 	if int(PistesDonnees.PISTES[ip][1]) >= 2:
 		var qa: Vector2 = p - n * minf(6.5, demi - 2.0)
-		_banderole_orange(l, Transform3D(b.basis, Vector3(qa.x, dir._sol(qa) + 0.2 + H_FILET * 0.5 + 0.1, qa.y) + b.basis.z * 0.04), false)
+		_banderole_orange(toile, Transform3D(b.basis, Vector3(qa.x, dir._sol(qa) + 0.2 + H_FILET * 0.5 + 0.1, qa.y) + b.basis.z * 0.04), false,
+				[demi - minf(6.5, demi - 2.0) - 1.35, pas])
 	# ruban orange à chevrons noirs, 0,5 m de haut sur piquets rouges : part du bout gauche du filet et remonte en
 	# s'écartant, pour rabattre vers la piste ouverte (longueur et angle ESTIMÉS)
 	var ru: Vector2 = (-t - n * 0.35).normalized()
@@ -258,7 +260,8 @@ func _barriere(ip: int) -> Node3D:
 		var bx2: Vector3 = (rb - ra) / 5.0
 		var br: Basis = Basis(bx2.normalized(), Vector3.UP, bx2.normalized().cross(Vector3.UP).normalized())
 		for j in range(5):
-			l.quad(Transform3D(br, ra + bx2 * (j + 0.5) + Vector3(0, 0.75 - 0.05 * sin(PI * (j + 0.5) / 5.0), 0)), Atlas.rang("ruban"), Rect2(0.5, 24, 95, 80), bx2.length(), 0.5, true)
+			toile.pan(Transform3D(br, ra + bx2 * (j + 0.5) + Vector3(0, 0.75 - 0.05 * sin(PI * (j + 0.5) / 5.0), 0)), Atlas.Lot, Atlas.rang("ruban"),
+					Rect2(0.5, 24, 95, 80), Atlas.rang("ruban"), Rect2(0.5, 24, 95, 80), bx2.length(), 0.5, 0.0, [bx2.length() * j, bx2.length() * 5.0], false, 2)
 		ra = rb
 	# poteau au bord droit : matelas orange lacé, plaque rouge « fermé », chaîne jusqu'au pied du dernier piquet
 	var bx: Vector3 = b.basis.x
@@ -281,17 +284,20 @@ func _barriere(ip: int) -> Node3D:
 		var u1: float = (k + 1.15) / 14.0
 		l.barre(ca.lerp(cb, u0) - Vector3(0, 0.22 * sin(PI * u0), 0), ca.lerp(cb, u1) - Vector3(0, 0.22 * sin(PI * minf(u1, 1.0)), 0), 0.035, 0.012, 11, bz if k % 2 == 0 else Vector3.UP)
 	racine.add_child(l.noeud("Barriere", PORTEE))
+	racine.add_child(toile.noeud("Toile", PORTEE, ToileVent.matiere_toile()))
 	var arr: Array = []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = V
 	arr[Mesh.ARRAY_NORMAL] = N
 	arr[Mesh.ARRAY_TEX_UV] = U
+	arr[Mesh.ARRAY_TEX_UV2] = W
 	arr[Mesh.ARRAY_INDEX] = I
 	var am: ArrayMesh = ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	am.surface_set_material(0, _matiere_filet())
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	mi.name = "Filet"
+	mi.extra_cull_margin = 0.3
 	mi.mesh = am
 	mi.position = centre
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -640,7 +646,7 @@ func _poser_cretes() -> void:
 			if not cases.has(cle):
 				var lot: RefCounted = Atlas.Lot.new()
 				lot.o = Vector3((cle.x + 0.5) * CASE, p.y, (cle.y + 0.5) * CASE)
-				cases[cle] = [lot.o, [], lot]
+				cases[cle] = [lot.o, [], lot, ToileVent.Lot.new()]
 			var l: RefCounted = cases[cle][2]
 			(cases[cle][1] as Array).append(Transform3D(Basis.IDENTITY, p - (cases[cle][0] as Vector3)))
 			if k > 0:
@@ -657,7 +663,7 @@ func _poser_cretes() -> void:
 					var bi: Basis = Basis.looking_at(Vector3(di.x, 0, di.y), Vector3.UP)
 					var le: Vector3 = (p - av).normalized()
 					bi = Basis(le if le.dot(bi.x) > 0.0 else -le, Vector3.UP, bi.z).orthonormalized()
-					_banderole_orange(l, Transform3D(bi, av.lerp(p, 0.5) + Vector3(0, 1.30, 0) - Vector3(di.x, 0, di.y) * 0.03), true)
+					_banderole_orange(cases[cle][3], Transform3D(bi, av.lerp(p, 0.5) + Vector3(0, 1.30, 0) - Vector3(di.x, 0, di.y) * 0.03), true)
 					n_interdits += 1
 			if k % PAS_PANNEAU == 1:
 				# poteau galva juste derrière les cordes : triangle « avalanche », plaque « hors piste », face à la piste
@@ -696,6 +702,9 @@ func _poser_cretes() -> void:
 		n_noeuds += 1
 		if (cases[cle][2] as RefCounted).triangles() > 0:
 			racine.add_child((cases[cle][2] as RefCounted).noeud("CordesCrete", portee))
+			n_noeuds += 1
+		if not (cases[cle][3].V as PackedVector3Array).is_empty():
+			racine.add_child(cases[cle][3].noeud("ToilesCrete", portee, ToileVent.matiere_toile()))
 			n_noeuds += 1
 
 

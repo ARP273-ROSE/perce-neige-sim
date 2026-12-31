@@ -16,6 +16,7 @@ extends Node
 ##   godot --path /path/to/project -- --client [--port=7777]
 ## Le `--` sépare les args Godot des args projet.
 
+const OuvertureJeu: GDScript = preload("res://scripts/ouverture_jeu.gd")
 const DEFAULT_PORT: int = 7777
 # Lien avec le sim Python : le sim envoie l'état à 60 Hz en MODE_RUN et un
 # heartbeat {"hb":1} à 1 Hz sinon. Silence > LINK_WARN_S → overlay d'alerte ;
@@ -138,6 +139,8 @@ func _process_corps(_delta: float) -> void:
 			_hd_annonce = true
 			envoyer({"hd_possible": ReliefFin.voulu_sans_forcer(main.perf_manager._cran_de_depart()) and ReliefFin.niveau_machine() > 0})
 		envoyer({"ips_3d": Engine.get_frames_per_second()})
+		# écran de chargement levé ? le programme PC retient jusque-là ses sons, son automate et le départ de la rame
+		envoyer({"jeu_ouvert": not OuvertureJeu.fermee})
 		if ReliefFin.pack_abime and not _abime_annonce:
 			_abime_annonce = true
 			envoyer({"pack_hd_abime": true})
@@ -318,8 +321,8 @@ func _apply(d: Dictionary) -> void:
 	# laissait la 3D sonore. Bus Master muté/démuté, la lecture continue.
 	if d.has("muted"):
 		var m: bool = _b(d, "muted", false)
-		if AudioServer.is_bus_mute(0) != m:
-			AudioServer.set_bus_mute(0, m)
+		if OuvertureJeu.son_coupe() != m:
+			OuvertureJeu.couper_son(m)
 	# Volume général du sim PC (F7/F8) : gain linéaire sur le bus Master.
 	if d.has("volume"):
 		var db: float = linear_to_db(maxf(_f(d, "volume", 1.0), 0.0001))
@@ -369,13 +372,14 @@ func _apply(d: Dictionary) -> void:
 	if main != null and main.get("skieur") != null:
 		main.skieur.touches_ext = _i(d, "skieur_touches", 0)
 	# AGIR (touche E du PC en mode skieur : chausser, piloter, échelle, corde, évacuer…) : compteur
-	var ns: int = _i(d, "skieur_ski", 0)
+	# (compteur absent d'un message, pause du PC : sa dernière valeur, sinon il passait pour un appui)
+	var ns: int = _i(d, "skieur_ski", _last_skieur_ski)
 	if ns != _last_skieur_ski:
 		if _last_skieur_ski >= 0 and main != null and main.has_method("agir"):
 			main.agir()
 		_last_skieur_ski = ns
 	# M : carte des pistes
-	var nc: int = _i(d, "skieur_carte", 0)
+	var nc: int = _i(d, "skieur_carte", _last_skieur_carte)
 	if nc != _last_skieur_carte:
 		if _last_skieur_carte >= 0 and main != null and main.get("commandes_skieur") != null:
 			main.commandes_skieur.basculer_carte()
@@ -389,7 +393,7 @@ func _apply(d: Dictionary) -> void:
 				main.commande_vehicule(String((cmd_v as Array)[1]))
 			_last_skieur_cmd = ncv
 	# issues de secours (touche I du PC en mode skieur) : compteur
-	var ne: int = _i(d, "skieur_evacuer", 0)
+	var ne: int = _i(d, "skieur_evacuer", _last_skieur_evac)
 	if ne != _last_skieur_evac:
 		if _last_skieur_evac >= 0 and main != null and main.has_method("evacuer"):
 			main.evacuer()
@@ -402,13 +406,13 @@ func _apply(d: Dictionary) -> void:
 		main.set("_exploitation_pc", _b(d, "exploitation", false))
 		GareAval.hors_service_pc = _b(d, "hors_service", false)
 	# AUTO du skieur (touche X du PC en mode skieur) : compteur
-	var na: int = _i(d, "skieur_auto", 0)
+	var na: int = _i(d, "skieur_auto", _last_skieur_auto)
 	if na != _last_skieur_auto:
 		if _last_skieur_auto >= 0 and main != null and main.has_method("basculer_skieur_auto"):
 			main.basculer_skieur_auto()
 		_last_skieur_auto = na
 	# 1re / 3e personne (touche V du PC en mode skieur) : compteur d'appuis
-	var nv: int = _i(d, "skieur_vue", 0)
+	var nv: int = _i(d, "skieur_vue", _last_skieur_vue)
 	if nv != _last_skieur_vue:
 		if _last_skieur_vue >= 0 and main != null and main.get("commandes_skieur") != null \
 				and main.mode_skieur:
@@ -426,19 +430,19 @@ func _apply(d: Dictionary) -> void:
 		if absf(w_ui.content_scale_factor - f_ui) > 0.005:
 			w_ui.content_scale_factor = f_ui
 	# pupitre en surimpression du PC déplié : le poste du skieur se ferme (un seul poste de conduite à la fois)
-	var npf: int = _i(d, "skieur_poste_fermer", 0)
+	var npf: int = _i(d, "skieur_poste_fermer", _last_poste_fermer)
 	if npf != _last_poste_fermer:
 		if _last_poste_fermer >= 0 and main != null and main.get("commandes_skieur") != null:
 			main.commandes_skieur.fermer_poste()
 		_last_poste_fermer = npf
 	# geste au pupitre pendant que le funiculaire suit un autre joueur du salon (compteur) : demande de la main
 	if d.has("pn_main"):
-		var npm: int = _i(d, "pn_main", 0)
+		var npm: int = _i(d, "pn_main", _last_pn_main)
 		if npm != _last_pn_main:
 			if _last_pn_main >= 0 and main != null and main.get("reseau") != null:
 				main.reseau.demander_pn()
 			_last_pn_main = npm
-	var nl: int = _i(d, "skieur_vue_ligne", 0)
+	var nl: int = _i(d, "skieur_vue_ligne", _last_vue_ligne)
 	if nl != _last_vue_ligne:
 		if _last_vue_ligne >= 0 and main != null and main.mode_skieur and main.has_method("basculer_vue_ligne"):
 			main.basculer_vue_ligne()

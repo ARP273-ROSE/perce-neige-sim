@@ -111,38 +111,47 @@ static func _levier(pince: Node3D, nom: String, p: Vector3, l: float, cmd: Strin
 static func levier_portes(v: Node3D, pince: Node3D, p: Vector3, x_toit: float, y_toit: float, mobiles: Array,
 		ancre: Vector3 = Vector3.INF) -> Dictionary:
 	_levier(pince, "LevierPortes", p, PORTE_L, "portes_rz", mobiles, ancre)
-	RemonteeKit.boite_en(v, Vector3(0.18, 0.14, 0.42), Vector3(x_toit, y_toit + 0.07, 0), "peinture_gris")
-	RemonteeKit.boite_en(v, Vector3(0.05, 0.05, 0.10), Vector3(x_toit + 0.10, y_toit + 0.10, 0.12), "jaune_securite")
+	# (bas et sombre, contre la poutre d'attache : le gros coffret gris à étiquette jaune n'est sur aucune photo ; ESTIMÉ)
+	RemonteeKit.boite_en(v, Vector3(0.16, 0.08, 0.26), Vector3(x_toit - 0.10, y_toit + 0.035, 0), "acier_noir")
 	return {"portes": [p, PORTE_L, PORTE_A]}
 
 
-## Glissières des portes d'une caisse dessinée : rail haut au-dessus des vantaux (ils y pendent par deux chariots),
-## guide bas au seuil. `vantaux` : nœuds des vantaux (fermés), dans `cab`.
-static func glissieres(cab: Node3D, vantaux: Array, course: float) -> void:
-	# (boîte de chaque vantail : sa première pièce, la tôle de porte — pas le porte-skis)
-	var boites: Array = []
-	var bb: AABB = AABB()
+## Glissières des portes d'une caisse dessinée : rail haut au-dessus des vantaux (ils y pendent par deux chariots), guide bas
+## au seuil. `vantaux` : nœuds des vantaux (fermés), dans `cab` ; `forme` : profondeur sous le toit → (face du vantail,
+## demi-largeur du vantail, demi-largeur de la caisse). Chaque pièce est à la face du vantail À SA HAUTEUR (la caisse est
+## bombée : posées à l'aplomb du ventre, elles flottaient à 20 cm de la coque — retour d'utilisateur du 29/12/2026) et
+## tenue à la caisse par des consoles.
+static func glissieres(cab: Node3D, vantaux: Array, course: float, forme: Callable) -> void:
+	var y_haut: float = -INF
+	var y_bas: float = INF
 	for vn in vantaux:
 		var n: Node3D = vn
 		if n.get_child_count() == 0 or not (n.get_child(0) is MeshInstance3D) or (n.get_child(0) as MeshInstance3D).mesh == null:
 			return
 		var mi: MeshInstance3D = n.get_child(0)
 		var b2: AABB = LigneRemontee._relatif(cab, mi) * mi.mesh.get_aabb()
-		boites.append(b2)
-		bb = b2 if boites.size() == 1 else bb.merge(b2)
-	if boites.is_empty():
+		y_haut = maxf(y_haut, b2.end.y)
+		y_bas = minf(y_bas, b2.position.y)
+	if vantaux.is_empty():
 		return
-	var x: float = bb.end.x + 0.035
-	var z0: float = bb.position.z - course
-	var z1: float = bb.end.z + course
-	RemonteeKit.boite_en(cab, Vector3(0.05, 0.04, z1 - z0), Vector3(x, bb.end.y + 0.03, (z0 + z1) * 0.5), "acier_noir")
-	RemonteeKit.boite_en(cab, Vector3(0.03, 0.025, z1 - z0), Vector3(x - 0.01, bb.position.y + 0.02, (z0 + z1) * 0.5), "acier_noir")
-	# chariots des vantaux (deux galets chacun, pendus au rail haut ; ils suivent le vantail)
+	var h: Vector3 = forme.call(-y_haut)
+	var bas: Vector3 = forme.call(-y_bas)
+	# rail : la largeur de la caisse à cette hauteur (une caisse étroite du haut : au plus le chemin des chariots)
+	var l: float = minf(course + h.y, maxf(h.z, course + 0.07))
+	var xr: float = h.x + 0.05
+	var yr: float = y_haut + 0.035
+	RemonteeKit.boite_en(cab, Vector3(0.05, 0.04, 2.0 * l), Vector3(xr, yr, 0), "acier_noir")
+	for z in [-0.72 * l, -0.24 * l, 0.24 * l, 0.72 * l]:
+		RemonteeKit.boite_en(cab, Vector3(0.20, 0.025, 0.04), Vector3(xr - 0.09, yr + 0.02, z), "acier_noir")
+	# seuil : tôle fixée sous la caisse, à la largeur de sa face, du plancher au vantail ouvert
+	RemonteeKit.boite_en(cab, Vector3(0.22, 0.025, 2.0 * (bas.z - 0.02)), Vector3(bas.x - 0.03, y_bas - 0.014, 0), "acier_noir")
+	# chariots des vantaux (pendus au rail haut ; ils suivent le vantail, qui s'écarte de 6 cm en s'ouvrant)
 	for k in range(vantaux.size()):
 		var n2: Node3D = vantaux[k]
-		var cz: float = (boites[k] as AABB).get_center().z
-		for dz in [-0.15, 0.15]:
-			RemonteeKit.boite_en(n2, Vector3(0.03, 0.06, 0.05), Vector3(x, bb.end.y, cz + dz) - n2.position, "acier")
+		var sz: float = -1.0 if k == 0 else 1.0
+		# (deux galets sur une même platine ; caisse large du haut : un second chariot au bord du vantail)
+		for z2 in [0.045] + ([l - course - 0.05] if l - course > 0.20 else []):
+			RemonteeKit.boite_en(n2, Vector3(0.09, 0.07, 0.08), Vector3(h.x + 0.025, y_haut + 0.01, sz * z2) - n2.position, "acier")
 
 
 ## Levier du garde-corps (sièges débrayables) et renvoi de la poutre de tête. Rend la consigne.

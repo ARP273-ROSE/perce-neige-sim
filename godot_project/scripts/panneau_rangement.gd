@@ -151,7 +151,7 @@ func relire() -> void:
 		for r in Station.actif.toutes():
 			n += 1
 			fermees += int(r.etat() == Calcul.ARRETEE)
-		var fait: String = _dit("%d remontées sur %d fermées", "%d of %d lifts closed") % [fermees, n]
+		var fait: String = _dit("%d remontées sur %d arrêtées", "%d of %d lifts stopped") % [fermees, n]
 		_etat_st.text = (_dit("Fermeture en cours : ", "Closing: ") if Station.actif.fermee and fermees < n else "") + fait
 	var lg: LigneRemontee = _ligne()
 	_titre.visible = station
@@ -177,16 +177,17 @@ func relire() -> void:
 ## État d'une remontée, en mots simples, avec ce qui reste à faire.
 static func dire_etat(r: RefCounted) -> String:
 	var c: Calcul = r.c
-	var compte: String = " (%d / %d)" % [c.ranges(), c.nombre()] if r.fine and c.sait_ranger() else ""
+	var compte: String = "" if r.compte() == "" else "\n" + String(r.compte())
+	var sans: String = _dit("\nPas de garage connu : les véhicules restent en ligne", "\nNo known garage: the vehicles stay on the line") if r.sans_garage() else ""
 	match c.etat:
-		Calcul.DERNIERE:
-			return _dit("Dernière montée", "Last ride")
-		Calcul.SE_VIDE:
-			return _dit("Fermée, elle se vide", "Closed, emptying") + (compte if c.ranges() > 0 else "")
+		Calcul.DERNIERE, Calcul.SE_VIDE:
+			if r.lg.teleski():
+				return _dit("En fermeture, dernières perches", "Closing, last tows") + (" (%d)" % r.perches_dehors() if r.perches_dehors() > 0 else "")
+			return _dit("En fermeture, elle se vide", "Closing, emptying") + (compte if c.ranges() > 0 else "") + sans
 		Calcul.RANGE:
-			return _dit("Fermée, elle se range", "Closed, putting vehicles away") + compte
+			return _dit("En fermeture, elle se range", "Closing, putting vehicles away") + compte if sans == "" else _dit("En fermeture", "Closing") + sans
 		Calcul.ARRETEE:
-			return _dit("Fermée, à l'arrêt", "Closed, stopped")
+			return _dit("Fermée, à l'arrêt", "Closed, stopped") + sans
 		Calcul.SORT_UN:
 			return _dit("Fermée au public, elle tourne pour vous", "Closed to the public, running for you")
 		Calcul.REMET:

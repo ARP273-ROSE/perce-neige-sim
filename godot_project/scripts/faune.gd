@@ -35,10 +35,17 @@ var _t_pique: float = 0.0
 var _vus: Dictionary = {}                # id de groupe → true (pique déjà dite)
 var _n_ids: int = 0
 var _t: float = 0.0
-## Sifflement d'alarme de la marmotte (enregistrement réel, Savoie ; crédits dans le README), joué à la colonie quand
+## Sifflement d'alarme de la marmotte (enregistrement réel, Savoie ; crédits dans docs/CREDITS.md), joué à la colonie quand
 ## elle se dresse à votre approche.
 var _siffle: AudioStreamPlayer3D = null
 const SONS_SIFFLE: Array = ["res://sounds/marmotte_sifflement_1.wav", "res://sounds/marmotte_sifflement_2.wav"]
+## Cris du chocard à bec jaune (enregistrements réels ; crédits dans docs/CREDITS.md), lancés en vol par un oiseau de la
+## bande, à intervalles irréguliers. Tirage à part : celui des animaux ne change pas.
+var _cri_chocard: AudioStreamPlayer3D = null
+var _rng_cri := RandomNumberGenerator.new()
+const SONS_CHOCARD: Array = ["res://sounds/chocard_cri_1.wav", "res://sounds/chocard_cri_2.wav",
+	"res://sounds/chocard_cri_3.wav", "res://sounds/chocard_cri_4.wav", "res://sounds/chocard_cri_5.wav"]
+const PORTEE_CRI: float = 280.0
 
 
 func preparer(r: ReliefBuilder) -> void:
@@ -130,7 +137,7 @@ func _process(delta: float) -> void:
 			"chamois", "dahu", "bouquetin":
 				_chamois(gr, pc, delta)
 			"chocard":
-				_chocards(gr, delta)
+				_chocards(gr, pc, delta)
 			"vautour":
 				_vautour(gr, delta)
 		# pique : une fois par groupe, quand on s'approche (et pas plus d'une toutes les ATTENTE_PIQUE s)
@@ -455,8 +462,35 @@ func _chamois(gr: Dictionary, pc: Vector3, delta: float) -> void:
 			gr["c"] = gr["vu_en"]
 
 
-func _chocards(gr: Dictionary, delta: float) -> void:
+## Cri d'un chocard au point p. Un seul lecteur : un cri à la fois, jamais coupé par le suivant.
+func _crier(p: Vector3) -> void:
+	if _cri_chocard == null:
+		_cri_chocard = AudioStreamPlayer3D.new()
+		_cri_chocard.name = "CriChocard"
+		_cri_chocard.top_level = true
+		_cri_chocard.unit_size = 14.0
+		_cri_chocard.max_distance = PORTEE_CRI
+		_cri_chocard.volume_db = -5.0
+		add_child(_cri_chocard)
+	if _cri_chocard.playing:
+		return
+	var st: AudioStream = load(SONS_CHOCARD[_rng_cri.randi() % SONS_CHOCARD.size()])
+	if st == null:
+		return
+	_cri_chocard.stream = st
+	_cri_chocard.global_position = p
+	_cri_chocard.pitch_scale = _rng_cri.randf_range(0.95, 1.06)
+	_cri_chocard.play()
+
+
+func _chocards(gr: Dictionary, pc: Vector3, delta: float) -> void:
 	var c: Vector3 = gr["c"]
+	# (deux ou trois cris rapprochés, puis un silence)
+	gr["cri_dans"] = float(gr.get("cri_dans", _rng_cri.randf_range(1.0, 5.0))) - delta
+	var crieur: Dictionary = {}
+	if float(gr["cri_dans"]) <= 0.0 and not (gr["membres"] as Array).is_empty():
+		crieur = gr["membres"][_rng_cri.randi() % (gr["membres"] as Array).size()]
+		gr["cri_dans"] = _rng_cri.randf_range(0.9, 2.0) if _rng_cri.randf() < 0.55 else _rng_cri.randf_range(6.0, 16.0)
 	var y0: float = relief.hauteur_sol(c.x, c.z)
 	for m in gr["membres"]:
 		m["a"] = float(m["a"]) + float(m["w"]) * delta
@@ -468,6 +502,8 @@ func _chocards(gr: Dictionary, delta: float) -> void:
 		var cap: float = atan2(-tg.x, -tg.z)
 		var b: Basis = Basis(Vector3.UP, cap) * Basis(Vector3.BACK, 0.35 * signf(float(m["w"])))
 		_poser("chocard", Transform3D(b, p))
+		if is_same(m, crieur) and p.distance_to(pc) < PORTEE_CRI:
+			_crier(p)
 		var battement: float = 0.6 * sin(_t * 9.0 + float(m["ph"]))
 		for s in [-1.0, 1.0]:
 			var ba: Basis = b * Basis(Vector3.BACK, s * battement) * Basis.from_scale(Vector3(s, 1, 1))

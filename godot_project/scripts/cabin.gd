@@ -783,7 +783,8 @@ func _build_cockpit_extras() -> void:
 	pm.size = Vector3(0.10, 0.05, 0.09)
 	pm.material = grey
 	phone.mesh = pm
-	phone.position = Vector3(-0.66, y_top - 0.02, z_console + 0.06)
+	# (contre le bout du tube : il flottait à 6 cm du pupitre, vu du poste)
+	phone.position = Vector3(-PupitreConduite.LONG_TUBE * 0.5 - 0.048, y_top - PupitreConduite.R_TUBE - 0.015, z_console)
 	interior_root.add_child(phone)
 	# pastille rouge à l'extrémité droite du tube (face avant)
 	var dot: MeshInstance3D = _cyl(red, 0.035, 0.006,

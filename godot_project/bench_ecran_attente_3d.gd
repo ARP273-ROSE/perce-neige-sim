@@ -2,7 +2,11 @@
 ##   godot --headless --path . -s bench_ecran_attente_3d.gd -- --voie
 ##       le chariot suit-il le câble ? écart galets / câble sur tout le trajet, dans les deux sens, tangence, balancement
 ##       à pas de temps variable, cabine et gares
+##       puis : barre, cabine et poulies d'accord ? chargement régulier, par paliers, éclair, long, images de 300 ms, trous de 3 s
+##   godot --headless --path . -s bench_ecran_attente_3d.gd -- --cables=SORTIE.json [--part=0]
+##       tracé des câbles pour l'image d'attente de la page web (outils/dessin_attente.py)
 ##   godot --path . -s bench_ecran_attente_3d.gd -- --captures=DOSSIER [--tailles=1600x900,1180x820] [--a=0,0.5,1] [--ecran=res://…gd] [--sans-fetes]
+##   godot --path . -s bench_ecran_attente_3d.gd -- --rafale=DOSSIER [--a=0.4] [--n=8] [--pas=0.0333]     images successives
 ##   godot --path . -s bench_ecran_attente_3d.gd -- --cout [--ecran=res://…gd]     durée d'une image, écran seul
 ##   godot --path . -s bench_ecran_attente_3d.gd -- --chargement --mode=normal --depart=domaine --station=X.cimes [--ecran=…] [--capture=S.png]
 ##       durée du chargement d'une station, écran compris, et rythme des images pendant ce temps
@@ -22,11 +26,16 @@ var _caps: Array = [0.15, 0.4, 0.7]
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		_args[a.get_slice("=", 0).trim_prefix("--")] = a.substr(a.find("=") + 1) if a.contains("=") else ""
-	if _args.has("voie"):
-		_banc_voie()
+	if _args.has("cables"):
+		_cables()
+		quit(0)
+	elif _args.has("voie"):
+		await _banc_voie()
 		quit(0 if _ok else 1)
 	elif _args.has("captures"):
 		_captures()
+	elif _args.has("rafale"):
+		_rafale()
 	elif _args.has("cout"):
 		_cout()
 	elif _args.has("chargement"):
@@ -34,6 +43,22 @@ func _initialize() -> void:
 		_tp = _t0
 		get_root().add_child((load("res://scenes/main.tscn") as PackedScene).instantiate())
 		process_frame.connect(_suivre)
+
+
+func _cables() -> void:
+	var r: Dictionary = {"porteur": [], "tracteur": []}
+	var a: float = float(_args.get("part", "0"))
+	for k in range(2):
+		var v: RefCounted = Voie.new()
+		var c: PackedVector2Array = v.poser(v.long_totale * (a if k == 0 else 1.0 - a))
+		if k == 0:
+			var ch: Transform2D = Voie.pieces(c)[6]
+			r["chariot"] = [snappedf(ch.origin.x, 0.01), snappedf(ch.origin.y, 0.01), snappedf(ch.get_rotation(), 0.0001)]
+		for q in [["porteur", v.trace()], ["tracteur", v.tracteur(k, (c[0] + c[7]) * 0.5 + Vector2(0.0, Voie.ATTACHE))]]:
+			r[q[0]].append(Array(q[1]).map(func(p: Vector2) -> Array: return [snappedf(p.x, 0.01), snappedf(p.y, 0.01)]))
+	var f: FileAccess = FileAccess.open(_args["cables"], FileAccess.WRITE)
+	f.store_string(JSON.stringify(r).replace("]],[[", "]],\n[[") + "\n")
+	print("CABLES ", _args["cables"])
 
 
 func _verif(quoi: String, bon: bool, detail: String) -> void:
@@ -125,33 +150,52 @@ func _banc_voie() -> void:
 		var sens_ok: float = a.y - par * (cosh((x - m0) / par) - cosh((a.x - m0) / par))
 		ec = maxf(ec, minf(absf(ych - v.hauteur(x)), absf(sens_ok - v.hauteur(x))))
 	_verif("courbe : chaînette", ec < 1.0, "écart à la chaînette exacte %.2f unité au plus (portée de %.0f)" % [ec, xb - a.x])
-	# mouvement : même trajet à 60 images par seconde et par à-coups
-	var fins: Array = []
-	for cas in ["régulier", "à-coups", "paliers"]:
-		var w: RefCounted = Voie.new()
-		var alea: RandomNumberGenerator = RandomNumberGenerator.new()
-		alea.seed = 3
-		var t: float = 0.0
-		var amax: float = 0.0
-		var vmax: float = 0.0
-		var releve: float = 0.0
-		var somme: Vector2 = Vector2.ZERO
-		var duree: float = 0.0
-		while t < 90.0:
-			var d: float = 1.0 / 60.0 if cas == "régulier" else alea.randf_range(0.02, 0.6)
-			w.avancer(minf(t / 40.0, 1.0) if cas != "paliers" else minf(floorf(t / 5.0) / 8.0, 1.0), d)
-			t += d
-			if w.v > 1.0:
-				somme += Vector2(w.angle, w.angle_b) * d
-				duree += d
-			amax = maxf(amax, maxf(absf(w.angle), absf(w.angle_b)))
-			vmax = maxf(vmax, w.v)
-			if releve == 0.0 and w.s > w.long_totale - 0.5:
-				releve = t
-		fins.append(releve)
-		_verif("mouvement %s" % cas, rad_to_deg(amax) < 4.0 and rad_to_deg((somme / duree).length()) < 0.25 and w.s > w.long_totale - 0.5, "arrivée à %.1f s, vitesse au plus %.1f m/s, caisse à la verticale : %.2f° et %.2f° en moyenne, %.1f° au plus, %.2f° à quai" % [
-			releve, vmax / 10.0, rad_to_deg(somme.x / duree), rad_to_deg(somme.y / duree), rad_to_deg(amax), rad_to_deg(absf(w.angle))])
+	_banc_tracteur()
+	await _banc_accord()
 	print("BANC_ATTENTE %s" % ("OK" if _ok else "ECHEC"))
+
+
+## Le câble tracteur : sous le porteur partout, sans pli, posé sur ses galets et tangent aux poulies, sur tout le trajet.
+func _banc_tracteur() -> void:
+	var v: RefCounted = Voie.new()
+	var marge: float = INF
+	var pli: float = 0.0
+	var ou: float = 0.0
+	var dedans: float = 0.0
+	var bouts: float = 0.0
+	var saut: float = 0.0
+	var derniers: Vector2 = Vector2.ZERO
+	var galets: PackedVector2Array = Voie.galets_support(Voie.PYLONE, Voie.RAYON_PYLONE, Voie.GALETS_PYLONE, false)
+	galets.append_array(Voie.galets_support(Voie.SABOT_HAUT, Voie.RAYON_HAUT, Voie.GALETS_HAUT, false))
+	var touches: Dictionary = {}
+	for k in range(2):
+		for i in range(601):
+			var c: PackedVector2Array = v.poser(v.long_totale * i / 600.0)
+			var att: Vector2 = (c[0] + c[7]) * 0.5 + Vector2(0.0, Voie.ATTACHE)
+			var p: PackedVector2Array = v.tracteur(k, att)
+			for j in range(1, p.size() - 1):
+				var q: Vector2 = p[j]
+				if q.x > Voie.ANCRE.x and q.x < Voie.RAIL_FIN:
+					marge = minf(marge, q.y - v.hauteur(q.x))
+				var u: Vector2 = p[j] - p[j - 1]
+				var w: Vector2 = p[j + 1] - p[j]
+				if q.distance_to(att) > 0.5 and u.length() > 0.02 and w.length() > 0.02 and absf(u.angle_to(w)) > pli:
+					pli = absf(u.angle_to(w))
+					ou = q.x
+			for g in galets.size():
+				var e: float = _au_trace(galets[g], p) - Voie.R_SUPPORT - Voie.DEMI_TRACTEUR
+				dedans = minf(dedans, e)
+				if e < 0.05:
+					touches[g] = true
+			bouts = maxf(bouts, maxf(absf(p[0].distance_to(Voie.MOTRICE - Voie.LOIN * k) - Voie.POULIE), absf(p[p.size() - 1].distance_to(Voie.TENDEUR - Voie.LOIN * k) - Voie.POULIE)))
+			var a: Vector2 = Vector2(v._contacts_bas[k], v._contacts_haut[k])
+			if i > 0:
+				saut = maxf(saut, (a - derniers).length())
+			derniers = a
+	_verif("tracteur sous le porteur", marge > 1.5, "au plus près %.1f unités" % marge)
+	_verif("tracteur tangent aux poulies et aux galets", rad_to_deg(pli) < 13.0 and bouts < 0.01, "pli le plus fort %.1f° (x = %.0f ; un pas de poulie : 9°)" % [rad_to_deg(pli), ou])
+	_verif("tracteur posé sur ses galets", dedans > -0.35, "enfoncement au plus %.2f unité ; galets touchés %s sur %d" % [-dedans, str(touches.keys()), galets.size()])
+	_verif("contacts continus", saut < 0.03, "saut d'angle au plus %.3f rad par pas de %.1f unité" % [saut, v.long_totale / 600.0])
 
 
 static func _ancien(t: float) -> Vector2:
@@ -193,14 +237,13 @@ func _captures() -> void:
 		for a in String(_args.get("a", "0,0.5,1")).split(","):
 			c.set("avancement", float(a))
 			c.set("etape", "Remontées mécaniques…" if float(a) < 1.0 else "Prêt")
-			c.set("_montre", float(a))
 			if c.get("_voies") != null and not (c.get("_voies") as Array).is_empty():
 				var v: RefCounted = c.get("_voies")[0]
 				# mouvement vrai depuis le quai jusqu'ici, puis l'image : la caisse a le balancement du jeu, pas celui d'un saut
 				var garde: int = 0
-				while garde < 20000 and v.s < v.long_totale * minf(float(a), 0.999) - 1.0:
+				while garde < 20000 and v.part < float(a):
 					garde += 1
-					v.avancer(minf(float(a) + 0.2, 1.0) if float(a) > 0.0 else 0.0, 1.0 / 60.0)
+					v.avancer(float(a) if float(a) >= 1.0 else minf(v.part + 0.03, 0.999), 1.0 / 60.0)
 				c.set("_camera", -1.0)
 			for i in range(45):
 				await process_frame
@@ -210,6 +253,34 @@ func _captures() -> void:
 			print("CAPTURE %s%s" % [f, " caisses à %.1f° et %.1f°" % [rad_to_deg(c.get("_voies")[0].angle), rad_to_deg(c.get("_voies")[0].angle_b)] if c.get("_voies") != null else ""])
 		c.get_parent().queue_free()
 		await process_frame
+	quit(0)
+
+
+## Images qui se suivent, au rythme voulu, pendant un chargement régulier de 40 s : les poulies tournent-elles juste ?
+func _rafale() -> void:
+	await process_frame
+	var dossier: String = _args["rafale"]
+	DirAccess.make_dir_recursive_absolute(dossier)
+	var taille: String = _args.get("tailles", "1600x900").get_slice(",", 0)
+	var c: Control = _ecran(Vector2i(int(taille.get_slice("x", 0)), int(taille.get_slice("x", 1))))
+	await process_frame
+	c.set_process(false)
+	var pas: float = float(_args.get("pas", "0.0333"))
+	var n: int = int(_args.get("n", "8"))
+	var t: float = 0.0
+	var debut: float = float(_args.get("a", "0.4")) * 40.0
+	while t < debut + n * pas:
+		var d: float = 1.0 / 60.0 if t < debut else pas
+		t += d
+		c.set("avancement", t / 40.0)
+		c.set("_t_reel", Time.get_ticks_usec() - int(d * 1e6))
+		c._process(d)
+		if t > debut:
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			var f: String = "%s/suite_%04d.png" % [dossier, int(round((t - debut) * 1000.0))]
+			(c.get_parent() as SubViewport).get_texture().get_image().save_png(f)
+			print("RAFALE %s chemin %.2f vitesse %.2f" % [f, c.get("_voies")[0].s, c.get("_voies")[0].v])
 	quit(0)
 
 
@@ -283,3 +354,59 @@ func _suivre() -> void:
 		_verif("chargement", _vu, "%.1f s, %d images, médiane %.0f ms, 95 %% %.0f ms, la plus longue %.0f ms, %d de plus de 400 ms" % [(t - _t0) / 1e6, d.size(),
 			d[d.size() / 2], d[int(d.size() * 0.95)], d[d.size() - 1], longues])
 		quit(0 if _ok else 1)
+
+
+## Barre, pourcentage et cabine disent-ils la même chose ? L'écran du jeu, son horloge avancée à la main ; la levée 0,7 s
+## après « prêt », comme dans porte.gd.
+func _banc_accord() -> void:
+	var cas: Dictionary = {
+		"régulier 40 s": [func(t: float) -> float: return t / 40.0, "60"], "par paliers 40 s": [func(t: float) -> float: return floorf(t / 5.0) / 8.0, "60"],
+		"éclair 3 s": [func(t: float) -> float: return t / 3.0, "60"], "long 5 min": [func(t: float) -> float: return floorf(t) / 300.0, "60"],
+		"images de 300 ms": [func(t: float) -> float: return t / 40.0, "300"], "éclair à 300 ms": [func(t: float) -> float: return t / 3.0, "300"],
+		"paliers et trous de 3 s": [func(t: float) -> float: return floorf(t / 5.0) / 8.0, "trous"], "une image par seconde": [func(t: float) -> float: return t / 40.0, "1000"],
+		"gros saut final": [func(t: float) -> float: return 0.45 if t < 10.0 else 1.0, "60"]}
+	for nom in cas:
+		var c: Control = (load("res://scripts/ecran_attente.gd") as GDScript).new()
+		get_root().add_child(c)
+		c.set_process(false)
+		await process_frame
+		var v: RefCounted = c.get("_voies")[0]
+		var alea: RandomNumberGenerator = RandomNumberGenerator.new()
+		alea.seed = 5
+		var t: float = 0.0
+		var pret: float = -1.0
+		var ecart: float = 0.0
+		var recul: float = 0.0
+		var acoup: float = 0.0
+		var retard: float = 0.0
+		var penche: float = 0.0
+		var p0: float = 0.0
+		var v0: float = 0.0
+		var der: float = 0.0
+		while true:
+			var d: float = {"60": 1.0 / 60.0, "300": 0.3, "1000": 1.0, "trous": 3.0 if pret < 0.0 and alea.randf() < 0.004 else 1.0 / 60.0}[cas[nom][1]]
+			t += d
+			var but: float = clampf((cas[nom][0] as Callable).call(t), 0.0, 1.0)
+			if but >= 1.0 and pret < 0.0:
+				pret = t
+			if pret >= 0.0 and t - pret > 0.7:
+				break                # (l'écran se lève : cette image n'est pas dessinée)
+			c.set("avancement", but)
+			c.set("_t_reel", Time.get_ticks_usec() - int(d * 1e6))
+			c._process(d)
+			var barre: float = c.get("_montre")
+			var x: float = v.s / v.long_totale
+			ecart = maxf(ecart, absf(x - barre))
+			recul = maxf(recul, p0 - x)
+			var vit: float = (x - p0) / d
+			if d < 0.1 and der < 0.1 and der > 0.0:
+				acoup = maxf(acoup, absf(vit - v0))
+			der = d
+			p0 = x
+			v0 = vit
+			retard = maxf(retard, but - barre)
+			penche = maxf(penche, maxf(absf(v.angle), absf(v.angle_b)))
+		_verif("accord, %s" % nom, ecart < 0.01 and recul <= 0.0 and p0 >= 1.0 and float(c.get("_montre")) >= 1.0 and acoup < 0.2 and rad_to_deg(penche) < 4.0,
+			"cabine / barre : écart au plus %.2f %% ; à la levée : cabine %.1f %%, barre %.1f %% ; recul %.2f %% ; vitesse changée au plus de %.1f %%/s d'une image à l'autre ; retard sur le chargement %.0f %% ; caisse %.1f°" % [
+			ecart * 100.0, p0 * 100.0, float(c.get("_montre")) * 100.0, recul * 100.0, acoup * 100.0, retard * 100.0, rad_to_deg(penche)])
+		c.queue_free()

@@ -12,10 +12,11 @@ extends RefCounted
 ## Repère : celui de l'aile (x en travers, z le long). La halle est du côté cote_halle, sa voie d'arrivée la plus proche.
 
 const Cabine: GDScript = preload("res://scripts/cabine_1974.gd")
-const PAS: float = 2.15                    # m entre deux cabines rangées, tampon contre tampon
 const Y_RAIL: float = 3.86                 # rail au-dessus du plancher : la hauteur du second rail, au contour
-const HS: float = 1.50                     # pince → toit, comme en ligne
+const HS: float = 1.50                     # pince → bas de la suspente, comme en ligne
 const PORTEE: float = 170.0                # m : au-delà, l'intérieur ne se voit plus derrière les vitres
+const MUR: float = 1.60                    # m, rail → mur le plus proche : 18 cm au moins au coin d'une cabine qui tourne
+const OUVERT: float = 1.45                 # m, rail tenu libre de part et d'autre de la ligne du mur de la halle (personne à cheval)
 const X_ARRIVEE: float = 3.0               # brin d'arrivée et contour, repère de la gare (voie de 6 m)
 const Z_CONTOUR: float = 24.0
 const Z_OUVERTURE: float = 10.0            # le mur de la halle ferme les dix premiers mètres (plan)
@@ -40,65 +41,117 @@ static func _halle(a: Dictionary, x: float, z: float) -> Vector3:
 	return Vector3(x - float(a["x"]), plancher(a) + Y_RAIL, z - float(a["z"]))
 
 
-## Voies de rangement : [bout ouvert, buttoir], hauteur du rail. Écarts lus sur les plans, en parts de l'aile.
-static func voies(a: Dictionary) -> Array:
-	var l: float = a["l"]
-	var p: float = a["p"]
-	if travers(a):
-		var o: Array = []
-		for k in [0.65, 0.876, 0.423]:
-			o.append(PackedVector3Array([_pt(a, l - 3.6, float(k) * p), _pt(a, 1.3, float(k) * p)]))
-		return o
-	var o2: Array = []
-	for k in [0.617, 0.895, 0.383, 0.117]:
-		o2.append(PackedVector3Array([_pt(a, float(k) * l, 8.0 if k < 0.2 else 6.0), _pt(a, float(k) * l, p - 1.9)]))
-	return o2
+## Milieux des voies, m depuis la halle (gare du bas), dans l'ordre du parcours. Le schéma d'époque montre quatre voies, sans
+## échelle ; le texte annonce 70 cabines environ. Dans les murs de cette aile, quatre voies n'en tiennent que 55 : les deux
+## voies de plus sont un CHOIX de l'utilisateur (30/12/2026), pour que tout rentre ; elles ne sont sur aucun plan. « voies »
+## dit combien en poser (nombre pair, pour ressortir au fond).
+static func traverses(a: Dictionary) -> Array:
+	var n: int = clampi(int((a["garage"] as Dictionary).get("voies", 4)) / 2 * 2, 2, 8)
+	var o: Array = []
+	for k in n:
+		o.append(lerpf(2.2, float(a["l"]) - MUR, k / float(n - 1)))
+	return o
 
 
-## Rails de liaison (lignes brisées), aiguillages (points), chaînes anti-retour ([de, à]).
-static func liaisons(a: Dictionary) -> Dictionary:
+## Le rail du garage, d'un seul tenant : {"pts": de l'aiguillage d'entrée (brin d'arrivée) à celui de sortie (contour),
+## "debut", "fin": places du dernier et du premier (m), "chaines", "aiguillages"}. Les demi-tours des bouts que le schéma
+## laisse ouverts sont AJOUTÉS (ESTIMÉ) : leur rayon est la moitié de l'écart des deux voies.
+static func chemin(a: Dictionary) -> Dictionary:
 	var l: float = a["l"]
 	var p: float = a["p"]
 	var s: float = cote_halle(a)
+	var o: PackedVector3Array = PackedVector3Array()
+	var ch: Array = []
+	var debut: float = 0.0
+	var fin: float = 0.0
 	if travers(a):
-		var f: float = l - 1.5
-		var b0: float = 0.197 * p
-		var b1: float = 0.423 * p
-		var b2: float = 0.65 * p
-		var b3: float = 0.876 * p
-		var u: PackedVector3Array = PackedVector3Array()
-		for i in range(9):
-			var g: float = PI * i / 8.0
-			u.append(_pt(a, l - 3.6 + sin(g) * (b2 - b1) * 0.5, lerpf(b1, b2, 0.5 - 0.5 * cos(g))))
-		return {"rails": [_courbe(_halle(a, -s * 0.6, Z_CONTOUR + X_ARRIVEE + 0.4), _halle(a, -s * 3.4, Z_CONTOUR + X_ARRIVEE + 0.6), _pt(a, -2.0, b0), _pt(a, 1.3, b0)),
-				PackedVector3Array([_pt(a, 1.3, b0), _pt(a, f - 1.0, b0), _pt(a, f, b0 + 1.0), _pt(a, f, b3 - 1.0), _pt(a, f - 1.0, b3), _pt(a, l - 3.6, b3)]),
-				_courbe(_halle(a, -s * (X_ARRIVEE + 0.3), Z_CONTOUR - 1.0), _halle(a, -s * (X_ARRIVEE + 0.6), Z_CONTOUR + 1.4), _pt(a, -1.0, b1), _pt(a, 1.3, b1)),
-				PackedVector3Array([_pt(a, l - 3.6, b1), _pt(a, f - 0.6, b1 - 0.2), _pt(a, f, b1 - 0.9)]), u],
-			"aiguillages": [_halle(a, -s * 0.6, Z_CONTOUR + X_ARRIVEE + 0.4), _halle(a, -s * (X_ARRIVEE + 0.3), Z_CONTOUR - 1.0), _pt(a, l - 3.6, b1), _pt(a, f, b1 - 0.9)],
-			"chaines": [[_pt(a, l * 0.35, b1), _pt(a, l * 0.60, b1)], [_pt(a, l * 0.12, b2), _pt(a, l * 0.37, b2)]]}
-	var t1: float = 0.117 * l
-	var t2: float = 0.383 * l
-	var t3: float = 0.617 * l
-	var t4: float = 0.895 * l
-	var d: PackedVector3Array = PackedVector3Array()
-	for i in range(11):
-		var g: float = PI * i / 10.0
-		d.append(_pt(a, lerpf(t2, t3, 0.5 - 0.5 * cos(g)), 6.0 - sin(g) * 2.0))
-	var br: PackedVector3Array = PackedVector3Array()
-	var q0: Vector3 = _halle(a, -s * (X_ARRIVEE + 0.3), 0.0)
-	var q1: Vector3 = _pt(a, t1, 8.0)
-	q0.z = q1.z
-	for i in range(11):
-		var g: float = PI * i / 10.0
-		br.append(Vector3(lerpf(q0.x, q1.x, 0.5 - 0.5 * cos(g)), q1.y, q1.z + sin(g) * 2.2))
-	var fond: float = _pt(a, 0.0, 1.8).z
-	var ai: Vector3 = _halle(a, -s * 1.3, 0.0)
-	ai.z = fond
-	var bout: Vector3 = _halle(a, s * 4.2, 0.0)
-	bout.z = fond
-	var c0: Vector3 = _halle(a, s * 1.75, Z_CONTOUR + sqrt(pow(X_ARRIVEE + 0.43, 2.0) - 1.75 * 1.75))
-	return {"rails": [d, br, PackedVector3Array([_pt(a, t4, 6.0), _pt(a, t4, 3.4), _pt(a, t4 - 2.6, 1.8), ai, bout]), PackedVector3Array([ai, c0])],
-		"aiguillages": [br[0], ai, c0], "chaines": [[_pt(a, t2, p * 0.42), _pt(a, t2, p * 0.55)], [_pt(a, t4, p * 0.42), _pt(a, t4, p * 0.55)]]}
+		# haut : on entre par la deuxième voie, demi-tour au fond, demi-tour AJOUTÉ côté halle, puis le mur du bout et retour
+		var b: Array = [MUR, 4.40, 7.62, p - MUR]
+		var e: Vector3 = _halle(a, -s * X_ARRIVEE, 21.5)
+		var q: Vector3 = _pt(a, 1.0, b[1])
+		o.append_array(_courbe(e, e + Vector3(0, 0, 2.6), q + Vector3(s * 2.8, 0, 0), q))
+		debut = _long(o) - 1.2
+		var r1: float = (float(b[2]) - float(b[1])) * 0.5
+		var r2: float = (float(b[3]) - float(b[2])) * 0.5
+		_tour(o, a, Vector2(l - MUR - 2.35 - r1, float(b[1]) + r1), r1, -90.0, 90.0)
+		_tour(o, a, Vector2(1.2 + r2, float(b[2]) + r2), r2, -90.0, -270.0)
+		_tour(o, a, Vector2(l - MUR - 1.6, float(b[3]) - 1.6), 1.6, 90.0, 0.0)
+		_tour(o, a, Vector2(l - MUR - 1.6, float(b[0]) + 1.6), 1.6, 0.0, -90.0)
+		var f: Vector3 = _halle(a, -s * 4.0, 0.0)          # (déjà dans la halle, derrière le contour : il en est à 2,3 m)
+		f.z = _pt(a, 0.0, b[0]).z
+		o.append(f)
+		fin = _long(o)
+		var c0: Vector3 = _halle(a, s * 0.5, Z_CONTOUR + sqrt(X_ARRIVEE * X_ARRIVEE - 0.25))
+		o.append_array(_courbe(f, f + Vector3(s * 3.2, 0, 0), c0 - Vector3(s * 2.4, 0, 0.0), c0).slice(1))
+		ch = [[_pt(a, l * 0.35, b[1]), _pt(a, l * 0.60, b[1])], [_pt(a, l * 0.12, b[2]), _pt(a, l * 0.37, b[2])]]
+	else:
+		# bas : du brin d'arrivée à la première voie, un demi-tour à chaque bout, puis le mur du fond jusqu'au contour
+		var t: Array = traverses(a)
+		var x0: float = s * (float(a["x"]) + s * l * 0.5) + X_ARRIVEE       # brin d'arrivée, m depuis la halle (négatif)
+		x0 = -absf(X_ARRIVEE - absf(float(a["x"]) + s * l * 0.5))
+		var r0: float = (float(t[0]) - x0) * 0.5
+		_tour(o, a, Vector2(x0 + r0, 8.0), r0, 180.0, 360.0)
+		debut = _long(o) - 1.8                   # (jusque dans le demi-tour d'entrée, hors du gabarit du brin d'arrivée)
+		for k in t.size() - 1:
+			var r: float = (float(t[k + 1]) - float(t[k])) * 0.5
+			if k % 2 == 0:
+				_tour(o, a, Vector2(float(t[k]) + r, p - 2.0 - r), r, 180.0, 0.0)
+			else:
+				_tour(o, a, Vector2(float(t[k]) + r, 3.96 + r), r, 180.0, 360.0)
+		_tour(o, a, Vector2(float(t[-1]) - 2.2, MUR + 2.2), 2.2, 0.0, -90.0)
+		var f2: Vector3 = _halle(a, -s * 3.2, 0.0)
+		f2.z = _pt(a, 0.0, MUR).z
+		o.append(f2)
+		fin = _long(o)
+		var c1: Vector3 = _halle(a, s * 1.75, Z_CONTOUR + sqrt(X_ARRIVEE * X_ARRIVEE - 1.75 * 1.75))
+		var h: Vector3 = Vector3(s * (c1.z - _halle(a, 0, Z_CONTOUR).z), 0, -1.75) / X_ARRIVEE
+		o.append_array(_courbe(f2, f2 + Vector3(s * 2.2, 0, 0), c1 - h * 1.8, c1).slice(1))
+		ch = [[_pt(a, t[1], p * 0.42), _pt(a, t[1], p * 0.55)], [_pt(a, t[-1], p * 0.42), _pt(a, t[-1], p * 0.55)]]
+	return {"pts": o, "debut": debut, "fin": fin, "vides": _a_cheval(o, a), "chaines": ch, "aiguillages": [o[0], o[-1]]}
+
+
+## Bouts du rail (m) où une cabine arrêtée serait à cheval sur l'ouverture du mur de la halle : [de, à].
+static func _a_cheval(o: PackedVector3Array, a: Dictionary) -> Array:
+	var r: Array = []
+	var u: float = 0.0
+	var d: float = -1.0
+	for i in o.size() - 1:
+		var n: int = maxi(1, int(o[i].distance_to(o[i + 1]) / 0.05))
+		for k in n:
+			var q: Vector3 = o[i].lerp(o[i + 1], float(k) / n)
+			var dedans: bool = absf(float(a["l"]) * 0.5 - q.x * cote_halle(a)) < OUVERT
+			if dedans and d < 0.0:
+				d = u
+			elif not dedans and d >= 0.0:
+				r.append([d, u])
+				d = -1.0
+			u += o[i].distance_to(o[i + 1]) / n
+	return r
+
+
+## Arc du rail, centre et rayon dans le plan (t, b) de _pt, angles en degrés.
+static func _tour(o: PackedVector3Array, a: Dictionary, c: Vector2, r: float, de: float, vers: float) -> void:
+	var n: int = maxi(4, int(absf(vers - de) / 9.0))
+	for i in n + 1:
+		var g: float = deg_to_rad(lerpf(de, vers, float(i) / n))
+		o.append(_pt(a, c.x + cos(g) * r, c.y + sin(g) * r))
+
+
+static func _long(o: PackedVector3Array) -> float:
+	var l: float = 0.0
+	for i in o.size() - 1:
+		l += o[i].distance_to(o[i + 1])
+	return l
+
+
+## Poteaux du garage du bas (photos), entre deux voies où l'on circule : [t, b].
+static func poteaux(a: Dictionary) -> Array:
+	var t: Array = traverses(a)
+	var o: Array = []
+	for k in ([0, t.size() - 2] if t.size() < 6 else [1, t.size() - 3]):
+		for q in [0.262, 0.5, 0.738]:
+			o.append([(float(t[k]) + float(t[k + 1])) * 0.5, q * float(a["p"])])
+	return o
 
 
 ## Courbe de Bézier de p à q, tangente aux deux points de contrôle.
@@ -106,19 +159,6 @@ static func _courbe(p: Vector3, c: Vector3, e: Vector3, q: Vector3) -> PackedVec
 	var o: PackedVector3Array = PackedVector3Array()
 	for i in range(11):
 		o.append(p.bezier_interpolate(c, e, q, i / 10.0))
-	return o
-
-
-## Places de rangement (axe de la pince ; z le long de la voie), les plus proches du buttoir d'abord, voie après voie.
-static func places(a: Dictionary) -> Array:
-	var o: Array = []
-	for v in voies(a):
-		var b: Vector3 = v[1]
-		var d: Vector3 = ((v[0] as Vector3) - b)
-		var l: float = d.length()
-		d /= l
-		for k in range(int(l / PAS)):
-			o.append(Transform3D(Basis(Vector3.UP.cross(d), Vector3.UP, d), b + d * (0.9 + k * PAS)))
 	return o
 
 
@@ -131,17 +171,15 @@ static func construire(w: Node3D, a: Dictionary, acier: String, livree: String) 
 	var hz: float = float(a["p"]) * 0.5
 	var y: float = plancher(a)
 	var H: float = a["h"]
-	RemonteeKit.boite_en(n, Vector3(2.0 * hx - 0.1, 0.24, 2.0 * hz - 0.1), Vector3(0, y - 0.12, 0), "beton_use")
+	RemonteeKit.boite_en(n, Vector3(2.0 * hx - 0.1, 0.24, 2.0 * hz - 0.1), Vector3(0, y - 0.12, 0), "beton_garage")
 	# poteaux et poutres du toit
 	var np: int = maxi(1, int(round(2.0 * hz / 7.5)))
 	for i in range(np + 1):
 		var z: float = lerpf(-hz + 0.5, hz - 0.5, float(i) / np)
 		RemonteeKit.boite_en(n, Vector3(2.0 * hx - 0.4, 0.34, 0.22), Vector3(0, H - 0.22, z), "acier_noir")
 	# rails, suspentes en équerre (dans la halle, elles montent à sa charpente)
-	var li: Dictionary = liaisons(a)
-	var rails: Array = voies(a)
-	rails.append_array(li["rails"])
-	for v in rails:
+	var li: Dictionary = chemin(a)
+	for v in [li["pts"]]:
 		var reste: float = 0.6
 		for i in range((v as PackedVector3Array).size() - 1):
 			var p: Vector3 = v[i]
@@ -167,11 +205,6 @@ static func construire(w: Node3D, a: Dictionary, acier: String, livree: String) 
 			RemonteeKit.poutre(n, (c[0] as Vector3) + m + e, (c[1] as Vector3) + m + e, 0.03, 0.16, "rouge_carmin")
 		for k in range(9):
 			RemonteeKit.boite_en(n, Vector3(0.05, 0.10, 0.05), (c[0] as Vector3).lerp(c[1], (k + 0.5) / 9.0) + Vector3(0, 0.44, 0), "acier_noir")
-	var l2: Array = places(a)
-	var rangees: Array = []
-	for i in range(mini(int(g.get("cabines", 0)), l2.size())):
-		_cabine(n, l2[i], livree)
-		rangees.append(l2[i])
 	_plafond(n, a)
 	if travers(a):
 		_mur_quai(n, a)
@@ -182,7 +215,6 @@ static func construire(w: Node3D, a: Dictionary, acier: String, livree: String) 
 			for k in range(3):
 				neon(n, _pt(a, t * float(a["l"]), (k + 0.5) * float(a["p"]) / 3.0) * Vector3(1, 0, 1) + Vector3(0, H - 0.48, 0))
 	MeshMerge.merge(n, [], "Garage")
-	_verres(n, rangees, livree)
 	for m in n.find_children("*", "GeometryInstance3D", true, false):
 		(m as GeometryInstance3D).visibility_range_end = PORTEE
 
@@ -221,8 +253,7 @@ static func _mur_quai(n: Node3D, a: Dictionary) -> void:
 static func _atelier(n: Node3D, a: Dictionary, livree: String) -> void:
 	var t: float = 0.117 * float(a["l"])
 	var p: float = a["p"]
-	var c: Vector3 = _pt(a, t, p - 5.6)
-	_cabine(n, Transform3D(Basis.IDENTITY, c), livree, true)
+	_cabine(n, _essai(a), livree, true)
 	var y: float = plancher(a)
 	var s: float = cote_halle(a)
 	var e: Vector3 = _pt(a, t, p - 1.0)
@@ -235,6 +266,14 @@ static func _atelier(n: Node3D, a: Dictionary, livree: String) -> void:
 	for q in [-0.78, 0.78]:
 		RemonteeKit.boite_en(n, Vector3(0.05, 1.75, 0.45), Vector3(e.x - s * 3.0 + q, y + 0.87, e.z), "tole_grise")
 	RemonteeKit.cylindre(n, 0.29, 0.29, 0.88, Transform3D(Basis.IDENTITY, Vector3(e.x - s * 1.7, y + 0.44, e.z + 0.2)), "bleu_moteur", 16)
+
+
+## Place de la cabine d'essai : au bout de la voie du fond, de l'autre côté du contour (« atelier » du schéma).
+static func _essai(a: Dictionary) -> Transform3D:
+	var s: float = cote_halle(a)
+	var c: Vector3 = _halle(a, s * 5.6, 0.0)
+	c.z = _pt(a, 0.0, MUR).z
+	return Transform3D(Basis.looking_at(Vector3(s, 0, 0)), c)
 
 
 ## Cabine rangée : caisse, vantaux fermés, cadre du toit et suspente (les vitres à part, _verres). `x` : axe de la pince,
@@ -250,17 +289,10 @@ static func _cabine(n: Node3D, x: Transform3D, livree: String, essai: bool = fal
 		mi.mesh = q[1]
 		mi.position = Vector3(0, -HS - 0.10, 0)
 		if essai and q[0] != "caisse":
-			mi.position += Vector3(Cabine.DEBOITE, 0, -0.40 if q[0] == "porte_m" else 0.40)
+			mi.position += Vector3(Cabine.DEBOITE, 0, -Cabine.COULISSE if q[0] == "porte_m" else Cabine.COULISSE)
 		mi.material_override = q[2]
 		c.add_child(mi)
-	for z in [-0.58, 0.58]:
-		RemonteeKit.boite_en(c, Vector3(0.60, 0.13, 0.05), Vector3(0, -HS + 0.055, z), "blanc_plaque")
-	for sx in [-1.0, 1.0]:
-		RemonteeKit.boite_en(c, Vector3(0.07, 0.10, 1.20), Vector3(sx * 0.26, -HS + 0.03, 0), "blanc_plaque")
-	RemonteeKit.tube(c, PackedVector3Array([Vector3(0.36, 0.02, 0), Vector3(0.36, -HS + 0.46, 0), Vector3(0.27, -HS + 0.22, 0), Vector3(0.04, -HS + 0.14, 0), Vector3(-0.10, -HS + 0.14, 0)]), 0.052, "blanc_plaque", 8)
-	RemonteeKit.boite_en(c, Vector3(0.16, 0.12, 1.10), Vector3(0.18, 0.10, 0), "blanc_plaque")
-	for z in [-0.34, 0.34]:
-		RemonteeKit.boite_en(c, Vector3(0.13, 0.11, 0.30), Vector3(0.17, 0.20, z), "rouge_val" if essai else "rouille")
+	Cabine.accrocher(c, HS, essai)
 
 
 ## Pièces de la cabine, une surface chacune : [partie, maillage, matière, vitre ?]. Une vitre dans un maillage empêche
@@ -348,9 +380,9 @@ static func _materiel(n: Node3D, a: Dictionary) -> void:
 		RemonteeKit.boite_en(n, Vector3(0.05, hm, 0.25), au.call(l - 0.47, hm * 0.5, 0.55 + 0.30 * i), "bois_meleze")
 	for h in [1.3, 2.9]:
 		RemonteeKit.boite_en(n, Vector3(0.10, 0.16, p - 0.8), au.call(l - 0.54, h, p * 0.5), "bois_fonce")
-	for t in [0.25, 0.76]:
-		for q in [0.262, 0.5, 0.738]:
-			var c: Vector3 = au.call(t * l, 0.0, q * p)
+	for q in [poteaux(a)]:
+		for tb in q:
+			var c: Vector3 = au.call(tb[0], 0.0, tb[1])
 			var ht: float = H - y - 0.2
 			RemonteeKit.boite_en(n, Vector3(0.10, ht, 0.30), c + Vector3(0, ht * 0.5, 0), "acier_noir")
 			for sx in [-0.13, 0.13]:
@@ -396,18 +428,13 @@ static func boites(a: Dictionary) -> Array:
 	o.append([Vector3(0.3, h, 2.0 * hz), Vector3(-s * hx, y + h * 0.5, 0)])
 	for sz in [-1.0, 1.0]:
 		o.append([Vector3(2.0 * hx, h, 0.3), Vector3(0, y + h * 0.5, sz * hz)])
-	var l: Array = places(a)
-	var t: Vector3 = Vector3(1.95, 2.3, 1.7) if travers(a) else Vector3(1.7, 2.3, 1.95)
-	for i in range(mini(int((a["garage"] as Dictionary).get("cabines", 0)), l.size())):
-		o.append([t, Vector3((l[i] as Transform3D).origin.x, y + 1.25, (l[i] as Transform3D).origin.z)])
 	if not travers(a):
-		var c: Vector3 = _pt(a, 0.117 * float(a["l"]), float(a["p"]) - 5.6)
-		o.append([Vector3(1.7, 2.3, 1.95), Vector3(c.x, y + 1.25, c.z)])
+		var c: Transform3D = _essai(a)
+		o.append([Vector3(1.95, 2.3, 1.7), Vector3(c.origin.x, y + 1.25, c.origin.z)])
 		var pl: float = a["p"]
-		for t2 in [0.25, 0.76]:
-			for q in [0.262, 0.5, 0.738]:
-				var k: Vector3 = _pt(a, t2 * float(a["l"]), q * pl)
-				o.append([Vector3(0.34, 3.0, 0.34), Vector3(k.x, y + 1.5, k.z)])
+		for tb in poteaux(a):
+			var k: Vector3 = _pt(a, tb[0], tb[1])
+			o.append([Vector3(0.34, 3.0, 0.34), Vector3(k.x, y + 1.5, k.z)])
 		var e: Vector3 = _pt(a, 1.0, pl * 0.66)
 		o.append([Vector3(0.8, 1.0, 2.7), Vector3(e.x, y + 0.5, e.z)])
 		o.append([Vector3(0.6, 1.8, 1.0), Vector3(e.x, y + 0.9, e.z - 2.7)])

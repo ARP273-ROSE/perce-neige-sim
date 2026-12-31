@@ -323,7 +323,7 @@ func _choisir_cabines(cam_pos: Vector3, support: Node3D) -> void:
 				continue
 			for ev in lg._vehicules:
 				var v: Node3D = ev[0]
-				if not is_instance_valid(v) or v == support or not v.is_visible_in_tree():
+				if not is_instance_valid(v) or v == support or not v.is_inside_tree() or not v.is_visible_in_tree():
 					continue
 				var d: float = v.global_position.distance_squared_to(cam_pos)
 				if d < r2:

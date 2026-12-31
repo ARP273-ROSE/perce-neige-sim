@@ -405,13 +405,11 @@ func _teleski() -> void:
 ## Départ : bâtons dans une main de part et d'autre de l'accès, skis parallèles et ne pas lâcher sous eux.
 func _gare_aval_teleski() -> void:
 	var l: RefCounted = _lot("Panneaux_depart")
-	var q: Vector3 = lg.vers_gare_aval(lg.point_depart_teleski())
 	var tkd: bool = lg.famille == "perche_debrayable"
-	# (bords de la file : TeleskiGare._depart)
-	var c_int: float = q.x + _s * TeleskiGare.DECALE_FILE_TKD if tkd else q.x - _s
-	var c_ext: float = c_int + _s * 2.0
-	for e in [[c_int - _s * 0.10, "pas_lacher"], [c_ext + _s * 0.75, "paralleles"]]:
-		var o: Vector3 = lg.vers_ligne_aval(Vector3(e[0], 0, q.z + 9.4))
+	# (tracé unique : ParcoursDepart ; panneaux à côté des guides)
+	var pc: RefCounted = TeleskiGare.ParcoursDepart.de(lg)
+	for e in [[pc.x_int - _s * 0.38, "pas_lacher"], [pc.x_ext + _s * 2.05, "paralleles"]]:
+		var o: Vector3 = lg.vers_ligne_aval(Vector3(e[0], 0, pc.q.z + TeleskiGare.ParcoursDepart.Z_ENTREE - 0.3))
 		var y: float = lg._sol(o.x, o.z)
 		_poteau(l, o.x, o.z, y + (1.82 if tkd else 2.42))
 		if not tkd:
@@ -419,26 +417,26 @@ func _gare_aval_teleski() -> void:
 		_plaque(l, String(e[1]), Transform3D(Basis.IDENTITY, Vector3(o.x, y + 1.52, o.z + 0.032)), L_TK, true)
 	if tkd:
 		_panneaux_magasin(l)
-	# banderole bleue à chevrons, prolongeant le bord de la file jusqu'à l'aire d'attente
-	var v: Vector3 = Vector3.INF
-	for k in range(6):
-		var u: float = k / 5.0
-		var p: Vector3 = lg.vers_ligne_aval(Vector3(c_ext + _s * (0.25 + 3.0 * u * u), 0, q.z + 9.9 + 9.0 * u))
-		p.y = lg._sol(p.x, p.z)
-		l.barre(p - Vector3(0, 0.5, 0), p + Vector3(0, 1.15, 0), 0.035, 0.035, 4)
-		if v != Vector3.INF:
-			var a0: Vector3 = v + Vector3(0, 0.80, 0)
-			var b0: Vector3 = p + Vector3(0, 0.80, 0)
-			var m: int = maxi(1, roundi(a0.distance_to(b0) / 0.34))
-			# (chevrons vers le départ, des deux côtés)
-			for j in range(m):
-				var c0: Vector3 = b0.lerp(a0, (j + 0.5) / m)
-				var ex: Vector3 = (a0 - b0).normalized()
-				var ez: Vector3 = ex.cross(Vector3.UP).normalized()
-				var b: Transform3D = Transform3D(Basis(ex, ez.cross(ex), ez), c0)
-				l.quad(b, Atlas.rang("chevron"), Rect2(0, 0, 96, 128), a0.distance_to(b0) / m, 0.45)
-				l.quad(Transform3D(b.basis * Basis(Vector3.UP, PI), c0), Atlas.rang("chevron"), Rect2(96, 0, -96, 128), a0.distance_to(b0) / m, 0.45)
-		v = p
+	# banderoles bleues à chevrons des deux côtés de l'entrée, attachées au dernier piquet de chaque filet
+	for ext in [true, false]:
+		var v: Vector3 = Vector3.INF
+		for p2 in pc.evasement(ext):
+			var p: Vector3 = lg.vers_ligne_aval(Vector3(p2.x, 0, p2.y))
+			p.y = lg._sol(p.x, p.z)
+			l.barre(p - Vector3(0, 0.5, 0), p + Vector3(0, 1.15, 0), 0.035, 0.035, 4)
+			if v != Vector3.INF:
+				var a0: Vector3 = v + Vector3(0, 0.80, 0)
+				var b0: Vector3 = p + Vector3(0, 0.80, 0)
+				var m: int = maxi(1, roundi(a0.distance_to(b0) / 0.34))
+				# (chevrons vers le départ, des deux côtés)
+				for j in range(m):
+					var c0: Vector3 = b0.lerp(a0, (j + 0.5) / m)
+					var ex: Vector3 = (a0 - b0).normalized()
+					var ez: Vector3 = ex.cross(Vector3.UP).normalized()
+					var b: Transform3D = Transform3D(Basis(ex, ez.cross(ex), ez), c0)
+					l.quad(b, Atlas.rang("chevron"), Rect2(0, 0, 96, 128), a0.distance_to(b0) / m, 0.45)
+					l.quad(Transform3D(b.basis * Basis(Vector3.UP, PI), c0), Atlas.rang("chevron"), Rect2(96, 0, -96, 128), a0.distance_to(b0) / m, 0.45)
+			v = p
 
 
 ## Perches débrayables (photos) : panneaux fixés sur le tube du bas, le long du magasin, tournés vers la file ; « téléski
@@ -504,7 +502,8 @@ func _stop(l: RefCounted, x: float, z: float, a: float) -> void:
 	_carreau(l, b, u, [400.0, 442.0, 600.0, 735.0], "stop_vert", Rect2(0, 0, 96, 117.6), 0.0145)
 	for e in [["stop_en", 165.0, 912.0], ["stop_de", 640.0, 912.0], ["stop_es", 165.0, 1097.0], ["stop_fr", 402.0, 1097.0], ["stop_it", 640.0, 1097.0]]:
 		_carreau(l, b, u, [e[1], e[2], 222.0, 162.0], e[0], Rect2(0.5, 0.5, 95, 69), 0.0145)
-	l.bouton(b * Transform3D(Basis.IDENTITY, Vector3(5.0 * u, (615.0 - 925.0) * u, 0.012)), 2, 64.0 * u, 0.035)
+	# (bouton à part : il s'enfonce quand on appuie, ArretUsager._enfoncer)
+	_lot(load("res://scripts/arret_usager.gd").NOM_BOUTON).bouton(b * Transform3D(Basis.IDENTITY, Vector3(5.0 * u, (615.0 - 925.0) * u, 0.012)), 2, 64.0 * u, 0.035)
 	_noter("stop", b, w, h, NAN, true, 0)
 	stops.append(Vector3(x, y, z))
 

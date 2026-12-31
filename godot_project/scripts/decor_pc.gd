@@ -151,12 +151,22 @@ func construire(r: ReliefBuilder) -> void:
 		var hm: float = e[2]
 		var ht: float = e[3]
 		var c: Vector2 = e[4]
+		if _double_edifice(pts, c, hm, ht):
+			n_ecartes += 1
+			continue
 		var sols: PackedFloat32Array = PackedFloat32Array()
 		sols.resize(pts.size())
 		var ys: Vector2 = Vector2(INF, -INF)
 		for ip in range(pts.size()):
 			sols[ip] = _sol(pts[ip])
 			ys = Vector2(minf(ys.x, sols[ip]), maxf(ys.y, sols[ip]))
+		if not sur_edifices.is_empty() and sur_edifices.back()[0] == c and float(sur_edifices.back()[4]) - float(sur_edifices.back()[3]) > 3.0:
+			# (sur un rocher modelé, relevé au laser avec ce qu'il porte : la hauteur de la carte, comptée depuis le pied de la
+			# paroi, faisait une tour de 27 m d'une construction dont la terrasse affleure, à 3 785 m, en haut du rocher)
+			hm = 0.0
+			ht = -1.0                    # (toit plat)
+			ys.y -= 2.0                  # toit plat 0,5 m au-dessus du plus haut point du rocher sous elle
+			sur_edifices.back()[2] = ys.y + 2.6 - float(sur_edifices.back()[4])
 		# (les murs et les toits se calculent hors du fil principal, carré par carré, les plus proches d'abord —
 		# _process ; ici, seulement ce qui lit le relief et les lignes)
 		var kc: Vector2i = Vector2i(floori(c.x / CARRE), floori(c.y / CARRE))
@@ -181,6 +191,7 @@ func construire(r: ReliefBuilder) -> void:
 	for b in releves.batiments:
 		for co in b["corps"]:
 			contours.append(co["pts"])
+	contours.append_array(relief.contours_garages())      # (talus des gares enterrées : enneigés)
 	_tache_abords = relief.calculer_abords(contours)
 	for i2 in range(nr):
 		var h2: PackedByteArray = f.get_buffer(4)
@@ -978,6 +989,68 @@ func _sol(p: Vector2) -> float:
 	return relief.hauteur_sol(p.x, p.y)
 
 
+## Bâtiments de la carte sur le rocher ou le terrain posé par un édifice : [centre, surface, hauteur, relief dessous, sol
+## posé, part de son emprise déjà bâtie par nos édifices, retiré]. Lu par banc_batiments_rocher.
+var sur_edifices: Array = []
+var _emprises_ed: Variant = null
+const PART_DOUBLE: float = 0.25        # ESTIMÉ
+
+
+## Le même bâtiment est-il déjà dans nos édifices ? Seulement sur le rocher d'un sommet modelé : là, celui de la carte
+## était enfoui tant que le jeu n'en connaissait pas le dessus, et se poserait maintenant par-dessus le nôtre. Un
+## bâtiment que nos édifices n'ont pas reste, posé sur le rocher.
+func _double_edifice(pts: PackedVector2Array, c: Vector2, hm: float, ht: float) -> bool:
+	if not relief.has_method("hauteur_relief"):
+		return false
+	var ys: float = relief.hauteur_sol(c.x, c.y)
+	var yr: float = relief.hauteur_relief(c.x, c.y)
+	var dessus: bool = absf(ys - yr) > 0.3
+	for q in pts:
+		dessus = dessus or absf(relief.hauteur_sol(q.x, q.y) - relief.hauteur_relief(q.x, q.y)) > 0.3
+	if not dessus:
+		return false
+	if _emprises_ed == null:
+		_emprises_ed = load("res://cimes/edifices_domaine.gd").emprises(_sol_xz) if ResourceLoader.exists("res://cimes/edifices_domaine.gd") else []
+	var b: Rect2 = Rect2(pts[0], Vector2.ZERO)
+	for q in pts:
+		b = b.expand(q)
+	var pas: float = maxf(0.5, maxf(b.size.x, b.size.y) / 40.0)
+	var n: int = 0
+	var pris: int = 0
+	var x: float = b.position.x + pas * 0.5
+	while x < b.end.x:
+		var z: float = b.position.y + pas * 0.5
+		while z < b.end.y:
+			if Geometry2D.is_point_in_polygon(Vector2(x, z), pts):
+				n += 1
+				if _bati_edifice(Vector2(x, z)):
+					pris += 1
+			z += pas
+		x += pas
+	var part: float = float(pris) / maxi(n, 1)
+	sur_edifices.append([c, n * pas * pas, hm + ht, yr, ys, part, part >= PART_DOUBLE])
+	return part >= PART_DOUBLE
+
+
+func _sol_xz(x: float, z: float) -> float:
+	return relief.hauteur_sol(x, z)
+
+
+## Une pièce bâtie de nos édifices, qui sort du sol d'au moins 1,5 m, couvre-t-elle ce point ?
+func _bati_edifice(q: Vector2) -> bool:
+	for e in _emprises_ed:
+		if q.distance_to(e[0]) > float(e[1]):
+			continue
+		for r in e[2]:
+			var d: Vector2 = q - (r[0] as Vector2)
+			var ax: Vector2 = r[1]
+			if absf(d.dot(ax)) <= float(r[2]) and absf(d.dot(Vector2(-ax.y, ax.x))) <= float(r[3]) \
+					and float(r[5]) > relief.hauteur_sol(q.x, q.y) + 1.5:
+				return true
+	return false
+
+
+
 ## Sens trigonométrique vu de dessus (repère x est, z sud) : pour des faces tournées vers l'extérieur.
 static func _orienter(pts: PackedVector2Array) -> PackedVector2Array:
 	var s: float = 0.0
@@ -1266,8 +1339,9 @@ func _batiment(d: Dictionary, pts0: PackedVector2Array, style: int, hm: float, h
 		forme = 1
 	elif style == 3 or car == 1:
 		forme = 2
-	elif car == 3 and style != 0:
+	elif ht < 0.0 or (car == 3 and style != 0):
 		forme = 0
+	ht = maxf(ht, 0.0)
 	if base:
 		_mutex_formes.lock()
 		_n_formes[forme] += 1

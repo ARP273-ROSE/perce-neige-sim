@@ -54,7 +54,7 @@ func _ready() -> void:
 	# (toujours en français, comme le reste de l'interface : sur un appareil réglé en anglais, piques et défis passaient
 	# en anglais au milieu des boutons français — retour d'essai PWA du 29/11/2026, « l'anglais et le français sont
 	# mélangés »)
-	lang = "fr"
+	lang = "en" if "--langue=en" in OS.get_cmdline_user_args() else "fr"
 	best = _load_best()
 	set_process(true)
 

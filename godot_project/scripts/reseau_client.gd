@@ -1268,6 +1268,9 @@ func _gestes_locaux() -> void:
 func demander_pn() -> void:
 	if connecte:
 		_demander(PN)
+		# (invité : l'état reçu juste avant le geste était encore rejoué et effaçait l'arrêt d'urgence avant la réponse)
+		if hote_id != mon_id and pilote_de(PN) != mon_id and main != null:
+			main.set("pn_reseau", {})
 
 
 func _demander(n: String) -> void:

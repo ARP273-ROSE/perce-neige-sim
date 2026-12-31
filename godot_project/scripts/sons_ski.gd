@@ -195,11 +195,11 @@ func _mesurer(delta: float, glisse: bool) -> void:
 		biais = 0.0
 	_suivi = glisse
 	_v_prec = w
-	var u: Vector3 = Meteo.vent_monde(Time.get_ticks_msec() / 1000.0, skieur.global_position.y)
+	var u: Vector3 = Meteo.vent_monde(Meteo.horloge(), skieur.global_position.y)
 	u_meteo = u.length()
 	# (air qui passe sur le skieur : le même vent que celui qui le pousse — à son altitude, à hauteur d'homme ; avant le
 	# 27/12/2026 : le relevé de 10 m à l'altitude de la vue, donc un souffle un peu plus fort)
-	air = (w - LigneRemontee.vent_monde(Time.get_ticks_msec() / 1000.0, skieur.global_position.y) * Meteo.K_SOL).length()
+	air = (w - LigneRemontee.vent_monde(Meteo.horloge(), skieur.global_position.y) * Meteo.K_SOL).length()
 	if glisse:
 		_t_neige -= delta
 		if _t_neige <= 0.0:
@@ -286,7 +286,7 @@ func _rafales(delta: float) -> void:
 		SonsSkieur.rafales_db = PackedFloat32Array([-80.0, -80.0])
 		return
 	var k: float = 1.0 if _a_bord else Meteo.K_SOL
-	var vent: Vector3 = Meteo.vent_monde(Time.get_ticks_msec() / 1000.0, p.y)
+	var vent: Vector3 = Meteo.vent_monde(Meteo.horloge(), p.y)
 	u_air = minf((_v_lieu / k - vent).length(), u_meteo)
 	var g: float = lerpf(DB_RAF_BAS, 0.0, smoothstep(U_RAF_0, U_RAF_1, u_air))
 	var a: float = g + lerpf(DB_AIGU_BAS, 0.0, smoothstep(U_RAF_0, U_AIGU_1, u_air))

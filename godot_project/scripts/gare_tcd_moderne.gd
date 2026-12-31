@@ -142,6 +142,7 @@ static func quais(l: LigneRemontee, g: Node3D, aval: bool) -> void:
 	var mur_pied: Array = []
 	var bouts: Array = []
 	var yq: float = y_quai()
+	var enterree: bool = not LigneRemontee.GareEnterree.fiche(l, aval).is_empty()      # (fosse à l'abri, au béton sombre : photos)
 	var prec: Array = []
 	var prec_g: Array = []
 	var cumul: float = 0.0
@@ -165,7 +166,7 @@ static func quais(l: LigneRemontee, g: Node3D, aval: bool) -> void:
 		mur_pied.append(pt.call(e_sol, 0.0))
 		if not prec.is_empty():
 			var bandes: Array = [[0, "beton", -o], [1, "galva_pylone", -o], [2, "galva_pylone", Vector3.UP], [3, "caoutchouc_pastilles", Vector3.UP],
-				[4, "caoutchouc_pastilles", Vector3.UP], [6, "beton", Vector3.UP]]
+				[4, "caoutchouc_pastilles", Vector3.UP], [6, "beton_use" if enterree else "beton", Vector3.UP]]
 			for b in bandes:
 				var k: int = b[0]
 				var k3: int = 8 if k == 4 else k + 1
@@ -206,6 +207,25 @@ static func quais(l: LigneRemontee, g: Node3D, aval: bool) -> void:
 			pl.boite("galva_pylone", Vector3(0.16, 0.012, 0.16), Vector3(pd.x, Y_DALLE + 0.006, pd.z), bs)
 		prec = sec
 		prec_g = gd
+	if not LigneRemontee.GareEnterree.fiche(l, aval).is_empty():
+		# (les véhicules rangés traversent le quai : coupé au passage de leur rail, refermé par des trappes)
+		var fentes: Array = LigneRemontee.GareEnterree.fentes(l, aval)
+		var couv: Cab.Pile = Cab.Pile.new()               # (ce qui est coupé, rendu tel quel quand les trappes sont fermées)
+		var bouchon: Array = [[]]
+		LigneRemontee.GareEnterree.retrancher(faces, fentes, Y_DALLE + 0.02, [], bouchon)
+		for m in pl.s:
+			var ote: Array = [[], [], []]
+			LigneRemontee.GareEnterree.retrancher(pl.s[m][0], fentes, Y_DALLE + 0.02, [pl.s[m][1], pl.s[m][2]], ote)
+			if not (ote[0] as Array).is_empty():
+				couv.s[m] = ote
+		var mc: MeshInstance3D = MeshInstance3D.new()
+		mc.name = "QuaiFerme"
+		mc.mesh = couv.maillage(func(m: String) -> Material: return mat_quai() if m == "caoutchouc_pastilles" else Cab.matiere(m))
+		mc.set_meta(MeshMerge.SANS_FUSION, true)
+		g.add_child(mc)
+		var cc: StaticBody3D = _corps("CollisionsQuaiFerme", PackedVector3Array(bouchon[0]))
+		g.add_child(cc)
+		l.set_meta("quai_ferme_%s" % aval, [mc, cc])
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	mi.name = "QuaiModerne"
 	mi.mesh = pl.maillage(func(m: String) -> Material: return mat_quai() if m == "caoutchouc_pastilles" else Cab.matiere(m))

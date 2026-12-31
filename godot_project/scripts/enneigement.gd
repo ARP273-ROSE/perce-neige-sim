@@ -522,7 +522,7 @@ func _process(dt: float) -> void:
 		if float(e["eau"]) > 0.0 or eau_avant > 0.0:
 			if d < r_jet and float(e["eau"]) > 0.0 and (regime or eau_avant == 0.0 or not bool(e.get("jet_ok", false))):
 				# (vent à l'altitude de l'appareil, pas à celle de la vue : le même champ que partout, 27/12/2026)
-				e["jet"] = calculer_jet(e, Meteo.vent_monde(Time.get_ticks_msec() * 0.001, float(e["y"])))
+				e["jet"] = calculer_jet(e, Meteo.vent_monde(Meteo.horloge(), float(e["y"])))
 				e["jet_ok"] = true
 			_jet(e)
 	_maj_sons(pres_canon, pres_perche)

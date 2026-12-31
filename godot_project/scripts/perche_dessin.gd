@@ -274,7 +274,7 @@ static func tkd_douille(p: Node3D) -> void:
 	tournee(p, [Vector2(0.0, 0.007), Vector2(0.017, 0.007), Vector2(0.017, -0.007), Vector2(0.0, -0.007)], Transform3D(VERS_X, Vector3(0.060, t.y, t.z)), "galva", 6)
 
 
-## Levier (repère : tourillon à l'origine) : bossage, corps long en U nervuré, œil ; quatre maillons jusqu'à l'articulation.
+## Levier (repère : tourillon à l'origine) : bossage, corps long en U nervuré, œil.
 static func tkd_levier(p: Node3D) -> void:
 	var b: Vector3 = TKD_LEVIER_BOUT
 	var o: Vector3 = Vector3(0.026, 0.0, 0.0)              # (levier dehors du col de cygne)
@@ -292,11 +292,15 @@ static func tkd_levier(p: Node3D) -> void:
 	moulee(p, ame, "fonte_noire")
 	for k2 in range(2):
 		moulee(p, ailes[k2], "fonte_noire")
+
+
+## Quatre anneaux en chaîne, de l'œil du levier à l'embout du ressort (repère : articulation de la perche à l'origine).
+static func tkd_anneaux(p: Node3D) -> void:
 	var n: int = 4
 	var pas: float = TKD_MAILLONS / n
 	for k3 in range(n):
 		var dir: Vector3 = Vector3.BACK if k3 % 2 == 0 else Vector3.RIGHT
-		RemonteeKit.tube(p, RemonteeKit.arc(b + Vector3(0, -pas * (k3 + 0.5) + 0.006, 0), dir, Vector3.UP, 0.0185, 0.0, TAU, 8 if leger() else 12), 0.0055, "acier", 4 if leger() else 5)
+		RemonteeKit.tube(p, RemonteeKit.arc(Vector3(0, TKD_MAILLONS - pas * (k3 + 0.5) + 0.006, 0), dir, Vector3.UP, 0.0185, 0.0, TAU, 8 if leger() else 12), 0.0055, "acier", 4 if leger() else 5)
 
 
 ## Ressort à spires jointives, plus gros que le tube (longueur l vers le bas, étiré en Y par le véhicule) : embouts coniques.

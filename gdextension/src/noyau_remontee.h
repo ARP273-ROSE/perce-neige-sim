@@ -138,6 +138,7 @@ class NoyauRemontee : public RefCounted {
 		double l;
 	};
 	Zone zone(double s) const;
+	double s_pose(size_t i) const;
 	double vitesse_en(double s) const;
 	double t_de_s(double s) const;
 	double s_de_t(double t) const;
@@ -214,6 +215,9 @@ public:
 			double onde_amp, double onde_t, double a_montee, bool charges_actives);
 	PackedFloat32Array get_paquets() const { return paquets; }
 	// flèche locale (charges et onde de la dernière étape) : calage des galets
+	double fleche_affichee_en(double d, bool montee) { return fleche_affichee(d, montee, d_onde_amp, d_onde_t, d_a_montee); }
+	void poser_charges(const PackedVector2Array &p_montee, const PackedVector2Array &p_descente, const Vector2 &zone,
+			double onde_amp, double onde_t, double a_montee);
 	double fleche_en(double d, bool montee) const { return fleche(d, montee, d_onde_amp, d_onde_t, d_a_montee); }
 
 	// Portillons : abscisse (dans la zone) où un véhicule finit son demi-tour,

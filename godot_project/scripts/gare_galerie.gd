@@ -7,7 +7,7 @@ extends RefCounted
 ##   {"cotes": [longueur, demi-largeur, hauteur, plancher sous le quai],
 ##    "mur", "bout" (tôles d'âge différent, en rayures : "bandes": [[de, à], …], parts de la longueur depuis la halle),
 ##    "ouvert": longueur sans plancher au bout (poutres seules), "dessous", "charpente", "jambes": matières,
-##    "chevalets": [[z du pied, z haut avant, z haut arrière], …], "piles": [[z, largeur, longueur], …]}   z : m devant la halle
+##    "etais": [[z du pied, z en haut], …] (facultatif), "chevalets": [[z du pied, z haut avant, z haut arrière], …], "piles": [[z, largeur, longueur], …]}   z : m devant la halle
 ## Repère : celui de l'enveloppe ; le couloir va de z = 0 à z = −longueur.
 
 
@@ -26,12 +26,19 @@ static func construire(lg: LigneRemontee, n: Node3D, f: Dictionary) -> void:
 		GareFunitel._bande(n, Vector2(sx * w, -l), Vector2(sx * w, z1), o, y0, 0.0, {"h": h, "m": f["mur"], "cadre": f["mur"], "pas": 0.55})
 		for bd in f.get("bandes", [[0.66, 1.0]]):
 			var za: float = float(bd[0]) * l
-			var k: int = maxi(1, int(round((float(bd[1]) * l - za) / 1.13)))
+			var k: int = maxi(1, int(round((float(bd[1]) * l - za) / 0.55)))
 			var p: float = (float(bd[1]) * l - za) / k
 			for i in range(k):
 				# (une nervure sur deux passée ou rouillée)
-				RemonteeKit.boite_en(n, Vector3(0.05, h - 0.10, p * 0.30), Vector3(sx * (w + 0.13), y0 + h * 0.5, -(za + (i + 0.30) * p)), f["bout"])
-				RemonteeKit.boite_en(n, Vector3(0.05, h - 0.10, p * 0.14), Vector3(sx * (w + 0.13), y0 + h * 0.5, -(za + (i + 0.72) * p)), "tole_grise")
+				RemonteeKit.boite_en(n, Vector3(0.05, h - 0.10, p * 0.34), Vector3(sx * (w + 0.13), y0 + h * 0.5, -(za + (i + 0.30) * p)), f["bout"] if (i * 7) % 5 != 1 else "tole_brune")
+				RemonteeKit.boite_en(n, Vector3(0.05, h - 0.10, p * 0.18), Vector3(sx * (w + 0.13), y0 + h * 0.5, -(za + (i + 0.72) * p)), "tole_grise")
+		# doublure : le revers de la tôle ondulée se voit entre les fermes (vidéo)
+		RemonteeKit.boite_en(n, Vector3(0.02, h - 0.1, l + z1 - 0.1), Vector3(sx * (w - 0.10), y0 + h * 0.5, (z1 - l) * 0.5), "tole_ondulee")
+		# deux petites fenêtres près de la halle (photo du dehors)
+		for q in [[1.9, 0.62], [1.9, 0.22]]:
+			RemonteeKit.boite_en(n, Vector3(0.06, 0.55, 0.85), Vector3(sx * (w + 0.13), y0 + h * float(q[1]), -float(q[0])), "vitrage_sombre")
+			RemonteeKit.boite_en(n, Vector3(0.08, 0.07, 0.97), Vector3(sx * (w + 0.13), y0 + h * float(q[1]) - 0.31, -float(q[0])), "tole_creme")
+	RemonteeKit.boite_en(n, Vector3(2.0 * w - 0.2, 0.02, l + z1 - 0.1), Vector3(0, y0 + h - 0.02, (z1 - l) * 0.5), "tole_ondulee")
 	# plancher, longerons et traverses du dessous
 	RemonteeKit.boite_en(n, Vector3(2.0 * w, 0.14, l - ouv + z1), Vector3(0, y0 - 0.07, (z1 - l + ouv) * 0.5), ds)
 	if ouv > 0.0:
@@ -48,6 +55,11 @@ static func construire(lg: LigneRemontee, n: Node3D, f: Dictionary) -> void:
 		RemonteeKit.boite_en(n, Vector3(2.0 * w, 0.34, 0.18), Vector3(0, y0 - 0.30, -lerpf(0.2, l - 0.1, float(i) / nt)), ds)
 	# (marche entre le quai et le plancher du couloir)
 	RemonteeKit.boite_en(n, Vector3(2.0 * w, -y0, 0.10), Vector3(0, y0 * 0.5 - 0.02, z1), "beton")
+	# seuil de béton de la halle au plancher, par-dessus le terrassement : la neige du dehors n'entre pas ici (ESTIMÉ)
+	# (le terrassement avance de 1,75 m devant le nez, puis descend à la pente des talus)
+	var pts: Array = [Vector2(z1 - 0.05, 0.03), Vector2(-2.15, 0.03), Vector2(-2.6 + y0 * LigneRemontee.PENTE_TALUS, y0 + 0.02)]
+	for i in 2:
+		RemonteeKit.poutre(n, Vector3(0, pts[i].y - 0.05, pts[i].x), Vector3(0, pts[i + 1].y - 0.05, pts[i + 1].x), 2.0 * w - 0.24, 0.10, "beton_garage")
 	# toit de bac, rives sombres, neige
 	var yt: float = y0 + h
 	RemonteeKit.boite_en(n, Vector3(2.0 * w + 0.3, 0.16, l + z1), Vector3(0, yt + 0.08, (z1 - l) * 0.5), "tole_grise")
@@ -69,10 +81,12 @@ static func construire(lg: LigneRemontee, n: Node3D, f: Dictionary) -> void:
 	# pannes et passerelle de service au plafond, entre les deux voies
 	for x in [-w * 0.62, 0.0, w * 0.62]:
 		RemonteeKit.boite_en(n, Vector3(0.12, 0.14, l), Vector3(x, yt - 0.08, -l * 0.5), ch)
+	_passerelle_axe(n, l, w, yt, ch)
+	_gueule(n, l, w, h, y0, ch)
 	# bout ouvert : cadre, et barre d'appui en travers
 	for sx in [-1.0, 1.0]:
-		RemonteeKit.boite_en(n, Vector3(0.34, h + 0.5, 0.30), Vector3(sx * (w - 0.05), y0 + h * 0.5 - 0.1, -l), f["mur"])
-	RemonteeKit.boite_en(n, Vector3(2.0 * w + 0.3, 0.45, 0.30), Vector3(0, yt - 0.05, -l), f["mur"])
+		RemonteeKit.boite_en(n, Vector3(0.34, h + 0.5, 0.30), Vector3(sx * (w - 0.05), y0 + h * 0.5 - 0.1, -l), ch)
+	RemonteeKit.boite_en(n, Vector3(2.0 * w + 0.3, 0.45, 0.30), Vector3(0, yt - 0.05, -l), ch)
 	RemonteeKit.boite_en(n, Vector3(2.0 * w, 0.5, 0.30), Vector3(0, y0 - 0.2, -l), ds)
 	# chevalets : deux jambes par côté, en V dans le sens de la ligne, resserrées au pied
 	var m: String = f["jambes"]
@@ -90,11 +104,71 @@ static func construire(lg: LigneRemontee, n: Node3D, f: Dictionary) -> void:
 			var hg: Vector3 = Vector3(-w + 0.5, y0 - 0.8, -float(q[1]))
 			var hd: Vector3 = Vector3(w - 0.5, y0 - 0.8, -float(q[1]))
 			RemonteeKit.barre(n, g.lerp(hg, t[0]), d.lerp(hd, t[1]), 0.10, m, 8)
+	# étais minces, du terrain au dessous, penchés vers la ligne (photo)
+	for q in f.get("etais", []):
+		for sx in [-0.75, -0.25, 0.25, 0.75]:
+			var pe: Vector3 = _pied(lg, n, Vector3(sx * w, 0, -float(q[0])))
+			if pe.y < y0 - 1.4:
+				RemonteeKit.poutre(n, pe + Vector3(0, -0.4, 0), Vector3(sx * w, y0 - 0.8, -float(q[1])), 0.20, 0.20, m, Vector3.RIGHT)
 	for q in f["piles"]:
 		var p: Vector3 = _pied(lg, n, Vector3(0, 0, -float(q[0])))
 		var hp: float = y0 - 0.85 - p.y + 1.5
 		if hp > 1.6:
-			RemonteeKit.boite_en(n, Vector3(q[1], hp, q[2]), Vector3(0, y0 - 0.85 - hp * 0.5, p.z), "beton")
+			# pile maçonnée, plus large au pied
+			for k in 4:
+				var e: float = 1.0 + 0.16 * k
+				RemonteeKit.boite_en(n, Vector3(float(q[1]) * e, hp * 0.25 + 0.02, float(q[2]) * e), Vector3(0, y0 - 0.85 - hp * (0.125 + 0.25 * k), p.z), "pierre")
+
+
+## Passerelle de treillis pendue dans l'axe, sous le plafond, du dernier appui vers la halle (photo prise d'en dessous).
+static func _passerelle_axe(n: Node3D, l: float, w: float, yt: float, ch: String) -> void:
+	var y: float = yt - 1.05
+	var za: float = -l + 2.2
+	var zb: float = -l * 0.45
+	for sx in [-0.45, 0.45]:
+		for dy in [0.0, 0.55]:
+			RemonteeKit.poutre(n, Vector3(sx, y + dy, za), Vector3(sx, y + dy, zb), 0.07, 0.07, ch)
+	var k: int = int((zb - za) / 1.1)
+	for i in range(k + 1):
+		var z: float = lerpf(za, zb, float(i) / k)
+		RemonteeKit.boite_en(n, Vector3(0.95, 0.05, 0.06), Vector3(0, y, z), ch)
+		for sx in [-0.45, 0.45]:
+			RemonteeKit.boite_en(n, Vector3(0.05, 1.0, 0.05), Vector3(sx, y + 0.5, z), ch)
+		if i < k:
+			var z2: float = lerpf(za, zb, (i + 1.0) / k)
+			var s: float = 0.45 if i % 2 == 0 else -0.45
+			RemonteeKit.poutre(n, Vector3(-s, y, z), Vector3(s, y, z2), 0.05, 0.05, ch)
+	RemonteeKit.boite_en(n, Vector3(0.70, 0.02, zb - za), Vector3(0, y + 0.04, (za + zb) * 0.5), "caillebotis")
+
+
+## Bout ouvert (photos, vidéo) : auvent orange relevé vers la ligne ; de chaque côté un échafaudage à échelle avec sa petite
+## plate-forme ; mâts blancs aux angles.
+static func _gueule(n: Node3D, l: float, w: float, h: float, y0: float, ch: String) -> void:
+	var yt: float = y0 + h
+	RemonteeKit.poutre(n, Vector3(0, yt + 0.10, -l + 0.2), Vector3(0, yt + 0.42, -l - 1.3), 2.0 * w + 0.5, 0.06, "tole_ondulee")
+	RemonteeKit.boite_en(n, Vector3(2.0 * w + 0.5, 0.24, 0.07), Vector3(0, yt + 0.40, -l - 1.32), ch)
+	for x in [-w, -w * 0.33, w * 0.33, w]:
+		RemonteeKit.poutre(n, Vector3(x, yt - 0.55, -l), Vector3(x, yt + 0.34, -l - 1.25), 0.07, 0.07, ch)
+	for sx in [-1.0, 1.0]:
+		var x0: float = sx * (w + 0.30)
+		var x1: float = sx * (w + 0.95)
+		for x in [x0, x1]:
+			for z in [-l - 0.10, -l - 0.85]:
+				RemonteeKit.boite_en(n, Vector3(0.08, h + 0.3, 0.08), Vector3(x, y0 + h * 0.5 + 0.05, z), ch)
+		for i in range(1, int(h / 0.32)):
+			RemonteeKit.boite_en(n, Vector3(0.60, 0.03, 0.03), Vector3((x0 + x1) * 0.5, y0 + 0.32 * i, -l - 0.10), ch)
+		for yp in [y0 + 0.5, y0 + h * 0.62]:
+			RemonteeKit.boite_en(n, Vector3(0.80, 0.05, 1.25), Vector3((x0 + x1) * 0.5, yp, -l - 0.62), "caillebotis")
+			for d in [0.55, 1.05]:
+				RemonteeKit.boite_en(n, Vector3(0.80, 0.045, 0.045), Vector3((x0 + x1) * 0.5, yp + d, -l - 1.24), ch)
+				RemonteeKit.boite_en(n, Vector3(0.045, 0.045, 1.25), Vector3(x1, yp + d, -l - 0.62), ch)
+			for x in [x0, x1]:
+				RemonteeKit.boite_en(n, Vector3(0.05, 1.05, 0.05), Vector3(x, yp + 0.52, -l - 1.24), ch)
+		# mât blanc à échelons
+		for z in [-0.14, 0.14]:
+			RemonteeKit.barre(n, Vector3(sx * (w + 0.12), yt - 0.9, -l + 0.5 + z), Vector3(sx * (w + 0.12), yt + 2.7, -l + 0.5 + z), 0.045, "blanc_plaque", 6)
+		for i in range(9):
+			RemonteeKit.boite_en(n, Vector3(0.05, 0.05, 0.28), Vector3(sx * (w + 0.12), yt - 0.6 + 0.38 * i, -l + 0.5), "blanc_plaque")
 
 
 ## Sol sous un point du couloir, repère de l'enveloppe.

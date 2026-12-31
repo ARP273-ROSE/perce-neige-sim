@@ -44,7 +44,7 @@ def test_fermeture_automatique_eteinte_par_defaut():
 def test_skieurs_du_decor_partent():
     """Dès l'ordre de fermer, plus personne ne vient : le tirage des passagers et les files suivent le même état."""
     assert "if not accueille(lg, h):" in _lire("occupation_remontees.gd")
-    assert "OccupationRemontees.derniere[cle] = true" in _lire("rangement_ligne.gd")
+    assert "OccupationRemontees.closes[String(l.name)]" in _lire("rangement_ligne.gd")
     assert _lire("skieurs_pistes.gd").count("OccupationRemontees.accueille(") >= 4
 
 

@@ -22,6 +22,7 @@ extends Node
 ##   - l'automate relâche une urgence parasite avant de demander le
 ##     départ, et ne demande jamais le départ sur une panne catastrophique.
 
+const OuvertureJeu: GDScript = preload("res://scripts/ouverture_jeu.gd")
 enum State {
 	IDLE,                # désactivé
 	WAITING_AT_STATION,  # portes ouvertes, en gare, dwell timer
@@ -229,6 +230,7 @@ func _demander_depart() -> void:
 
 
 func _process(delta: float) -> void:
+	delta = OuvertureJeu.pas(delta)
 	if Prof.actif:
 		var t0_prof: int = Time.get_ticks_usec()
 		_process_corps(delta)

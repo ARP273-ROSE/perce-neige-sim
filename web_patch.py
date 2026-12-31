@@ -32,3 +32,15 @@ elif t.count(ANCIEN) == 1:
 else:
     sys.exit("web_patch : motif Emscripten introuvable — gabarit Web changé, "
              "vérifier _emscripten_webgl_do_create_context dans index.js")
+
+# Langue du navigateur : la 3D est en français sauf « --langue=en » (l'argument remplace la langue du système depuis le
+# moteur commun 0.2.39).
+import os
+p = os.path.join(os.path.dirname(p), "index.html")
+t = open(p, encoding="utf-8").read()
+LANGUE = '"args":(/^fr/i.test(navigator.language||"fr")?[]:["--","--langue=en"])'
+if LANGUE not in t:
+    if t.count('"args":[]') != 1:
+        sys.exit("web_patch : arguments du jeu introuvables dans index.html")
+    open(p, "w", encoding="utf-8").write(t.replace('"args":[]', LANGUE))
+print("web_patch : langue du navigateur")

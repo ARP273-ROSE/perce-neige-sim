@@ -23,6 +23,8 @@ var matiere_fut: String = "galva_pylone"
 ## Va-et-vient : portique bas à deux poteaux au lieu du pylône en treillis (réglage de ligne « pylones » : « portiques »,
 ## ligne de service de l'Aiguille du Midi).
 var portique: bool = false
+## Va-et-vient : pylône d'un téléphérique ancien (réglage de ligne « pylones », PyloneTphAncien.FORMES).
+var forme_ancienne: String = ""
 var fut_ligne: Vector2 = Vector2(10.0, 9.0)
 ## Va-et-vient : tête des pylônes du 1er tronçon de l'Aiguille du Midi (réglage de ligne « tetes_pylones », un par pylône
 ## depuis la gare aval ; photos d'utilisateur du 16/12/2026, hors dépôt ; cotes ESTIMÉES) : "console" (grande tête en
@@ -117,6 +119,8 @@ func _debut_construction() -> Array:
 	mobiles.clear()
 	_galets.clear()
 	if va_et_vient:
+		if forme_ancienne != "" and (forme_ancienne in PyloneTphAncien.FORMES or forme_ancienne == PyloneTphAncien.COMPRESSION):
+			return [PyloneTphAncien.batir.bind(self)]
 		return [_construire_portique] if portique else [_construire_vav]
 	return _phases_3s()
 

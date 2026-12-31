@@ -9,11 +9,13 @@ extends RefCounted
 ## n'appartient qu'à son tronçon : au passage de la gare intermédiaire, le véhicule change de siège dessiné (`_obj`).
 
 const Calcul = preload("res://scripts/rangement_calcul.gd")
+const Banderole = preload("res://scripts/banderole_fermee.gd")
 const T_REFUS: float = 20.0              # s dans la cabine arrivée avant la pique — ESTIMÉ
 const T_ATTENTE: float = 180.0           # s : tronçons voisins encore en construction, au-delà la chaîne s'arrête ou repart simplement — ESTIMÉ
 const T_OUBLI: float = 600.0             # s sans personne avant la pique « oubliée allumée » — ESTIMÉ
 # encombrement le long du rail et en travers (m), comme outils/rangement_vehicules.py — ESTIMÉ
 const BOUT_LANCEUR: float = 2.0          # m de came d'embrayage au bout du lanceur : aucun véhicule n'y reste — ESTIMÉ
+const T_COMPTE: float = 30.0             # s entre deux annonces du nombre de véhicules rangés — ESTIMÉ
 const T_CHARGES: float = 40.0            # s pour que les derniers embarqués quittent la gare — ESTIMÉ
 const CABINES: Array = [[4, 1.6, 1.6], [6, 1.9, 1.8], [8, 2.2, 2.0], [10, 2.5, 2.1], [12, 2.8, 2.2], [16, 3.2, 2.4],
 	[24, 4.0, 2.6], [999, 5.0, 2.8]]
@@ -27,6 +29,7 @@ var _constr: int = -1
 var _masque: bool = false
 var _t_monde: float = 0.0
 var _pax: Dictionary = {}                # passagers des véhicules qui changent de siège dessiné (_poser_chaine)
+var _autres_venus: Dictionary = {}          # « ligne/véhicule » qu'un autre joueur a amené de la ligne
 var _pleins: Dictionary = {}             # véhicules qui portent quelqu'un, {numéro du calcul: vrai}
 var _monde: bool = false                 # passagers en ligne au dernier relevé
 var _t_bord: float = 0.0
@@ -47,6 +50,7 @@ var _attend_tout: bool = false           # le garage prend tout (sinon rien n'es
 var _t_attend: float = 0.0
 var _lasse: bool = false
 var _a_quai_vu: Dictionary = {}          # nom du tronçon → véhicules laissés visibles
+var _cran_avant: int = -1                # marche à remettre après le rangement (appareil à deux marches)
 var t_loin: float = 0.0                  # s depuis que plus rien de la ligne ne tourne (rangement_station.gd)
 var _dessins: Array = []                 # garages dessinés (garage_remontee.gd)
 var _nb: Array = []                      # véhicules en ligne ou à quai, par tronçon
@@ -423,7 +427,8 @@ func _meneur() -> LigneRemontee:
 	return m
 
 
-func _geometrie() -> void:
+## `garder` : mêmes garages dessinés, pas reconstruits (marche_changee).
+func _geometrie(garder: bool = false) -> void:
 	var ls: Array = lignes()
 	var type: String = "aucun"
 	var tout: bool = true
@@ -461,6 +466,8 @@ func _geometrie() -> void:
 	var repart: Array = donnees.get("repartition", [])
 	var laisses: Array = donnees.get("contour", [])
 	c.t_aig = [0.0, 0.0]
+	c.t_sortie = [-1.0, -1.0]
+	c.sortie_prete = [true, true]
 	c.garde = [1, 1]
 	c.garage = [0, 0]
 	c.contour = [0, 0]
@@ -544,14 +551,125 @@ func _geometrie() -> void:
 		c.garage[1] = clampi(int(repart[1]), 0, 299)
 	c._vider_garages()
 	# (garages dessinés : essai, clé « dessin » du réglage ; rien sans elle)
+	if garder:
+		_garages_des_ailes(enc, _dessins.duplicate())
+		return
 	for g in _dessins:
 		if is_instance_valid(g):
+			g.name = "GarageAncien"          # (le nouveau garde le nom attendu par les gares)
 			g.queue_free()
 	_dessins = []
+	if _ch.is_empty():
+		_garages_des_ailes(enc)
+	_garages_enterres(ls, enc)
+	_garages_hangars(ls, enc)
 	for l2 in ls:
 		var de: Dictionary = _donnees(l2).get("dessin", {})
 		for b in de:
 			_dessins.append(load("res://scripts/garage_remontee.gd").poser(l2, c, de[b], b == "aval", Vector2(enc[0], enc[1])))
+
+
+## Garage dans une aile de la gare, avec son rail continu (GareGarage.chemin) : les véhicules y entrent par un aiguillage, en
+## ressortent par l'autre, et on les y voit. Les deux aiguillages du calcul sont ceux du dessin.
+func _garages_des_ailes(enc: Array, deja: Array = []) -> void:
+	for g in 2:
+		var aval: bool = g == 0
+		if int(c.garage[g]) <= 0 or lg.vaetvient() or lg.navette():
+			continue
+		for a in GareFunitel.fiche(lg, aval).get("ailes", []):
+			if not a.has("garage"):
+				continue
+			var ch: Dictionary = GareGarage.chemin(a)
+			var t: Transform3D = Transform3D(Basis.IDENTITY if aval else Basis(Vector3.UP, PI), Vector3(0, lg.terrain(0.0 if aval else lg.longueur_h()), 0.0 if aval else -lg.longueur_h())) * GareFunitel._repere_aile(a)
+			var pts: PackedVector3Array = PackedVector3Array()
+			for p in ch["pts"]:
+				pts.append(t * (p as Vector3))
+			ch["pts"] = pts
+			var x_e: float = _x_pres(aval, pts[0])
+			var x_s: float = _x_pres(aval, pts[-1])
+			c.t_aig[g] = _temps(0, lg.s_gare(aval, x_e))
+			c.t_sortie[g] = _temps(0, lg.s_gare(aval, x_s))
+			var la: Array = deja.filter(func(d: Node3D) -> bool: return d.g == g)
+			var n: Node3D = la[0] if not la.is_empty() else load("res://scripts/garage_rail.gd").poser(lg, c, g, aval, ch, Vector2(2.24, 1.90))
+			if la.is_empty():
+				n.set_meta("aile", true)
+				_dessins.append(n)
+			# (l'autre garage prend le reste ; jamais plus que ce qui tient sur le rail)
+			c.garage[g] = mini(int(c.garage[g]), n.places.size())
+			break
+	# (ce qui ne tient pas sur les rails reste au contour, le haut d'abord : aucune cabine sans place)
+	for g in [1, 0]:
+		var reste: int = c.nombre() - c.places_garage() - int(c.garde[0]) - int(c.garde[1])
+		if reste > 0 and not _dessins.is_empty():
+			c.garde[g] = mini(int(c.garde[g]) + reste, (c.fente[g] as Array).size())
+	if not _dessins.is_empty():
+		print("[Rangement] %s : %d véhicules, %s places au garage, %s au contour" % [lg.name, c.nombre(), c.garage, c.garde])
+
+
+## Garage derrière une gare enterrée (GareEnterree, table GARAGES) : même rail continu, tronçons enchaînés compris.
+func _garages_enterres(ls: Array, enc: Array) -> void:
+	for g in 2:
+		var aval: bool = g == 0
+		var q: int = 0 if aval else ls.size() - 1
+		var li: LigneRemontee = ls[q]
+		if int(c.garage[g]) <= 0 or LigneRemontee.GareEnterree.fiche(li, aval).is_empty():
+			continue
+		var x: float = LigneRemontee.GareEnterree.D_AIG
+		c.t_aig[g] = _temps(q, li.s_gare(aval, x))
+		c.t_sortie[g] = _temps(q, li.s_gare(aval, li.longueur_zone(aval) - x))
+		var n: Node3D = load("res://scripts/garage_rail.gd").poser(li, c, g, aval, LigneRemontee.GareEnterree.chemin(li, aval), Vector2(enc[0], enc[1]))
+		_dessins.append(n)
+		c.garage[g] = mini(int(c.garage[g]), n.places.size())
+		for ge in li.get_children():
+			if ge.get_script() == LigneRemontee.GareEnterree and ge.aval == aval:
+				ge.calcul = c
+
+
+## Garages accolés ou enterrés sur l'emprise réelle d'un bâtiment (GarageHangar, table GARAGES) : même rail continu. Emprise
+## trop petite ou sans passage : rien n'est bâti, et ce garage du calcul ne prend personne (les véhicules restent sur le câble).
+func _garages_hangars(ls: Array, enc: Array) -> void:
+	var hangar: GDScript = load("res://scripts/garage_hangar.gd")
+	for g in 2:
+		var aval: bool = g == 0
+		var q: int = 0 if aval else ls.size() - 1
+		var li: LigneRemontee = ls[q]
+		if int(c.garage[g]) <= 0 or hangar.fiche(li, aval).is_empty():
+			continue
+		var t: Dictionary = hangar.tracer(li, aval, Vector2(enc[0], enc[1]), mini(int(c.garage[g]), c.nombre()))
+		if t.has("refus"):
+			print("[Rangement] %s %s : pas de garage dessiné (%s)" % [li.name, "aval" if aval else "amont", t["refus"]])
+			c.garage[g] = 0
+			continue
+		c.t_aig[g] = _temps(q, li.s_gare(aval, float(t["entree"])))
+		c.t_sortie[g] = _temps(q, li.s_gare(aval, float(t["sortie"])))
+		_dessins.append(hangar.construire(li, c, aval, Vector2(enc[0], enc[1]), t))
+		var n: Node3D = load("res://scripts/garage_rail.gd").poser(li, c, g, aval, hangar.chemin(li, aval, t), Vector2(enc[0], enc[1]))
+		_dessins.append(n)
+		c.garage[g] = mini(int(c.garage[g]), n.places.size())
+
+
+## Garage dessiné qui tient ce véhicule sur son rail, ou null.
+func garage_de(l: LigneRemontee, i: int) -> Node3D:
+	for d in _dessins:
+		if is_instance_valid(d) and d.has_method("porte") and d.lg == l and d.porte(i):
+			return d
+	return null
+
+
+## Place (m depuis l'entrée de la gare) du point du rail de la gare le plus proche de p, repère de la ligne.
+func _x_pres(aval: bool, p: Vector3) -> float:
+	var m: float = INF
+	var o: float = 0.0
+	var x: float = 0.0
+	var l: float = lg.longueur_zone(aval)
+	while x < l:
+		var q: Vector3 = lg.point(lg.s_gare(aval, x))[0]
+		var d: float = Vector2(q.x - p.x, q.z - p.z).length_squared()
+		if d < m:
+			m = d
+			o = x
+		x += 0.1
+	return o
 
 
 ## Mètres de rail entre deux véhicules qui se touchent : leur encombrement, davantage dans le demi-tour, où ils se serrent
@@ -573,9 +691,55 @@ func _frein(l: LigneRemontee) -> float:
 
 
 # --- ordres ----------------------------------------------------------------------------------------------
+## Appareil à deux marches : la bascule refait les temps de parcours, donc tout est sur le câble, ou tout est rangé.
+func peut_changer_marche() -> bool:
+	return c.etat in [Calcul.OUVERTE, Calcul.ARRETEE] or c.ranges() == 0 and c._tenir.is_empty() and c._elan.is_empty()
+
+
+func marche_changee() -> void:
+	if not fine:
+		return
+	if c.etat == Calcul.ARRETEE and _ch.is_empty() and not _dessins.is_empty() and _dessins.all(func(d: Variant) -> bool: return is_instance_valid(d) and d.has_meta("aile")):
+		# (tout est rangé et se voit : les véhicules gardent leur numéro, leur rail et leur place, seuls les temps de parcours
+		# changent ; repartir de zéro les faisait tous disparaître puis revenir, mélangés)
+		var au_garage: Array = c.au_garage.duplicate(true)
+		var files: Array = c.files.duplicate(true)
+		var px: Dictionary = c._px.duplicate()
+		_relever()
+		_geometrie(true)
+		c.garder_places(au_garage, files, px)
+		for i in lg._vehicules.size():
+			if not c.cache(i):
+				lg._vehicules[i][1] = lg._s_de_t(float(c.place(i)))
+		return
+	_relever()
+	_geometrie()
+	if c.etat == Calcul.ARRETEE:
+		poser_d_un_coup(true)
+
+
+## Grande vitesse le temps de découpler les cabines (texte d'époque), puis la marche d'avant.
+func _marche_de_rangement(debut: bool) -> void:
+	if lg.marches.is_empty() or lg.exploitation().miroir:
+		return
+	if debut and _cran_avant < 0:
+		_cran_avant = lg.cran
+		lg.regler_cran(2)
+	elif not debut and _cran_avant >= 0:
+		var k: int = _cran_avant
+		_cran_avant = -1
+		lg.regler_cran(k)
+
+
 func fermer() -> void:
 	if c.etat in [Calcul.OUVERTE, Calcul.REMET, Calcul.SORT_UN]:
+		_marche_de_rangement(true)
 		c.fermer()
+		c.plus_personne = false
+		_t_compte = 0.0
+		_compte_dit = ""
+		_admis = _joueur_dans_la_file()
+		_vider_les_quais()
 		_voyages = 0
 		for l in lignes():
 			if l.etat == "arret" and not l.exploitation()._arret_panne:
@@ -613,29 +777,123 @@ func allumer(une: bool = false) -> void:
 			ex._regler_mode("auto")
 
 
-## Portillons, tableaux et tirage des passagers : l'état « fermée » est le même que celui du plan des pistes.
+## Portillons, tableaux, plan des pistes et tirage des passagers lisent OccupationRemontees.closes.
 func _changer() -> void:
-	var ferme: bool = c.etat in [Calcul.SE_VIDE, Calcul.RANGE, Calcul.ARRETEE, Calcul.SORT_UN]
 	_maj_attente()
+	if c.etat == Calcul.ARRETEE:              # (tout le monde est descendu : les tirages de la dernière montée s'effacent)
+		for l in lignes():
+			for i in l._pax_veh:
+				l._pax_veh[i][2] = 0
+	annoncer_au_public(c.etat in [Calcul.OUVERTE, Calcul.REMET])
+
+
+## `ouvre` faux : fermée au public dès maintenant, même si la ligne n'a pas encore changé d'état (menée par un autre joueur).
+func annoncer_au_public(ouvre: bool) -> void:
 	for l in lignes():
-		var cle: String = l.nom_ligne.to_lower()
-		if c.etat == Calcul.DERNIERE:
-			OccupationRemontees.derniere[cle] = true
+		if ouvre:
+			OccupationRemontees.closes.erase(String(l.name))
 		else:
-			OccupationRemontees.derniere.erase(cle)
-		if ferme and not OccupationRemontees.fermees.has(cle):
-			OccupationRemontees.fermees[cle] = true
-			_dit["cle_" + cle] = true
-		elif not ferme and _dit.has("cle_" + cle):
-			OccupationRemontees.fermees.erase(cle)
-			_dit.erase("cle_" + cle)
+			OccupationRemontees.closes[String(l.name)] = OccupationRemontees.FERMEE if c.etat in [Calcul.ARRETEE, Calcul.SORT_UN] \
+				else OccupationRemontees.EN_FERMETURE
 
 
-## Embarquement refusé pendant que la ligne se vide et se range ; pique au portillon.
+## La banderole barre-t-elle l'entrée ? (Pas quand la ligne tourne pour le joueur qui l'a rallumée.)
+func barree() -> bool:
+	return c.etat != Calcul.SORT_UN and OccupationRemontees.closes.has(String(lg.name))
+
+
+# --- l'ordre de fermer : qui est déjà entré -------------------------------------------------------------------
+var t_voeu: float = -1e9                 # s : dernier ordre de fermer la station
+var _admis: bool = false                 # notre joueur était dans la file quand la banderole a été tendue
+
+
+## Un joueur entre la banderole et la ligne d'arrêt.
+func _dans_la_file(p: Vector3) -> bool:
+	for a in [[lignes()[0], true], [lignes()[-1], false]]:
+		var l: LigneRemontee = a[0]
+		if not l.is_inside_tree() or l is Funival:
+			continue
+		var e: Array = Banderole.entree(l, a[1])
+		if e.is_empty():
+			continue
+		var q: Vector3 = l.global_transform.affine_inverse() * p
+		var fond: float = Banderole.quai(l, a[1])
+		var z: float = (q.z - fond) * float(e[2])
+		if (absf(q.x - (e[0] as Vector3).x) < float(e[1]) * 0.5 + 1.5 or l.vaetvient() and absf(q.x) < absf((e[0] as Vector3).x)) and z > -3.0 and z < ((e[0] as Vector3).z - fond) * float(e[2]) \
+				and absf(q.y - l.terrain(0.0 if a[1] else l.longueur_h())) < 6.0:
+			return true
+	return false
+
+
+func _joueur_dans_la_file() -> bool:
+	var r: RemonteesDomaine = rd()
+	return r != null and r.skieur != null and r.skieur.actif and _dans_la_file(r.skieur.global_position)
+
+
+func _un_joueur_dans_la_file() -> bool:
+	if _admis and _joueur_dans_la_file():
+		return true
+	if RemonteesDomaine.autres_joueurs.is_valid():
+		for j in RemonteesDomaine.autres_joueurs.call():
+			if _dans_la_file(j[0]):
+				return true
+	return false
+
+
+## Les places déjà tirées au sort d'un véhicule qui n'a encore personne à bord : il partira vide. Celui où l'on est en train
+## de monter part avec son monde.
+func _vider_les_quais() -> void:
+	if lg.vaetvient():
+		var tph: Telepherique = lg as Telepherique
+		if tph == null or String(tph._phase) != "quai":
+			return
+		var arret: float = float((tph as FuniAirLibre)._t_arret) if tph is FuniAirLibre else Telepherique.T_QUAI
+		if arret - tph._t_quai < Telepherique.T_QUAI * 0.48:
+			tph._pax_cab = [0, 0]
+		elif arret > Telepherique.T_QUAI + 0.5:
+			# (long arrêt à l'horaire, on y monte peu à peu : ceux qui sont à bord partent, sans attendre l'heure)
+			tph._pax_cab = [tph.passagers_vus(0), tph.passagers_vus(1)]
+			tph._t_quai = minf(tph._t_quai, Telepherique.T_QUAI * 0.5)
+		return
+	for l in lignes():
+		if not l.pret or l._zones.size() < 2:
+			continue
+		var cabine: bool = l.famille.begins_with("cabine")
+		for i in l._vehicules.size():
+			var z: Array = l.zone(float(l._vehicules[i][1]))
+			var e: Array = l._pax_veh.get(i, [])
+			if z[0] == "ligne" or e.is_empty() or int(e[2]) == 0:
+				continue
+			var aval: bool = z[0] == "gare_aval"
+			if l.lien(aval) != null and l.traverse(i):
+				continue
+			if bool(e[0]) == aval and float(z[1]) < (l.x_montee_cabine(float(z[2])).x if cabine else l.x_arret(float(z[2]))):
+				e[2] = 0
+
+
+## Perches qui restent à rentrer, au magasin (débrayables) ou dans leur enrouleur.
+func perches_dehors() -> int:
+	var n: int = 0
+	for l in lignes():
+		if not l.teleski() or not l.pret:
+			continue
+		if not l._au_magasin.is_empty():
+			n += l.perches_a_rentrer()        # (le parc peut dépasser le magasin : le reste passe la nuit sur le câble)
+			continue
+		for e in l._vehicules:
+			var v: VehiculeRemontee = e[0]
+			if is_instance_valid(v) and v.meca_perche != null and v._corde != null and -v._perche_tige.position.y > VehiculeRemontee.TKE_REPOS + 0.05:
+				n += 1
+	return n
+
+
+## Embarquement refusé dès l'ordre de fermer, sauf à celui qui était déjà dans la file ; pique au portillon.
 func refuse(p: Vector3) -> bool:
 	if _cache_tout() and c.etat != Calcul.ARRETEE:
 		return true                           # (les véhicules ne sont pas encore ressortis)
-	if not (c.etat in [Calcul.SE_VIDE, Calcul.RANGE]):
+	if c.etat == Calcul.OUVERTE:
+		return OccupationRemontees.closes.has(String(lg.name))      # (fermée par l'hôte, son état n'est pas encore arrivé)
+	if c.etat == Calcul.DERNIERE and _admis or not (c.etat in [Calcul.DERNIERE, Calcul.SE_VIDE, Calcul.RANGE]):
 		return false
 	for l in ([] if lg.vaetvient() else lignes()):
 		for aval in [true, false]:
@@ -666,9 +924,13 @@ func avancer(delta: float, simple: bool = false, par: LigneRemontee = null) -> v
 	_t_monde -= delta
 	if _t_monde <= 0.0 or not bord.is_empty():
 		_t_monde = 1.0 if fine else 0.0
+		if c.etat == Calcul.REMET:
+			_autres_venus.clear()
 		_monde = _quelqu_un(bord)
 		if fine and c.etat in [Calcul.SE_VIDE, Calcul.RANGE]:
 			_compter_pleins(bord)
+	if c.etat == Calcul.DERNIERE and not miroir:
+		c.plus_personne = not _un_joueur_dans_la_file()
 	var v: float = maxf(lg.vitesse_reelle, 0.0)
 	var frein: float = v * v / (2.0 * maxf(lg.a_arret(), 0.05) * maxf(lg.vitesse, 0.1)) if fine else 0.0
 	if not miroir and c.etat == Calcul.ARRETEE and lg.etat == "marche":
@@ -685,6 +947,8 @@ func avancer(delta: float, simple: bool = false, par: LigneRemontee = null) -> v
 		_poser()
 	if c.etat != etat0:
 		_changer()
+	if _cran_avant >= 0 and (c.etat == Calcul.OUVERTE or c.etat == Calcul.ARRETEE and lg.vitesse_reelle <= 0.0):
+		_marche_de_rangement(false)
 	_prevenir(bord, delta)
 
 
@@ -762,9 +1026,15 @@ func _maj_masque() -> void:
 			continue
 		if m:
 			if not l._rids_loin.is_empty():
+				# (le module remontre ses véhicules lointains là où il les avait cachés : reposés tout de suite, sinon des
+				# cabines fantômes se voyaient une image, à côté du câble)
+				var caches: Array = range(l._vehicules.size()).filter(func(i: int) -> bool: return not (l._vehicules[i][0] as Node3D).visible)
 				l._noyau.set_lointains(l._rids_loin, l._rels_loin, LigneRemontee.LOINTAINS_DES, l._vehicules_jusqua)
 				for rid in l._rids_loin:
 					RenderingServer.multimesh_set_visible_instances(rid, 0)
+				for i in caches:
+					if not tient(l, i) and not cache(l, i):
+						l._placer(i)
 			l._caches_loin.clear()
 		else:
 			l._noyau_vehicules(l._noyau)
@@ -804,6 +1074,8 @@ func a_l_arret(l: LigneRemontee, i: int) -> bool:
 
 ## Véhicule au garage : ni dessiné, ni solide, hors de portée. Rend vrai si les instances allégées ont changé.
 func cacher(l: LigneRemontee, i: int) -> bool:
+	if _ch.is_empty() and garage_de(l, i) != null:
+		return false                          # (posé par GarageRail, sur son rail)
 	(l._vehicules[i][0] as Node3D).position = Vector3(0.0, -2000.0, 0.0)
 	if i < l._corps.size():
 		l._corps_actif(i, false)
@@ -850,13 +1122,47 @@ func _a_bord() -> Array:
 	return [vehicule(b[0], b[1])] if not b.is_empty() and (_ch.is_empty() or vehicule(b[0], b[1]) >= 0) else []
 
 
+## En gare, encore assis ou dans la cabine : le câble s'arrêtait dès l'entrée en gare du dernier siège, son passager à
+## quelques mètres du point où l'on se lève.
+func assis_en_gare(l: LigneRemontee, i: int) -> bool:
+	if l.teleski():
+		return false
+	if l.famille.begins_with("cabine"):
+		return l.a_bord_cabine(i) > 0
+	var z: Array = l.zone(float(l._vehicules[i][1]))
+	var assis: bool = float(z[1]) < l.x_debarquement(false) if z[0] == "gare_amont" else float(z[1]) >= l.x_arret(float(z[2]))
+	return assis and l.passagers(i, true) > 0
+
+
+## Un autre joueur du salon, resté dans son véhicule après l'arrivée en gare : il n'est plus « en ligne » (sa cabine va au
+## garage avec les autres). Celui qui vient de monter pour un dernier départ, lui, est encore attendu.
+func _autre_arrive(l: LigneRemontee, p: Vector3) -> bool:
+	var v: int = -1
+	var m: float = 5.0
+	for i in l._vehicules.size():
+		var e: float = (l._vehicules[i][0] as Node3D).global_position.distance_to(p)
+		if e < m:
+			m = e
+			v = i
+	if v < 0:
+		return false
+	var k: String = "%s/%d" % [l.name, v]
+	if l.zone_vehicule(v) == "ligne" and not a_l_arret(l, v):
+		_autres_venus[k] = true
+		return false
+	return a_l_arret(l, v) or _autres_venus.has(k)
+
+
 func _quelqu_un(bord: Array) -> bool:
 	var r: RemonteesDomaine = rd()
 	if RemonteesDomaine.autres_joueurs.is_valid():
-		for j in RemonteesDomaine.autres_joueurs.call():
+		var attendu: bool = false
+		for j in RemonteesDomaine.autres_joueurs.call():      # (tous relevés : chacun est noté pendant qu'il est en ligne)
 			for l in lignes():
-				if String(j[1]) == String(l.name):
-					return true
+				if String(j[1]) == String(l.name) and not _autre_arrive(l, j[0]):
+					attendu = true
+		if attendu:
+			return true
 	if lg.vaetvient() or lg.navette():
 		# (à quai après un voyage entier sans embarquement : les cabines sont vides ; un joueur resté dedans
 		# peut en sortir, portes ouvertes)
@@ -874,10 +1180,12 @@ func _quelqu_un(bord: Array) -> bool:
 	for l in lignes():
 		if r != null and l.pret:
 			for i in l._vehicules.size():
-				if (l._au_magasin.is_empty() or l._au_magasin[i] < 0.0) and not a_l_arret(l, i) \
-						and l.zone_vehicule(i) == "ligne" and l.passagers(i, r._brin_montant(l, i)) > 0:
+				if not (l._au_magasin.is_empty() or l._au_magasin[i] < 0.0) or a_l_arret(l, i):
+					continue
+				if l.passagers(i, r._brin_montant(l, i)) > 0 if l.zone_vehicule(i) == "ligne" else assis_en_gare(l, i):
 					return true
-	return lg.pulsee() and lg._pulse_attente <= 0.0
+	# (téléski : le câble tourne jusqu'à la dernière perche rentrée)
+	return lg.pulsee() and lg._pulse_attente <= 0.0 or lg.teleski() and perches_dehors() > 0
 
 
 ## Qui est encore à bord : relevé en ligne, gardé pendant la traversée d'une gare (on descend, ou on continue).
@@ -936,20 +1244,31 @@ func _prevenir(bord: Array, delta: float) -> void:
 	for ev in c.evts:
 		match String(ev[0]):
 			"derniere_montee":
-				_dire("Dernière montée", "Last ride")
+				_dire("Remontée fermée", "Lift closed")
 			"se_vide":
-				_dire("Fermée : la remontée se vide", "Closed: the lift is emptying")
+				if lg.teleski():
+					_dire("En fermeture : dernières perches", "Closing: last tows coming in")
+				else:
+					_dire("En fermeture : la remontée se vide", "Closing: the lift is emptying")
 			"arretee":
-				_dire("Remontée arrêtée", "Lift stopped")
+				if sans_garage():
+					_dire("Remontée arrêtée. Pas de garage connu : les véhicules restent en ligne", "Lift stopped. No known garage: the vehicles stay on the line")
+				else:
+					_dire("Remontée arrêtée", "Lift stopped")
 			"ouverte":
 				_dire("Remontée ouverte", "Lift open")
+	_dire_compte(delta)
 	var b: Array = _bord()
 	var dedans: bool = not b.is_empty() and b[0].zone_vehicule(b[1]) != "ligne"
 	if c.etat == Calcul.SORT_UN and not bord.is_empty():
 		var vent: bool = lg.exploitation().a_panne("vent_fort") or lg.exploitation().a_panne("tempete")
 		_une_fois("nuit", "RANG_SIEGE_SORTI_EN_PLEINE_TEMPETE" if vent and not lg.famille.begins_with("cabine")
 			else "RANG_CABINE_UNIQUE_LA_NUIT", 600.0)
-	if not dedans or not (c.etat in [Calcul.RANGE, Calcul.ARRETEE]):
+	# (dès que ses portes s'ouvrent dans une ligne qui se vide, sans attendre que tout soit rangé ; pas celui qui vient de
+	# s'asseoir pour le dernier départ)
+	var descend: bool = dedans and c.etat == Calcul.SE_VIDE and (rd().a_bord.is_empty() or a_l_arret(b[0], b[1])) \
+			and float(b[0].zone(b[0]._vehicules[b[1]][1])[1]) > _frein(b[0]) + 1.0
+	if not dedans or not (descend or c.etat in [Calcul.RANGE, Calcul.ARRETEE]):
 		_t_bord = 0.0
 		return
 	if _t_bord == 0.0:
@@ -958,6 +1277,50 @@ func _prevenir(bord: Array, delta: float) -> void:
 	if _t_bord > T_REFUS:
 		_une_fois("refus", "RANG_TASSE_DANS_LE_CONTOUR" if c.range_au_contour() and c.etat == Calcul.ARRETEE
 			else "RANG_REFUS_DE_DESCENDRE", 300.0)
+
+
+## Le joueur pousse contre la banderole de l'entrée.
+func banderole_forcee() -> void:
+	_une_fois("banderole", "RANG_BANDEROLE_FORCEE", 40.0)
+
+
+## « 41 cabines sur 111 au garage », ou rangées dans les gares quand la ligne n'a que ses voies de gare ; « » : rien à compter.
+func compte() -> String:
+	if not fine or not c.sait_ranger():
+		return ""
+	var en: bool = "--langue=en" in OS.get_cmdline_user_args()
+	var cabine: bool = lg.famille.begins_with("cabine")
+	var au_garage: bool = c.places_garage() > 0
+	var n: int = c.ranges() - ((c.files[0] as Array).size() + (c.files[1] as Array).size() if au_garage else 0)
+	var pl: bool = n > 1
+	if en:
+		return "%d of %d %s %s" % [n, c.nombre(), "cabins" if cabine else "chairs", "in the garage" if au_garage else "parked in the stations"]
+	var quoi: String = ("cabine" if cabine else "siège") + ("s" if pl else "")
+	var ou: String = "au garage" if au_garage else ("rangé" + ("e" if cabine else "") + ("s" if pl else "") + " dans les gares")
+	return "%d %s sur %d %s" % [n, quoi, c.nombre(), ou]
+
+
+var _t_compte: float = 0.0
+var _compte_dit: String = ""
+
+
+## Le compte, au premier véhicule rangé puis toutes les T_COMPTE s, au joueur près de la ligne.
+func _dire_compte(delta: float) -> void:
+	_t_compte -= delta
+	if _t_compte > 0.0 or not c.etat in [Calcul.SE_VIDE, Calcul.RANGE] or c.ranges() == 0:
+		return
+	_t_compte = T_COMPTE
+	var t: String = compte()
+	if t != "" and t != _compte_dit and not t.begins_with("0 "):
+		_compte_dit = t
+		if rd() != null and _joueur_pres():
+			rd().message.emit(t + " — " + lg.nom_ligne)
+
+
+## Débrayable dont on ne connaît pas le garage : rien ne se range, et on le dit (retour d'essai du 30/12/2026).
+func sans_garage() -> bool:
+	return not (lg.fixe() or lg.teleski() or lg.vaetvient() or lg.navette() or lg.pulsee()) \
+			and lignes().all(func(l: LigneRemontee) -> bool: return String(_donnees(l).get("type", "aucun")) == "aucun")
 
 
 ## Rallumée la nuit et oubliée : une pique, pas d'arrêt.
@@ -972,12 +1335,39 @@ func surveiller_oubli(delta: float) -> void:
 # --- d'un coup, loin du joueur ---------------------------------------------------------------------------
 func poser_d_un_coup(ferme: bool) -> void:
 	c.poser_final(ferme)
+	if ferme:
+		_vider_d_un_coup()
 	for l in lignes():
 		l.sonnerie_t = -1.0
 		l.etat = "arret" if ferme else "marche"
-		l.vitesse_reelle = 0.0 if ferme else l.vitesse * LigneRemontee.CRANS[l.cran]
+		l.vitesse_reelle = 0.0 if ferme else l.vitesse_cran(l.cran)
 	_appliquer_places()
 	_changer()
+
+
+## Personne ne reste assis ni tiré sur une ligne arrêtée loin des yeux ; les perches débrayables rentrent au magasin.
+func _vider_d_un_coup() -> void:
+	for l in lignes():
+		for i in l._pax_veh:
+			l._pax_veh[i][2] = 0
+		if l.pret and not l._au_magasin.is_empty():
+			_rentrer_perches(l)
+
+
+func _rentrer_perches(l: LigneRemontee) -> void:
+	var sl: float = l.s_lancement()
+	var k: int = l._nb_au_magasin()
+	for i in l._vehicules.size():
+		if l._au_magasin[i] >= 0.0:
+			continue
+		if l.perches_a_rentrer() <= 0:
+			break
+		var s: float = maxf(sl - TeleskiGare.ECART_PREMIERE - (k - 1) * TeleskiGare.PAS_MAGASIN, l.s_debrayage())
+		l._au_magasin[i] = s
+		l._vehicules[i][1] = s
+		if l.roule:
+			l._placer(i)
+		k += 1
 
 
 func _appliquer_places() -> void:
@@ -1039,4 +1429,8 @@ func recevoir(x: Array, regime: float, age: float) -> void:
 			if c.reprendre(e, s, [int(x[1]) / 1000, int(x[1]) % 1000]):
 				_appliquer_places()
 	if change:
+		if e == Calcul.ARRETEE:
+			_vider_d_un_coup()               # (arrivé après coup : personne à bord, perches au magasin)
 		_changer()
+	elif e == Calcul.OUVERTE and OccupationRemontees.closes.has(String(lg.name)) and Time.get_ticks_msec() * 0.001 - t_voeu > 8.0:
+		annoncer_au_public(true)              # (station fermée, mais celle-ci rallumée avant notre arrivée)

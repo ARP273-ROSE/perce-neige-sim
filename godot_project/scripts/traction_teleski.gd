@@ -45,6 +45,9 @@ var tension: float = 0.0
 var longueur: float = 0.0               # corde sortie (enrouleur) ou articulation → assiette (débrayable)
 var image: int = -10
 var pret: bool = false
+## Débrayable : œil du levier, où tire la perche (m vers l'avant de la pince, m sous elle) : le levier reste d'équerre avec
+## le câble, seuls les anneaux et la perche s'alignent sur l'effort.
+var oeil: Vector2 = Vector2.ZERO
 
 
 ## Longueur (corde sortie, ou canne) pour une distance pince → appui.
@@ -73,19 +76,22 @@ static func traction(l: float, dl: float, tkd: bool) -> float:
 
 ## Écart le plus petit que permettent l'agrès et le corps : canne débrayable à sa longueur de repos, tube contre le corps
 ## (sans dépasser ce que la canne tirée à fond peut atteindre).
-static func x_mini(dy: float, tkd: bool) -> float:
+static func x_mini(dy: float, tkd: bool, o: Vector2 = Vector2.ZERO) -> float:
 	if not tkd:
 		return 0.0
-	var l0: float = VehiculeRemontee.TKD_REPOS + VehiculeRemontee.TKD_ATTACHE
-	var lm: float = longueur_max(true) + VehiculeRemontee.TKD_ATTACHE - 0.03
+	dy -= o.y
+	var l0: float = VehiculeRemontee.TKD_REPOS + VehiculeRemontee.TKD_ATTACHE - o.length()
+	var lm: float = longueur_max(true) + VehiculeRemontee.TKD_ATTACHE - o.length() - 0.03
 	var c: float = minf(dy * COT_CONTACT, sqrt(maxf(lm * lm - dy * dy, 0.0)))
-	return maxf(maxf(sqrt(maxf(l0 * l0 - dy * dy, 0.0)), c) - RETRAIT, 0.0)
+	return maxf(maxf(sqrt(maxf(l0 * l0 - dy * dy, 0.0)), c) - RETRAIT - o.x, 0.0)
 
 
 ## [somme des forces le long de la pente (N), traction, longueur, cos α], skieur en mouvement ; `n` skieurs.
-static func bilan(xa: float, dy: float, dl: float, pente: float, tkd: bool, n: int) -> Array:
+static func bilan(xa: float, dy: float, dl: float, pente: float, tkd: bool, n: int, o: Vector2 = Vector2.ZERO) -> Array:
+	xa += o.x
+	dy -= o.y
 	var dist: float = maxf(sqrt(xa * xa + dy * dy), 0.01)
-	var l: float = longueur_de(dist, tkd)
+	var l: float = longueur_de(dist + o.length(), tkd)
 	var t: float = traction(l, dl, tkd)
 	var c: float = 1.0 / sqrt(1.0 + pente * pente)
 	var s: float = pente * c
@@ -101,15 +107,21 @@ static func bilan(xa: float, dy: float, dl: float, pente: float, tkd: bool, n: i
 ## Équilibre établi (perche rencontrée en ligne, déjà tirée) : par dichotomie. dy0 : pince au-dessus de l'appui s'il
 ## était juste sous elle (x = 0) ; le sol descend de `pente` par mètre vers l'arrière.
 func etablir(dy0: float, pente: float, vc: float, tkd: bool, n: int) -> void:
+	var np: RefCounted = LigneRemontee.PerchesNatives.outil()
+	if np != null:
+		x = np.etablir(dy0, pente, tkd, n, oeil)
+		vs = maxf(vc, 0.0)
+		pret = true
+		return
 	var a: float = 0.0
 	var b: float = 12.0
 	for _k in range(24):
 		var m: float = (a + b) * 0.5
-		if float(bilan(m + RETRAIT, dy0 + pente * m, 0.0, pente, tkd, n)[0]) < 0.0:
+		if float(bilan(m + RETRAIT, dy0 + pente * m, 0.0, pente, tkd, n, oeil)[0]) < 0.0:
 			a = m
 		else:
 			b = m
-	x = maxf(b, x_mini(dy0 + pente * b, tkd))
+	x = maxf(b, x_mini(dy0 + pente * b, tkd, oeil))
 	vs = maxf(vc, 0.0)
 	pret = true
 
@@ -125,15 +137,25 @@ func partir(x0: float) -> void:
 func pas(dt: float, vc: float, vyc: float, dy: float, pente: float, tkd: bool, n: int = 1) -> void:
 	if dt <= 0.0:
 		return
+	var nat: RefCounted = LigneRemontee.PerchesNatives.outil()
+	if nat != null:
+		var e: PackedFloat64Array = nat.pas_traction(x, vs, oeil, dt, vc, vyc, dy, pente, tkd, n)
+		x = e[0]
+		vs = e[1]
+		tension = e[2]
+		longueur = e[3]
+		return
 	var np: int = clampi(int(ceil(dt / PAS)), 1, 32)
 	var h: float = dt / np
 	var d: float = dy
 	var m: float = MASSE * n
 	for _k in range(np):
 		var xa: float = x + RETRAIT
-		var dist: float = maxf(sqrt(xa * xa + d * d), 0.01)
-		var dl: float = (xa * (vc - vs) + d * (vyc - pente * vs)) / dist
-		var r: Array = bilan(xa, d, dl, pente, tkd, n)
+		var xo: float = xa + oeil.x
+		var yo: float = d - oeil.y
+		var dist: float = maxf(sqrt(xo * xo + yo * yo), 0.01)
+		var dl: float = (xo * (vc - vs) + yo * (vyc - pente * vs)) / dist
+		var r: Array = bilan(xa, d, dl, pente, tkd, n, oeil)
 		tension = r[1]
 		longueur = r[2]
 		var acc: float = float(r[0]) / m * float(r[3])
@@ -142,7 +164,7 @@ func pas(dt: float, vc: float, vyc: float, dy: float, pente: float, tkd: bool, n
 		vs = maxf(vs + clampf(acc, -12.0, 12.0) * h, 0.0)
 		x = x + (vc - vs) * h
 		d += (vyc - pente * vs) * h
-		var xm: float = x_mini(d, tkd)
+		var xm: float = x_mini(d, tkd, oeil)
 		if x < xm:
 			# tube contre le corps : il le repousse vers l'arrière (câble qui monte, skieur qui rattrape la pince)
 			var x1: float = minf(xm, x + V_CONTACT * h)

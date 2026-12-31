@@ -1,27 +1,18 @@
 class_name ReliefForet
 extends Node3D
-## Forêt du pack haute définition (PC) : les arbres relevés sur la hauteur de végétation de l'IGN.
-## Trois niveaux, en MultiMesh, sans texture ni transparence : conifère en étages de près, cône à
-## six pans jusqu'à 2,5 km, un triangle tourné vers la caméra au-delà. Posés étalés sur plusieurs
-## images, pour ne pas prolonger le chargement. Ombres portées du seul premier niveau.
-
+## Forêt relevée (PC) : arbres du pack haute définition (hauteur de végétation de l'IGN) et du paquet de station.
+## Trois niveaux, en MultiMesh, sans texture ni transparence : conifère en neuf étages de près, en quatre étages jusqu'à
+## 1,2 km, un triangle tourné vers la caméra au-delà. Posés étalés sur plusieurs images, pour ne pas prolonger le
+## chargement. Ombres portées des deux premiers niveaux (la lumière les coupe à 600 m).
+## Mesuré le 29/12/2026 (sept vues de la vallée de Chamonix) : les cônes d'avant, de 1 à 5 km, étaient le premier poste
+## (0,9 à 2,7 ms de triangles de quelques pixels), les neuf étages jusqu'à 1 km le deuxième ; pixels et sommets, rien.
 const PORTEE_PRES: float = 400.0
-const PORTEE_MOYEN: float = 2500.0
+const PORTEE_MOYEN: float = 1200.0
 const PORTEE_LOIN: float = 12000.0
-## Grande machine (sol au mètre) : conifères détaillés jusqu'à 1 km, cônes à 5 km. Plus de lisière nette
-## où les cônes pointus prenaient le relais, pour 0,7 ms à 4K et 2,3 M de primitives de plus en forêt.
-const PORTEE_PRES_FORT: float = 1000.0
-const PORTEE_MOYEN_FORT: float = 5000.0
-
-
-static func _pres_base() -> float:
-	return PORTEE_PRES_FORT if ReliefAnneaux.NIVEAUX >= 5 else PORTEE_PRES
-
-
-static func _moyen_base() -> float:
-	return PORTEE_MOYEN_FORT if ReliefAnneaux.NIVEAUX >= 5 else PORTEE_MOYEN
-
-
+## Neige des versions simplifiées (UV.x du bas et du haut), réglée pour rendre la même clarté que les neuf étages dessinés
+## jusqu'à 5 km : plus haut, la forêt blanchit d'un coup au changement de niveau.
+const NEIGE_MOYEN: float = 0.55
+const NEIGE_LOIN: Vector2 = Vector2(0.05, 0.45)
 const BLOC: int = 4                    # cases de 250 m par bloc lointain, par côté
 const BUDGET_US: int = 2000
 
@@ -132,10 +123,10 @@ func demarrer(rel: ReliefBuilder, cases: Array, blocs: Array) -> void:
 		if tc.size() >= 16:
 			_cases.append([Vector2(tc[3], tc[11]), tc, _a_poser.size() / 2, rang_bloc[kb][0], rang_bloc[kb][1]])
 		rang_bloc[kb][1] += int(c[2])
-		_a_poser.append([1, c[3], c[2], 0.0, _pres_base(), _a_poser.size() / 2])                # près
-		_a_poser.append([2, c[3], c[2], _pres_base(), _moyen_base(), _a_poser.size() / 2])      # moyen
+		_a_poser.append([1, c[3], c[2], 0.0, PORTEE_PRES, _a_poser.size() / 2])                # près
+		_a_poser.append([2, c[3], c[2], PORTEE_PRES, PORTEE_MOYEN, _a_poser.size() / 2])      # moyen
 	for k in range(blocs.size()):
-		_a_poser.append([3, blocs[k][0], blocs[k][1], _moyen_base() - 200.0, PORTEE_LOIN, k])
+		_a_poser.append([3, blocs[k][0], blocs[k][1], PORTEE_MOYEN - 200.0, PORTEE_LOIN, k])
 	print("[ReliefForet] %d arbres, %d cases, %d blocs" % [nb_arbres, cases.size(), blocs.size()])
 
 
@@ -279,9 +270,9 @@ func _indexer(t: PackedFloat32Array) -> void:
 func _preparer_pas() -> void:
 	match _pas_prepa:
 		0:
-			_meshes.append(_conifere(9, 9, true))
+			_meshes.append(_conifere(9, 9, true, 0.70))
 		1:
-			_meshes.append(_conifere(3, 6, false))
+			_meshes.append(_conifere(4, 6, false, NEIGE_MOYEN))
 			_meshes.append(_triangle())
 		2:
 			for k in range(3):
@@ -323,11 +314,11 @@ func _process(_dt: float) -> void:
 var _repli_pose: bool = false
 
 
-## Repli en jeu : 0 tel quel ; 1 sans ombre des arbres, proches à 200 m ; 2 forêt lointaine à 1,2 km et
+## Repli en jeu : 0 tel quel ; 1 sans ombre des arbres, proches à 200 m ; 2 forêt lointaine à 900 m et
 ## au-delà jusqu'à 6 km. Sans rechargement, le temps de parcourir les nœuds.
 func regler_repli(n: int) -> void:
-	var pres: float = _pres_base() if n == 0 else 200.0
-	var moyen: float = _moyen_base() if n < 2 else 1200.0
+	var pres: float = PORTEE_PRES if n == 0 else 200.0
+	var moyen: float = PORTEE_MOYEN if n < 2 else 900.0
 	var loin: float = PORTEE_LOIN if n < 2 else 6000.0
 	for c in get_children():
 		var mi: MultiMeshInstance3D = c as MultiMeshInstance3D
@@ -339,6 +330,7 @@ func regler_repli(n: int) -> void:
 		elif mi.material_override == _mats[1]:
 			mi.visibility_range_begin = pres
 			mi.visibility_range_end = moyen
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if n == 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		else:
 			mi.visibility_range_begin = moyen - 200.0
 			mi.visibility_range_end = loin
@@ -356,7 +348,7 @@ func _poser(niveau: int, tampon: PackedFloat32Array, nb: int, debut: float, fin_
 	mi.multimesh = mm
 	mi.material_override = _mats[niveau]
 	mi.layers = 1 | Cabin.LAYER_RELIEF
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if niveau == 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if niveau < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.visibility_range_begin = debut
 	mi.visibility_range_end = fin_portee
 	mi.set_meta("sans_collision", true)
@@ -365,7 +357,7 @@ func _poser(niveau: int, tampon: PackedFloat32Array, nb: int, debut: float, fin_
 
 ## Hauteur 1, rayon 1 : `etages` couronnes de `pans` pans, irrégulières, normales adoucies
 ## (UV : x neige, y ombre).
-func _conifere(etages: int, pans: int, avec_tronc: bool) -> ArrayMesh:
+func _conifere(etages: int, pans: int, avec_tronc: bool, neige_haut: float) -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var alea: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -385,7 +377,7 @@ func _conifere(etages: int, pans: int, avec_tronc: bool) -> ArrayMesh:
 			var v0: Vector3 = pointes[p]
 			var v1: Vector3 = pointes[(p + 1) % pans]
 			# la moitié du cône seulement reçoit la neige : le dessus de la branche
-			for q in [[v0, 0.05, 0.55], [s, 0.70, 1.0], [v1, 0.05, 0.55]]:
+			for q in [[v0, 0.05, 0.55], [s, neige_haut, 1.0], [v1, 0.05, 0.55]]:
 				var pt: Vector3 = q[0]
 				var nm: Vector3 = (Vector3(pt.x, 0.0, pt.z).normalized() + Vector3.UP * 0.9).normalized() if pt != s else Vector3.UP
 				st.set_normal(nm)
@@ -409,7 +401,7 @@ func _conifere(etages: int, pans: int, avec_tronc: bool) -> ArrayMesh:
 func _triangle() -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for q in [[Vector3(-0.6, 0.06, 0.0), 0.25, 0.75], [Vector3(0.0, 1.0, 0.0), 0.8, 1.0], [Vector3(0.6, 0.06, 0.0), 0.25, 0.75]]:
+	for q in [[Vector3(-0.6, 0.06, 0.0), NEIGE_LOIN.x, 0.55], [Vector3(0.0, 1.0, 0.0), NEIGE_LOIN.y, 1.0], [Vector3(0.6, 0.06, 0.0), NEIGE_LOIN.x, 0.55]]:
 		st.set_normal(Vector3.UP)
 		st.set_uv(Vector2(q[1], q[2]))
 		st.add_vertex(q[0])

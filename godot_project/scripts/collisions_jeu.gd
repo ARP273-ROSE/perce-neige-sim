@@ -122,6 +122,7 @@ func _process(delta: float) -> void:
 
 
 func _process_corps(_delta: float) -> void:
+	_pieces_sous_les_pieds()
 	var relief: ReliefBuilder = _main.get("relief") if _main != null else null
 	_avancer(Time.get_ticks_usec() + (mini(budget_us, BUDGET_FIN_US) if relief != null and relief.fin != null else budget_us))
 
@@ -133,6 +134,9 @@ func _avancer(fin_us: int) -> void:
 		c.call()
 		if Time.get_ticks_usec() > fin_us:
 			return
+	_avancer_pieces()
+	if _piece_tache >= 0 or not _taches.is_empty():
+		return
 	set_process(false)
 	if not pret:
 		pret = true
@@ -846,6 +850,11 @@ func _poser_sol() -> void:
 
 
 func _exit_tree() -> void:
+	_pieces_attente.clear()
+	if _piece_tache >= 0:
+		LigneRemontee.fermeture = true
+		LigneRemontee.attendre_fil(_piece_tache)
+		_piece_tache = -1
 	if _sol_tache >= 0:
 		LigneRemontee.fermeture = true
 		LigneRemontee.attendre_fil(_sol_tache)
@@ -892,7 +901,74 @@ func _terrain(relief: ReliefBuilder, r: Rect2, quoi: int = TERRAIN_TOUT) -> void
 			continue
 		# (une seule fois : chaque carré qui la touchait la refaisait en entier, en double, 26 à 54 ms)
 		_pieces_faites[pr] = true
+		if _pieces_en_fil(pr):
+			_pieces_attente.append(pr)
+			continue
 		_poser_relief("P|%s" % pr, [TERRAIN_PIECES, pr], _faces_piece(relief, pr), false)
+
+
+## Pièces fines calculées par un fil, une à la fois, la plus proche du joueur d'abord : d'un trait sur le fil principal,
+## celles d'un carré de 400 m arrêtaient l'image 0,15 à 0,4 s à chaque nouveau carré, à ski (relevé du 30/12/2026).
+## Celle où se tient le joueur à pied reste faite sur-le-champ : il ne doit pas passer au travers.
+var _pieces_attente: Array = []
+var _piece_tache: int = -1
+var _piece_en_cours: Rect2 = Rect2()
+var _piece_perimee: bool = false
+var _piece_faces: PackedVector3Array = PackedVector3Array()
+const PIECE_PRES: float = 30.0
+
+
+## Joueur à pied (skis ôtés, déposé par la carte, descendu d'une cabine) près d'une pièce qui attend son tour : faite tout de suite.
+func _pieces_sous_les_pieds() -> void:
+	if _pieces_attente.is_empty() and _piece_tache < 0:
+		return
+	if _piece_tache >= 0 and not _pieces_en_fil(_piece_en_cours):
+		_poser_piece()
+	for i in range(_pieces_attente.size() - 1, -1, -1):
+		var pr: Rect2 = _pieces_attente[i]
+		if not _pieces_en_fil(pr):
+			_pieces_attente.remove_at(i)
+			_poser_relief("P|%s" % pr, [TERRAIN_PIECES, pr], _faces_piece(_main.get("relief"), pr), true)
+
+
+## Pièce du fil : attendue si elle n'est pas finie, puis posée (les volumes sans sol sont retirés à la pose). Refaite si le
+## sol a changé pendant le calcul.
+func _poser_piece() -> void:
+	WorkerThreadPool.wait_for_task_completion(_piece_tache)
+	_piece_tache = -1
+	if _piece_perimee:
+		_piece_perimee = false
+		_pieces_attente.append(_piece_en_cours)
+	else:
+		_poser_relief("P|%s" % _piece_en_cours, [TERRAIN_PIECES, _piece_en_cours], _piece_faces, not _pieces_en_fil(_piece_en_cours))
+	_piece_faces = PackedVector3Array()
+
+
+func _pieces_en_fil(pr: Rect2) -> bool:
+	if not pret or DisplayServer.get_name() == "headless" and not ReliefBuilder.tranches_forcees or not LigneRemontee._fil_possible():
+		return false
+	var sk: SkieurJoueur = _main.get("skieur") as SkieurJoueur
+	return sk == null or sk.chausse or not pr.grow(PIECE_PRES).has_point(Vector2(sk.global_position.x, sk.global_position.z))
+
+
+func _avancer_pieces() -> void:
+	if _piece_tache >= 0:
+		if not WorkerThreadPool.is_task_completed(_piece_tache):
+			return
+		_poser_piece()
+	if _pieces_attente.is_empty():
+		return
+	var relief: ReliefBuilder = _main.get("relief")
+	var sk: Node3D = _main.get("skieur") as Node3D
+	var ici: Vector2 = Vector2(sk.global_position.x, sk.global_position.z) if sk != null else Vector2.ZERO
+	var k: int = 0
+	for i in range(1, _pieces_attente.size()):
+		if (_pieces_attente[i] as Rect2).get_center().distance_squared_to(ici) < (_pieces_attente[k] as Rect2).get_center().distance_squared_to(ici):
+			k = i
+	var pr: Rect2 = _pieces_attente.pop_at(k)
+	_piece_en_cours = pr
+	_noyau_decor(relief)                 # (chargé ici : le fil ne fait que le lire)
+	_piece_tache = WorkerThreadPool.add_task(func() -> void: _piece_faces = _faces_piece(relief, pr), true, "sol des gares")
 
 
 ## Triangles du relief (grille du bloc, au pas affiché) dans `r`, hors des pièces fines.
@@ -1147,6 +1223,8 @@ func _sur_sol_modifie(rect: Rect2) -> void:
 	var relief: ReliefBuilder = _main.get("relief") if _main != null else null
 	if relief == null or (relief.fin != null and relief.fin.hd):
 		return
+	if _piece_tache >= 0 and _piece_en_cours.intersects(rect):
+		_piece_perimee = true
 	var sk: Node3D = _main.get("skieur") as Node3D
 	var ici: Vector2 = Vector2(sk.global_position.x, sk.global_position.z) if sk != null else rect.get_center()
 	var a_faire: Array = []

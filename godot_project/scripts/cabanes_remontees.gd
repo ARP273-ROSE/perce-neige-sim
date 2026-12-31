@@ -198,6 +198,15 @@ static func tableau(l: LigneRemontee, g: Node3D, pos: Vector3, rot_y: float) -> 
 			_limiter(e, 0)
 			n.etats.append(e)
 	_limiter(n, 0)
+	# (en fermeture : le câble tourne encore, plus personne n'entre)
+	var f: Node3D = Node3D.new()
+	f.name = "EnFermeture"
+	f.visible = false
+	n.add_child(f)
+	RemonteeKit.cylindre(f, 0.085, 0.085, 0.012, Transform3D(a_plat, Vector3(-0.23, 0.03, 0.030)), "jaune_securite", 20)
+	_texte(f, "DERNIÈRES\nPERCHES" if l.teleski() else "EN\nFERMETURE", 64, 0.0009, Color(0.78, 0.40, 0.02), Vector3(-0.23, -0.17, 0.030), 0.36)
+	_limiter(f, 0)
+	n.etats.append(f)
 	l._enfant(n)
 
 
@@ -205,7 +214,7 @@ static func tableau(l: LigneRemontee, g: Node3D, pos: Vector3, rot_y: float) -> 
 class Tableau extends Node3D:
 	const PlanPistes = preload("res://scripts/plan_pistes_panneau.gd")
 	var lg: LigneRemontee = null
-	var etats: Array = []                 # [ouvert 0, fermé 0, ouvert 1, fermé 1]
+	var etats: Array = []                 # [ouvert 0, fermé 0, ouvert 1, fermé 1, en fermeture]
 	var _t: float = 0.0
 
 	func _process(delta: float) -> void:
@@ -213,12 +222,13 @@ class Tableau extends Node3D:
 		if _t > 0.0:
 			return
 		_t = 1.0
-		if etats.size() < 4 or lg == null or not is_instance_valid(lg):
+		if etats.size() < 5 or lg == null or not is_instance_valid(lg):
 			return
 		# (le même état que le panneau lumineux de plan des pistes, sans double : heures, panne grave, fermeture par réglage)
 		var pistes: bool = PlanPistes.exploitation_ouverte()
-		var remontee: bool = not PlanPistes.remontee_fermee(lg)
-		(etats[0] as Node3D).visible = remontee
-		(etats[1] as Node3D).visible = not remontee
+		var e: int = PlanPistes.etat_remontee(lg)
+		(etats[0] as Node3D).visible = e == OccupationRemontees.OUVERTE
+		(etats[1] as Node3D).visible = e == OccupationRemontees.FERMEE
+		(etats[4] as Node3D).visible = e == OccupationRemontees.EN_FERMETURE
 		(etats[2] as Node3D).visible = pistes
 		(etats[3] as Node3D).visible = not pistes

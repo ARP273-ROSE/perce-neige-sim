@@ -256,6 +256,11 @@ func masse_vehicule() -> float:
 		return float(CabineFunitel.fiche(livree_ligne()).get("masse", 2500.0))
 	if teleski():
 		return 25.0                         # perche ou arbalète, enrouleur compris (175 kg avant)
+	# (masse donnée pour la ligne : celle de la famille, 95 kg par place et 80 kg de pince, est celle d'un siège débrayable
+	# à bulle ; un siège fixe à arceau en pèse le tiers, et la flèche en dépend)
+	var m_l: float = float(reglage("masse_vehicule", 0.0))
+	if m_l > 0.0:
+		return m_l
 	var places: int = VehiculeRemontee.DESCRIPTIONS.get(famille, ["", 6, ""])[1]
 	return 850.0 if famille.begins_with("cabine") else 95.0 * places + 80.0
 
@@ -268,6 +273,10 @@ func tension_h() -> float:
 		return 1100000.0
 	if teleski():
 		return 30000.0                      # téléski : 20 à 40 kN (câble de 14-20 mm), flèche ~4 % sur 100 m
+	# (tension d'un brin donnée pour la ligne : fiche, ou flèche relevée au laser)
+	var h_l: float = float(reglage("tension_cable", 0.0))
+	if h_l > 0.0:
+		return h_l
 	# (funitel : deux câbles par voie portent chaque cabine)
 	return 300000.0 * pow(diametre_cable / 47.0, 2.0) * (2.0 if famille == "cabine_funitel" else 1.0)
 
@@ -423,7 +432,9 @@ func _hauteurs_mixtes() -> bool:
 	for p in pylones:
 		if bool((p as Dictionary).get("h_calcul", false)):
 			calculees += 1
-		elif (p as Dictionary).has("h") and bool((p as Dictionary).get("compo_estimee", false)):
+		# (« pylones_bas » : une hauteur mesurée est tenue même quand les galets viennent d'une fiche ; un seul pylône
+		# inconnu, ou intercalé pour la garde, faisait recalculer toute la ligne — Charlanon, 11,8 m mesurés, 15,2 posés)
+		elif (p as Dictionary).has("h") and (bool((p as Dictionary).get("compo_estimee", false)) or _mesure(p)):
 			donnees += 1
 		else:
 			return false
@@ -485,6 +496,9 @@ func _intercaler_pour_garde(final: bool = false, cible: Array = []) -> bool:
 			xs.append(float(p["d"]))
 		xs.append(L)
 		for i in range(xs.size() - 1):
+			# (portée entre deux hauteurs mesurées : aucun pylône n'y manque)
+			if (i == 0 or _mesure(cible[i - 1])) and (i == xs.size() - 2 or _mesure(cible[i])):
+				continue
 			var d_bas: float = maxf(xs[i] + ECART_AJOUT, l_gare + ECART_AJOUT)
 			var d_haut: float = minf(xs[i + 1] - ECART_AJOUT, L - l_gare - ECART_AJOUT)
 			if d_bas > d_haut:
@@ -579,7 +593,36 @@ func h_min_pylone(i: int) -> float:
 
 
 func h_max_pylone(i: int) -> float:
-	return float((pylones[i] as Dictionary).get("h_max", bornes_hauteur(famille).y))
+	var p: Dictionary = pylones[i]
+	if pylones_bas() and p.has("h") and not bool(p.get("h_calcul", false)):
+		return float(p.get("h_max", maxf(float(p["h"]), bornes_hauteur(famille).y)))      # (hauteur mesurée au-dessus de la borne du type : gardée)
+	return float(p.get("h_max", bornes_hauteur(famille).y))
+
+
+## Réglage « pylones_bas » de la ligne : hauteurs mesurées tenues telles quelles, et, pour les autres pylônes, la tête la
+## plus basse qui garde le véhicule chargé au-dessus du sol (retour d'utilisateur du 30/12/2026 : « le plus bas possible,
+## faut pas que ça touche par terre »). Sans lui, _opt_cout_local cherche la ligne la plus lisse : il arrondit chaque
+## changement de pente en montant les pylônes jusqu'au plafond du type.
+func pylones_bas() -> bool:
+	return bool(reglage("pylones_bas", false))
+
+
+## Hauteur mesurée (photo de reportage, laser) d'une ligne « pylones_bas » : ni le raccord des gares ni les angles ne la
+## changent ; la garde au sol ne la relève que de son incertitude (le relief du jeu s'écarte du terrain de 1 à 2 m là où
+## une gare est terrassée). Si elle ne convient toujours pas, le banc d'audit le dit (cimes/banc_audit_pylones.gd).
+const TOLERANCE_MESURE: float = 0.5       # (m) incertitude d'une hauteur relevée au laser
+
+
+func _plafond_garde(i: int) -> float:
+	return float(pylones[i]["h"]) + TOLERANCE_MESURE if hauteur_mesuree(i) else h_max_pylone(i)
+
+
+func hauteur_mesuree(i: int) -> bool:
+	return _mesure(pylones[i])
+
+
+func _mesure(p: Dictionary) -> bool:
+	return pylones_bas() and p.has("h") and not bool(p.get("h_calcul", false)) and not bool(p.get("reconstitue", false))
 
 
 func _bornes_tetes() -> void:
@@ -591,6 +634,7 @@ func _bornes_tetes() -> void:
 		# altitude du câble donnée par une source : elle ne dépend pas du relief chargé
 		if p3.has("alt_cable"):
 			_tetes[i3] = float(p3["alt_cable"]) - y_origine
+		_deniveles = _deniveles or p3.has("dy_voies")
 		if p3.has("h_min") or p3.has("h_max"):
 			_tetes[i3] = clampf(_tetes[i3], t3 + float(p3.get("h_min", 0.0)), t3 + float(p3.get("h_max", 999.0)))
 
@@ -782,14 +826,14 @@ func sol_montee_tkd(d: float) -> float:
 		# (sous le brin lui-même : decalage_montee — avec decalage_axe, nul depuis le retour droit du 3000, la ligne
 		# mesurait le sol sur l'axe, 18 m à côté de la montée, et le câble passait à 0,5 m du sol : retour d'essai PWA
 		# du 01/12/2026, « le câble à la montée est trop bas et touche par terre »)
-		s = _sol_ligne(_x_brin(true) + decalage_montee(d), -d)
+		s = _sol_ligne(x_brin_en(d, true) + decalage_montee(d), -d)
 		_sol_m_tk[d] = s
 	return float(s)
 
 
 ## TKD : sol sous le brin de retour.
 func _sol_retour_tkd(d: float) -> float:
-	return _sol_ligne(_x_brin(false) + decalage_descente(d) + decalage_axe(d), -d)
+	return _sol_ligne(x_brin_en(d, false) + decalage_descente(d) + decalage_axe(d), -d)
 
 
 ## TKD : [dépassement maxi du câble chargé au-dessus de PLAFOND_TKD (+0,2 m) du sol sous le brin de montée, d où il a lieu] sur une portée.
@@ -866,10 +910,14 @@ func _garde_exigee(d: float) -> float:
 	# publiée) ; avec les 5 m de câble seuls, les skis d'un 6 places passaient à 1 m du rocher (retour d'utilisateur du
 	# 11/12/2026 : « P13 de Rosaël, les skis passent à 20 cm du rocher »)
 	var g: float = maxf(GARDE, H_CABLE_GARE + GARDE_SKIS) if _garde_skis else GARDE
+	if _garde_skis and pylones_bas() and famille.begins_with("siege"):
+		g += GARDE_OUVERT if _hauteurs_calculees() else GARDE_BALANCE
 	return lerpf(H_CABLE_GARE - 0.5, g, pres_gare)
 
 
 const GARDE_SKIS: float = 2.5
+const GARDE_BALANCE: float = 0.3          # (m) de plus pour un siège qui se balance (0,2 rad : 0,2 m, et le dévers sous lui — ESTIMÉ)
+const GARDE_OUVERT: float = 0.5           # (m) de plus pour un véhicule ouvert avec skieurs (EN 12929-1 § 6.3.6, canevas_remontees.json)
 var _garde_skis_lu: int = -1
 
 
@@ -995,7 +1043,7 @@ func _garde_au_sol(proteger_c: bool = false) -> bool:
 					continue
 				if not bas_pylone.has(j):
 					bas_pylone[j] = maxf(terrain(dj), maxf(_sol_ligne(voie * 0.5 + decalage_axe(dj), -dj), _sol_ligne(-voie * 0.5 + decalage_axe(dj), -dj))) + _garde_exigee(dj)
-				var hj: float = minf(float(bas_pylone[j]), maxf(terrain(dj) + h_max_pylone(j), _tetes[j]))
+				var hj: float = minf(float(bas_pylone[j]), maxf(terrain(dj) + _plafond_garde(j), _tetes[j]))
 				if hj > _tetes[j] + 1e-4:
 					_tetes[j] = hj
 					change = true
@@ -1049,7 +1097,7 @@ func _garde_au_sol(proteger_c: bool = false) -> bool:
 			if pire_fin > 0.05:
 				var ga: bool = i > 0
 				var dr: bool = i < pts.size() - 2
-				if proteger_c:
+				if proteger_c and not ((ga and hauteur_mesuree(i - 1)) or (dr and hauteur_mesuree(i))):
 					var ca: bool = ga and _compression(pylones[i - 1])
 					var cd: bool = dr and _compression(pylones[i])
 					if ca and dr and not cd:
@@ -1061,7 +1109,7 @@ func _garde_au_sol(proteger_c: bool = false) -> bool:
 				for j in ([i - 1] if ga else []) + ([i] if dr else []):
 					# (hauteur maximale du pylône — mesurée, sinon celle de son type, bornes_hauteur — : pas au-delà ; retour d'utilisateur, 26/11/2026 :
 					# Marais P2 relevé à 26 m pour la garde d'un sol qui monte dès la sortie de gare, réel ~10 m)
-					var plafond: float = terrain(float(pylones[j]["d"])) + h_max_pylone(j)
+					var plafond: float = terrain(float(pylones[j]["d"])) + _plafond_garde(j)
 					var pire_j: float = pire_fin if bool((pylones[j] as Dictionary).get("h_calcul", false)) or bool((pylones[j] as Dictionary).get("compo_estimee", false)) else pire
 					if pire_j <= 0.05:
 						continue
@@ -1306,6 +1354,8 @@ const DEVIATION_MIN: float = 0.005
 
 func deviation_pylone(i: int, montee: bool = true) -> float:
 	var d: float = float(pylones[i]["d"])
+	if (pylones[i] as Dictionary).has("dd_voies"):
+		d = d_appui(i, montee)               # (voies décalées : au droit du sabot de chacune)
 	var e: float = 3.0
 	var y0: float = _y_chainette(d - e, montee)
 	var y1: float = _y_chainette(d, montee)
@@ -1357,7 +1407,7 @@ func _compressions_appuyees() -> void:
 		var bouge: bool = false
 		var pts: Array = _points_appui()
 		for i in range(pylones.size()):
-			if not _compression(pylones[i]):
+			if not _compression(pylones[i]) or hauteur_mesuree(i):
 				continue
 			var dev: float = maxf(deviation_pylone(i, true), deviation_pylone(i, false))
 			if dev <= -DEVIATION_MIN * 0.4:
@@ -1601,6 +1651,10 @@ func _seulement_support(i: int) -> bool:
 ## égal), angle de sortie de gare au-delà de ce que ses galets absorbent (~11°, note de calcul de ligne publiée).
 const OPT_GARE_DEV: float = 11.0          # (°) déviation absorbée par la batterie du nez
 const OPT_PAS: float = 4.0                # (m) échantillonnage de la garde
+## Réglage « pylones_bas » : la hauteur seule compte, tant que l'angle tient dans OPT_BAS_ANGLE (12 galets de 1,3°) et que les
+## deux brins appuient du même côté, de OPT_BAS_APPUI au moins. Poids ESTIMÉS, essayés sur 78 pylônes mesurés au laser.
+const OPT_BAS_ANGLE: float = 15.6         # (°)
+const OPT_BAS_APPUI: float = 1.0          # (°)
 
 
 func _opt_portee(xa: float, ya: float, xb: float, yb: float, montee: bool) -> float:
@@ -1622,6 +1676,7 @@ func _opt_cout_local(i0: int, i1: int, pts: Array, seuils: Array, bornes: Array)
 	var ouvert: bool = famille.begins_with("siege")
 	var dessous: float = H_CABLE_GARE
 	var np: int = pts.size()
+	var bas: bool = pylones_bas()
 	for k in range(maxi(i0, 0), mini(i1, np - 2) + 1):
 		var a: Array = pts[k]
 		var b: Array = pts[k + 1]
@@ -1638,6 +1693,8 @@ func _opt_cout_local(i0: int, i1: int, pts: Array, seuils: Array, bornes: Array)
 		if ouvert and haut > 15.0:
 			c += 30.0 * (haut - 15.0) * (haut - 15.0)
 	for k in range(maxi(i0, 0), mini(i1 + 1, np - 1) + 1):
+		var dv_mini: float = INF
+		var dv_maxi: float = -INF
 		for montee in [true, false]:
 			var dv: float
 			if k == 0 or k == np - 1:
@@ -1658,9 +1715,16 @@ func _opt_cout_local(i0: int, i1: int, pts: Array, seuils: Array, bornes: Array)
 					var trop: float = absf(dv) - 1.5 * float(maxi(n_f, 1))
 					if trop > 0.0:
 						c += 20.0 * trop * trop
+				if bas:
+					dv_mini = minf(dv_mini, dv)
+					dv_maxi = maxf(dv_maxi, dv)
+					c += 0.02 * dv * dv + pow(maxf(absf(dv) - OPT_BAS_ANGLE, 0.0), 2.0)
+					continue
 			c += 0.5 * dv * dv
+		if dv_mini < INF:
+			c += 4.0 * pow(maxf(OPT_BAS_APPUI - maxf(dv_mini, -dv_maxi), 0.0), 2.0)
 	for k in range(maxi(i0, 1), mini(i1 + 1, np - 2) + 1):
-		c += 0.4 * (float(pts[k][1]) - float(bornes[k - 1].x))
+		c += (1.0 if bas else 0.4) * (float(pts[k][1]) - float(bornes[k - 1].x))
 	return c
 
 
@@ -1721,8 +1785,41 @@ func _optimiser_estimee() -> void:
 				if y_m != y0:
 					_tetes[i] = y_m
 					bouge = true
+			if pylones_bas() and _optimiser_paires(pts, seuils, bornes, pas):
+				bouge = true
 			if not bouge:
 				break
+
+
+## Deux pylônes voisins déplacés ensemble (l'un monte, l'autre descend, ou les deux) : la garde d'une portée tient par ses
+## deux bouts, un pylône seul reste bloqué haut tant que son voisin est bas.
+func _optimiser_paires(pts: Array, seuils: Array, bornes: Array, pas: float) -> bool:
+	var bouge: bool = false
+	for i in range(pylones.size() - 1):
+		var libre: bool = true
+		for q in [pylones[i], pylones[i + 1]]:
+			if not bool((q as Dictionary).get("h_calcul", false)) or (q as Dictionary).has("alt_cable") or bool((q as Dictionary).get("croisement", false)):
+				libre = false
+		if not libre:
+			continue
+		var y0: float = float(pts[i + 1][1])
+		var y1: float = float(pts[i + 2][1])
+		var meilleur: float = _opt_cout_local(i, i + 2, pts, seuils, bornes) - 1e-3
+		var garde: Vector2 = Vector2(y0, y1)
+		for m in [Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1), Vector2(1, 1), Vector2(-1, 0.5), Vector2(0.5, -1)]:
+			pts[i + 1][1] = clampf(y0 + m.x * pas, bornes[i].x, bornes[i].y)
+			pts[i + 2][1] = clampf(y1 + m.y * pas, bornes[i + 1].x, bornes[i + 1].y)
+			var c: float = _opt_cout_local(i, i + 2, pts, seuils, bornes)
+			if c < meilleur:
+				meilleur = c - 1e-3
+				garde = Vector2(pts[i + 1][1], pts[i + 2][1])
+		pts[i + 1][1] = garde.x
+		pts[i + 2][1] = garde.y
+		if garde != Vector2(y0, y1):
+			_tetes[i] = garde.x
+			_tetes[i + 1] = garde.y
+			bouge = true
+	return bouge
 
 
 ## Galets par brin d'après l'angle que le câble y fait : support ≤ 1,3° par galet, compression ≤ 1,0° (lignes réelles :
@@ -2080,7 +2177,7 @@ func _compressions_nez_tsf(L: float) -> void:
 	for aval in [true, false]:
 		var i: int = 0 if aval else pylones.size() - 1
 		var d_nez: float = 0.0 if aval else L
-		if _compression(pylones[i]):
+		if _compression(pylones[i]) or hauteur_mesuree(i):
 			continue
 		# (tête imposée : le pylône reste celui de la fiche)
 		if (DonneesStation.table("TETES_IMPOSEES").get(String(name), {}) as Dictionary).has(int((pylones[i] as Dictionary).get("k", -1))):
@@ -2191,10 +2288,10 @@ func _pylones_de_nez(L: float) -> void:
 	# (un pylône de compression en première ou dernière place fait le raccord, même plus loin : c'est lui
 	# le P1 du schéma, la batterie sans numéro à côté décalait la lecture de la ligne)
 	# (« fixe » : place et hauteur mesurées au laser, la batterie du nez fait le reste du raccord)
-	if not imp.has(int(pylones[0].get("k", -1))) and not bool(pylones[0].get("fixe", false)) and (float(pylones[0]["d"]) < NEZ_PYLONE or (_compression(pylones[0]) and float(pylones[0]["d"]) < NEZ_PYLONE_C)):
+	if not imp.has(int(pylones[0].get("k", -1))) and not bool(pylones[0].get("fixe", false)) and not hauteur_mesuree(0) and (float(pylones[0]["d"]) < NEZ_PYLONE or (_compression(pylones[0]) and float(pylones[0]["d"]) < NEZ_PYLONE_C)):
 		_nez_par_pylone[0] = true
 		_caler_pylone_nez(0, 0.0)
-	if n > 0 and not imp.has(int(pylones[n].get("k", -1))) and not bool(pylones[n].get("fixe", false)) and (L - float(pylones[n]["d"]) < NEZ_PYLONE or (_compression(pylones[n]) and L - float(pylones[n]["d"]) < NEZ_PYLONE_C)):
+	if n > 0 and not imp.has(int(pylones[n].get("k", -1))) and not bool(pylones[n].get("fixe", false)) and not hauteur_mesuree(n) and (L - float(pylones[n]["d"]) < NEZ_PYLONE or (_compression(pylones[n]) and L - float(pylones[n]["d"]) < NEZ_PYLONE_C)):
 		_nez_par_pylone[1] = true
 		_caler_pylone_nez(n, L)
 	if _nez_par_pylone[0] or _nez_par_pylone[1]:
@@ -2389,19 +2486,23 @@ var _sabot_vv: float = 0.0
 
 ## Longueur du sabot des pylônes de cette ligne à va-et-vient : le câble n'y est courbé que là où il est vraiment porté (sur
 ## les portiques de la ligne de service, l'arc de 16 m d'un grand sabot flottait de part et d'autre de deux galets).
+func pylone_ancien() -> bool:
+	return String(reglage("pylones", "")) in PyloneTphAncien.FORMES
+
+
 func sabot_vv() -> float:
 	if _sabot_vv <= 0.0:
-		_sabot_vv = SABOT_PORTIQUE if String(reglage("pylones", "")) == "portiques" else SABOT_TPH
+		_sabot_vv = SABOT_PORTIQUE if String(reglage("pylones", "")) == "portiques" else clampf(float(reglage("sabot_pylone", SABOT_TPH)), 3.0, 24.0)
 	return _sabot_vv
 
 
 func y_cable(d: float, montee: bool = true) -> float:
 	if not montee and famille == "perche_debrayable":
 		var i1: int = premier_retour()
-		if i1 >= 0 and d < float(pylones[i1]["d"]):
+		if i1 >= 0 and d < d_appui(i1, false):
 			# (droit du premier pylône jusque sous la grande poulie de renvoi : le coude est sur la poulie, pas devant
 			# la gare — retour d'utilisateur du 18/11/2026)
-			var d1: float = float(pylones[i1]["d"])
+			var d1: float = d_appui(i1, false)
 			var rt: Vector2 = _retour_tkd()
 			return lerpf(rt.x, _y_cable_brut(d1, false) + surhausse_retour_tkd(d1), clampf(maxf(d, 0.0) / d1, 0.0, 1.0))
 		return _y_cable_brut(d, false) + surhausse_retour_tkd(d)
@@ -2472,6 +2573,11 @@ var _retour_libre: Dictionary = {}       # indice de pylône → true
 ## (la chaînette du retour pend : sur une longue portée, elle repasserait sous la tête d'un pylône survolé — il porte
 ## alors, on le rend et on recommence, tant qu'un survolé n'a pas GARDE_RETOUR_LIBRE au-dessus de sa tête)
 const GARDE_RETOUR_LIBRE: float = 0.5
+## Hauteur au plus d'un retour qui passe libre au-dessus de la place de sa poulie. Sans borne, il franchissait les creux tendu
+## d'une crête à l'autre, à 22,8 m de la neige au Ferrand Sud, virage compris (retour d'essai du 30/12/2026 : « la ligne
+## retour dans la stratosphère »). Reportage de cette ligne : une poulie par brin à CHAQUE pylône, creux et virage compris, le
+## retour 1 à 1,5 m plus haut que la montée. Au-delà, le pylône le tient par une poulie de compression. ESTIMÉ.
+const HAUT_RETOUR_LIBRE: float = 1.5
 
 
 func _calculer_retour_libre() -> void:
@@ -2479,20 +2585,70 @@ func _calculer_retour_libre() -> void:
 	if famille != "perche_debrayable" or _tetes.size() != pylones.size() or pylones.size() < 2:
 		return
 	var portants: Dictionary = {maxi(premier_retour(), 0): true}
+	# (virage : sans poulie, rien ne dévierait le câble)
+	for iv in _virages_axe:
+		portants[iv] = true
 	for _it in range(pylones.size()):
 		_enveloppe_retour(portants)
 		var pire: int = -1
 		var g_min: float = GARDE_RETOUR_LIBRE
+		var g_max: float = HAUT_RETOUR_LIBRE
+		var haut: int = -1
 		for i in _retour_libre:
 			if bool(pylones[i].get("sans_retour", false)):
 				continue
-			var g: float = _y_chainette(float(pylones[i]["d"]), false) - _tetes[i]
+			var g: float = _y_chainette(d_appui(i, false), false) - _tetes[i]
 			if g < g_min:
 				g_min = g
 				pire = i
+			if g > g_max:
+				g_max = g
+				haut = i
+		# (d'abord les trop bas ; puis le plus haut, tenu : la portée d'à côté baisse avec lui)
+		if pire < 0:
+			pire = haut
 		if pire < 0:
 			return
 		portants[pire] = true
+
+
+## Téléski à axe coudé : là où l'axe va en biais sur la droite des gares, les deux brins ne passent pas au pylône à la même
+## abscisse (le pylône est d'équerre à l'axe) : ±voie/2 · sin(biais) · cos(biais), 0,45 m à 18°. Comptés à la même, le câble pliait à
+## côté de ses poulies (Ferrand Nord P10 : 26 cm dans la roue, 30/12/2026). Pylônes de virage : 0, leur poulie est au coude.
+var _virages_axe: Dictionary = {}         # indice de pylône → true : l'axe y tourne de plus de ANGLE_VIRAGE_AXE
+const ANGLE_VIRAGE_AXE: float = 0.05      # rad (VirageTkd.ANGLE_MINI)
+var _biais: Dictionary = {}               # indice de pylône → décalage du brin montée (m) ; retour : l'opposé
+
+
+func _calculer_biais() -> void:
+	_biais = {}
+	_virages_axe = {}
+	# (appui en biais sous la ligne, pylône « dd_voies » : la voie de droite, vue vers l'amont, porte plus loin que l'autre)
+	for j in range(pylones.size()):
+		if (pylones[j] as Dictionary).has("dd_voies"):
+			_biais[j] = signf(_x_brin(true)) * 0.5 * float(pylones[j]["dd_voies"])
+	if not teleski() or not axe_coude:
+		return
+	var L: float = longueur_h()
+	for i in range(pylones.size()):
+		var d: float = float(pylones[i]["d"])
+		var x: float = float((pylones[i] as Dictionary).get("x", 0.0))
+		var a: Vector2 = Vector2(float(pylones[i - 1]["d"]), float((pylones[i - 1] as Dictionary).get("x", 0.0))) if i > 0 else Vector2.ZERO
+		var b: Vector2 = Vector2(float(pylones[i + 1]["d"]), float((pylones[i + 1] as Dictionary).get("x", 0.0))) if i < pylones.size() - 1 else Vector2(L, 0.0)
+		var a_in: float = atan2(x - a.y, maxf(d - a.x, 0.01))
+		var a_out: float = atan2(b.y - x, maxf(b.x - d, 0.01))
+		if absf(a_out - a_in) > ANGLE_VIRAGE_AXE:
+			_virages_axe[i] = true
+		if absf(a_out - a_in) < 0.002 and absf(a_in) > 0.002:
+			_biais[i] = -_x_brin(true) * sin(a_in) * cos(a_in)
+
+
+## Abscisse où le brin porte sur le pylône i.
+func d_appui(i: int, montee: bool) -> float:
+	var d: float = float(pylones[i]["d"])
+	if _biais.is_empty():
+		return d
+	return d + (1.0 if montee else -1.0) * float(_biais.get(i, 0.0))
 
 
 func _enveloppe_retour(portants: Dictionary) -> void:
@@ -2503,7 +2659,7 @@ func _enveloppe_retour(portants: Dictionary) -> void:
 		if bool(pylones[i].get("sans_retour", false)):
 			_retour_libre[i] = true          # (pas de pylône de retour : RemonteesDomaine.RETOUR_SANS)
 			continue
-		pts.append([float(pylones[i]["d"]), _tetes[i], i])
+		pts.append([d_appui(i, false), _tetes[i], i])
 	pts.append([L - _h_nez[1], terrain(L) + H_CABLE_GARE, -1])
 	var change: bool = true
 	while change:
@@ -2534,8 +2690,11 @@ func _fiche_cadres(d: float) -> Dictionary:
 
 func _preparer_raccords() -> void:
 	_raccords = [[], []]
+	_voies_variables = pylones.any(func(p: Variant) -> bool: return (p as Dictionary).has("l_voie"))
+	_calculer_biais()
 	_calculer_retour_libre()
-	if tricable() or vaetvient() or _tetes.size() != pylones.size():
+	# (téléskis : aucun raccord, le câble suit la roue elle-même — PouliesTk)
+	if tricable() or vaetvient() or teleski() or _tetes.size() != pylones.size():
 		return
 	var n: int = pylones.size()
 	for k in [0, 1]:
@@ -2550,13 +2709,17 @@ func _preparer_raccords() -> void:
 				n_pos += ng / 2 if String(g[1]) == "SC" else ng
 			if n_pos < 2:
 				continue
-			var d: float = float(p["d"])
+			var d: float = d_appui(i, montee)
 			var h: float = float(n_pos) * PyloneRemontee.PAS_GALET * 0.5
 			var fd: Dictionary = _fiche_cadres(d)
 			if not fd.is_empty():
 				# (long train courbe : son entraxe à lui, compté le long de l'arc et non à l'horizontale)
 				h = float(n_pos) * PyloneFunitel.pas_galets(fd) * 0.5
 				h *= cos(atan2(_y_chainette(d + h, montee) - _y_chainette(d - h, montee), 2.0 * h))
+			if pylone_ancien():
+				h = sabot_vv() * 0.5              # (sabot du porteur : le câble y suit toute la déviation)
+			if p.has("l_sabot"):
+				h = float(p["l_sabot"]) * 0.5     # (sabot dessiné par un édifice de la station)
 			if i > 0:
 				h = minf(h, (d - float(pylones[i - 1]["d"])) * 0.5 - 0.1)
 			if i < n - 1:
@@ -2591,6 +2754,38 @@ func _a_portee(xa: float, ya: float, xb: float, yb: float, montee: bool) -> floa
 var _ligne_moy: Vector2 = Vector2.ZERO        # cos de la pente moyenne, altitude moyenne des gares
 
 
+## Appui penché (pylône « dy_voies » : voie de gauche moins voie de droite, vues vers l'amont, m) : chaque voie a sa hauteur,
+## de part et d'autre de celle de l'appui (_tetes) ; 0 partout ailleurs.
+var _deniveles: bool = false
+
+
+func _tete_brin(i: int, montee: bool) -> float:
+	if not _deniveles:
+		return _tetes[i]
+	return float(_tetes[i]) - signf(_x_brin(montee)) * 0.5 * float((pylones[i] as Dictionary).get("dy_voies", 0.0))
+
+
+## Côté (x) d'un brin en d, compté depuis l'axe : la demi-voie de la ligne, sauf près d'un appui qui a son écart à lui
+## (pylône « l_voie »), raccordé tout droit aux appuis voisins et aux gares.
+var _voies_variables: bool = false
+
+
+func x_brin_en(d: float, montee: bool) -> float:
+	var x: float = _x_brin(montee)
+	if not _voies_variables:
+		return x
+	var d0: float = 0.0
+	var l0: float = voie
+	for p in pylones:
+		var d1: float = float(p["d"])
+		var l1: float = float((p as Dictionary).get("l_voie", voie))
+		if d <= d1:
+			return signf(x) * 0.5 * lerpf(l0, l1, clampf((d - d0) / maxf(d1 - d0, 0.01), 0.0, 1.0))
+		d0 = d1
+		l0 = l1
+	return signf(x) * 0.5 * lerpf(l0, voie, clampf((d - d0) / maxf(longueur_h() - d0, 0.01), 0.0, 1.0))
+
+
 func _y_chainette(d: float, montee: bool = true) -> float:
 	var n: int = pylones.size()
 	var xa: float = _h_nez[0]
@@ -2601,8 +2796,8 @@ func _y_chainette(d: float, montee: bool = true) -> float:
 		var xb: float
 		var yb: float
 		if i < n:
-			xb = float(pylones[i]["d"])
-			yb = _tetes[i]
+			xb = d_appui(i, montee)
+			yb = _tetes[i] if not _deniveles else _tete_brin(i, montee)
 			# ouvrage à deux appuis : la portée s'arrête au premier, le câble suit ensuite la poutre (_y_lisse_3s)
 			if pylones[i].has("appui_aval"):
 				var ap: Vector2 = _appui_arc(i, xa, ya, montee)
@@ -2615,8 +2810,8 @@ func _y_chainette(d: float, montee: bool = true) -> float:
 		if d <= xb or i == n:
 			return chainette(clampf(d, xa, xb), xa, ya, xb, yb, _a_portee(xa, ya, xb, yb, montee))
 		if i < n:
-			xb = float(pylones[i]["d"])
-			yb = _tetes[i]
+			xb = d_appui(i, montee)
+			yb = _tetes[i] if not _deniveles else _tete_brin(i, montee)
 		xa = xb
 		ya = yb
 	return 0.0
@@ -2631,12 +2826,12 @@ func _y_chainette_directe(d: float, montee: bool, xs: PackedFloat64Array, k: int
 	while k < n and d > xs[k]:
 		k += 1
 	var xa: float = xs[k - 1] if k > 0 else float(_h_nez[0])
-	var ya: float = float(_tetes[k - 1]) if k > 0 else _y_nez(true)
+	var ya: float = _tete_brin(k - 1, montee) if k > 0 else _y_nez(true)
 	var xb: float
 	var yb: float
 	if k < n:
 		xb = xs[k]
-		yb = _tetes[k]
+		yb = _tete_brin(k, montee)
 	else:
 		var L: float = longueur_h()
 		xb = L - _h_nez[1]
@@ -2778,7 +2973,7 @@ var _tangence_c: Array = []
 func _tangence_retour_tkd() -> Array:
 	_calculer_rot_aval()
 	var i1: int = premier_retour()
-	var d1: float = float(pylones[i1]["d"]) if i1 >= 0 else 100.0
+	var d1: float = d_appui(i1, false) if i1 >= 0 else 100.0
 	if _tangence_c.size() == 4 and float(_tangence_c[3]) == d1 + rot_aval * 1000.0:
 		return _tangence_c
 	var sm: float = signf(_x_brin(true))
@@ -2807,7 +3002,7 @@ func _retour_tkd() -> Vector2:
 	if not is_nan(_retour_tkd_c.x):
 		return _retour_tkd_c
 	var i1: int = premier_retour()
-	var d1: float = float(pylones[i1]["d"]) if i1 >= 0 else 0.0
+	var d1: float = d_appui(i1, false) if i1 >= 0 else 0.0
 	var pc: Vector3 = poulie_retour_tkd()
 	if d1 <= 1.0:
 		_retour_tkd_c = Vector2(pc.y - R_POULIE_TKD, 0.0)
@@ -2839,7 +3034,7 @@ func surhausse_retour_tkd(d: float) -> float:
 	var k: int = pylones.size() - 1
 	while k > 0 and L - float(pylones[k]["d"]) < RACCORD_RETOUR_MIN:
 		k -= 1
-	var dn: float = float(pylones[k]["d"])
+	var dn: float = d_appui(k, false)
 	if d <= dn:
 		return DY_RETOUR_TKD
 	return DY_RETOUR_TKD * clampf((L - d) / maxf(L - dn, 1.0), 0.0, 1.0)
@@ -2857,7 +3052,7 @@ func decalage_descente(d: float) -> float:
 	if famille != "perche_debrayable":
 		return 0.0
 	var i1: int = premier_retour()
-	var d1: float = float(pylones[i1]["d"]) if i1 >= 0 else longueur_h()
+	var d1: float = d_appui(i1, false) if i1 >= 0 else longueur_h()
 	if d >= d1:
 		return 0.0
 	# (droit de la poulie de renvoi au premier pylône du retour, repère de la ligne : _tangence_retour_tkd)

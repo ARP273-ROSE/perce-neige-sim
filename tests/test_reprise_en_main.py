@@ -133,7 +133,7 @@ def test_battement_sans_faux_appui(jeu):
     """Chaque compteur que la 3D compare à sa dernière valeur est dans le message de pause."""
     _app, g = jeu
     texte = (RACINE / "godot_project" / "scripts" / "state_receiver.gd").read_text(encoding="utf-8")
-    lus = set(re.findall(r'_i\(d, "((?:skieur|pn)_\w+)", 0\)', texte)) - {"skieur_touches"}      # (absentes : aucune touche tenue)
+    lus = set(re.findall(r'_i\(d, "((?:skieur|pn)_\w+)"', texte)) - {"skieur_touches"}      # (absentes : aucune touche tenue)
     assert len(lus) >= 7
     g._skieur_carte_n += 1
     b = g._battement_3d()
@@ -166,3 +166,49 @@ def test_commande_de_remontee_en_pause(jeu, monkeypatch):
     assert any(d.get("remontee_cmd") for d in envois)
     assert all("skieur_carte" in d for d in envois if d.get("hb"))
     g.state.mode = pn.MODE_RUN
+
+
+def test_panne_dit_pourquoi(jeu):
+    _app, g = jeu
+    if g.auto_ops.enabled:
+        g.auto_ops.toggle()
+    g.state.mode, g.state.run_mode, g.state.events = pn.MODE_RUN, "normal", []
+    g._sim_press(K.Key_F)
+    g._key_state.clear()
+    assert _dit(g.state, "mode PANNES")
+
+
+def test_bouton_eteint_dit_pourquoi(jeu):
+    from PyQt6.QtCore import QRectF
+    from PyQt6.QtGui import QImage, QPainter
+    _app, g = jeu
+    g._recevoir_remontee({"id": "tph_x", "nom": "Essai", "groupe": "tph", "v": 5.0, "v_nom": 10.0, "kw": 0.0, "etat": "marche",
+                          "mode": "auto", "evts": [], "portes_pilotables": True, "a_quai": False, "secours_possible": False,
+                          "trajet": "Parcouru 1 234 m sur 2 345 m, arrivée dans 3 min 20 s, " * 3})
+    img = QImage(400, 760, QImage.Format.Format_ARGB32)
+    p = QPainter(img)
+    try:
+        g._draw_hud_remontee(p, QRectF(0, 0, 390, 740))
+    finally:
+        p.end()
+    refus = [a for _r, a in g._zones_remontee if a[0] == "refus"]
+    assert len(refus) == 2
+    g.state.events = []
+    g._action_remontee(refus[0])
+    assert g.state.events and g.state.events[-1].message_fr == refus[0][2]
+    g._recevoir_remontee(None)
+
+
+@pytest.mark.parametrize("texte", ["MODE [M] CHALLENGE", "MODE [M] NORMAL", "REMISE EN SERVICE"])
+def test_texte_du_bouton_entier(jeu, texte):
+    from PyQt6.QtGui import QFont, QFontMetricsF
+    f = pn._police_ajustee("Segoe UI", 9, texte, 112, QFont.Weight.Bold)
+    assert QFontMetricsF(f).horizontalAdvance(texte) <= 112
+
+
+def test_langue_de_la_3d():
+    import godot_bridge
+    b = godot_bridge.GodotBridge(bundled_dir=RACINE)
+    assert "--langue=en" not in b._args_utilisateur()
+    b.anglais = True
+    assert "--langue=en" in b._args_utilisateur()

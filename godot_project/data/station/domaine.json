@@ -5,8 +5,10 @@
   "LIEUX_NOMMES": "Lieux nommés (OpenStreetMap) : nom, x, z, altitude affichée (0 = aucune).",
   "RELIEF_LOINTAIN": "Anneau de relief lointain (carré de n nœuds, maille pas, rotondité de la Terre incluse) ; ligne 0 de relief_lointain_hauteurs.png au nord. altitude = (256·R + G) × h_echelle. Terrain Tiles (SRTM / EU-DEM / GMTED), photo aérienne IGN (Licence Ouverte Etalab 2.0).",
   "TUNNEL_PISTE": "Tunnel de piste percé dans une arête (piste noire du Tunnel, Pissaillas ; bouches relevées par l'utilisateur sur photo aérienne le 05/12/2026 : ouest 45°25'07,37\"N 7°01'11,74\"E à 2 929,6 m, est 45°25'07,33\"N 7°01'14,55\"E à 2 946,4 m — altitudes de la photo, non reprises : le jeu prend celles de son relief ; avant, tracé OpenStreetMap) : bouche ouest a (sortie), bouche est b (entrée, portes). `ligne` : remontée dont l'arrivée est imposée devant la bouche ouest, `devant` mètres dehors dans l'axe et `cote` mètres sur le côté de la montée (retour d'essai du 29/11/2026 : l'arrivée des données était sur la crête, 15 m au-dessus de la bouche). Table absente : pas de tunnel.",
+  "SANS_PORTE_SKIS": "Télécabines dont les vantaux n'ont pas de porte-skis (photos de la ligne : on embarque avec ses skis).",
   "REGLAGES": "gare_aval_funiculaire : la ligne part de la gare haute du funiculaire (quai dans son bâtiment), au lieu d'une gare à elle au point des données.",
-  "FUNICULAIRE": "La station a un funiculaire souterrain construit par le moteur (modèle perce_neige : tunnel, gares, salle des machines, deux rames, pupitre). Table absente : aucun funiculaire n'est construit, on arrive à ski (table DEPART_SKIEUR : lat, lon, cap en degrés ; sans elle, au pied de la première remontée)."
+  "FUNICULAIRE": "La station a un funiculaire souterrain construit par le moteur (modèle perce_neige : tunnel, gares, salle des machines, deux rames, pupitre). Table absente : aucun funiculaire n'est construit, on arrive à ski (table DEPART_SKIEUR : lat, lon, cap en degrés ; sans elle, au pied de la première remontée).",
+  "GARAGES": "Tovière : terrasse à 2695,0 m et piste au pied du mur vitré à 2684-2687 m d'après l'altimétrie IGN ; plan du garage ESTIMÉ. Tommeuses : arrivée à 2694,5 m (IGN), le relief à 25 m y était 5 m trop bas."
  },
  "tables": {
   "TSF_DEBUTANTS": [
@@ -94,7 +96,8 @@
   },
   "RECULS_AMONT": {
    "tsd6_fontaine_froide": 28.0,
-   "tcd8_brevieres": 32.0
+   "tcd8_brevieres": 32.0,
+   "tcd10_toviere": 28.0
   },
   "CROISEMENTS": [
    [
@@ -192,7 +195,9 @@
    "tph_grande_motte",
    "olympique"
   ],
-  "DEBLAI_NON_AMONT": [],
+  "DEBLAI_NON_AMONT": [
+   "tcd10_toviere"
+  ],
   "REPLATS": [
    [
     [
@@ -305,6 +310,9 @@
    "tkd_col_du_palet",
    "tkd_pays_desert"
   ],
+  "SANS_PORTE_SKIS": [
+   "tcd10_toviere"
+  ],
   "REGLAGES": {
    "tsf4_grand_huit": {
     "siege": "fixe_4b"
@@ -362,6 +370,9 @@
    },
    "tcd10_boisses": {
     "groupe_son": "boisses"
+   },
+   "tcd10_toviere": {
+    "quai_amont": 2687.0
    }
   },
   "LIEU": {
@@ -678,6 +689,95 @@
     ],
     "part": "partie",
     "nombre": 20
+   }
+  },
+  "GARAGES": {
+   "tcd10_toviere": {
+    "amont": {
+     "forme": "salle",
+     "nom": "TOVIÈRE",
+     "salle": [
+      -15.0,
+      -0.9,
+      8.5,
+      37.5
+     ],
+     "garage": [
+      -40.0,
+      37.5,
+      1.6,
+      58.3
+     ],
+     "toit": 8.0,
+     "rangees": 6,
+     "edicule": [
+      -9.5,
+      10.4,
+      8.6
+     ],
+     "terrain": [
+      [
+       2695.0,
+       9.0,
+       -42.0,
+       12.0,
+       3.0,
+       59.0
+      ],
+      [
+       2695.0,
+       1.6,
+       -37.0,
+       4.6,
+       3.0,
+       14.0
+      ],
+      [
+       2685.75,
+       10.0,
+       -6.0,
+       -12.0,
+       6.0,
+       -1.3
+      ],
+      [
+       2686.9,
+       9.0,
+       8.9,
+       -1.0,
+       15.0,
+       36.0
+      ],
+      [
+       2687.8,
+       7.0,
+       -26.0,
+       -3.0,
+       -9.5,
+       2.0
+      ]
+     ],
+     "mur": [
+      -37.6,
+      2.2,
+      12.0
+     ]
+    }
+   },
+   "tsd8_tommeuses": {
+    "amont": {
+     "forme": "terrain",
+     "terrain": [
+      [
+       2694.6,
+       14.0,
+       -10.0,
+       -8.0,
+       10.0,
+       34.0
+      ]
+     ]
+    }
    }
   }
  }

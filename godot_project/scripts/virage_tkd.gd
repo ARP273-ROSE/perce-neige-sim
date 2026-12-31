@@ -9,14 +9,13 @@ extends RefCounted
 ## (« dehors ») : console au-dessus du câble, moyeu pendu, et l'attache des perches tourne sous la jante, menée par
 ## l'anneau-guide. Vaut donc pour les virages à droite et à gauche, sur les deux brins.
 ## Le tracé ne change pas : le câble garde ses deux brins, le sommet du coude est seulement arrondi sur la poulie
-## (LigneRemontee._pas_ligne et _boucle_ligne), les perches suivent.
+## (PouliesTk, LigneRemontee._pas_ligne et _boucle_ligne), les perches suivent.
 
 const ANGLE_MINI: float = 0.05            # rad en plan : au-dessous, le pylône ordinaire (comme le triangle de virage)
 const R: float = 0.50                    # fond de gorge (Ø 1 m : PyloneRemontee.R_POULIE_PYL_TKD)
 const ECART_PLAN: float = 0.026           # rad : biais admis du câble dans la gorge (1,5°, ESTIMÉ)
 const RELEVE: float = deg_to_rad(20.0)    # poulie « dehors » : bord opposé au câble plus haut (photos : 15 à 25°)
 const A_PLAT: float = deg_to_rad(35.0)    # centre à moins de 35° de la verticale du câble : poulie ordinaire
-const ARC: int = 4                        # segments du câble sur la jante
 const L_GUIDE: float = 1.3                # demi-longueur où l'attache tourne
 const L_PLEIN: float = 0.35               # tournée à fond au droit de la poulie
 const ANGLE_ATTACHE: float = deg_to_rad(153.0)       # de la direction du centre à celle du levier : col sous la jante
@@ -55,8 +54,9 @@ static func poulie(lg: LigneRemontee, i: int, montee: bool) -> Dictionary:
 		return {}
 	var d: float = float(lg.pylones[i]["d"])
 	var c: Vector3 = lg._point_brin(d, montee)
-	var e: Vector3 = (c - lg._point_brin(maxf(d - 3.0, 0.0), montee)).normalized()
-	var s: Vector3 = (lg._point_brin(minf(d + 3.0, lg.longueur_h()), montee) - c).normalized()
+	var t: Array = LigneRemontee.PouliesTk.tangentes(lg, d, montee)
+	var e: Vector3 = t[0]
+	var s: Vector3 = t[1]
 	var th: float = e.angle_to(s)
 	if th < 0.01:
 		return {}
@@ -83,59 +83,15 @@ static func poulie(lg: LigneRemontee, i: int, montee: bool) -> Dictionary:
 	var op: Vector3 = o - vc * r + vp * r
 	return {"i": i, "d": d, "c": c, "e": e, "s": s, "th": th, "vc": vc, "vp": vp, "dir": dir, "ext": ext, "haut": haut, "n": n, "o": o, "op": op, "r": r,
 		"t": r * tan(th * 0.5), "beta": beta, "beta_p": b2, "dehors": beta > 0.0, "montee": montee,
-		"attache": minf(b2 - ANGLE_ATTACHE, 0.0) if beta > 0.0 else 0.0}
+		"attache": minf(b2 - ANGLE_ATTACHE, 0.0) if beta > 0.0 else 0.0,
+		"points": LigneRemontee.PouliesTk.enrouler(c, e, s, 1, 0.0, r)["points"]}
 
 
 # --- câble et perches --------------------------------------------------------------------------------------------------
 
-## Poulies de virage de la ligne, par brin, et points du câble sur leurs jantes ([d croissantes], [points]) ; refait avec la boucle.
-static func _table(lg: LigneRemontee) -> Dictionary:
-	if not lg.virages_tkd.is_empty():
-		return lg.virages_tkd
-	var T: Dictionary = {}
-	for m in [true, false]:
-		var P: Array = []
-		var D: PackedFloat64Array = PackedFloat64Array()
-		var Q: PackedVector3Array = PackedVector3Array()
-		for i in range(lg.pylones.size()):
-			var p: Dictionary = poulie(lg, i, m)
-			if p.is_empty():
-				continue
-			P.append(p)
-			for k in range(ARC + 1):
-				var a: float = float(p["th"]) * (float(k) / ARC - 0.5)
-				var q: Vector3 = (p["o"] as Vector3) + ((p["dir"] as Vector3) * sin(a) - (p["vc"] as Vector3) * cos(a)) * float(p["r"])
-				D.append(-q.z)
-				Q.append(q)
-		T[m] = [P, D, Q]
-	lg.virages_tkd = T
-	return T
-
-
-## Pas du tracé depuis d (sens +1 : vers l'amont, −1 : vers l'aval), arrêté sur le prochain point d'une jante.
-static func pas(lg: LigneRemontee, d: float, sens: float, pas_ordinaire: float) -> float:
-	var D: PackedFloat64Array = _table(lg)[sens > 0.0][1]
-	if D.is_empty():
-		return pas_ordinaire
-	if sens > 0.0:
-		var j: int = D.bsearch(d + 1e-5, false)
-		return minf(pas_ordinaire, D[j] - d) if j < D.size() else pas_ordinaire
-	var k: int = D.bsearch(d - 1e-5) - 1
-	return minf(pas_ordinaire, d - D[k]) if k >= 0 else pas_ordinaire
-
-
-## Point du tracé : sur la jante si d en est un point, sinon `p`.
-static func point(lg: LigneRemontee, montee: bool, d: float, p: Vector3) -> Vector3:
-	if lg.famille != "perche_debrayable":
-		return p
-	var t: Array = _table(lg)[montee]
-	var j: int = (t[1] as PackedFloat64Array).bsearch(d - 1e-4)
-	return t[2][j] if j < (t[1] as PackedFloat64Array).size() and absf(t[1][j] - d) < 1e-4 else p
-
-
 ## Rotation de l'attache (rad, < 0 : le col passe sous le câble) à d ; NAN loin de toute poulie de virage.
 static func attache(lg: LigneRemontee, d: float, montee: bool) -> float:
-	for p in _table(lg)[montee][0]:
+	for p in LigneRemontee.PouliesTk.table(lg)[montee][0]:
 		var a: float = absf(d - float(p["d"]))
 		if a < L_GUIDE:
 			return float(p["attache"]) * (1.0 - smoothstep(L_PLEIN, L_GUIDE, a))
@@ -145,7 +101,7 @@ static func attache(lg: LigneRemontee, d: float, montee: bool) -> float:
 ## Accélération en travers (m/s², > 0 : vers l'extérieur de la boucle) que ressent une perche vide qui prend le virage :
 ## v²·κ, la courbure relevée sur 1 m de câble ; la perche file tout droit et se balance vers l'extérieur du virage.
 static func a_travers(lg: LigneRemontee, s: float, d: float, montee: bool) -> float:
-	for p in _table(lg)[montee][0]:
+	for p in LigneRemontee.PouliesTk.table(lg)[montee][0]:
 		if absf(d - float(p["d"])) < 1.0:
 			var t0: Vector3 = lg._point_cable(s - 0.5)[1]
 			var t1: Vector3 = lg._point_cable(s + 0.5)[1]

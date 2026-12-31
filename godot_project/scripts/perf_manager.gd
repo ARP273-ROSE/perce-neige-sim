@@ -131,6 +131,8 @@ func setup(p_main: Node, p_env: Environment, p_mode: String) -> void:
 	if _mesure_gpu:
 		RenderingServer.viewport_set_measure_render_time(_vp_rid, true)
 	machine = _detecter()
+	if DisplayServer.get_name() != "headless":
+		_prevoir_essai(ESSAI_SUIVANT_S)          # relevés d'une partie précédente restés sur la machine
 	# bancs : se faire passer pour une puce intégrée (Vega 8 du 5700G, Radeon 740M) sur une carte dédiée
 	if "--simuler-integre" in OS.get_cmdline_user_args():
 		machine["type"] = "integre"
@@ -967,6 +969,9 @@ func releve() -> void:
 	_rel_t = 0.0
 	Prof.t.clear()
 	Prof.actif = true
+	_regul = MesureRegularite.new()
+	_regul.hz = maxf(float(machine.get("hz", 60.0)), 30.0)
+	_regul.synchro = not _web and DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED
 	# moteur : physique, objets physiques, sons qui jouent (relevés de l'iPad du
 	# 27/10/2026 : nos scripts 5 ms sur 37, le reste dans le moteur)
 	_moteur = {"phys": 0.0, "n": 0, "actifs": 0, "paires": 0, "sons": 0.0, "n_sons": 0, "noeuds": 0}
@@ -977,6 +982,20 @@ func releve() -> void:
 	_log("[Relevé] enregistrement %d s…" % int(RELEVE_S))
 	if _auto_situation == "" and main != null and main.has_method("_flash"):
 		main.call("_flash", "Relevé de fluidité : %d s — skiez, prenez une remontée…" % int(RELEVE_S))
+
+
+## Régularité du défilement sous les skis pendant le relevé.
+const MesureRegularite = preload("res://scripts/regularite.gd")
+var _regul: MesureRegularite = null
+
+
+func _noter_regularite(sk: Node3D, dt: float) -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if sk == null or not sk.get("actif") or cam == null or not (sk.get("_v_ski") is Vector3):
+		_regul.couper()
+		return
+	_regul.noter(cam.global_transform, cam.fov, float(get_viewport().get_visible_rect().size.y), sk.global_position,
+		sk.get("_v_ski"), dt, Time.get_ticks_usec())
 
 
 var _moteur: Dictionary = {}
@@ -1034,6 +1053,7 @@ func _releve_image(dt: float) -> void:
 		_moteur["sons"] = float(_moteur["sons"]) + nj
 		_moteur["n_sons"] = int(_moteur["n_sons"]) + 1
 	var sk: Node3D = main.get("skieur") as Node3D if main != null else null
+	_noter_regularite(sk, dt)
 	var p: Vector3 = sk.global_position if sk != null and sk.get("actif") else Vector3.ZERO
 	var rm: Node = main.get("remontees") if main != null else null
 	var ec: Node = rm.get("_en_cours") if rm != null else null
@@ -1119,6 +1139,7 @@ func _finir_releve() -> void:
 		moy_img += x
 	moy_img /= maxf(1.0, img.size())
 	r.append("    %-26s %6.2f   (physique, rendu, moteur : image moyenne − scripts)" % ["(reste)", moy_img - somme])
+	r.append(_regul.texte())
 	var fr: FileAccess = FileAccess.open(base + ".txt", FileAccess.WRITE)
 	if fr != null:
 		fr.store_string("\n".join(r))
@@ -1128,6 +1149,12 @@ func _finir_releve() -> void:
 	_envoyer_releve(r)
 
 
+## Un banc (moteur lancé avec un script, -s) garde le sien : au point de collecte, ses descentes rejouées passaient pour des
+## parties. `--envoyer-releve` : l'envoyer quand même.
+static func envoi_permis() -> bool:
+	return Engine.get_main_loop().get_script() == null or "--envoyer-releve" in OS.get_cmdline_user_args()
+
+
 ## Le relevé part au point de collecte des rapports (celui des erreurs de la
 ## PWA : plafonné, rangé hors du site, une alerte au NAS) — sur l'iPad on ne
 ## peut pas récupérer un fichier du dossier utilisateur (demande d'un
@@ -1135,12 +1162,8 @@ func _finir_releve() -> void:
 ## lentes (> 25 ms) image par image : tout tient sous 256 Kio.
 ## L'adresse vient du fichier de réglages des serveurs (Serveurs) ; sans elle le relevé reste sur la machine.
 func _envoyer_releve(r: PackedStringArray) -> void:
-	var collecte: String = Serveurs.adresse("collecte")
-	if collecte == "":
-		_log("[Relevé] pas de point de collecte réglé : relevé gardé sur la machine")
-		_auto_situation = ""
-		if main != null and main.has_method("_flash"):
-			main.call("_flash", "Relevé de fluidité gardé sur cette machine")
+	if not envoi_permis():
+		_log("[Relevé] banc : pas d'envoi au point de collecte (--envoyer-releve pour l'envoyer)")
 		return
 	var lentes: PackedStringArray = PackedStringArray([_rel[0]])
 	for k in range(1, _rel.size()):
@@ -1166,26 +1189,107 @@ func _envoyer_releve(r: PackedStringArray) -> void:
 	if corps.length() > 250000:
 		rapport["images_lentes"] = "\n".join(lentes.slice(0, 400))
 		corps = JSON.stringify(rapport)
+	if auto != "":
+		_poster_releve(corps, func(code: int) -> void:
+			if _envoye(code) and main != null and main.get("state_receiver") != null:
+				main.state_receiver.envoyer({"releve_auto_fait": auto}))
+		return
+	# (demandé par l'utilisateur : gardé sur la machine tant qu'il n'est pas parti)
+	var garde: String = A_ENVOYER + "%d.json" % int(Time.get_unix_time_from_system())
+	var f: FileAccess = FileAccess.open(garde, FileAccess.WRITE)
+	if f != null:
+		f.store_string(corps)
+		f.close()
+	_poster_releve(corps, func(code: int) -> void: _apres_envoi(code, garde, true))
+
+
+const A_ENVOYER: String = "user://releve_a_envoyer_"
+const RELEVES_GARDES: int = 5              # au plus, les plus récents
+const ESSAI_SUIVANT_S: float = 180.0
+const ESSAIS_MAX: int = 5                  # par lancement du jeu
+var _essais: int = 0
+var _essai_prevu: bool = false
+
+
+static func _envoye(code: int) -> bool:
+	return code >= 200 and code < 300
+
+
+## `fin` reçoit le code de la réponse : 0, pas de réponse ; −1, aucune adresse réglée.
+func _poster_releve(corps: String, fin: Callable) -> void:
+	var collecte: String = Serveurs.adresse("collecte")
+	if collecte == "":
+		fin.call(-1)
+		return
 	var req: HTTPRequest = HTTPRequest.new()
 	add_child(req)
 	req.timeout = 20.0
 	req.body_size_limit = 65536          # (seul le code de la réponse sert : son corps n'est pas gardé au-delà)
 	req.request_completed.connect(func(_res: int, code: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
 		req.queue_free()
-		var ok: bool = code >= 200 and code < 300
-		_log("[Relevé] envoi au point de collecte : %s (%d)" % ["fait" if ok else "échec", code])
-		if auto != "":
-			if ok and main != null and main.get("state_receiver") != null:
-				main.state_receiver.envoyer({"releve_auto_fait": auto})
-		elif main != null and main.has_method("_flash"):
-			main.call("_flash", "Relevé de fluidité envoyé — merci !" if ok else "Relevé : envoi impossible (%d)" % code))
+		_log("[Relevé] envoi au point de collecte : %s (%d)" % ["fait" if _envoye(code) else "échec", code])
+		fin.call(code))
 	var en_tetes: PackedStringArray = PackedStringArray([
 		"Content-Type: application/json",
 		"X-App: %s/%s" % ["funiculaire-pwa" if _web else "funiculaire-pc", PNConstants.VERSION_APP]])
 	if req.request(collecte, en_tetes, HTTPClient.METHOD_POST, corps) != OK:
 		req.queue_free()
-		if main != null and main.has_method("_flash"):
-			main.call("_flash", "Relevé : envoi impossible")
+		fin.call(0)
+
+
+## Relevé parti : effacé de la file. Sinon il y reste, un nouvel essai est prévu, et le message le dit.
+func _apres_envoi(code: int, garde: String, dire: bool) -> void:
+	var msg: String = "Relevé de fluidité envoyé — merci !"
+	if _envoye(code):
+		DirAccess.remove_absolute(garde)
+	elif code == -1:
+		msg = "Relevé PAS envoyé : cette version n'a pas d'adresse d'envoi. Il est gardé sur cette machine"
+	elif _essais >= ESSAIS_MAX:
+		msg = "Relevé PAS envoyé : gardé, nouvel essai au prochain lancement"
+	else:
+		msg = "Relevé PAS envoyé (%s) : gardé, nouvel essai dans %d min" % ["pas de réponse" if code == 0 else "erreur %d" % code, int(ESSAI_SUIVANT_S / 60.0)]
+		_prevoir_essai(ESSAI_SUIVANT_S)
+	_log("[Relevé] " + msg)
+	if dire and main != null and main.has_method("_flash"):
+		main.call("_flash", msg)
+
+
+## Relevés en attente, du plus ancien au plus récent.
+func _releves_gardes() -> PackedStringArray:
+	var l: PackedStringArray = PackedStringArray()
+	for f in DirAccess.get_files_at("user://"):
+		if ("user://" + f).begins_with(A_ENVOYER) and f.ends_with(".json"):
+			l.append("user://" + f)
+	l.sort()
+	while l.size() > RELEVES_GARDES:
+		DirAccess.remove_absolute(l[0])
+		l.remove_at(0)
+	return l
+
+
+func _prevoir_essai(dans_s: float) -> void:
+	if not envoi_permis() or _essai_prevu or _essais >= ESSAIS_MAX or main == null or not main.is_inside_tree():
+		return
+	_essai_prevu = true
+	main.get_tree().create_timer(dans_s).timeout.connect(_renvoyer_gardes)
+
+
+## Un relevé gardé à la fois ; le suivant dès que celui-ci est parti.
+func _renvoyer_gardes() -> void:
+	_essai_prevu = false
+	var l: PackedStringArray = _releves_gardes()
+	if l.is_empty() or Serveurs.adresse("collecte") == "":
+		return
+	if _rel_t >= 0.0:
+		_prevoir_essai(ESSAI_SUIVANT_S)          # (relevé en cours : rien ne doit le fausser)
+		return
+	_essais += 1
+	var garde: String = l[0]
+	_poster_releve(FileAccess.get_file_as_string(garde), func(code: int) -> void:
+		_apres_envoi(code, garde, _envoye(code))
+		if _envoye(code) and l.size() > 1:
+			_essais = 0
+			_prevoir_essai(5.0))
 
 
 func _resume_machine() -> String:

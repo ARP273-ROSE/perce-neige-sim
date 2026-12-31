@@ -5,6 +5,7 @@ extends RefCounted
 ## noms, et main.gd garde pour chaque fonction un renvoi d'une ligne (les autres scripts ne changent pas).
 ## Ce qui appartient encore à main.gd est atteint par `main.` ; à réduire au fil des tranches suivantes.
 
+const OuvertureJeu: GDScript = preload("res://scripts/ouverture_jeu.gd")
 var main: Node3D = null
 
 var physics: TrainPhysics = null
@@ -626,6 +627,10 @@ func _commande_pupitre(nom: String, enfonce: bool) -> void:
 		return
 	if physics == null:
 		return
+	# (station Cimes : une commande de conduite de la cabine reprend la main au service AUTO, comme au pupitre)
+	if enfonce and main.pupitre_funi != null and (nom.begins_with("rouge_") or nom.begins_with("vite_") or nom == "montee" \
+			or nom.begins_with("ouverture_") or nom.begins_with("fermeture_")):
+		main.pupitre_funi.conduire()
 	if nom == "klaxon":
 		physics.horn = enfonce
 		if audio != null:
@@ -854,6 +859,10 @@ func _handle_continuous_input(delta: float) -> void:
 		# (pas de pause ici : P y est REJOINDRE, et le jeu mis en pause ne lisait plus aucune touche — il restait figé ;
 		# banc_aide, 22/12/2026)
 		return
+	if main.pupitre_funi != null:
+		for ac in ["speed_up", "speed_down", "brake", "emergency", "ready_depart"]:
+			if Input.is_action_just_pressed(ac):
+				main.pupitre_funi.conduire()
 	if Input.is_action_pressed("speed_up"):
 		physics.speed_cmd = clampf(physics.speed_cmd + main.speed_cmd_rate * delta, 0.0, 1.0)
 	if Input.is_action_pressed("speed_down"):
@@ -866,7 +875,7 @@ func _handle_continuous_input(delta: float) -> void:
 	# tenu ABAISSE aussi la consigne (0,8/s) : relâché, la rame ne
 	# réaccélère plus toute seule vers la consigne d'avant (audit
 	# 07/10/2026 : FREIN 5 s à 12 m/s → 7 m/s, puis retour à 12 tout seul).
-	physics.manual_brake_held = Input.is_action_pressed("brake")
+	physics.manual_brake_held = Input.is_action_pressed("brake") or main.pupitre_funi != null and main.pupitre_funi.tient("brake")
 	if physics.manual_brake_held:
 		physics.speed_cmd = maxf(0.0, physics.speed_cmd - 0.8 * delta)
 
@@ -1182,6 +1191,7 @@ func _securite_skieur() -> void:
 
 ## Une image du funiculaire : entrées, physique à pas fixe, position de rendu, animation. Faux en pause.
 func _avancer_funiculaire(delta: float) -> bool:
+	delta = OuvertureJeu.pas(delta)
 	if cabin_ghost != null:
 		cabin_ghost.eclairer_passager(_rame_du_skieur() == cabin_ghost)
 	_pique_depart_sauvage()

@@ -7,9 +7,11 @@ extends Node
 
 const Ligne = preload("res://scripts/rangement_ligne.gd")
 const Calcul = preload("res://scripts/rangement_calcul.gd")
+const Banderole = preload("res://scripts/banderole_fermee.gd")
 const PERIODE: float = 0.25
 const T_LOIN: float = 20.0               # s sans bouger devant le joueur avant de prendre l'état final d'un coup — ESTIMÉ
-const PORTEE_LIEN: float = 800.0         # m : une ligne en dessert une autre quand son arrivée est à moins de cela — ESTIMÉ
+const D_COUP_PAR_PASSE: int = 2          # lignes lointaines mises d'un coup à leur état final, par relevé
+const VUE_BANDEROLE: float = 180.0       # m : la banderole d'une remontée fermée est dessinée à cette distance
 const SUITE: String = "_rg"              # entrée réseau d'une ligne (40 signes au plus avec son nom : relais)
 const NOM_STATION: String = "station_rangement"
 
@@ -39,6 +41,8 @@ static func poser(rd: RemonteesDomaine) -> void:
 		n.name = "RangementStation"
 		n.domaine = rd
 		rd.add_child(n)
+		if rd.relief != null:
+			rd.relief.sol_modifie.connect(n._sur_sol_modifie)
 
 
 static func choisir_auto(oui: bool, heure: float = -1.0) -> void:
@@ -60,6 +64,7 @@ static func dire_heure(h: float) -> String:
 
 func _enter_tree() -> void:
 	actif = self
+	OccupationRemontees.closes.clear()       # (autre station, ou la même rechargée : tout est ouvert jusqu'à nouvel ordre)
 	var cf: ConfigFile = ConfigFile.new()
 	if cf.load(REGLAGE) == OK:
 		fermeture_auto = cf.get_value("rangement", "fermeture_auto", false) == true
@@ -187,12 +192,21 @@ const SEUL_L_HOTE: Array = ["Seul celui qui a créé le salon peut fermer. Tout 
 
 func _voeu(f: bool, n: int) -> void:
 	if f and not fermee:
-		domaine.message.emit(_dit("La station ferme : dernières montées", "The resort is closing: last rides"))
+		domaine.message.emit(_dit("La station ferme : plus personne ne monte, les remontées se vident",
+			"The resort is closing: no more boarding, the lifts are emptying"))
 	fermee = f
 	seq = n
 	_a_fermer = toutes() if f else []
-	if not f:
+	if f:
+		# (toutes d'un coup : en attendant que celles du haut soient vides, celles du bas chargeaient encore du monde)
+		for r in _a_fermer:
+			r.annoncer_au_public(false)
+			r.t_voeu = Time.get_ticks_msec() * 0.001
+		_ordre()
+	else:
 		for r in toutes():
+			if r.ouverte():
+				r.annoncer_au_public(true)
 			if not r.ouverte():
 				r.ordre_demarrer(false)
 				for l in r.lignes():
@@ -209,6 +223,8 @@ func _process(delta: float) -> void:
 	_t = 0.0
 	_horaire()
 	_ordre()
+	_suivre_banderoles()
+	var d_un_coup: int = 0
 	for r in toutes():
 		r.preparer()
 		if r.ouverte():
@@ -223,7 +239,8 @@ func _process(delta: float) -> void:
 		r.t_loin += dt
 		if r.t_loin < T_LOIN and domaine.skieur != null and domaine.skieur.actif and r.pres(domaine.skieur.global_position):
 			continue
-		if not _autre_pres(r):
+		if d_un_coup < D_COUP_PAR_PASSE and r.etat() != Calcul.ARRETEE and not _autre_pres(r):
+			d_un_coup += 1
 			if r.etat() in [Calcul.DERNIERE, Calcul.SE_VIDE, Calcul.RANGE, Calcul.SORT_UN]:
 				r.poser_d_un_coup(true)
 			elif r.etat() == Calcul.REMET:
@@ -276,24 +293,12 @@ func _haut(r: Ligne) -> Vector3:
 	return l.global_transform * Vector3(0.0, l.terrain(l.longueur_h()), -l.longueur_h())
 
 
-func _bas(r: Ligne) -> Vector3:
-	var l: LigneRemontee = r.lignes()[0]
-	return l.global_transform * Vector3(0.0, l.terrain(0.0), 0.0)
-
-
-## Du haut vers le bas : une ligne ferme quand celles qui partent de son arrivée et montent plus haut sont vides.
+## Toutes ensemble : plus personne n'entre nulle part dès l'ordre, chaque ligne se vide puis s'arrête à son rythme. Ceux qui
+## sont en haut redescendent à ski ; un joueur peut toujours en rallumer une.
 func _ordre() -> void:
 	if _a_fermer.is_empty():
 		return
 	for r in _a_fermer.duplicate():
-		var p: Vector3 = _haut(r)
-		var attend: bool = false
-		for q in _a_fermer:
-			if q != r and _haut(q).y > p.y and Vector2(_bas(q).x - p.x, _bas(q).z - p.z).length() < PORTEE_LIEN:
-				attend = true
-				break
-		if attend:
-			continue
 		if r.ouverte() or r.etat() == Calcul.REMET:
 			if r.lg.exploitation().miroir:
 				_prendre_la_main(r.lg)      # (menée par une version sans rangement : elle n'enverra jamais d'état)
@@ -301,6 +306,74 @@ func _ordre() -> void:
 				r.fermer()
 		elif r.etat() in [Calcul.RANGE, Calcul.ARRETEE]:
 			_a_fermer.erase(r)
+
+
+# --- banderoles « FERMÉ » ----------------------------------------------------------------------------------------
+var _tendues: Dictionary = {}            # [nom de la ligne, aval ?] → banderole
+
+
+## Deux au plus par remontée, seulement devant celles qui sont fermées et proches. Station ouverte : rien.
+func _suivre_banderoles() -> void:
+	if OccupationRemontees.closes.is_empty() and _tendues.is_empty():
+		return
+	var j: Node3D = domaine.skieur if domaine.skieur != null and domaine.skieur.actif else null
+	var cam: Camera3D = domaine.get_viewport().get_camera_3d() if domaine.is_inside_tree() else null
+	var oeil: Vector3 = j.global_position if j != null else (cam.global_position if cam != null else Vector3.INF)
+	for r in toutes():
+		var ls: Array = r.lignes()
+		for aval in [true, false]:
+			var l: LigneRemontee = ls[0] if aval else ls[-1]
+			var cle: Array = [l.name, aval]
+			var la: bool = false
+			if r.barree() and Banderole.construite(l):
+				var g: Vector3 = l.global_transform * Vector3(0.0, l.terrain(0.0 if aval else l.longueur_h()), 0.0 if aval else -l.longueur_h())
+				la = g.distance_to(oeil) < VUE_BANDEROLE * (1.15 if _tendues.has(cle) else 1.0)
+			if la and not _tendues.has(cle):
+				var e: Array = Banderole.entree(l, aval)
+				if e.is_empty():
+					continue
+				var b: Node3D = Banderole.new()
+				b.name = "BanderoleFermee"
+				add_child(b)
+				b.poser(l, e, _sol_de(l))
+				b.insiste = r.banderole_forcee
+				_tendues[cle] = b
+			elif not la and _tendues.has(cle):
+				_tendues[cle].queue_free()
+				_tendues.erase(cle)
+			if _tendues.has(cle):
+				_tendues[cle].suivre(j)
+
+
+## Hauteur de ce qui porte, quai ou neige, en (x, z) dans le repère de la ligne.
+func _sol_de(l: LigneRemontee) -> Callable:
+	var esp: PhysicsDirectSpaceState3D = domaine.get_world_3d().direct_space_state
+	return func(x: float, z: float) -> float:
+		var p: Vector3 = l.global_transform * Vector3(x, 0.0, z)
+		# (hauteur_sol : le terrain posé par une gare bâtie compris ; l'essai des lignes n'a pas toujours de relief)
+		var y0: float = l._sol(x, z) if domaine.relief == null else (l.global_transform.affine_inverse() * Vector3(p.x, domaine.relief.hauteur_sol(p.x, p.z), p.z)).y
+		var h: Vector3 = l.global_transform * Vector3(x, y0 + 1.6, z)
+		var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(h, h + Vector3.DOWN * 6.0, CollisionsJeu.COUCHE_DECOR | CollisionsJeu.COUCHE_RELIEF)
+		var t: Dictionary = esp.intersect_ray(q)
+		return y0 if t.is_empty() else (l.global_transform.affine_inverse() * (t["position"] as Vector3)).y
+
+
+## Une gare bâtie vient de poser son terrain : les banderoles qui s'y trouvent sont reposées dessus.
+func _sur_sol_modifie(rect: Rect2) -> void:
+	for cle in _tendues.keys():
+		var g: Vector3 = _tendues[cle].global_position
+		if rect.grow(5.0).has_point(Vector2(g.x, g.z)):
+			_tendues[cle].queue_free()
+			_tendues.erase(cle)
+
+
+func banderoles(lg: LigneRemontee) -> Array:
+	var noms: Array = de(lg).lignes().map(func(l: LigneRemontee) -> StringName: return l.name)
+	return _tendues.keys().filter(func(k: Array) -> bool: return k[0] in noms).map(func(k: Array) -> Node3D: return _tendues[k])
+
+
+func n_banderoles(lg: LigneRemontee) -> int:
+	return banderoles(lg).size()
 
 
 func _prendre_la_main(lg: LigneRemontee) -> void:

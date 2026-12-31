@@ -15,6 +15,8 @@ var skieur: SkieurJoueur = null
 var main: Node = null
 var poste: PosteRemontee = null
 var _b_poste: Button = null
+## Près du funiculaire de la station, ou à son bord : le bouton PUPITRE ouvre le sien (pupitre_funiculaire.gd).
+var _au_funiculaire: bool = false
 ## Pupitre des trains de la station (cimes/poste_train.gd), s'il y en a : à bord d'une rame ou sur un quai, le bouton
 ## PUPITRE l'ouvre à la place du poste de remontée.
 var poste_train: PanelContainer = null
@@ -35,6 +37,27 @@ var _pos_joy_defaut: Vector2 = Vector2.ZERO   # base du joystick au repos (bas �
 var _b_conduire: Button = null
 var _b_stop: Button = null              # arrêt d'urgence des usagers, à portée de main (ArretUsager)
 var _t_stop: float = 0.0
+var _ms_perche: int = -100000            # dernier instant sur une perche (ArretUsager.REPIT)
+static var _stop_dit: bool = false       # la phrase d'explication : une fois par partie
+var _decompte: String = ""
+
+
+## Perche lâchée à l'instant : E n'arrête pas la ligne et ne déchausse pas.
+func vient_de_lacher() -> bool:
+	return Time.get_ticks_msec() - _ms_perche < int(ArretUsager.REPIT * 1000.0)
+
+
+## Clic ou doigt sur le bouton rouge du panneau lui-même.
+func _clic_stop(event: InputEvent) -> bool:
+	var pos: Vector2 = Vector2.INF
+	if event is InputEventScreenTouch and event.pressed:
+		pos = event.position
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
+		pos = event.position
+	if pos == Vector2.INF or main == null or _sur_un_bouton(pos):
+		return false
+	var lg: LigneRemontee = ArretUsager.du_skieur(main.get("remontees"), skieur)
+	return lg != null and ArretUsager.vise(lg, get_viewport().get_camera_3d(), pos) and main.arret_usager()
 var _b_courir: Button = null
 var _b_vue: Button = null
 var _b_vue_ligne: Button = null         # vues de la remontée (touche T), à bord seulement
@@ -142,6 +165,13 @@ func _ready() -> void:
 	col.add_child(_b_conduire)
 	_b_stop = _bouton("STOP", "Arrêt d'urgence des usagers, devant le panneau vert à l'arrivée d'un téléski : la remontée s'arrête une minute ; appuyer à nouveau la prolonge (touche E)", "E")
 	_b_stop.visible = false
+	_b_stop.custom_minimum_size = Vector2(170, 92)
+	_b_stop.add_theme_font_size_override("font_size", 28)
+	for etat in ["normal", "hover"]:
+		var sb_s: StyleBoxFlat = _b_stop.get_theme_stylebox("normal").duplicate()
+		sb_s.bg_color = Color(0.78, 0.06, 0.06, 0.92)
+		sb_s.border_color = Color(1, 1, 1, 0.95)
+		_b_stop.add_theme_stylebox_override(etat, sb_s)
 	_b_stop.pressed.connect(func() -> void:
 		if main != null:
 			main.arret_usager())
@@ -247,13 +277,16 @@ func _ready() -> void:
 	_b_poste.toggle_mode = true
 	_b_poste.visible = false
 	_b_poste.toggled.connect(func(on: bool) -> void:
-		if poste_train != null and not (poste_train.get("ligne") as Dictionary).is_empty():
+		if _au_funiculaire:
+			main.pupitre_funi.montrer(on)
+		elif poste_train != null and not (poste_train.get("ligne") as Dictionary).is_empty():
 			poste_train.visible = on
 		else:
 			poste.visible = on)
 	col.add_child(_b_poste)
 	poste = PosteRemontee.new()
 	poste.name = "PosteRemontee"
+	poste.voisine_demandee.connect(func() -> void: _t_poste = 0.0)
 	poste.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	poste.position = Vector2(16.0, 140.0)
 	poste.visible = false
@@ -305,6 +338,12 @@ func _ready() -> void:
 		if main != null:
 			main.basculer_vue_ligne())
 	col.add_child(_b_vue_ligne)
+	var b_son: Button = _bouton("SON", "Volume général, couper ou rendre le son (F7 moins fort, F8 plus fort)")
+	b_son.pressed.connect(func() -> void:
+		if main != null:
+			main.ouvrir_son())
+	b_son.visible = main == null or not bool(main.get("client_mode"))
+	col.add_child(b_son)
 	# toutes les commandes, par rubriques (sur tablette, les info-bulles ne se voient pas)
 	var b_aide: Button = _bouton("AIDE", "Toutes les commandes : à pied, à ski, remontées, dameuse, carte, jeu à plusieurs")
 	b_aide.pressed.connect(func() -> void:
@@ -326,6 +365,10 @@ func _ready() -> void:
 		elif main != null:
 			main.basculer_skieur())
 	col.add_child(b_q)
+	if cimes_seul and main != null and main.get("pupitre_funi") != null:
+		var b_mc: Button = _bouton("MODE CONDUITE", "Prendre le poste de conduite du funiculaire Perce-Neige", "F9")
+		b_mc.pressed.connect(func() -> void: main.basculer_skieur())
+		col.add_child(b_mc)
 	# remontées en plusieurs versions (ancienne ou actuelle) : seulement dans une station qui en porte ; après
 	# QUITTER, pour ne déplacer aucun des boutons habituels
 	if not VersionsRemontees.groupes.is_empty():
@@ -560,7 +603,18 @@ func _process_corps(delta: float) -> void:
 	_t_stop -= delta
 	if _t_stop <= 0.0 and _b_stop != null and main != null and skieur != null:
 		_t_stop = 0.25
-		_b_stop.visible = ArretUsager.du_skieur(main.get("remontees"), skieur) != null
+		var rm_s: RemonteesDomaine = main.get("remontees")
+		var a_lui: LigneRemontee = ArretUsager.du_skieur(rm_s, skieur)
+		_b_stop.visible = a_lui != null
+		if rm_s != null and rm_s.sur_perche():
+			_ms_perche = Time.get_ticks_msec()
+		if a_lui != null and not _stop_dit and not vient_de_lacher():
+			_stop_dit = true
+			message(a_lui.exploitation()._tr(["Arrêt d'urgence : touche E, STOP, ou clic sur le bouton rouge", "Emergency stop: E key, STOP, or click the red button"]), 6.0)
+		var dit: String = ArretUsager.suivre(0.25, skieur.global_position)
+		if dit != "" and (_t_msg <= 0.0 or _msg.text == _decompte):
+			_decompte = dit
+			message(dit, 2.5)
 	_t_poste -= delta
 	if _t_poste <= 0.0 and _b_poste != null and main != null and skieur != null:
 		_t_poste = 0.5
@@ -588,8 +642,29 @@ func _process_corps(delta: float) -> void:
 				_b_poste.set_pressed_no_signal(false)
 			if poste_train.visible:
 				GlisserPanneau.borner(poste_train)
-		_b_poste.visible = (lg != null and not bool(main.get("client_mode"))) or not l_train.is_empty()
+		var pf: CanvasLayer = main.get("pupitre_funi")
+		# à pied : la remontée voisine choisie au pupitre, tant qu'elle est à portée
+		var proches: Array = []
+		if lg != null and rm.a_bord.is_empty() and rm.funival_ou(skieur.global_position) == null:
+			proches = rm.lignes_proches(skieur.global_position)
+			if poste.choisie != null and poste.choisie in proches:
+				lg = poste.choisie
+		if proches.is_empty() or not poste.choisie in proches:
+			poste.choisie = null
+		var au_f: bool = false
+		if pf != null and l_train.is_empty() and (rm == null or rm.a_bord.is_empty()):
+			# dans une gare ou une rame du funiculaire ; dehors, à sa porte (25 m), ou à 120 m s'il n'y a pas d'autre remontée
+			au_f = bool(main.call("skieur_au_perce_neige")) or pf.distance(skieur.global_position) < (120.0 if lg == null else 25.0)
+			if au_f:
+				lg = null
+		if au_f != _au_funiculaire:
+			_au_funiculaire = au_f
+			if not au_f and pf.panneau.visible:
+				pf.montrer(false)
+				_b_poste.set_pressed_no_signal(false)
+		_b_poste.visible = (lg != null and not bool(main.get("client_mode"))) or not l_train.is_empty() or au_f
 		poste.ligne = lg
+		poste.proposer(proches if lg != null else [])
 		# ligne suivie : pannes au hasard, télémesure vers le pupitre du PC
 		if lg != ligne_suivie:
 			if ligne_suivie != null and is_instance_valid(ligne_suivie):
@@ -629,7 +704,7 @@ func _process_corps(delta: float) -> void:
 		libeller(_b_ski, t_ski)
 		if lg == null and poste.visible:
 			poste.visible = false
-			_b_poste.set_pressed_no_signal(poste_train != null and poste_train.visible)
+			_b_poste.set_pressed_no_signal(poste_train != null and poste_train.visible or _au_funiculaire and main.pupitre_funi.panneau.visible)
 		if poste.visible:
 			GlisserPanneau.borner(poste)       # (écran retaillé, plein écran)
 		# boutons en double sur le PC (retour d'utilisateur du 19/11/2026) : QUITTER = CONDUIRE de la barre du PC
@@ -816,6 +891,9 @@ func _input(event: InputEvent) -> void:
 				_lacher((event as InputEventScreenTouch).index)
 				return
 	if not is_instance_valid(skieur) or not skieur.actif or not visible:
+		return
+	if _clic_stop(event):
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
 		var ir: int = (event as InputEventScreenTouch).index

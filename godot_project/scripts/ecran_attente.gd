@@ -1,6 +1,8 @@
 extends Control
 ## Écran de chargement plein écran : un soir d'hiver en montagne et un téléphérique — gare du bas, pylône, gare du
 ## sommet — dont la cabine monte à mesure que la station se prépare ; elle entre en gare du haut quand tout est prêt.
+## La barre, le pourcentage, les deux cabines, les câbles et toutes les poulies lisent la même grandeur (attente_voie.gd :
+## `part`) : à 40 %, la cabine a fait 40 % de son trajet, et chaque poulie a tourné de la longueur de câble passée dessus.
 ## Dessous : le titre, l'étape en cours, le pourcentage et une barre.
 ## Sans dépendance : `avancement` (0 à 1), `etape` (texte) et `titre` se règlent de l'extérieur.
 ## Une photo peut remplacer le paysage : `attente.jpg` (ou .png) à côté de l'exécutable, ou `res://attente.jpg`.
@@ -13,7 +15,7 @@ extends Control
 
 const Voie: GDScript = preload("res://scripts/attente_voie.gd")
 const DESSIN: String = "res://scripts/attente_dessin.tres"
-const LOIN: Vector2 = Vector2(7.0, -7.0)            # deuxième voie, derrière la première
+const LOIN: Vector2 = Voie.LOIN                     # deuxième voie, derrière la première
 const BORDS: Vector2 = Vector2(-700.0, 2300.0)      # étendue du décor
 const PIXELS_MAX: float = 8.4e6                     # par calque (page web : moitié moins, la mémoire y est comptée)
 const PIXELS_MAX_WEB: float = 4.2e6
@@ -76,7 +78,7 @@ var avancement: float = 0.0            # visé ; l'affichage le rejoint sans jam
 var etape: String = ""
 var titre: String = "CIMES"
 var decor_fetes: bool = fetes(Time.get_date_dict_from_system())
-var _montre: float = 0.0
+var _montre: float = 0.0               # part affichée : celle du trajet des cabines
 var _photo: Texture2D = null
 
 var _mailles: Dictionary = {}          # nom de couche → maillage (RID)
@@ -89,7 +91,13 @@ var _mat_cuit: ShaderMaterial = null
 var _mats_px: Array = []
 var _mat_neige: ShaderMaterial = null
 var _voies: Array = []                 # [près, loin] : attente_voie
-var _trains: Array = []                # par voie : {fil: Node2D, pieces: [Node2D × 7], cabine: Node2D}
+var _trains: Array = []                # par voie : {fil, cabine: Node2D, pieces: [Node2D × 7], roues: lot}
+var _lots: Array = []                  # tous les lots de roues (à rendre en partant)
+var _grandes: Array = []               # motrice et renvoi
+var _deviations: Array = []
+var _supports: Array = [[], []]        # par voie : galets du tracteur sous les sabots
+var _axes_supports: Array = [[], []]
+var _elan: float = 0.0                 # chemin parcouru en une image : au-delà d'un sixième de tour, les bras se fondent
 var _dernier_s: float = -1.0
 var _bandeau: Control = null
 var _police: Font = null
@@ -121,6 +129,9 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	for m in _lots:
+		RenderingServer.free_rid(m)
+	_lots.clear()
 	for m in _mailles.values():
 		RenderingServer.free_rid(m)
 	_mailles.clear()
@@ -223,8 +234,16 @@ func _monter() -> void:
 	for k in range(2):
 		_voies.append(Voie.new())
 	_trains = [{}, {}]
+	_deviations = _lot(_scene, "deviation", 4)
+	_grandes = _lot(_scene, "poulie", 2)
 	_train(1)
-	_forme(_scene, ["milieu"], _mat_vif)
+	for k in [1, 0]:
+		_forme(_scene, ["milieu" if k == 1 else "milieu_pres"], _mat_vif)
+		for lot in [Voie.galets_support(Voie.PYLONE, Voie.RAYON_PYLONE, Voie.GALETS_PYLONE, false),
+				Voie.galets_support(Voie.SABOT_HAUT, Voie.RAYON_HAUT, Voie.GALETS_HAUT, false)]:
+			for c in lot:
+				_axes_supports[k].append(Transform2D(0.0, c + LOIN * k))
+		_supports[k] = _lot(_scene, "galet", _axes_supports[k].size())
 	_train(0)
 	if _devant != null:
 		_devant.texture = _calque(["facades", "avant"] + (["noel"] if noel else []) if _photo == null \
@@ -304,9 +323,77 @@ func _train(k: int) -> void:
 	var pieces: Array = []
 	var cabine: Node2D = _forme(g, ["cabine"], _mat_vif)
 	cabine.scale = Vector2.ONE * Voie.CAISSE
-	for nom in ["galets", "galets", "galets", "galets", "balancier", "balancier", "chassis"]:
+	var roues: Array = _lot(g, "galet", 8)
+	for nom in ["paire", "paire", "paire", "paire", "balancier", "balancier", "chassis"]:
 		pieces.append(_forme(g, [nom], _mat_vif))
-	_trains[k] = {"fil": fil, "pieces": pieces, "cabine": cabine, "contacts": PackedVector2Array()}
+	_trains[k] = {"fil": fil, "roues": roues, "pieces": pieces, "cabine": cabine, "contacts": PackedVector2Array()}
+
+
+# --- poulies et galets -------------------------------------------------------------------------------------------------------
+
+## n roues du même dessin, en deux appels à la carte quel que soit n : le corps, puis les bras.
+func _lot(parent: Node, nom: String, n: int) -> Array:
+	var lot: Array = []
+	for m in [nom, nom + "_bras"]:
+		var mm: RID = RenderingServer.multimesh_create()
+		RenderingServer.multimesh_allocate_data(mm, n, RenderingServer.MULTIMESH_TRANSFORM_2D, true)
+		if _mailles.has(m):
+			RenderingServer.multimesh_set_mesh(mm, _mailles[m])
+		lot.append(mm)
+		_lots.append(mm)
+	var ci: Node2D = Node2D.new()
+	ci.material = _mat_vif
+	ci.draw.connect(func() -> void:
+		if _mailles.has(nom):
+			for mm in lot:
+				RenderingServer.canvas_item_add_multimesh(ci.get_canvas_item(), mm))
+	parent.add_child(ci)
+	# (le moteur mesure l'étendue des maillages sans leur repère : il croirait toutes les roues à l'origine, hors de la vue)
+	RenderingServer.canvas_item_set_custom_rect(ci.get_canvas_item(), true, Rect2(BORDS.x, -2000.0, BORDS.y - BORDS.x, 4000.0))
+	return lot
+
+
+## Pose les roues d'un lot. chemins : longueur défilée à la jante (positive : sens des aiguilles d'une montre). Les bras
+## s'effacent quand ils tournent trop vite pour l'œil : jamais de roue qui semble tourner à l'envers.
+func _tourner(lot: Array, reperes: Array, chemins: Array, r: float, dessin: float, teinte: Color = Color.WHITE) -> void:
+	var net: float = 1.0 - smoothstep(0.35, 0.95, _elan / r)
+	var e: float = r / dessin
+	var corps: PackedFloat32Array = PackedFloat32Array()
+	var bras: PackedFloat32Array = PackedFloat32Array()
+	for i in range(reperes.size()):
+		var a: Transform2D = reperes[i]
+		var b: Transform2D = a * Transform2D(fposmod(float(chemins[i]) / r, TAU), Vector2.ZERO)
+		corps.append_array([a.x.x * e, a.y.x * e, 0.0, a.origin.x, a.x.y * e, a.y.y * e, 0.0, a.origin.y, teinte.r, teinte.g, teinte.b, 1.0])
+		bras.append_array([b.x.x * e, b.y.x * e, 0.0, b.origin.x, b.x.y * e, b.y.y * e, 0.0, b.origin.y, teinte.r, teinte.g, teinte.b, net])
+	RenderingServer.multimesh_set_buffer(lot[0], corps)
+	RenderingServer.multimesh_set_buffer(lot[1], bras)
+
+
+## Toutes les roues, au chemin s de notre cabine. Notre brin monte quand celui du fond descend : les roues de l'autre voie
+## tournent à l'envers des nôtres, et les deux grandes, prises par-dessous, à l'envers de nos déviations.
+func _poser_roues(s: float) -> void:
+	var d: float = (float(Voie.GALETS[1]) - float(Voie.GALETS[0])) * 0.5
+	var dev: Array = []
+	for k in range(2):
+		var chemin: float = s if k == 0 else -s
+		var galets: Array = []
+		for i in range(4):
+			var paire: Transform2D = (_trains[k]["pieces"][i] as Node2D).transform
+			galets.append(paire.translated_local(Vector2(-d, -Voie.R_GALET)))
+			galets.append(paire.translated_local(Vector2(d, -Voie.R_GALET)))
+		_tourner(_trains[k]["roues"], galets, _tous(chemin, galets.size()), Voie.R_GALET, Voie.R_GALET)
+		_tourner(_supports[k], _axes_supports[k], _tous(chemin, _axes_supports[k].size()), Voie.R_SUPPORT, Voie.R_GALET, Color(0.72, 0.72, 0.84) if k == 1 else Color.WHITE)
+		for c in [Voie.DEV_BAS[k], Voie.DEV_HAUT[k]]:
+			dev.append(Transform2D(0.0, c + LOIN * k))
+	_tourner(_deviations, dev, [s, s, -s, -s], Voie.DEVIATION, Voie.DEVIATION)
+	_tourner(_grandes, [Transform2D(0.0, Voie.MOTRICE), Transform2D(0.0, Voie.TENDEUR)], [-s, -s], Voie.POULIE, Voie.POULIE)
+
+
+static func _tous(x: float, n: int) -> Array:
+	var l: Array = []
+	l.resize(n)
+	l.fill(x)
+	return l
 
 
 # --- câbles --------------------------------------------------------------------------------------------------------------
@@ -333,41 +420,16 @@ func _trait(ci: RID, p: PackedVector2Array, largeur: float, couleur: Color) -> v
 	RenderingServer.canvas_item_add_triangle_array(ci, ind, pts, col, uv)
 
 
-## Portion du câble tracteur entre deux appuis : il pend plus que le porteur (flèche en carré de la portée).
-func _pendre(p: PackedVector2Array, a: Vector2, b: Vector2) -> void:
-	var l: float = b.x - a.x
-	if l < 1.0:
-		return
-	var n: int = clampi(int(l / 22.0), 2, 24)
-	for i in range(n + 1):
-		var u: float = float(i) / n
-		p.append(a.lerp(b, u) + Vector2(0.0, 4.0 * u * (1.0 - u) * 36.0 * l * l / 316000.0))
-
-
 func _dessiner_fil(k: int) -> void:
 	var t: Dictionary = _trains[k]
 	var voie: RefCounted = _voies[k]
 	var ci: RID = (t["fil"] as Node2D).get_canvas_item()
-	var fin: float = maxf(float(_mat_vif.get_shader_parameter("px")), 0.01)
 	var contacts: PackedVector2Array = t["contacts"]
 	if contacts.is_empty():
 		return
-	# tracteur : poulie du bas → galets du pylône → chariot → … → gare du haut
-	var c: Vector2 = (contacts[0] + contacts[7]) * 0.5 + Vector2(0.0, 5.0)
-	var h0: Vector2 = Voie.ANCRE + Vector2(0.0, 7.0)
-	var h1: Vector2 = Vector2(Voie.RAIL_FIN, Voie.SABOT_HAUT.y + 5.0)
-	var py: Vector2 = Voie.PYLONE + Vector2(-6.0, 11.5)
-	var hs: Vector2 = Voie.SABOT_HAUT + Vector2(0.0, 5.0)
-	var p: PackedVector2Array = PackedVector2Array()
-	var appuis: Array = [h0, py, hs, h1]
-	if c.x > h0.x and absf(c.x - py.x) > 30.0:
-		appuis.append(c)
-	appuis.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
-	if absf(c.x - py.x) <= 30.0:
-		appuis[1] = c               # (le chariot passe le pylône : son attache soulève le tracteur des galets)
-	for i in range(appuis.size() - 1):
-		_pendre(p, appuis[i], appuis[i + 1])
-	_trait(ci, p, maxf(0.9, 0.9 * fin), Color(0.10, 0.13, 0.24, 0.80))
+	var fin: float = maxf(float(_mat_vif.get_shader_parameter("px")), 0.01)
+	var brin: PackedVector2Array = voie.tracteur(k, (contacts[0] + contacts[7]) * 0.5 + Vector2(0.0, Voie.ATTACHE))
+	_trait(ci, brin, maxf(2.0 * Voie.DEMI_TRACTEUR, fin), Color(0.10, 0.13, 0.24, 0.92))
 	var fil: PackedVector2Array = voie.trace()
 	_trait(ci, fil, maxf(2.0 * Voie.DEMI_CABLE, 1.3 * fin), Color(0.075, 0.095, 0.18))
 	var clair: PackedVector2Array = PackedVector2Array()
@@ -378,7 +440,10 @@ func _dessiner_fil(k: int) -> void:
 
 func _poser_trains() -> void:
 	var s: float = _voies[0].s
-	var bouge: bool = absf(s - _dernier_s) > 0.002
+	var pas: float = absf(s - _dernier_s) if _dernier_s >= 0.0 else 0.0
+	var elan: float = maxf(pas, _elan * 0.8)
+	var bouge: bool = _dernier_s < 0.0 or pas > 0.002 or (_elan > 0.0 and elan < 0.05)
+	_elan = elan if elan >= 0.05 else 0.0
 	_dernier_s = s
 	for k in range(2):
 		var t: Dictionary = _trains[k]
@@ -391,6 +456,8 @@ func _poser_trains() -> void:
 			(t["cabine"] as Node2D).position = (r[6] as Transform2D).origin
 			(t["fil"] as Node2D).queue_redraw()
 		(t["cabine"] as Node2D).rotation = _voies[0].angle if k == 0 else _voies[0].angle_b
+	if bouge or _elan > 0.0:
+		_poser_roues(s)
 
 
 # --- cadrage ---------------------------------------------------------------------------------------------------------------
@@ -409,7 +476,7 @@ func _cadrer(delta: float) -> void:
 	var x_cab: float = (_trains[0]["cabine"] as Node2D).position.x
 	var marge: float = maxf(720.0 - lv * 0.5, 0.0)
 	var cible: float = clampf(x_cab + 60.0, 800.0 - marge, 800.0 + marge)
-	_camera = cible if _camera < 0.0 else lerpf(_camera, cible, 1.0 - exp(-1.2 * delta))
+	_camera = cible if _camera < 0.0 else lerpf(_camera, cible, 1.0 - exp(-4.0 * delta))
 	var bas: float = 900.0 + lerpf(150.0, 26.0, smoothstep(0.45, 1.75, size.x / size.y))
 	_scene.scale = Vector2(k, k)
 	_scene.position = Vector2(size.x * 0.5 - _camera * k, size.y - bas * k)
@@ -457,13 +524,11 @@ func _process(_delta: float) -> void:
 	var maintenant: int = Time.get_ticks_usec()
 	var delta: float = clampf((maintenant - _t_reel) * 1e-6, 0.0, 3.0)
 	_t_reel = maintenant
-	_montre = minf(maxf(_montre, lerpf(_montre, clampf(avancement, 0.0, 1.0), 1.0 - exp(-2.5 * delta))), 1.0)
-	if _montre > 0.9985:
-		_montre = 1.0
-	_voies[0].avancer(_montre, delta)
+	_voies[0].avancer(avancement, delta)
+	_montre = _voies[0].part
 	_poser_trains()
 	_cadrer(delta)
-	var quoi: Array = [size, int(round(_montre * size.x)), etape, titre]
+	var quoi: Array = [size, int(round(_montre * size.x)), int(_montre * 100.0 + 1e-6), etape, titre]
 	if quoi != _affiche:
 		_affiche = quoi
 		_bandeau.size = size
@@ -535,7 +600,7 @@ func _dessiner_bandeau() -> void:
 		b.draw_string(_police_fine, Vector2(x, y - 5.0 * u), lettre, HORIZONTAL_ALIGNMENT_LEFT, -1, corps, Color(0.98, 0.98, 1.0))
 		x += _police_fine.get_string_size(lettre, HORIZONTAL_ALIGNMENT_LEFT, -1, corps).x + 1.9 * u
 	b.draw_string(_police, Vector2(marge, y), etape, HORIZONTAL_ALIGNMENT_LEFT, (w - 2.0 * marge) * 0.76, int(3.1 * u), Color(0.86, 0.90, 0.99))
-	var taux: String = "%d" % int(round(_montre * 100.0))
+	var taux: String = "%d" % int(floor(_montre * 100.0 + 1e-6))       # (100 : la cabine est à quai)
 	var signe: float = _police.get_string_size("%", HORIZONTAL_ALIGNMENT_LEFT, -1, int(3.0 * u)).x
 	b.draw_string(_police, Vector2(w - marge - signe, y), "%", HORIZONTAL_ALIGNMENT_LEFT, -1, int(3.0 * u), Color(1.0, 0.84, 0.55, 0.85))
 	b.draw_string(_police_fine, Vector2(w - marge - signe - 0.9 * u - 24.0 * u, y), taux, HORIZONTAL_ALIGNMENT_RIGHT, 24.0 * u, int(6.0 * u), Color(1.0, 0.92, 0.76))

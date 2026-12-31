@@ -10,17 +10,21 @@ extends RefCounted
 ## D'après photos (Perdrix, 1974) ; cotes ESTIMÉES, l'écart des deux brins pour étalon.
 
 const Matelas: GDScript = preload("res://scripts/matelas_pylone.gd")
+const InstrumentsVent: GDScript = preload("res://scripts/instruments_vent.gd")
 const FORMES: Array = ["tripode", "portique", "suspendu", "fut"]
 const H_POUTRE: float = 1.55                 # de l'axe des câbles au milieu de la poutre
 const X_JAMBE: float = 1.75                  # de l'axe d'un brin à la jambe, en tête (passage d'une cabine qui balance)
-const EVASE_X: float = 0.075                 # écartement des jambes vers le pied (m par m)
-const EVASE_Z: float = 0.15
+const EVASE_X: float = 0.15                 # écartement des jambes vers le pied (m par m)
+const EVASE_Z: float = 0.19                  # (les deux : pieds lus sur la photo aérienne IGN de 2004, à 0,02 près)
+const Z_TETE: float = 0.20                   # en tête, les deux jambes d'un côté se touchent presque
+const JAMBE: Vector2 = Vector2(0.60, 0.42)   # section d'une jambe : de face, puis dans le sens de la ligne
+const H_CAISSON: float = 0.70                # hauteur de la poutre
 
 
 ## Pieds [x, z] des jambes d'un portique, `h` : du sol au milieu de la poutre (dessin et collisions).
 static func jambes(voie: float, h: float) -> Array:
 	var x: float = voie * 0.5 + X_JAMBE + EVASE_X * h
-	var z: float = 0.35 + EVASE_Z * h
+	var z: float = Z_TETE + EVASE_Z * h
 	return [Vector2(-x, -z), Vector2(x, -z), Vector2(-x, z), Vector2(x, z)]
 
 
@@ -80,13 +84,24 @@ static func _numero(py: PyloneRemontee, n: Node3D, p: Vector3, fond: Color, px: 
 		t.rotation.y = 0.0 if sz > 0.0 else PI
 
 
+## Hauteur du nœud des trois jambes d'un tripode de `h` m.
+static func noeud(h: float) -> float:
+	return clampf(h * 0.56, 2.2, h - 2.4)
+
+
+## Pieds des trois jambes : les deux de côté vers l'aval, celle de l'axe vers l'amont.
+static func pieds_tripode(h: float) -> Array:
+	var e: float = 0.6 + 0.24 * noeud(h)
+	return [Vector3(-e, 0, 0.45 * e), Vector3(e, 0, 0.45 * e), Vector3(0, 0, -0.75 * e)]
+
+
 static func _tripode(py: PyloneRemontee, n: Node3D, f: Dictionary) -> void:
 	var m: String = f["matiere"]
 	var h: float = py.hauteur
 	var xe: float = py.voie * 0.5 - PyloneRemontee.RETRAIT_TRAVERSE
 	var r: float = 0.27
 	# nœud des jambes à un peu plus de la mi-hauteur
-	var yk: float = clampf(h * 0.56, 2.2, h - 2.4)
+	var yk: float = noeud(h)
 	RemonteeKit.poutre(n, Vector3(0, yk - 0.3, 0), Vector3(0, h - 1.2, 0), 2.0 * r, 2.0 * r, m, Vector3.BACK)
 	# tête en gousset : elle s'évase jusque sous la traverse
 	for sx in [-1.0, 1.0]:
@@ -95,7 +110,7 @@ static func _tripode(py: PyloneRemontee, n: Node3D, f: Dictionary) -> void:
 	RemonteeKit.boite_en(n, Vector3(2.0 * xe, 0.34, 0.46), Vector3(0, h - 0.17, 0), m)
 	# passerelle étroite sous la traverse
 	py._n = n
-	py._passerelle(Vector3(0, h - 0.62, 0.55), Vector3(2.0 * xe, 0.0, 0.5))
+	py._passerelle(Vector3(0, h - 0.62, -0.55), Vector3(2.0 * xe, 0.0, 0.5))
 	py._n = py
 	# potences en V et tirants croisés
 	for sx in [-1.0, 1.0]:
@@ -110,23 +125,25 @@ static func _tripode(py: PyloneRemontee, n: Node3D, f: Dictionary) -> void:
 		# mât, girouette et moulinet à trois coupelles, au milieu de la traverse
 		RemonteeKit.barre(n, Vector3(0.3, h, 0), Vector3(0.3, h + 1.7, 0), 0.03, "galva_patine", 8)
 		RemonteeKit.barre(n, Vector3(0.0, h + 1.45, 0), Vector3(0.6, h + 1.45, 0), 0.02, "galva_patine", 6)
+		var iv: Node3D = InstrumentsVent.poser(n, Vector3(0.0, h + 1.62, 0), Vector3(0.6, h + 1.58, 0), 0.17)
 		for q in range(3):
 			var a: float = TAU * q / 3.0
-			RemonteeKit.barre(n, Vector3(0.0, h + 1.62, 0), Vector3(cos(a) * 0.17, h + 1.62, sin(a) * 0.17), 0.008, "acier_noir", 5)
-			RemonteeKit.cylindre(n, 0.05, 0.03, 0.07, Transform3D(Basis.IDENTITY, Vector3(cos(a) * 0.17, h + 1.62, sin(a) * 0.17)), "acier_noir", 8)
-		RemonteeKit.boite_en(n, Vector3(0.02, 0.12, 0.30), Vector3(0.6, h + 1.58, 0.05), "acier_noir")
-	# trois jambes : deux de part et d'autre, une dans l'axe de la ligne
+			RemonteeKit.barre(iv.moulinet, Vector3.ZERO, Vector3(cos(a) * 0.17, 0, sin(a) * 0.17), 0.008, "acier_noir", 5)
+			RemonteeKit.cylindre(iv.moulinet, 0.05, 0.03, 0.07, Transform3D(Basis.IDENTITY, Vector3(cos(a) * 0.17, 0, sin(a) * 0.17)), "acier_noir", 8)
+		RemonteeKit.boite_en(iv.girouette, Vector3(0.02, 0.12, 0.30), Vector3(0, 0, 0.05), "acier_noir")
+		iv.finir()
+	# trois jambes : deux de part et d'autre vers l'aval, une dans l'axe de la ligne vers l'amont (témoin de l'exploitation, photos)
 	var e: float = 0.6 + 0.24 * yk
-	for q in [Vector3(-e, 0, -0.45 * e), Vector3(e, 0, -0.45 * e), Vector3(0, 0, 0.75 * e)]:
+	for q in pieds_tripode(h):
 		var tete: Vector3 = Vector3(signf(q.x) * 0.20, yk + 0.25, signf(q.z) * 0.14)
 		RemonteeKit.boite_en(n, Vector3(1.1, 2.4, 1.1), Vector3(q.x, -1.0, q.z), "beton")
 		RemonteeKit.barre(n, q + Vector3(0, 0.1, 0), tete, 0.17, m, 14)
 	RemonteeKit.boite_en(n, Vector3(0.72, 0.10, 0.62), Vector3(0, yk + 0.35, 0), m)
-	_echelle(py, n, Vector3(0, 0.9, 0.75 * e + 0.05), Vector3(0, yk + 0.2, 0.36), Vector3(0, h, 0.36), m)
+	_echelle(py, n, Vector3(0, 0.9, 0.75 * e + 0.05), Vector3(0, yk + 0.2, 0.36), Vector3(0, h, 0.36), m, -1.0)
 	_numero(py, n, Vector3(0, yk + 0.9, r + 0.012), Color(0.08, 0.08, 0.08), 0.0050)
 	if py.matelas or bool(f.get("matelas", false)):
-		for q in [Vector3(-e, 0.2, -0.45 * e), Vector3(e, 0.2, -0.45 * e), Vector3(0, 0.2, 0.75 * e)]:
-			Matelas.poser(n, q, 0.34, 1.9, "matelas_piste")
+		for q in pieds_tripode(h):
+			Matelas.poser(n, q + Vector3(0, 0.2, 0), 0.34, 1.9, "matelas_piste")
 
 
 static func _fut(py: PyloneRemontee, n: Node3D, f: Dictionary) -> void:
@@ -147,12 +164,17 @@ static func _fut(py: PyloneRemontee, n: Node3D, f: Dictionary) -> void:
 		Matelas.poser(n, Vector3(0, 0, 0), 0.72, 2.0, "matelas_piste")
 
 
-## Échelle : le long de la jambe, puis du tronçon haut.
-static func _echelle(py: PyloneRemontee, n: Node3D, a: Vector3, b: Vector3, c: Vector3, m: String) -> void:
+## Échelle : le long de la jambe, puis du tronçon haut. `face` : +1 côté aval, −1 côté amont (les points sont donnés côté aval).
+static func _echelle(py: PyloneRemontee, n: Node3D, a: Vector3, b: Vector3, c: Vector3, m: String, face: float = 1.0) -> void:
+	var f: Vector3 = Vector3(1, 1, face)
+	a *= f
+	b *= f
+	c *= f
 	py.a_echelle = true
+	py.echelle_face = face
 	py.echelle_bas = b
 	py.echelle_haut = c
-	for s in [[a + Vector3(0, 0, 0.30), b + Vector3(0, 0, 0.12)], [b + Vector3(0, 0, 0.12), c + Vector3(0, 0, 0.12)]]:
+	for s in [[a + Vector3(0, 0, 0.30) * f, b + Vector3(0, 0, 0.12) * f], [b + Vector3(0, 0, 0.12) * f, c + Vector3(0, 0, 0.12) * f]]:
 		for sx in [-0.18, 0.18]:
 			RemonteeKit.poutre(n, (s[0] as Vector3) + Vector3(sx, 0, 0), (s[1] as Vector3) + Vector3(sx, 0, 0), 0.03, 0.05, m, Vector3.BACK)
 		var l: float = (s[0] as Vector3).distance_to(s[1])
@@ -166,7 +188,17 @@ static func _poutre(py: PyloneRemontee, n: Node3D, f: Dictionary) -> void:
 	var m: String = f["matiere"]
 	var y: float = py.hauteur_cable() + H_POUTRE
 	var x: float = py.voie * 0.5 + X_JAMBE
-	RemonteeKit.boite_en(n, Vector3(2.0 * x + 0.4, 0.46, 0.40), Vector3(0, y, 0), m)
+	if forme(f) == "suspendu":
+		# (photo, sous l'entrée de la gare du haut : large poutre pleine orange, trains noirs dessous)
+		RemonteeKit.boite_en(n, Vector3(2.0 * x + 0.4, 0.80, 0.05), Vector3(0, y + 0.17, 0), "jaune_rail_use")
+		for dy in [-0.23, 0.57]:
+			RemonteeKit.boite_en(n, Vector3(2.0 * x + 0.4, 0.05, 0.42), Vector3(0, y + dy, 0), "jaune_rail_use")
+		for k in range(9):
+			RemonteeKit.boite_en(n, Vector3(0.03, 0.78, 0.34), Vector3(lerpf(-x, x, k / 8.0), y + 0.17, 0), "jaune_rail_use")
+		return
+	RemonteeKit.boite_en(n, Vector3(2.0 * x + JAMBE.x, H_CAISSON, 0.46), Vector3(0, y, 0), m)
+	# semelle basse débordante
+	RemonteeKit.boite_en(n, Vector3(2.0 * x - JAMBE.x, 0.05, 0.56), Vector3(0, y - H_CAISSON * 0.5 - 0.02, 0), m)
 
 
 static func _portique(py: PyloneRemontee, n: Node3D, f: Dictionary) -> void:
@@ -179,16 +211,16 @@ static func _portique(py: PyloneRemontee, n: Node3D, f: Dictionary) -> void:
 		var sx: float = signf(j.x)
 		var sz: float = signf(j.y)
 		var pied: Vector3 = Vector3(j.x, 0.1, j.y)
-		var tete: Vector3 = Vector3(sx * x, y, sz * 0.22)
-		RemonteeKit.boite_en(n, Vector3(1.0, 2.8, 1.0), Vector3(j.x, -1.15, j.y), "beton")
+		var tete: Vector3 = Vector3(sx * x, y - 0.1, sz * Z_TETE)
+		RemonteeKit.boite_en(n, Vector3(1.25, 2.8, 1.15), Vector3(j.x, -1.15, j.y), "beton")
 		# (prolongée sous le massif : pas de jour dans la pente)
-		RemonteeKit.poutre(n, pied, tete, 0.36, 0.30, m, Vector3.RIGHT)
+		RemonteeKit.poutre(n, pied, tete, JAMBE.y, JAMBE.x, m, Vector3.RIGHT)
 		if tapis:
-			Matelas.poser(n, Vector3(j.x, 0.2, j.y), 0.34, 1.7, "mousse_orange")
+			Matelas.poser(n, Vector3(j.x, 0.2, j.y), 0.48, 1.7, "mousse_orange")
 	# échelle sur une jambe
-	var b: Vector3 = Vector3(x + EVASE_X * y, 0.0, 0.35 + EVASE_Z * y)
-	var pb: Vector3 = b.lerp(Vector3(x, y, 0.22), 2.2 / y)
-	var pc: Vector3 = Vector3(x, y, 0.22)
+	var b: Vector3 = Vector3(x + EVASE_X * y, 0.0, Z_TETE + EVASE_Z * y)
+	var pb: Vector3 = b.lerp(Vector3(x, y, Z_TETE), 2.2 / y)
+	var pc: Vector3 = Vector3(x, y, Z_TETE)
 	py.a_echelle = true
 	py.echelle_bas = pb + Vector3(0, 0, 0.36)
 	py.echelle_haut = pc + Vector3(0, 0, 0.36)
@@ -198,24 +230,109 @@ static func _portique(py: PyloneRemontee, n: Node3D, f: Dictionary) -> void:
 	for i in range(1, k):
 		RemonteeKit.boite_en(n, Vector3(0.36, 0.025, 0.025), pb.lerp(pc, float(i) / k) + Vector3(0, 0, 0.36), m)
 	# (photo : chiffres pâles, juste au-delà du brin montant)
-	_numero(py, n, Vector3(signf(py._x_brin(true)) * (py.voie * 0.5 + 0.75), y, 0.212), Color(0.62, 0.64, 0.66))
+	_numero(py, n, Vector3(signf(py._x_brin(true)) * (py.voie * 0.5 + 0.75), y, 0.242), Color(0.62, 0.64, 0.66))
 
 
-## Train pendu à la poutre, du côté extérieur du câble : montant, bras jusqu'au pivot, poutre maîtresse.
-static func _pendu(c: Array, _py: PyloneRemontee, m: String) -> void:
+## Train pendu à la poutre (photos) : bras en col de cygne, qui part au-dessus du câble et s'en écarte du côté de l'axe de la
+## ligne (la suspente des cabines passe de l'autre côté), pivots, poutre maîtresse ; à côté, une échelle pendue et sa petite
+## passerelle ; au-dessus de la poutre, un rail de levage dans le sens de la ligne ; de part et d'autre des galets, les supports
+## des plaques antigivre, et sur le pylône « plaques » les plaques elles-mêmes (témoin : P17 seul). Cotes ESTIMÉES sur photos.
+static func _pendu(c: Array, py: PyloneRemontee, m: String) -> void:
 	var tete: Node3D = c[1]
 	var dy: float = c[4]
 	var ext: float = c[5]
-	var l: float = c[6]
-	var xs: float = ext * 0.42
+	var l: float = maxf(1.2, float(c[6]) + 0.3)
+	var xs: float = -ext * 0.46
+	var suspendu: bool = forme(py.dessin) == "suspendu"
+	var y_p: float = H_POUTRE - (0.23 if suspendu else H_CAISSON * 0.5)       # sous la poutre
 	var bas: float = dy + 0.36
 	if not (c[2] as Array).is_empty():
 		bas = -dy - 0.36
-	var haut: float = H_POUTRE - 0.15
-	RemonteeKit.boite_en(tete, Vector3(0.20, haut - bas + 0.14, 0.26), Vector3(xs, (haut + bas) * 0.5, 0), m)
+	RemonteeKit.boite_en(tete, Vector3(0.44, 0.10, 0.50), Vector3(-ext * 0.10, y_p - 0.03, 0), m)
+	RemonteeKit.poutre(tete, Vector3(-ext * 0.10, y_p + 0.05, 0), Vector3(xs, y_p - 0.42, 0), 0.30, 0.24, m, Vector3.BACK)
+	RemonteeKit.boite_en(tete, Vector3(0.22, y_p - 0.36 - bas + 0.14, 0.28), Vector3(xs, (y_p - 0.36 + bas - 0.14) * 0.5, 0), m)
 	for q in [[c[2], -dy - 0.36], [c[3], dy + 0.36]]:
 		if (q[0] as Array).is_empty():
 			continue
-		RemonteeKit.poutre(tete, Vector3(xs, q[1], 0), Vector3(-ext * 0.05, q[1], 0), 0.20, 0.24, m, Vector3.UP)
+		RemonteeKit.poutre(tete, Vector3(xs, q[1], 0), Vector3(ext * 0.05, q[1], 0), 0.20, 0.24, m, Vector3.UP)
 		RemonteeKit.cylindre(tete, 0.07, 0.07, 0.36, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, q[1], 0)), "acier_noir", 12)
-		RemonteeKit.boite_en(tete, Vector3(0.09, 0.20, maxf(1.2, l + 0.3)), Vector3(xs * 0.55, q[1], 0), m)
+		RemonteeKit.boite_en(tete, Vector3(0.09, 0.20, l), Vector3(xs * 0.55, q[1], 0), m)
+	if suspendu:
+		return
+	# échelle pendue, côté axe de la ligne, et passerelle au pied
+	var xe: float = -ext * 1.02
+	var y_h: float = H_POUTRE + H_CAISSON * 0.5 + 0.12
+	var y_b: float = -0.95
+	for d in [-0.21, 0.21]:
+		RemonteeKit.boite_en(tete, Vector3(0.10, y_h - y_b, 0.07), Vector3(xe + d, (y_h + y_b) * 0.5, 0.30), m)
+	for i in range(1, int((y_p - y_b) / 0.30) + 1):
+		RemonteeKit.boite_en(tete, Vector3(0.36, 0.03, 0.03), Vector3(xe, y_b + 0.30 * i, 0.30), m)
+	var lp: float = minf(l, 3.0)
+	for d in [-0.20, 0.20]:
+		RemonteeKit.boite_en(tete, Vector3(0.05, 0.08, lp), Vector3(xe + d, y_b, 0), m)
+	for i in range(int(lp / 0.22) + 1):
+		RemonteeKit.boite_en(tete, Vector3(0.42, 0.03, 0.05), Vector3(xe, y_b + 0.03, -lp * 0.5 + 0.22 * i), "galva_patine")
+	# rail de levage : deux profilés jumeaux au-dessus de la poutre, posés sur deux cales
+	var y_r: float = H_POUTRE + H_CAISSON * 0.5 + 0.34
+	for d in [-0.09, 0.09]:
+		RemonteeKit.boite_en(tete, Vector3(0.07, 0.16, 3.4), Vector3(d, y_r, 0), m)
+	for z in [-0.17, 0.17]:
+		RemonteeKit.boite_en(tete, Vector3(0.30, 0.30, 0.08), Vector3(0, y_r - 0.20, z), m)
+	# supports des plaques antigivre : une lisse de chaque côté des galets, tenue aux deux bouts
+	var lg: float = l + 0.5
+	for cote in [-1.0, 1.0]:
+		var x: float = cote * ext * 0.19
+		var y: float = -0.70 if cote > 0.0 else -0.42
+		RemonteeKit.boite_en(tete, Vector3(0.04, 0.06, lg * 0.92), Vector3(x, y, 0), m)
+		for z in [-0.42, 0.0, 0.42]:
+			RemonteeKit.boite_en(tete, Vector3(0.035, 0.42, 0.05), Vector3(x, y, z * lg), m)
+		if bool(py.dessin.get("plaques", false)):
+			_plaque(tete, Vector3(x + cote * ext * 0.03, y, 0), lg, 0.95 if cote > 0.0 else 1.30)
+	if (c[2] as Array).is_empty():
+		return
+	for z in [-0.42, 0.42]:
+		RemonteeKit.boite_en(tete, Vector3(0.40, 0.05, 0.05), Vector3(0, -dy - 0.44, z * lg), m)
+
+
+static var _tole_percee: StandardMaterial3D = null
+
+
+## Longue plaque sombre à bouts arrondis, percée de trous (découpe dans l'image : aucun triangle de plus).
+static func _plaque(n: Node3D, o: Vector3, l: float, h: float) -> void:
+	if _tole_percee == null:
+		var im: Image = Image.create(64, 64, false, Image.FORMAT_RGBA8)
+		for y in 64:
+			for x in 64:
+				var d: float = Vector2(x - 31.5, y - 31.5).length()
+				im.set_pixel(x, y, Color(0.17, 0.16, 0.15, clampf((d - 11.0) * 0.5 + 0.5, 0.0, 1.0)))
+		im.generate_mipmaps()
+		var t: StandardMaterial3D = StandardMaterial3D.new()
+		t.albedo_texture = ImageTexture.create_from_image(im)
+		t.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		t.alpha_scissor_threshold = 0.5
+		t.cull_mode = BaseMaterial3D.CULL_DISABLED
+		t.metallic = 0.3
+		t.roughness = 0.75
+		_tole_percee = t
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bord: PackedVector2Array = PackedVector2Array()
+	var r: float = h * 0.5
+	for k in 9:
+		bord.append(Vector2(l * 0.5 - r + r * cos(-PI * 0.5 + PI * k / 8.0), r * sin(-PI * 0.5 + PI * k / 8.0)))
+	for k in 9:
+		bord.append(Vector2(-l * 0.5 + r + r * cos(PI * 0.5 + PI * k / 8.0), r * sin(PI * 0.5 + PI * k / 8.0)))
+	for k in range(1, bord.size() - 1):
+		for q in [bord[0], bord[k], bord[k + 1]]:
+			st.set_normal(Vector3.RIGHT)
+			st.set_uv(q / 0.16)                                  # (un trou de 5,5 cm tous les 16 cm — ESTIMÉ)
+			st.add_vertex(Vector3(0, q.y, q.x))
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _tole_percee
+	mi.position = o
+	n.add_child(mi)
+	for k in bord.size():                                         # ourlet du bord
+		var a: Vector2 = bord[k]
+		var b: Vector2 = bord[(k + 1) % bord.size()]
+		RemonteeKit.barre(n, o + Vector3(0, a.y, a.x), o + Vector3(0, b.y, b.x), 0.018, "acier_noir", 5)

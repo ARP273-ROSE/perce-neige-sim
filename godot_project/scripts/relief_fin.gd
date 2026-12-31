@@ -20,6 +20,9 @@ extends Node3D
 ## quand elle s'est éloignée de son centre ; au-delà, les tuiles, recalées sur les mêmes
 ## altitudes aux nœuds à 25 m.
 
+const BatimentsReleves = preload("res://scripts/batiments_releves.gd")
+const Eglises = preload("res://scripts/eglises.gd")
+const CouloirsVoies = preload("res://scripts/couloirs_voies.gd")
 const KF: int = 5                    # grille du dépôt : 5,00 m
 const KHD: int = 25                  # pack haute définition : 1,00 m
 const KMOYEN: int = 10               # voie moyenne : 2,50 m, sans la grille au mètre en mémoire
@@ -536,17 +539,44 @@ func _preparer_hd(r: ReliefBuilder, h0: PackedFloat32Array, h_retouche: PackedFl
 			print("[ReliefHD] orthophoto : %d couches, %d ms" % [maxi(_couches_ortho.size() - 2, 0), (Time.get_ticks_usec() - t3) / 1000])
 	r.avance_prepa = 0.85
 	r.prepa_pas = 5
-	var f_arbres: String = dossier_pack().path_join("arbres.pnhd")
+	# arbres du pack, puis ceux du paquet de station : versants des pays voisins, absents de certains packs (arbres_voisins.py)
+	var f_arbres: PackedStringArray = PackedStringArray()
+	for fa in [dossier_pack().path_join("arbres.pnhd"), DonneesStation.chemin("arbres_voisins.pnhd", "res://data/station/arbres_voisins.pnhd")]:
+		if fa != "" and FileAccess.file_exists(fa):
+			f_arbres.append(fa)
 	# (--foret : aussi sans affichage — banc des heurts de la dameuse contre les troncs)
-	if (affiche or "--foret" in OS.get_cmdline_user_args()) and FileAccess.file_exists(f_arbres) \
+	if (affiche or "--foret" in OS.get_cmdline_user_args()) and not f_arbres.is_empty() \
 			and not "--sans-foret" in OS.get_cmdline_user_args():
 		var t4: int = Time.get_ticks_usec()
 		var caps_foret: PackedFloat32Array = caps.duplicate()
 		caps_foret.append_array(PistesPlus.couloirs())       # (anciennes pistes : clairières d'époque)
-		_cases_arbres = n.call("foret", f_arbres, _hn, NJ, NI, X0, Z0, PX, PZ, caps_foret, rects)
+		caps_foret.append_array(CouloirsVoies.capsules())    # (voies ferrées et funiculaires, hors tunnels)
+		_cases_arbres = []
+		if n.has_method("set_decor"):          # (ni toit ni chaussée sous un arbre ; ancien module de calcul : comme avant)
+			var f_decor: String = DonneesStation.chemin("decor.bin", "res://data/station/decor.bin")
+			n.call("set_decor", FileAccess.get_file_as_bytes(f_decor) if f_decor != "" and FileAccess.file_exists(f_decor) else PackedByteArray(),
+				BatimentsReleves.octets(), _emprises_eglises())
+		for fa in f_arbres:
+			_cases_arbres.append_array(n.call("foret", fa, _hn, NJ, NI, X0, Z0, PX, PZ, caps_foret, rects))
 		blocs_arbres = ReliefForet.preparer_blocs(_cases_arbres)
 		print("[ReliefHD] forêt : %d cases, %d ms" % [_cases_arbres.size(), (Time.get_ticks_usec() - t4) / 1000])
 	r.avance_prepa = 1.0
+
+
+## Quatre coins (x, z) par église de la station : elles ne sont pas toutes dans decor.bin.
+static func _emprises_eglises() -> PackedFloat32Array:
+	var res: PackedFloat32Array = PackedFloat32Array()
+	var lues: Eglises = Eglises.new()
+	lues.lire(Eglises.octets())
+	for e in lues.eglises:
+		var u: Vector2 = e["axe"]
+		var v: Vector2 = Vector2(-u.y, u.x)
+		var b: Array = e["r"]
+		for coin in [[0, 2], [1, 2], [1, 3], [0, 3]]:
+			var p: Vector2 = e["c"] + u * float(b[coin[0]]) + v * float(b[coin[1]])
+			res.append_array(PackedFloat32Array([p.x, p.y]))
+	lues.free()
+	return res
 
 
 const RACCORD_R0: float = 12.0        # couloir d'une ligne, au-delà de sa demi-voie : le sol réglé
@@ -851,7 +881,7 @@ func _ready() -> void:
 		anneaux.demarrer(self, rel)
 		if not _cases_arbres.is_empty():
 			foret = ReliefForet.new()
-			# puce intégrée : forêt sans ombres, proches à 200 m, et conifères moyens jusqu'à 1,2 km (panneaux au-delà),
+			# puce intégrée : forêt sans ombres, proches à 200 m, et conifères moyens jusqu'à 900 m (panneaux au-delà),
 			# d'office (cran HD allégé). Au repli 1, les conifères moyens allaient à 2,5 km : 1,47 M primitives et
 			# 1,5 ms sur les 2,0 ms du quai de la Tovière, souvent derrière le relief (banc 1080p en puce intégrée
 			# simulée, 15/11/2026 : pire vue 1,64 → 0,88 ms, médiane 0,72 → 0,50 ms). --foret-repli=N (bancs)

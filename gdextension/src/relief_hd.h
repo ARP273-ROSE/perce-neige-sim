@@ -4,6 +4,7 @@
 // Le module n'existe pas sur la PWA, et ce chemin ne sert que si le pack est présent.
 #pragma once
 
+#include "obstacles_decor.h"
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
@@ -34,6 +35,16 @@ public:
 	PackedByteArray masque_pistes;
 	int masque_largeur = 0;
 	double rayon_lisse = 0.0;
+	// Toits et chaussées de decor.bin, bâtiments de batiments.bin, emprises de quatre coins (x, z) : ni arbre du relevé ni
+	// second arbre dessus (foret). Un fichier absent ou illisible ne compte pas ; rien du tout : comme avant.
+	ObstaclesDecor obstacles, releves;
+	bool set_decor(const PackedByteArray &p_decor, const PackedByteArray &p_releves, const PackedFloat32Array &p_emprises) {
+		const bool lu = obstacles.lire(p_decor.ptr(), size_t(p_decor.size()));
+		for (int64_t q = 0; q + 7 < p_emprises.size(); q += 8) {
+			obstacles.ajouter_quadrilatere(p_emprises.ptr() + q);
+		}
+		return releves.lire_releves(p_releves.ptr(), size_t(p_releves.size())) && lu;
+	}
 	void set_pistes(const PackedByteArray &p_masque, int p_largeur, double p_rayon) {
 		masque_pistes = p_masque;
 		masque_largeur = p_largeur;

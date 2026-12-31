@@ -41,7 +41,7 @@ DÉCHAUSSER (E): take your skis off, to walk inside a station."""]},
 	{"fr": ["REMONTÉES", """Télésiège : avancez jusqu'à l'embarquement, on s'assoit tout seul ; à pied, les skis sont chaussés d'office.
 Télécabine, 3S, téléphérique : entrez dans la cabine à quai. SORTIR (E) : en redescendre tant que les portes sont ouvertes.
 Téléski : entrez dans le couloir de départ et attendez la perche. LÂCHER (E) : la lâcher en route.
-En haut des téléskis, devant le panneau vert : STOP (E) arrête la ligne une minute, en cas de danger.
+En haut des téléskis, ralentissez à moins de 4 m du panneau vert : STOP (E), ou un clic ou un doigt sur son bouton rouge, arrête la ligne une minute, en cas de danger. Appuyer à nouveau : une minute de plus.
 DESCENDRE ICI (N) : sur une ligne à plusieurs tronçons, descendre à la prochaine gare intermédiaire ; N de nouveau pour rester à bord.
 Funiculaire et trains : entrez à pied, portes ouvertes ; chaque quai de train porte son numéro de voie.
 VUE LIGNE (T) : autres vues, à bord.
@@ -53,7 +53,7 @@ FERMETURE : fermer la station ou une seule remontée. Elle se vide, range ses v�
 	"en": ["LIFTS", """Chairlift: move up to the boarding point, you sit down by yourself; on foot, your skis are put on for you.
 Gondola, 3S, cable car: walk into the cabin at the platform. SORTIR (E): get out again while the doors are open.
 Drag lift: enter the departure lane and wait for the pole. LÂCHER (E): let go on the way.
-At the top of drag lifts, by the green sign: STOP (E) stops the line for one minute, in case of danger.
+At the top of drag lifts, slow down within 4 m of the green sign: STOP (E), or a click or touch on its red button, stops the line for one minute, in case of danger. Press again for one more minute.
 DESCENDRE ICI (N): on a line with several sections, get off at the next mid station; N again to stay on board.
 Funicular and trains: walk in when the doors are open; each railway platform shows its track number.
 VUE LIGNE (T): other views, on board.

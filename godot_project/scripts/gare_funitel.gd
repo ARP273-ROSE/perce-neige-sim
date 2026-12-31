@@ -22,6 +22,10 @@ extends RefCounted
 ##    "verriere": matière du treillis   forme ouverte : toit vitré au-dessus des quais, "verriere_ronde": bool,
 ##    "vitres": bool   forme ouverte : longs pans vitrés sur un soubassement, une porte de chaque côté,
 ##    "pilotis": {"m": matière, "piles": [[z haut avant, z haut arrière, z pied avant, z pied arrière, demi-largeur au pied], …]}
+##    "pied": matière   halle posée sur la pente : ses murs descendent jusqu'au sol naturel, sans remblai autour ni devant,
+##    "renvoi": "vertical"   les câbles plongent sur des roues dressées de part et d'autre des cabines (RenvoiFunitel ; aux deux gares),
+##    "sol_fosse", "guide", "rails", "loge_m": matières de la fosse, du rail bas, des poutres de roulement, de la loge (FosseFunitel),
+##    "interieur": "beton_1974" (GareBeton74 : plafond nervuré, poteaux) ;
 ##    "galerie": GareGalerie   long couloir de tôle en porte-à-faux devant la halle, la ligne passe dedans,
 ##    "sol", "sol_voie", "dedans": matières du quai (béton), du chemin des cabines, du parement intérieur des murs pleins,
 ##        gare suspendue : plancher d'acier au niveau du quai, piles en treillis jusqu'au sol, pas de remblai dessous,
@@ -29,6 +33,8 @@ extends RefCounted
 ##        "salle_gauche" | "fond", "u": place le long du mur (0 à 1 vers le fond ; -1 à 1 au fond), "y", "l", "h", "m"}]   équipements vus sur les photos,
 ##    "coque": bool   forme ouverte : local des poulies en coque blanche sur deux poteaux (sinon deux piles de béton)}
 
+const Renvoi: GDScript = preload("res://scripts/renvoi_funitel.gd")          # câbles qui plongent sur des roues dressées
+const FosseFunitel: GDScript = preload("res://scripts/fosse_funitel.gd")      # fosse, quai, garde-corps, loge
 const FORMES: Array = ["halle", "ouverte"]
 const FORMES_DETAIL: Array = ["porte", "porche", "descente", "garde_corps", "antenne", "triangles"]
 const MURS_DETAIL: Array = ["droite", "gauche", "salle_droite", "salle_gauche", "fond"]
@@ -112,6 +118,7 @@ static func construire(lg: LigneRemontee, g: Node3D, aval: bool) -> void:
 		cs.transform = Transform3D(b[2] if (b as Array).size() > 2 else Basis.IDENTITY, b[1])
 		corps.add_child(cs)
 	n.add_child(corps)
+	FosseFunitel.garde(lg, g, aval)
 
 
 ## Gare suspendue : dessus du plancher (repère de la ligne), à la place du terrassement ; vide si la gare est au sol.
@@ -120,15 +127,39 @@ static func plancher(lg: LigneRemontee, aval: bool) -> PackedVector3Array:
 		return GareHaute.plancher(lg, aval)
 	if not GareSocle.fiche(lg, aval).is_empty():
 		return GareSocle.plancher(lg, GareSocle.fiche(lg, aval))
+	var L: float = lg.longueur_h()
+	if fiche(lg, aval).has("pied"):
+		var cp: Dictionary = cotes(lg, aval)
+		var s: float = 1.0 if aval else -1.0
+		var yp: float = lg.terrain(0.0 if aval else L)
+		var o: PackedVector3Array = PackedVector3Array()
+		for r in [[cp["W"], cp["z0"], cp["zf"]], [cp["xm"], cp["zf"], cp["zs"]]]:
+			var xr: float = r[0]
+			var z1: float = (0.0 if aval else -L) + s * float(r[1])
+			var z2: float = (0.0 if aval else -L) + s * float(r[2])
+			o.append_array([Vector3(-xr, yp, z1), Vector3(xr, yp, z1), Vector3(xr, yp, z2), Vector3(-xr, yp, z1), Vector3(xr, yp, z2), Vector3(-xr, yp, z2)])
+		return o
 	if not fiche(lg, aval).has("pilotis"):
 		return PackedVector3Array()
 	var c: Dictionary = cotes(lg, aval)
-	var L: float = lg.longueur_h()
 	var y: float = lg.terrain(0.0 if aval else L)
 	var x: float = float(c["W"]) + 0.3
 	var za: float = 0.0 if aval else -L
 	var zb: float = za + (1.0 if aval else -1.0) * (float(c["zs"]) + DEBORD_PLANCHER)
 	return PackedVector3Array([Vector3(-x, y, za), Vector3(x, y, za), Vector3(x, y, zb), Vector3(-x, y, za), Vector3(x, y, zb), Vector3(-x, y, zb)])
+
+
+## Profondeur (m) des murs d'une halle posée sur la pente : 0,8 m sous la neige la plus basse à son pied.
+static func profondeur_pied(lg: LigneRemontee, aval: bool) -> float:
+	var c: Dictionary = cotes(lg, aval)
+	var L: float = lg.longueur_h()
+	var bas: float = 0.0
+	for x in [-float(c["W"]), 0.0, float(c["W"])]:
+		var z: float = 0.0
+		while z <= float(c["zs"]):
+			bas = minf(bas, lg._sol(x, z if aval else -L - z) - lg.terrain(0.0 if aval else L))
+			z += 2.0
+	return 0.8 - bas
 
 
 ## Garde-corps du plancher : [de, à] en (x, z), derrière la halle, côté du vide (à gauche vu de la ligne).
@@ -215,6 +246,12 @@ static func boites(lg: LigneRemontee, f: Dictionary, aval: bool) -> Array:
 		out.append([Vector3(a["l"], float(a["h"]) + 3.0, a["p"]), ta * Vector3(0, (float(a["h"]) - 3.0) * 0.5, 0), ta.basis])
 	if aval and f.has("socle"):
 		out.append_array(GareSocle.boites(lg, f["socle"]))
+	if f.has("pied"):
+		# (massif sous la halle, dessus sous le fond de la fosse : c'est le plancher qui porte)
+		var pf: float = profondeur_pied(lg, aval)
+		out.append([Vector3(2.0 * float(c["W"]) + 0.14, pf - 1.4, float(c["zf"]) - float(c["z0"]) + 0.14), Vector3(0, -(pf + 1.4) * 0.5, (float(c["zf"]) + float(c["z0"])) * 0.5)])
+	if FosseFunitel.active(lg, aval):
+		out.append_array(FosseFunitel.boites(lg, aval))
 	if f.has("galerie"):
 		out.append_array(GareGalerie.boites(lg, f["galerie"], aval))
 	if f.has("pilotis"):
@@ -558,11 +595,14 @@ static func _bande(n: Node3D, a: Vector2, b: Vector2, o: Vector2, y0: float, e0:
 
 
 ## Bandes d'un mur, la dernière étirée pour atteindre la hauteur commune.
-static func _bandes(l: Array, htot: float) -> Array:
+static func _bandes(l: Array, htot: float, transparent: bool = false) -> Array:
 	var out: Array = []
 	var y: float = 0.0
 	for b in l:
 		out.append((b as Dictionary).duplicate())
+		# (halle : on voit l'intérieur à travers ses vitres, de jour comme éclairé la nuit)
+		if transparent and String(b["m"]) == "vitrage_sombre":
+			out[-1]["m"] = "vitre_teintee"
 		y += float(b["h"])
 	if not out.is_empty():
 		out[-1]["h"] = maxf(float(out[-1]["h"]) + htot - y, 0.3)
@@ -581,15 +621,16 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 	for b in f["murs"]:
 		somme += float(b["h"])
 	var H: float = maxf(somme, float(c["y_plafond"]) + 0.7)
-	var murs: Array = _bandes(f["murs"], H)
-	var avant: Array = _bandes(f.get("avant", f["murs"]), H)
+	var clair: bool = FosseFunitel.active(lg, aval)
+	var murs: Array = _bandes(f["murs"], H, clair)
+	var avant: Array = _bandes(f.get("avant", f["murs"]), H, clair)
 	var salle: Array = _bandes(f.get("salle", f["murs"]), H)
 	var acier: String = f.get("charpente", "galva_pylone")
 	var flancs: bool = f.get("flancs", true)
 	var H_s: float = H + float(f.get("salle_haut", 0.0))
-	salle = _bandes(f.get("salle", f["murs"]), H_s)
+	salle = _bandes(f.get("salle", f["murs"]), H_s, clair)
 	var socle: bool = f.has("socle")
-	var pied: float = 0.8 if f.has("pilotis") else (0.1 if socle else 1.6)       # enterré sous la neige : pas de jour dans la pente
+	var pied: float = 0.8 if f.has("pilotis") else (0.1 if socle else (profondeur_pied(lg, aval) if f.has("pied") else 1.6))       # enterré sous la neige : pas de jour dans la pente
 	var n_porte: int = 2 if socle else 1          # (bandes du bas ouvertes aux portes)
 	var dedans: String = f.get("dedans", "")
 	# longs pans, fond, salle des poulies, façade côté ligne
@@ -599,7 +640,7 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 		for i in range(l.size()):
 			for s in (porte if i < int(l[0].get("ouvertes", n_porte)) else segs):
 				if i == 0:
-					var b0: Dictionary = {"h": pied, "m": String(f["pilotis"]["m"]) if f.has("pilotis") else "beton"}
+					var b0: Dictionary = {"h": pied, "m": String(f["pilotis"]["m"]) if f.has("pilotis") else String(f.get("pied", "beton"))}
 					b0["h"] = pied - 0.06
 					_bande(n, s[0], s[1], o, -pied, 0.0, b0)
 					# (le mur descend 6 cm sous la neige : le dessus des fondations ne se confond pas avec elle)
@@ -608,7 +649,7 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 					_bande(n, s[0], s[1], o, -0.06, 0.0, b1)
 					continue
 				_bande(n, s[0], s[1], o, y, e, l[i])
-			if dedans != "" and not String(l[i]["m"]).contains("vitrage"):
+			if dedans != "" and not String(l[i]["m"]).contains("vitr" if clair else "vitrage"):
 				for s in (porte if i < int(l[0].get("ouvertes", n_porte)) else segs):
 					_doublage(n, s[0], s[1], o, y, e, l[i], dedans)
 			y += float(l[i]["h"])
@@ -647,7 +688,8 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 			b1["dx"] = dx * bas_h / h
 			for s in [[Vector2(-W, z0), Vector2(-R - PASSAGE, z0)], [Vector2(R + PASSAGE, z0), Vector2(W, z0)],
 					[Vector2(-R + PASSAGE, z0), Vector2(R - PASSAGE, z0)]]:
-				if (s[1] as Vector2).x - (s[0] as Vector2).x > 0.4:
+				# (couloir de tôle devant : la halle s'ouvre dessus d'un trait, sans trumeau entre les voies — vidéo d'arrivée)
+				if (s[1] as Vector2).x - (s[0] as Vector2).x > 0.4 and not (f.has("galerie") and (s[0] as Vector2).x < 0.0 and (s[1] as Vector2).x > 0.0):
 					_bande(n, s[0], s[1], Vector2(0, -1), y, e, b1)
 		if h - bas_h > 0.05:
 			var b2: Dictionary = b.duplicate()
@@ -660,6 +702,9 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 	for sx in [-1.0, 0.0, 1.0]:
 		var lx: float = maxf(W - R - PASSAGE, 0.3) if sx != 0.0 else maxf(2.0 * (R - PASSAGE), 0.6)
 		RemonteeKit.boite_en(n, Vector3(lx, pied, 0.3), Vector3(sx * (W + R + PASSAGE) * 0.5, 0.04 - pied * 0.5, z0), "beton")
+	if f.has("pied"):
+		# (halle au bord de la pente : le mur de béton ferme aussi le bas des deux passages, sous le plancher des cabines)
+		RemonteeKit.boite_en(n, Vector3(2.0 * W + 0.14, pied - FosseFunitel.PROF - 0.02, 0.26), Vector3(0, -(pied + FosseFunitel.PROF + 0.02) * 0.5, z0), String(f["pied"]))
 	# charpente : portiques, poutres au-dessus des voies (les lanceurs y sont suspendus), piles sous les poulies
 	# (murs qui rentrent vers le haut : le poteau suit la pente du mur au-dessus de son genou, sans le percer)
 	var y_g: float = 0.0
@@ -677,6 +722,9 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 	if e_h >= 0.0:
 		y_g = H
 	var np: int = maxi(2, int(round((zf - z0) / 6.0)))
+	if String(f.get("interieur", "")) == "beton_1974":
+		GareBeton74.halle(n, W, H, z0, zf, np)
+		np = 0
 	for i in range(1, np):
 		var z: float = lerpf(z0, zf, float(i) / np)
 		RemonteeKit.boite_en(n, Vector3(2.0 * x_h, 0.34, 0.20), Vector3(0, H - 0.20, z), acier)
@@ -701,6 +749,8 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 		es += float(b.get("dx", 0.0))
 	var toit: String = f.get("toit", "peinture_anthracite")
 	_toit(n, f, W + et, z0 - et, zf + et, H, String(murs[-1]["m"]))
+	if FosseFunitel.active(lg, aval) and String(f.get("forme_toit", "plat")) == "plat":
+		FosseFunitel.sous_face(n, W, z0, zf, H)
 	if not bool(c["traverse"]):
 		RemonteeKit.boite_en(n, Vector3(2.0 * (xm + es + deb), 0.22, zs - zf + es + deb), Vector3(0, H_s + 0.02, (zf + zs + es + deb) * 0.5), toit)
 	if H_s > H + 0.3:
@@ -712,9 +762,12 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 		_capot(lg, n, dv, R, H, z0)
 	elif not dv.is_empty():
 		_portiques(n, W, float(c["y_plafond"]) + 0.25, 1.0, z0 - 1.2, String(dv.get("m", acier)))
-	if lg.navette():
-		_quais_navette(lg, n, R, W)
-	_sol(lg, n, f, z0 + 0.16, zs if bool(c["traverse"]) else zf + 0.06, R, W - 0.08)
+	if FosseFunitel.active(lg, aval):
+		FosseFunitel.construire(lg, n, f, aval)
+	else:
+		if lg.navette():
+			_quais_navette(lg, n, R, W)
+		_sol(lg, n, f, z0 + 0.16, zs if bool(c["traverse"]) else zf + 0.06, R, W - 0.08)
 	if not bool(c["traverse"]):
 		_dalle(n, -xm + 0.08, xm - 0.08, zf + 0.06, zs - 0.08, "beton")       # (salle des poulies)
 	_noms(lg, n, f, c, murs)
@@ -724,6 +777,8 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 static func _piles(lg: LigneRemontee, n: Node3D, aval: bool, h: float) -> void:
 	var zp: float = lg.l_gare + lg.recul_poulie(aval)
 	RemonteeKit.boite_en(n, Vector3(0.9, h + 1.0, 0.9), Vector3(0, h * 0.5 - 0.5, zp * 0.5 - 1.0), "beton")
+	if Renvoi.voulu(lg):
+		return                                # (les roues sont devant, RenvoiFunitel : local technique derrière)
 	RemonteeKit.boite_en(n, Vector3(0.95, lg.H_CABLE_GARE - 0.6 + 1.0, 0.95), Vector3(0, (lg.H_CABLE_GARE - 0.6 - 1.0) * 0.5, zp), "beton")
 
 

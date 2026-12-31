@@ -138,7 +138,7 @@ func _alt() -> float:
 
 
 func rafales() -> float:
-	return Meteo.a_altitude("rafales", _alt()) if Meteo.actif else 0.0
+	return Meteo.a_altitude("rafales", ExploitationRemontee.Instruments.lieu(lg).y) if Meteo.actif else 0.0
 
 
 ## Le temps qu'il fait permet-il cette panne ?
@@ -208,7 +208,7 @@ func imposer(id: String, menu: bool) -> Array:
 		"vent_fort", "tempete":
 			if not Meteo.actif or Meteo.ignorer_vent:
 				return ["Vent ignoré ou absent : réglage de la météo", "Wind ignored or absent: weather setting"]
-			var s: Vector2 = ExploitationRemontee.SEUILS_VENT.get(String(ex.get_ref().groupe), Vector2(14.0, 19.0))
+			var s: Vector2 = ex.get_ref().seuils_vent()
 			c["vise"] = maxf((s.x * 0.45 + minf(s.y, s.x * 1.4) * 0.55 if id == "vent_fort" else s.y * 1.12) - rafales(), 0.0)
 		"balancement":
 			c.merge(_choisir_balancement(false))
@@ -304,6 +304,7 @@ func finie(id: String) -> void:
 
 # --- mesures ----------------------------------------------------------------------------------------------------------
 
+const PORTEE_PENDULE: float = 240.0        # m autour de la vue : un peu moins que les 250 m du noyau
 const ONDE_SEUIL: float = 0.8              # m au milieu des portées — ESTIMÉ
 const SEUIL_CABLE: Dictionary = {"f_tension": 35.0, "f_mou": 80.0}     # % de la tension due à la pente — ESTIMÉ
 var t_calme_arret: float = 0.0
@@ -385,7 +386,7 @@ func avancer(dt: float, decide: bool) -> void:
 func _survitesse(e: ExploitationRemontee, c: Dictionary, _dt: float, decide: bool) -> void:
 	if not bool(c["reparee"]):
 		derive = 1.0 + 0.25 * smoothstep(0.0, 6.0, float(c["t"]))
-	var pct: float = 100.0 * lg.vitesse_reelle / maxf(lg.vitesse * float(LigneRemontee.CRANS[lg.cran]), 0.1)
+	var pct: float = 100.0 * lg.vitesse_reelle / maxf(lg.vitesse_cran(lg.cran), 0.1)
 	if e.a_panne("survitesse"):
 		return
 	valeurs["survitesse"] = pct
@@ -473,8 +474,14 @@ func _mesurer(e: ExploitationRemontee, dt: float, decide: bool) -> void:
 	# (siège : quelqu'un vient de s'asseoir au bord ou de se lever, il cherche son nouvel équilibre — ce n'est pas le vent)
 	var pres: float = T_ASSISE * maxf(lg.vitesse, 0.5)
 	var loin: float = lg.longueur_h() - pres
+	# (noyau C++ : au-delà de 250 m de la vue le pendule n'est plus calculé, l'angle y reste figé à sa dernière valeur ;
+	# compté quand même, il tenait la ligne à 40 % par beau temps jusqu'à la gare)
+	var cam: Camera3D = lg.get_viewport().get_camera_3d() if _noyau() and lg.is_inside_tree() else null
+	var vue: Vector3 = lg.to_local(cam.global_position) if cam != null else Vector3.ZERO
 	for i in range(lg._vehicules.size()):
 		var w: VehiculeRemontee = lg._vehicules[i][0]
+		if cam != null and Vector2(w.position.x - vue.x, w.position.z - vue.z).length_squared() > PORTEE_PENDULE * PORTEE_PENDULE:
+			continue
 		var t: float = absf(w.psi)
 		if not w.cabine:
 			var z: float = -w.position.z
@@ -587,7 +594,7 @@ func _commencer_balancement(c: Dictionary) -> void:
 	if cause_bal == 1:
 		# rafale isolée « 1 − cosinus » (forme des rafales discrètes de la certification des avions, CS 25.341), portée par
 		# le vent moyen, large de 2 × R_RAFALE ; pointe 1,5 fois la rafale du relevé (survitesse de crête : ESTIMÉ)
-		var m: Array = Meteo.vent_moyen(Time.get_ticks_msec() / 1000.0, _alt())
+		var m: Array = Meteo.vent_moyen(Meteo.horloge(), _alt())
 		var dir: Vector3 = (m[0] as Vector3).normalized()
 		var u: float = maxf(float(m[1]), 4.0)
 		var vv: Vector3 = Vector3.ZERO

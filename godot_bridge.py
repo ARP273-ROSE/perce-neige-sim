@@ -263,7 +263,9 @@ class GodotBridge:
         """Arguments du jeu après « -- » : décor HD choisi, carte graphique, puis pack HD."""
         d = self.decor_hd if self.decor_hd in ("auto", "oui", "non") else "auto"
         carte = ["--carte=integree"] if self.carte_gpu == "integree" else []
-        return [f"--decor-hd={d}", *carte, *self._args_pack()]
+        # (la 3D est en français sauf demande contraire)
+        langue = ["--langue=en"] if getattr(self, "anglais", False) else []
+        return [f"--decor-hd={d}", *langue, *carte, *self._args_pack()]
 
     def _args_carte(self) -> list:
         """Arguments moteur pour la carte graphique choisie (avant « -- »).

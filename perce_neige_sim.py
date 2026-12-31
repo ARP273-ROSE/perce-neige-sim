@@ -266,6 +266,15 @@ def _cached_font(*args) -> "QFont":
     return font
 
 
+def _police_ajustee(famille: str, corps: float, texte: str, largeur: float, *graisse) -> "QFont":
+    """La police demandée, réduite s'il le faut (jusqu'à 6 points) pour que le texte tienne dans la largeur."""
+    f = QFont(_cached_font(famille, int(corps), *graisse))
+    while corps > 6 and QFontMetricsF(f).horizontalAdvance(texte) > largeur:
+        corps -= 0.5
+        f.setPointSizeF(corps)
+    return f
+
+
 # Même principe pour les QPen (~220 créations/frame dans les _draw_*).
 # QColor n'est pas hashable → clé sur .rgba(). Argument exotique non
 # hashable → fallback sans cache (sécurité). Les QPen retournés sont
@@ -8259,6 +8268,7 @@ class GameWidget(QWidget):
                 dev_project_dir=dev_project,
             )
             self._godot_bridge.quality = self._qualite_3d
+            self._godot_bridge.anglais = T("en", "fr") == "en"
             self._godot_bridge.decor_hd = self._decor_hd
             self._godot_bridge.carte_gpu = self._carte_gpu
             # Pack haute définition : servira au prochain lancement du viewer, une
@@ -10830,6 +10840,10 @@ class GameWidget(QWidget):
             # Fault picker dialog — only useful in "panne" mode
             if st.run_mode == "panne":
                 self._open_fault_picker()
+            else:
+                en, fr = "Faults: switch to FAULTS mode first (M)", "Pannes : passez d'abord en mode PANNES (M)"
+                add_event(st, "ops", en, fr, "warn")
+                self._dire_au_curseur(en, fr)
         elif k == Qt.Key.Key_Shift:
             # Engage le frein d'urgence rail (5 m/s² ramp) — pas le frein
             # parking (drum). maint_brake serait instantané (v=0 = 20G !) ;
@@ -17100,6 +17114,9 @@ class GameWidget(QWidget):
         elif action[0] == "menu_rangement":
             if self._remontee.d is not None:
                 RangementRemonteeDialog(self._remontee, self._commande_remontee, self).exec()
+        elif action[0] == "refus":
+            add_event(self.state, "ops", action[1], action[2], "warn")
+            self._dire_au_curseur(action[1], action[2])
         elif action[0] == "cmd":
             self._commande_remontee(action[1], action[2])
 
@@ -17396,17 +17413,18 @@ class GameWidget(QWidget):
         # trajet (parcouru, reste) : repris du poste de la 3D, qui ne s'affiche plus sur le PC (24/11/2026)
         trajet = str(d.get("trajet", "") or "")
         if trajet:
-            p.setFont(_cached_font("Consolas", 8))
+            p.setFont(_police_ajustee("Consolas", 8, trajet, wr - 32))
             p.setPen(_cached_pen(COLOR_TEXT_DIM))
             p.drawText(QRectF(x0 + 16, y - 4, wr - 32, 14), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                       trajet)
+                       p.fontMetrics().elidedText(trajet, Qt.TextElideMode.ElideRight, int(wr - 32)))
             y += 12
         refus = str(d.get("refus_depart", "") or "")
         if refus:
-            p.setFont(_cached_font("Segoe UI", 8))
+            refus = T("Start refused: ", "Départ refusé : ") + refus
+            p.setFont(_police_ajustee("Segoe UI", 8, refus, wr - 32))
             p.setPen(_cached_pen(COLOR_WARN))
             p.drawText(QRectF(x0 + 16, y - 4, wr - 32, 14), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                       T("Start refused: ", "Départ refusé : ") + refus)
+                       p.fontMetrics().elidedText(refus, Qt.TextElideMode.ElideRight, int(wr - 32)))
             y += 12
         # fermeture et rangement en cours (vue 3D qui les connaît)
         rg = pr.rangement(d)
@@ -17496,7 +17514,11 @@ class GameWidget(QWidget):
             r = QRectF(x0 + 16 + (i % 3) * (bw + 4), y + (i // 3) * (bh + 4), bw, bh)
             if (cmd == "portes" and not d.get("a_quai")) or (
                     cmd == "secours" and d.get("secours_possible") is False and not d.get("secours")):
-                # (hors quai : bouton éteint, sans effet)
+                # (hors quai, ou secours inutile : bouton éteint, qui dit pourquoi quand on le presse)
+                self._zone_remontee(r, ("refus", "Doors: only with a cabin at the platform",
+                                        "Portes : seulement avec une cabine à quai") if cmd == "portes" else
+                                    ("refus", "Backup drive: only when the main drive has failed",
+                                     "Secours : seulement quand l'entraînement normal est en panne"))
                 p.save()
                 p.setOpacity(p.opacity() * 0.4)
                 self._draw_button(p, r.x(), r.y(), r.width(), r.height(), lb, False, cl, QColor(10, 10, 10))
@@ -17666,7 +17688,7 @@ class GameWidget(QWidget):
         p.setPen(_cached_pen(QColor(14, 16, 20), 1.4))
         p.drawRoundedRect(r, 5, 5)
         p.setPen(_cached_pen(QColor(0, 0, 0)))
-        p.setFont(_cached_font("Segoe UI", font_pt, QFont.Weight.Bold))
+        p.setFont(_police_ajustee("Segoe UI", font_pt, label, r.width() - 6, QFont.Weight.Bold))
         p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), label)
 
     def _draw_button(
@@ -17710,8 +17732,9 @@ class GameWidget(QWidget):
             p.setBrush(QBrush(grad))
         else:
             grad = QLinearGradient(x, y, x, y + h)
-            grad.setColorAt(0.0, QColor(60, 66, 80))
-            grad.setColorAt(1.0, QColor(28, 32, 42))
+            # (au repos : bleu-gris franc et texte clair ; gris sur gris, on croyait les boutons éteints — 30/12/2026)
+            grad.setColorAt(0.0, QColor(78, 100, 136))
+            grad.setColorAt(1.0, QColor(44, 60, 86))
             p.setBrush(QBrush(grad))
         p.setPen(_cached_pen(QColor(14, 16, 20), 1.5))
         p.drawRoundedRect(r, 6, 6)
@@ -17732,14 +17755,14 @@ class GameWidget(QWidget):
             p.setPen(_cached_pen(QColor(60, 0, 0), 1))
             p.drawEllipse(dome)
         # Label
-        p.setFont(_cached_font("Segoe UI", 9, QFont.Weight.Bold))
-        p.setPen(_cached_pen(dark_color if on else COLOR_TEXT_DIM))
+        p.setFont(_police_ajustee("Segoe UI", 9, label, w - 6, QFont.Weight.Bold))
+        p.setPen(_cached_pen(dark_color if on else COLOR_TEXT))
         # grands boutons : texte centré sur toute la hauteur (la bande de 14 px du bas le mettait au ras du bord :
         # COMMENCER de l'écran d'aide, retour d'utilisateur du 16/11/2026) ; les petits boutons du pupitre gardent
         # le texte en bas, sous leur voyant, et le champignon son dôme en haut
         if mushroom:
             rt = QRectF(x, y + (h - 14) - 6, w, 14)
-        elif h >= 30.0:
+        elif h >= 20.0:
             rt = QRectF(x, y, w, h)
         else:
             rt = QRectF(x, y + (h - 14), w, 14)

@@ -30,9 +30,15 @@ static func ete() -> bool:
 ## Remontées fermées par réglage (PlanPistesPanneau.fermer_remontee, `--remontees-fermees=Nom;Nom`) : nom de la ligne
 ## en minuscules → vrai. Le même dictionnaire que PlanPistesPanneau.remontees_fermees.
 static var fermees: Dictionary = {}
-## Remontées dont la fermeture est ordonnée (RangementStation), dès l'annonce de la dernière montée : le joueur peut
-## encore monter, mais les skieurs du décor n'y viennent plus.
-static var derniere: Dictionary = {}
+## Remontées fermées par le joueur (RangementStation, RangementLigne) : nom du nœud → EN_FERMETURE dès l'ordre (plus
+## personne n'entre, le câble tourne jusqu'au dernier skieur et à la dernière perche), puis FERMEE à l'arrêt. Par nœud, pas
+## par nom affiché : fermer la Perdrix 3S fermait aussi celle de 1974.
+enum {OUVERTE, FERMEE, EN_FERMETURE}
+static var closes: Dictionary = {}
+
+
+static func etat_public(lg: Node) -> int:
+	return int(closes.get(String(lg.name), FERMEE if fermees.has(String(lg.get("nom_ligne")).to_lower()) else OUVERTE))
 
 
 ## La remontée prend-elle des passagers à l'heure h ? Non hors des heures d'exploitation (celles des panneaux :
@@ -44,12 +50,12 @@ static func embarque(lg: Node, h: float = -1.0) -> bool:
 		h = heure()
 	if h < OUVERTURE or h > FERMETURE:
 		return false
-	return lg == null or not fermees.has(String(lg.get("nom_ligne")).to_lower())
+	return lg == null or etat_public(lg) == OUVERTE
 
 
 ## Les skieurs du décor viennent-ils encore à cette remontée ?
 static func accueille(lg: Node, h: float = -1.0) -> bool:
-	return embarque(lg, h) and (lg == null or not derniere.has(String(lg.get("nom_ligne")).to_lower()))
+	return embarque(lg, h)
 
 
 ## Genre de ligne pour la loi de charge.

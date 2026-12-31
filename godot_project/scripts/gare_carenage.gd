@@ -37,6 +37,9 @@ var elarg: float = 0.0
 var aval: bool = true
 
 
+var _enterree: bool = false
+
+
 func _init(ligne: LigneRemontee) -> void:
 	lg = ligne
 
@@ -237,12 +240,15 @@ func _val() -> bool:
 ## Panneaux clairs du carénage : bardage de mélèze aux télécabines de
 ## Tignes (Tovière, Brévières), plaques blanches ailleurs.
 func _coque() -> String:
+	if _enterree:
+		return "blanc_plaque"              # (gare dans un bâtiment : tôles blanches, reportage de Tovière)
 	return "bois_meleze" if lg.famille.begins_with("cabine") and not _val() else "blanc_plaque"
 
 
 # --- construction ------------------------------------------------------------------
 
 func construire(g: Node3D, znez: float, zc: float, style: String) -> void:
+	_enterree = not LigneRemontee.GareEnterree.fiche(lg, znez > -lg.longueur_h() * 0.5).is_empty()
 	match style:
 		"doppelmayr_unig":
 			_unig(g, znez, zc)
@@ -585,8 +591,10 @@ func _poma_moderne(g: Node3D, znez: float, zc: float) -> void:
 	_noms_flancs(g, Ro, y0 + 0.70, (z0 + zc) * 0.5 - sg * 3.0, coul)
 	# (nom de la station au flanc : Tignes et Val d'Isère seulement, d'où viennent les photos — il s'écrivait « TIGNES »
 	# aux Poma récents de toutes les stations)
-	for sx in ([-1.0, 1.0] if _val() or lg.station.find("Tignes") >= 0 else []):
-		_nom(g, "VAL D'ISÈRE" if _val() else "TIGNES", Vector3(sx * (Ro + 0.03), y0 + 0.70, (z0 + zc) * 0.5 + sg * 6.0), sx * PI * 0.5, Color(0.80, 0.10, 0.12))
+	# (nom entier : « Val » prenait aussi « Les 3 Vallées », et « VAL D'ISÈRE » s'écrivait à Méribel)
+	var isere: bool = lg.station.find("Val d'Is") >= 0
+	for sx in ([-1.0, 1.0] if isere or lg.station.find("Tignes") >= 0 else []):
+		_nom(g, "VAL D'ISÈRE" if isere else "TIGNES", Vector3(sx * (Ro + 0.03), y0 + 0.70, (z0 + zc) * 0.5 + sg * 6.0), sx * PI * 0.5, Color(0.80, 0.10, 0.12))
 	_poteau(g, zc, lg.H_CABLE_GARE - 0.35, "peinture_gris", false, 0.45)
 	_poteau(g, z_colonne(znez, zc), y0, "peinture_gris", false, 0.40)
 

@@ -1,5 +1,5 @@
 ## Cœur du rangement des véhicules (RangementCalcul), sans station ni 3D : godot --headless --path moteur -s
-## bench_rangement_calcul_3d.gd. Pour chaque type : fermeture, une cabine la nuit, remise en ligne ; compte, choc,
+## cimes/banc_rangement_calcul.gd. Pour chaque type : fermeture, une cabine la nuit, remise en ligne ; compte, choc,
 ## véhicules à quai, durée ([-- --tirages=N]), réouverture et fermeture au milieu, pas de temps irréguliers, suites du réseau.
 extends SceneTree
 

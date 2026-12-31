@@ -120,16 +120,19 @@ func _draw() -> void:
 		h_d = H_D_MIN
 	var h_tot: float = (fixe + h_d) * k
 	# Fond + bezel métallique, liseré doré en haut
-	draw_rect(Rect2(Vector2.ZERO, Vector2(w, h_tot)), bg_color, true)
-	HUD.contour(self, Rect2(Vector2.ZERO, Vector2(w, h_tot)), bezel_color, 2.0)
-	HUD.segment(self, Vector2(0, 0), Vector2(w, 0), Color(0.95, 0.75, 0.20, 0.85), 2.5)
+	if HUD.neuf:
+		draw_style_box(HUD.fond_neuf(), Rect2(Vector2.ZERO, Vector2(w, h_tot)))
+	else:
+		draw_rect(Rect2(Vector2.ZERO, Vector2(w, h_tot)), bg_color, true)
+		HUD.contour(self, Rect2(Vector2.ZERO, Vector2(w, h_tot)), bezel_color, 2.0)
+		HUD.segment(self, Vector2(0, 0), Vector2(w, 0), Color(0.95, 0.75, 0.20, 0.85), 2.5)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
 	var lw: float = w / k                 # largeur dans le repère réduit
 	var y: float = ECART
 	# 1. vitesse, E-STOP, puissance
 	var g_w: float = 70.0
-	_draw_speedometer((lw - g_w - ECART) * 0.5 + 4.0, y + 86.0, 58.0)
-	_draw_estop(20.0, y + 18.0)
+	_draw_speedometer((lw - g_w - ECART) * 0.5 + 4.0, y + (80.0 if HUD.neuf else 86.0), 54.0 if HUD.neuf else 58.0)
+	_draw_estop(26.0 if HUD.neuf else 20.0, y + 18.0)
 	_draw_power_gauge(lw - g_w - ECART, y, g_w, H_A)
 	y += H_A + ECART
 	# 2. tension du câble
@@ -159,7 +162,7 @@ func _draw_estop(cx: float, cy: float) -> void:
 
 func _draw_speedometer(cx: float, cy: float, radius: float = 70.0) -> void:
 	# Bezel extérieur
-	HUD.disque(self, Vector2(cx, cy), radius + 3.0, Color(0.35, 0.32, 0.28))
+	HUD.disque(self, Vector2(cx, cy), radius + 3.0, Color(0.30, 0.38, 0.50) if HUD.neuf else Color(0.35, 0.32, 0.28))
 	# Cadran sombre
 	HUD.disque(self, Vector2(cx, cy), radius, Color(0.05, 0.06, 0.08))
 	# Graduations 0 à 50 km/h (notre V_MAX = 12 m/s ≈ 43 km/h)
@@ -180,7 +183,9 @@ func _draw_speedometer(cx: float, cy: float, radius: float = 70.0) -> void:
 	var v_norm: float = clampf(v_kmh / v_max_kmh, 0.0, 1.0)
 	var needle_ang: float = lerpf(-PI * 0.75, PI * 0.75, v_norm)
 	var needle_end: Vector2 = Vector2(cx + cos(needle_ang) * (radius - 8.0), cy + sin(needle_ang) * (radius - 8.0))
-	HUD.segment(self, Vector2(cx, cy), needle_end, Color(1.0, 0.30, 0.20), 3.0)
+	if HUD.neuf and v_norm > 0.0:
+		draw_arc(Vector2(cx, cy), radius + 1.0, -PI * 0.75, needle_ang, 40, Color(0.35, 0.85, 0.50), 4.0, true)
+	HUD.segment(self, Vector2(cx, cy), needle_end, Color(1.0, 0.92, 0.45) if HUD.neuf else Color(1.0, 0.30, 0.20), 3.0)
 	HUD.disque(self, Vector2(cx, cy), 5.0, Color(0.85, 0.88, 0.92))
 	HUD.disque(self, Vector2(cx, cy), 3.0, Color(0.10, 0.10, 0.10))
 	# Lecture digitale : m/s dans le cadran (zone libre sous le moyeu),
@@ -196,8 +201,7 @@ func _draw_speedometer(cx: float, cy: float, radius: float = 70.0) -> void:
 
 func _draw_tension_gauge(x: float, y: float, w: float, h: float) -> void:
 	# Cadre
-	draw_rect(Rect2(Vector2(x, y), Vector2(w, h)), Color(0.04, 0.05, 0.07), true)
-	HUD.contour(self, Rect2(Vector2(x, y), Vector2(w, h)), bezel_color, 1.2)
+	HUD.cadre(self, Rect2(Vector2(x, y), Vector2(w, h)), bezel_color)
 	# Label
 	_draw_text(Vector2(x + 6, y + 14), "TENSION CÂBLE", 11, label_color)
 	# Échelle de SERVICE 0 → T_GAUGE_MAX (42 000 daN), pas 0 → rupture :
@@ -242,15 +246,17 @@ func _draw_tension_gauge(x: float, y: float, w: float, h: float) -> void:
 		col = Color(1.0, 0.85, 0.30)
 	_draw_text(Vector2(bar_x, bar_y + bar_h + 20.0),
 		"%.0f daN" % t_cur, 14, col)
+	if HUD.neuf:
+		_draw_text(Vector2(bar_x + bar_w * 0.5, bar_y + bar_h + 20.0), "NOMINAL %d" % int(t_nom), 11, Color(0.65, 0.70, 0.75))
 	# Seuils en petit
 	_draw_text(Vector2(bar_x, y + h - 8.0),
-		"NOM %d · ALERTE %d · RUPT. %d" % [int(t_nom), int(t_warn), int(PNConstants.T_BREAK_DAN)],
+		"ALERTE %d · RUPTURE %d" % [int(t_warn), int(PNConstants.T_BREAK_DAN)] if HUD.neuf
+			else "NOM %d · ALERTE %d · RUPT. %d" % [int(t_nom), int(t_warn), int(PNConstants.T_BREAK_DAN)],
 		8, Color(0.65, 0.70, 0.75))
 
 
 func _draw_power_gauge(x: float, y: float, w: float, h: float) -> void:
-	draw_rect(Rect2(Vector2(x, y), Vector2(w, h)), Color(0.04, 0.05, 0.07), true)
-	HUD.contour(self, Rect2(Vector2(x, y), Vector2(w, h)), bezel_color, 1.2)
+	HUD.cadre(self, Rect2(Vector2(x, y), Vector2(w, h)), bezel_color)
 	# Mode RÉGEN : rame lourde retenue en descente → l'entraînement
 	# fonctionne en génératrice. La jauge bascule (titre + barre cyan)
 	# au lieu d'afficher une traction fantôme. HYSTÉRÉSIS : on entre en
@@ -272,7 +278,7 @@ func _draw_power_gauge(x: float, y: float, w: float, h: float) -> void:
 	var bar_x: float = x + w * 0.30
 	var bar_y: float = y + 28.0
 	var bar_w: float = w * 0.40
-	var bar_h: float = h - 50.0
+	var bar_h: float = h - (66.0 if HUD.neuf else 50.0)
 	draw_rect(Rect2(Vector2(bar_x, bar_y), Vector2(bar_w, bar_h)), Color(0.10, 0.10, 0.12), true)
 	var p_max: float = PNConstants.P_MAX / 1000.0   # kW
 	var p_cur: float = regen if regen_mode else physics.power_kw_disp
@@ -295,8 +301,7 @@ func _draw_power_gauge(x: float, y: float, w: float, h: float) -> void:
 
 
 func _draw_setpoint_panel(x: float, y: float, w: float, h: float) -> void:
-	draw_rect(Rect2(Vector2(x, y), Vector2(w, h)), Color(0.04, 0.05, 0.07), true)
-	HUD.contour(self, Rect2(Vector2(x, y), Vector2(w, h)), bezel_color, 1.2)
+	HUD.cadre(self, Rect2(Vector2(x, y), Vector2(w, h)), bezel_color)
 	_draw_text(Vector2(x + 8, y + 14), "CONSIGNE", 11, label_color)
 
 	# Bar horizontale 0-100%
@@ -309,7 +314,7 @@ func _draw_setpoint_panel(x: float, y: float, w: float, h: float) -> void:
 	var fill_w: float = bar_w * pct
 	draw_rect(Rect2(Vector2(bar_x, bar_y), Vector2(fill_w, bar_h)), Color(0.20, 0.65, 1.0), true)
 	HUD.contour(self, Rect2(Vector2(bar_x, bar_y), Vector2(bar_w, bar_h)), Color(0.85, 0.88, 0.92), 1.0)
-	_draw_text_center(Vector2(bar_x + bar_w * 0.5, bar_y + 12.5), "%d %%" % int(pct * 100.0), 11, Color(1, 1, 1))
+	_draw_text_center(Vector2(bar_x + bar_w * 0.5, bar_y + (8.0 if HUD.neuf else 12.5)), "%d %%" % int(pct * 100.0), 11, Color(1, 1, 1))
 
 	# Position, altitude, pente
 	var alt_cur: float = SlopeProfile.altitude_at(physics.s)
@@ -326,8 +331,7 @@ func _draw_setpoint_panel(x: float, y: float, w: float, h: float) -> void:
 
 
 func _draw_slope_profile(x: float, y: float, w: float, h: float) -> void:
-	draw_rect(Rect2(Vector2(x, y), Vector2(w, h)), Color(0.04, 0.05, 0.07), true)
-	HUD.contour(self, Rect2(Vector2(x, y), Vector2(w, h)), bezel_color, 1.2)
+	HUD.cadre(self, Rect2(Vector2(x, y), Vector2(w, h)), bezel_color)
 	_draw_text(Vector2(x + 8, y + 14), "PROFIL DE LIGNE", 11, label_color)
 
 	if slope_profile_pts.is_empty():
@@ -345,7 +349,7 @@ func _draw_slope_profile(x: float, y: float, w: float, h: float) -> void:
 
 	# Étiquettes altitudes
 	_draw_text(Vector2(x + 2, plot_y - 2.0), "%dm" % int(PNConstants.ALT_HIGH), 9, Color(0.85, 0.88, 0.92))
-	_draw_text(Vector2(x + 2, plot_y + plot_h - 4.0), "%dm" % int(PNConstants.ALT_LOW), 9, Color(0.85, 0.88, 0.92))
+	_draw_text(Vector2(x + 2, plot_y + plot_h + (13.0 if HUD.neuf else -4.0)), "%dm" % int(PNConstants.ALT_LOW), 9, Color(0.85, 0.88, 0.92))
 
 	# Trace la courbe d'altitude
 	var prev: Vector2 = Vector2.ZERO
@@ -387,7 +391,7 @@ func _draw_slope_profile(x: float, y: float, w: float, h: float) -> void:
 		draw_circle(p_own, 5.0, Color(1, 1, 1), false, 1.0)
 		_draw_text(Vector2(p_own.x - 8.0, p_own.y - 8.0), own_lbl, 9, Color(1.0, 0.75, 0.35))
 		# Distance
-		_draw_text(Vector2(plot_x, y + h - 16.0), "%.0f / %.0f m" % [PNConstants.distance_compteur(physics.s, physics.direction), PNConstants.PARCOURS], 10, Color(0.85, 0.88, 0.92))
+		_draw_text(Vector2(plot_x + (30.0 if HUD.neuf else 0.0), y + h - (17.0 if HUD.neuf else 16.0)), "%.0f / %.0f m" % [PNConstants.distance_compteur(physics.s, physics.direction), PNConstants.PARCOURS], 10, Color(0.85, 0.88, 0.92))
 
 
 # Point (px) sur la courbe du mini-profil pour une fraction 0..1 de la ligne.
@@ -409,13 +413,15 @@ func _profile_plot_point(frac: float, plot_x: float, plot_y: float, plot_w: floa
 # ---------------------------------------------------------------------------
 
 func _draw_text(pos: Vector2, text: String, size_pt: int, color: Color) -> void:
-	var font: Font = ThemeDB.fallback_font
+	size_pt = maxi(size_pt, 11) if HUD.neuf else size_pt
+	var font: Font = HUD.police()
 	if font != null:
 		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_pt, color)
 
 
 func _draw_text_center(pos: Vector2, text: String, size_pt: int, color: Color) -> void:
-	var font: Font = ThemeDB.fallback_font
+	size_pt = maxi(size_pt, 11) if HUD.neuf else size_pt
+	var font: Font = HUD.police()
 	if font == null:
 		return
 	# Estimer la largeur pour centrer

@@ -448,7 +448,7 @@ static func vent_moyen(t: float, altitude: float) -> Array:
 	_init_une_fois()
 	var v0: float = a_altitude("vent", altitude)
 	# « vient du » nord (0°) : souffle vers le sud (+z) ; repère du jeu : x vers l'est, −z vers le nord
-	var vers: float = deg_to_rad(a_altitude("dir", altitude) + 180.0 + 15.0 * sin(0.021 * t))
+	var vers: float = deg_to_rad(a_altitude("dir", altitude) + 180.0 + 15.0 * sin(TAU * 7.0 / 2048.0 * t))
 	return [Vector3(sin(vers), 0.0, -cos(vers)), v0, maxf(a_altitude("rafales", altitude, v0) - v0, 0.0)]
 
 
@@ -457,6 +457,23 @@ static func vent_moyen(t: float, altitude: float) -> Array:
 static func vent_monde(t: float, altitude: float = altitude_vue) -> Vector3:
 	var m: Array = vent_moyen(t, altitude)
 	return (m[0] as Vector3) * maxf(float(m[1]) + float(m[2]) * rafale(t), 0.0) + (rafale_vue if rafale_vue != Vector3.ZERO and _souffle_vif() else Vector3.ZERO)
+
+
+## Le même, là où est `pos` (monde) : les rafales y arrivent avec le vent moyen (avance_rafales), comme aux véhicules des
+## lignes (LigneRemontee._maj_vent).
+static func vent_lieu(t: float, pos: Vector3) -> Vector3:
+	var m: Array = vent_moyen(t, pos.y)
+	return (m[0] as Vector3) * maxf(float(m[1]) + float(m[2]) * rafale(t - pos.dot(avance_rafales())), 0.0)
+
+
+## Heure du vent (s) : celle du système, la même chez tous les joueurs (avant le 30/12/2026, le temps depuis le lancement :
+## chacun avait ses rafales). Ramenée à 65 536 s, multiple des périodes de vent_moyen et de la table des rafales.
+static var _dec_horloge: float = -1.0
+static func horloge() -> float:
+	var t: float = Time.get_ticks_msec() / 1000.0
+	if _dec_horloge < 0.0:
+		_dec_horloge = fposmod(Time.get_unix_time_from_system() - t, 65536.0)
+	return t + _dec_horloge
 
 
 ## Ciel, soleil, brouillard : l'état du jour (CycleJour.etat) voilé par les nuages. Ciel couvert : soleil direct
@@ -535,7 +552,9 @@ static func densite_chasse() -> float:
 ## Le chemin est la somme de vitesse × temps : les voiles de neige accélèrent dans la rafale sans sauter.
 static var chemin_air: float = 0.0
 func _maj_vent_vue(delta: float) -> void:
-	var w: Vector3 = vent_monde(Time.get_ticks_msec() / 1000.0)
+	# (là où est la vue, comme aux anémomètres et aux véhicules voisins)
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var w: Vector3 = vent_lieu(horloge(), Vector3(cam.global_position.x, altitude_vue, cam.global_position.z)) if cam != null else vent_monde(horloge())
 	var u: float = w.length()
 	u_vue = lerpf(u_vue, u, 1.0 - exp(-delta / 4.0))
 	chemin_air = fposmod(chemin_air + u * delta, 6000.0)

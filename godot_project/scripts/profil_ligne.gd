@@ -142,5 +142,5 @@ func _draw() -> void:
 		draw_circle(bj, 5.0, Color(0.3, 1.0, 0.4))
 		draw_arc(bj, 5.0, 0.0, TAU, 16, Color.BLACK, 1.0)
 	var f: Font = ThemeDB.fallback_font
-	draw_string(f, Vector2(m, 14), "%d m" % roundi(float(sol[0])), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.8, 0.85, 0.9))
-	draw_string(f, Vector2(size.x - m - 70, 14), "%d m" % roundi(float(sol[N])), HORIZONTAL_ALIGNMENT_RIGHT, 70, 13, Color(0.8, 0.85, 0.9))
+	draw_string(f, Vector2(m, 14), "%d m" % roundi(float(sol[0])), HORIZONTAL_ALIGNMENT_LEFT, -1, PolicesJeu.lisible(13), Color(0.8, 0.85, 0.9))
+	draw_string(f, Vector2(size.x - m - 70, 14), "%d m" % roundi(float(sol[N])), HORIZONTAL_ALIGNMENT_RIGHT, 70, PolicesJeu.lisible(13), Color(0.8, 0.85, 0.9))

@@ -28,8 +28,7 @@ var _mat: ShaderMaterial = null
 var _t_vol: float = H_NAISSANCE / V_CHUTE     # s, de la naissance au passage près de la caméra
 
 ## Flocon : carré tourné vers la caméra autour de l'axe de sa course (Y de l'instance, particle_flag_align_y), étiré.
-const _SHADER: String = """shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, skip_vertex_transform;
+const _SHADER: String = "shader_type spatial;\nrender_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, skip_vertex_transform;\n" + AbriNeige.NUANCEUR + """
 uniform float etire = 0.0;
 uniform float grosseur = 1.0;
 varying float pres;
@@ -45,6 +44,7 @@ void vertex() {
 	// (vu dans l'axe de sa course : un point, pas un trait)
 	vec3 h = normalize(cross(vers, c));
 	vec3 w = o + c * VERTEX.x * g + h * VERTEX.y * g + a * sign(VERTEX.y) * etire * 0.5;
+	if (a_l_abri(o)) { w = o; }                            // (dans un bâtiment : pas de flocon)
 	VERTEX = (VIEW_MATRIX * vec4(w, 1.0)).xyz;
 	NORMAL = vec3(0.0, 0.0, 1.0);
 	pres = mix(1.0, smoothstep(0.7, 2.5, length(CAMERA_POSITION_WORLD - o)), clamp(etire * 5.0, 0.0, 1.0));      // (près de l'œil, en tempête : flous, effacés)
@@ -108,7 +108,7 @@ func _process(delta: float) -> void:
 	_t -= delta
 	if _t <= 0.0:
 		_t = 0.25
-		_vent = LigneRemontee.vent_monde(Time.get_ticks_msec() / 1000.0, cam.global_position.y)
+		_vent = LigneRemontee.vent_monde(Meteo.horloge(), cam.global_position.y)
 		var vf: Vector3 = Vector3(_vent.x, -V_CHUTE, _vent.z)
 		direction = vf.normalized()
 		# (dispersion : ±12° par vent nul, resserrée quand le vent domine — la turbulence ne grandit pas comme lui)
@@ -122,5 +122,7 @@ func _process(delta: float) -> void:
 		_mat.set_shader_parameter("etire", vf.length() * EXPOSITION)
 		# (flocons brisés par le vent : des grains, trois fois plus fins dans la tempête — ESTIMÉ)
 		_mat.set_shader_parameter("grosseur", lerpf(1.0, 0.33, f))
+	AbriNeige.suivre(get_world_3d(), cam.global_position, _vent)
+	AbriNeige.regler(_mat)
 	# (couche de naissance décalée contre le vent : les flocons nés là passent autour de la caméra)
 	global_position = cam.global_position + Vector3(0, V_CHUTE * _t_vol, 0) - Vector3(_vent.x, 0.0, _vent.z) * _t_vol

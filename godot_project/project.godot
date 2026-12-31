@@ -27,6 +27,11 @@ run/flush_stdout_on_print=true
 
 driver/output_latency.web=100
 
+[cimes]
+
+; documents publics du funiculaire (PDF), ouverts hors du jeu à la demande du joueur
+liens/documents_funiculaire="https://github.com/ARP273-ROSE/perce-neige-sim/raw/main/"
+
 [debug]
 
 settings/gdscript/always_track_call_stacks=true

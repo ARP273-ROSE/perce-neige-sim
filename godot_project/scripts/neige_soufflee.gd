@@ -151,9 +151,11 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter("y0", y0)
 	var ax: Vector2 = axe_vent()
 	_mat.set_shader_parameter("axe", ax)
-	var u: float = Meteo.vent_monde(Time.get_ticks_msec() / 1000.0, p.y).length()
+	var u: float = Meteo.vent_monde(Meteo.horloge(), p.y).length()
 	var q: float = Meteo.flux_neige(u, Meteo.temperature_a(p.y))
 	_mat.set_shader_parameter("tau", TAU_1 * q / (1.0 + TAU_S * q))
+	AbriNeige.suivre(get_world_3d(), p, Vector3(ax.x, 0.0, ax.y) * u)
+	AbriNeige.regler(_mat)
 	_panaches(p, ax, u)
 
 
@@ -307,8 +309,7 @@ func _choisir_panaches(p: Vector3, ax: Vector2, u: float) -> void:
 	add_child(_pan)
 
 
-const _SHADER: String = """shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+const _SHADER: String = "shader_type spatial;\nrender_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;\n" + AbriNeige.NUANCEUR + """
 global uniform vec3 pn_jour;
 global uniform vec4 pn_meteo;
 global uniform vec4 pn_vent;
@@ -388,7 +389,7 @@ void fragment() {
 	vec3 neige = mix(vec3(0.74, 0.79, 0.87), vec3(1.0, 1.0, 1.0), smoothstep(vide + 0.04, vide + 0.36, b));
 	vec3 c = mix(neige, pn_meteo.yzw, 1.0 - exp(-d * pn_meteo.x)) * pn_jour;
 	ALBEDO = pow(max(c, vec3(0.0)), vec3(gamma));
-	ALPHA = clamp(a, 0.0, 0.92);
+	ALPHA = a_l_abri(pw) ? 0.0 : clamp(a, 0.0, 0.92);
 }
 """
 

@@ -52,6 +52,7 @@ const ECH_MAX: float = 1.6             # un tout petit domaine n'est pas agrandi
 const MED: Vector2 = Vector2(330, 250) # place du médaillon d'ensemble (px)
 const VERT: Color = Color(0.10, 0.78, 0.20)
 const ROUGE: Color = Color(0.92, 0.08, 0.08)
+const JAUNE: Color = Color(1.0, 0.68, 0.05)   # remontée en fermeture
 const AMBRE: Color = Color(1.0, 0.70, 0.10)
 const ROSE: Color = Color(0.95, 0.10, 0.55)
 const HORS_RELIEF: Color = Color(0.72, 0.78, 0.86)
@@ -158,9 +159,15 @@ static func exploitation_ouverte() -> bool:
 
 ## L'état d'une remontée, pour les panneaux comme pour les tableaux des cabanes.
 static func remontee_fermee(lg: LigneRemontee) -> bool:
-	if not exploitation_ouverte() or remontees_fermees.has(lg.nom_ligne.to_lower()):
-		return true
-	return lg._exploit != null and lg._exploit.hors_service()
+	return etat_remontee(lg) != OccupationRemontees.OUVERTE
+
+
+## OUVERTE, FERMEE ou EN_FERMETURE (OccupationRemontees).
+static func etat_remontee(lg: LigneRemontee) -> int:
+	var e: int = OccupationRemontees.etat_public(lg)
+	if e == OccupationRemontees.OUVERTE and (not exploitation_ouverte() or lg._exploit != null and lg._exploit.hors_service()):
+		return OccupationRemontees.FERMEE
+	return e
 
 
 func _principal() -> Node:
@@ -287,14 +294,14 @@ func _etat() -> void:
 	var nrf: int = 0
 	for r0 in _reseau():
 		var r: Array = (r0 as Array).duplicate()
-		var f: bool = not ouvert or remontees_fermees.has(String(r[0]).to_lower())
+		var f: int = int(not ouvert or remontees_fermees.has(String(r[0]).to_lower()))
 		if r[8] != null and is_instance_valid(r[8]):
-			f = remontee_fermee(r[8])
+			f = etat_remontee(r[8])
 		r[3] = f
 		lr.append(r)
-		if f:
+		if f != 0:
 			nrf += 1
-			sig.append("r:" + String(r[0]))
+			sig.append("r%d:%s" % [f, r[0]])
 	var s: String = "%d|%d|%d|%s" % [lp.size(), lr.size(), _reseau_cle, "|".join(sig)]
 	if s == signature:
 		return
@@ -792,10 +799,10 @@ class Dessin extends Control:
 			return DomaineSkiable.COULEURS[ci]
 		return CartePistes.ORANGE_HM if ci == PistesDonnees.HAUTE_MONTAGNE else (Color(0.95, 0.80, 0.10) if ci == PistesDonnees.ITINERAIRE else Color(0.55, 0.57, 0.60))
 
-	func _voyant(c: Vector2, r: float, ferme: bool) -> void:
+	func _voyant(c: Vector2, r: float, etat: int) -> void:
 		HUD.disque(self, c, r + 2.6, NOIR)
 		HUD.disque(self, c, r + 1.4, Color(1, 1, 1))
-		HUD.disque(self, c, r, ROUGE if ferme else VERT)
+		HUD.disque(self, c, r, [VERT, ROUGE, JAUNE][etat])
 
 	func _texte(p: Vector2, t: String, taille: int, col: Color, larg: float = -1.0, halo: int = 0) -> void:
 		if halo > 0:
@@ -910,7 +917,7 @@ class Dessin extends Control:
 		draw_rect(Rect2(rp.end.x, 0, T.x - rp.end.x, T.y), fond)
 		HUD.contour(self, rp, Color(0.03, 0.03, 0.04), 3.0)
 		# places réservées : légende, médaillon, « vous êtes ici »
-		var leg: Rect2 = Rect2(rp.position + Vector2(8, rp.size.y - 78), Vector2(780, 70))
+		var leg: Rect2 = Rect2(rp.position + Vector2(8, rp.size.y - 78), Vector2(940, 70))
 		_pris.append(leg.grow(4.0))
 		var med: Rect2 = Rect2()
 		var ms: float = 0.0
@@ -953,7 +960,7 @@ class Dessin extends Control:
 				continue
 			p_sect.append(p)
 			var g: Vector2 = o + (w - centre) * echelle
-			_voyant(g, 7.0, p[3])
+			_voyant(g, 7.0, int(p[3]))
 			_pris.append(Rect2(g - Vector2(10, 10), Vector2(20, 20)))
 			_etiquette(g, String(p[0]), 24, couleur_piste(int(p[1])).darkened(0.35), 13.0, dans)
 		# « vous êtes ici »
@@ -988,10 +995,10 @@ class Dessin extends Control:
 		HUD.contour(self, leg, Color(0.1, 0.1, 0.1), 1.5)
 		var x: float = leg.position.x + 16
 		var y: float = leg.position.y + 27
-		for e in [[0, "ouvert"], [1, "fermé"], [2, "remontée (numéro : voir la liste)"], [3, "vous êtes ici"]]:
+		for e in [[0, "ouvert"], [1, "fermé"], [4, "en fermeture"], [2, "remontée (numéro : voir la liste)"], [3, "vous êtes ici"]]:
 			match int(e[0]):
-				0, 1:
-					_voyant(Vector2(x + 4, y - 7), 7.0, int(e[0]) == 1)
+				0, 1, 4:
+					_voyant(Vector2(x + 4, y - 7), 7.0, mini(int(e[0]), 2))
 					x += 18
 				2:
 					HUD.segment(self, Vector2(x, y - 7), Vector2(x + 34, y - 7), NOIR, 5.0)
@@ -1091,7 +1098,7 @@ class Dessin extends Control:
 				_texte(q + Vector2(5, -1), String(e[1]), mini(taille, 20), Color(1, 1, 1), lc - 14)
 				continue
 			var rv: float = taille * 0.34
-			_voyant(q + Vector2(rv + 3, -taille * 0.36), rv, e[2])
+			_voyant(q + Vector2(rv + 3, -taille * 0.36), rv, int(e[2]))
 			var xt: float = rv * 2.0 + 11.0
 			if int(e[0]) == 2:
 				draw_rect(Rect2(q + Vector2(xt, -taille * 0.78), Vector2(taille * 0.55, taille * 0.8)), couleur_piste(int(e[3])))

@@ -114,3 +114,41 @@ static func touches(g: Dictionary, t: PackedFloat32Array, prof: Array = []) -> P
 			o.append(i / 16)
 			prof.append([cime - y, d, x])
 	return o
+
+
+## Bâtiments de la carte (DecorPC) dont les murs entrent dans le gabarit : [hauteur du bâtiment, enfoncement (m, GARDE
+## comprise), d]. Pour les bancs (banc_degagement, banc_audit_pylones).
+static func batiments(g: Dictionary, racine: Node) -> Array:
+	var o: Array = []
+	var dec: Array = racine.find_children("*", "DecorPC", true, false)
+	if dec.is_empty():
+		return o
+	var inv: Transform3D = g["inv"]
+	var y0: float = inv.affine_inverse().origin.y
+	var cases: Dictionary = dec[0].get("_cases_det")
+	for k in cases:
+		for b in cases[k]:
+			var pts: PackedVector2Array = b[0]
+			if pts[0].distance_to(g["c"]) > float(g["r"]) + 60.0:
+				continue
+			var y: float = float(b[5]) + float(b[2]) - y0
+			var pire: float = 0.0
+			var ou: float = 0.0
+			for i in range(pts.size()):
+				var a: Vector2 = pts[i]
+				var e: Vector2 = pts[(i + 1) % pts.size()]
+				var n: int = maxi(1, int(a.distance_to(e) / 1.0))
+				for j in range(n):
+					var q: Vector2 = a.lerp(e, float(j) / n)
+					var l: Vector3 = inv * Vector3(q.x, y0, q.y)
+					var d: float = -l.z
+					if d < 0.0 or d > float(g["L"]):
+						continue
+					var c: int = int(d / PAS)
+					var x: float = absf(l.x - float(g["xs"][c]))
+					if absf(x - float(g["voie"])) < float(g["demi"]) and y - float(g["ys"][c]) > pire:
+						pire = y - float(g["ys"][c])
+						ou = d
+			if pire > 0.0:
+				o.append([float(b[2]), pire, ou])
+	return o

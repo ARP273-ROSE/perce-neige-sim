@@ -466,6 +466,9 @@ func _construire_panneaux() -> void:
 		relief.sol_modifie.connect(_sur_sol_modifie)
 		if relief.has_method("rect_fenetre") and relief.rect_fenetre().has_area():
 			_sur_sol_modifie(relief.rect_fenetre())
+		if relief.has_method("rects_sols_edifices"):
+			for re in relief.rects_sols_edifices():
+				_sur_sol_modifie(re)
 	if DisplayServer.get_name() != "headless" and faces_panneaux:
 		_faces_panneaux.call_deferred(par_piste)
 
