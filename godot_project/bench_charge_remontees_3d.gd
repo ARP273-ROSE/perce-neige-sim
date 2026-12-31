@@ -339,7 +339,6 @@ func _skieurs_pistes() -> void:
 			for p in sp.positions:
 				if Vector2(p.x - cam.x, p.z - cam.z).length() > SkieursPistes.PORTEE + 25.0:
 					loin += 1
-					print("skieur loin : %.0f m, parmi les agents : %s" % [Vector2(p.x - cam.x, p.z - cam.z).length(), sp._agents.any(func(ag) -> bool: return ag is Dictionary and ag.has("i") and p.is_equal_approx(ag.get("p", Vector3.INF)))])
 				sol = maxf(sol, absf(p.y - 0.02 - relief.hauteur_sol(p.x, p.z)))
 				if _main.domaine.hors_piste(p):
 					hors += 1

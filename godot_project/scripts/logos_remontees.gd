@@ -228,6 +228,7 @@ static func _relief(racine: Node3D, vantaux: Array) -> Array:
 		var tm: TriangleMesh = m.generate_triangle_mesh()
 		if tm == null:
 			continue
+		tm.set_meta("boite", m.get_aabb())
 		var fins: PackedInt32Array = PackedInt32Array()
 		var claires: Array = []
 		var couleurs: PackedColorArray = PackedColorArray()
@@ -580,11 +581,58 @@ static func habiller_gare(g: Node3D, liste_: Array, y0: float, y1: float, za: fl
 	var tas: Dictionary = {}
 	var n: int = 0
 	var sens: float = signf(zb - za)
-	for sx in [-1.0, 1.0]:
-		n += _sur_un_mur(relief, g, Vector3(-sx, 0, 0), Vector3(sx * 12.0, 0, (za + zb) * 0.5), absf(zb - za) * 0.5, y0, y1, flancs, tas, textes)
-	n += _sur_un_mur(relief, g, Vector3(0, 0, sens), Vector3(0, 0, za - sens * 6.0), 4.0, y0, y1, faces, tas, textes)
+	# (rien de plat sur la tôle : en dernier recours sur le vitrage sombre du carénage, comme un autocollant)
+	for vitres in [false, true]:
+		if n > 0:
+			break
+		for sx in [-1.0, 1.0]:
+			n += _sur_un_mur(relief, g, Vector3(-sx, 0, 0), Vector3(sx * 12.0, 0, (za + zb) * 0.5), absf(zb - za) * 0.5, y0, y1, flancs, tas, textes, 0.0, vitres)
+		n += _sur_un_mur(relief, g, Vector3(0, 0, sens), Vector3(0, 0, za - sens * 6.0), 4.0, y0, y1, faces, tas, textes, 0.0, vitres)
+		if n == 0 and flancs.is_empty():             # (face sans place plate : sur les flancs, comme les autres gares)
+			for sx in [-1.0, 1.0]:
+				n += _sur_un_mur(relief, g, Vector3(-sx, 0, 0), Vector3(sx * 12.0, 0, (za + zb) * 0.5), absf(zb - za) * 0.5, y0, y1, faces, tas, textes, 0.0, vitres)
 	_mailler(tas, 160.0)
 	return n
+
+
+## Liste d'une gare bâtie en dur, sans carénage : tout va au mur, un même logo une seule fois.
+static func en_fronton(liste_: Array) -> Array:
+	var l: Array = []
+	for e in liste_:
+		if not l.any(func(q: Array) -> bool: return q[0] == e[0]):
+			l.append([e[0], "fronton", e[2]])
+	return l
+
+
+const MUR_MINI: float = 4.0       # m d'un seul tenant pour porter un logo de fronton (ESTIMÉ)
+
+
+## Logos relevés « fronton » d'une gare bâtie en dur (téléphérique, 3S, funitel sans halle) : sur le mur tourné vers la ligne
+## (`vers_ligne`, repère de `g`), à défaut sur celui du fond, puis sur un côté ; au-dessus de `y0` (tête des gens sur le quai),
+## dans la plus proche place libre et plate du milieu. Rend le nombre de logos posés.
+static func habiller_fronton(g: Node3D, liste_: Array, vers_ligne: Vector3, y0: float, portee: float = 160.0) -> int:
+	var l: Array = liste_.filter(func(p: Array) -> bool: return p[1] == "fronton")
+	if l.is_empty():
+		return 0
+	var relief: Array = _relief(g, [])
+	if relief.is_empty():
+		return 0
+	var bb: AABB = AABB()
+	for i in range(relief.size()):
+		var b: AABB = (relief[i][1] as Transform3D) * ((relief[i][0] as TriangleMesh).get_meta("boite") as AABB)
+		bb = b if i == 0 else bb.merge(b)
+	var textes: Array = _textes_de(g)
+	var c: Vector3 = bb.get_center()
+	var cote: Vector3 = Vector3.UP.cross(vers_ligne)
+	for v in [vers_ligne, -vers_ligne, cote, -cote]:
+		var tas: Dictionary = {}
+		var dehors: Vector3 = Vector3(c.x, 0, c.z) + v * (absf(bb.size.dot(v)) * 0.5 + 2.0)
+		var demi: float = minf(absf(bb.size.dot(Vector3.UP.cross(v))) * 0.5, 14.0)
+		var n: int = _sur_un_mur(relief, g, -v, dehors, demi, y0, minf(bb.end.y, y0 + 10.0), l, tas, textes, MUR_MINI)
+		if n > 0:
+			_mailler(tas, portee)
+			return n
+	return 0
 
 
 ## Boîtes (repère de `g`) des textes déjà écrits sous `g`.
@@ -607,7 +655,7 @@ static func _textes_de(g: Node3D) -> Array:
 	return res
 
 
-static func _sur_un_mur(relief: Array, g: Node3D, dir: Vector3, o: Vector3, demi: float, y0: float, y1: float, logos: Array, tas: Dictionary, textes: Array = []) -> int:
+static func _sur_un_mur(relief: Array, g: Node3D, dir: Vector3, o: Vector3, demi: float, y0: float, y1: float, logos: Array, tas: Dictionary, textes: Array = [], mur: float = 0.0, vitres: bool = false) -> int:
 	if logos.is_empty():
 		return 0
 	var droite: Vector3 = Vector3.UP.cross(-dir)
@@ -622,7 +670,7 @@ static func _sur_un_mur(relief: Array, g: Node3D, dir: Vector3, o: Vector3, demi
 	for j in range(nv):
 		for i in range(nu):
 			var h: Array = _toucher(relief, o + droite * (i * PAS_Z - demi) + Vector3.UP * (y0 + j * PAS_Y), dir)
-			prof[j * nu + i] = 1e9 if h.is_empty() or h[2] or h[4] in vitrages or -(h[1] as Vector3).dot(dir) < 0.85 else (h[0] as Vector3).dot(dir)
+			prof[j * nu + i] = 1e9 if h.is_empty() or h[2] or (not vitres and h[4] in vitrages) or -(h[1] as Vector3).dot(dir) < 0.85 else (h[0] as Vector3).dot(dir)
 			clarte[j * nu + i] = Color.GRAY if h.is_empty() else h[4]
 	var pris: Array = []                                       # places déjà prises : [i0, i1, j0, j1]
 	for b in textes:                                           # noms et panneaux déjà écrits sur ce mur
@@ -649,7 +697,8 @@ static func _sur_un_mur(relief: Array, g: Node3D, dir: Vector3, o: Vector3, demi
 						var note: float = absf(i + ni * 0.5 - nu * 0.5) * PAS_Z + absf(j + nj * 0.5 - nv * 0.5) * PAS_Y * 2.0
 						if (not mieux.is_empty() and note >= mieux[0]) \
 								or _ecart(clarte[(j + nj / 2) * nu + i + ni / 2], encre) < CONTRASTE \
-								or not _libre(prof, clarte, nu, i, ni, j, nj, pris):
+								or not _libre(prof, clarte, nu, i, ni, j, nj, pris) \
+								or (mur > 0.0 and _largeur_mur(prof, nu, i, j + nj / 2) < mur):
 							continue
 						mieux = [note, i, j, ni, nj, t]
 				if not mieux.is_empty():
@@ -664,6 +713,17 @@ static func _sur_un_mur(relief: Array, g: Node3D, dir: Vector3, o: Vector3, demi
 		_calquer(relief, g, dir, droite, c, mieux[5], tirage, tas)
 		poses += 1
 	return poses
+
+
+## Largeur d'un seul tenant (m) de la tôle ou du mur à la case (i, j) : un coffre de machinerie n'est pas un mur.
+static func _largeur_mur(prof: PackedFloat32Array, nu: int, i: int, j: int) -> float:
+	var n: int = 1
+	for sens in [-1, 1]:
+		var k: int = i + sens
+		while k >= 0 and k < nu and absf(prof[j * nu + k] - prof[j * nu + k - sens]) <= 0.05:
+			n += 1
+			k += sens
+	return n * PAS_Z
 
 
 ## Écart de deux couleurs (0 : la même ; 1,7 : noir et blanc).

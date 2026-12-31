@@ -20,6 +20,7 @@ func fixe() -> bool:
 	return famille.begins_with("siege_fixe") or teleski()
 
 
+const LOGOS: GDScript = preload("res://scripts/logos_remontees.gd")
 const L_FREIN: float = 18.0           # longueur du lanceur (freinage / accélération)
 var _boucle: PackedVector3Array = PackedVector3Array()   # chemin des véhicules
 var _cumul: PackedFloat32Array = PackedFloat32Array()
@@ -485,6 +486,9 @@ func rayon_tour(aval: bool) -> float:
 
 
 func rayon_poulie(aval: bool = true) -> float:
+	var rf: Array = roues_fixes(aval)
+	if not rf.is_empty():
+		return float(rf[0]) + float(rf[1])          # (demi-écart des brins au droit de la roue)
 	if aval and famille == "perche_debrayable":
 		return R_POULIE_TKD
 	if fixe():
@@ -632,6 +636,7 @@ func _gare(aval: bool) -> void:
 		Machinerie3S.new(self).maillage_quais(g, aval)
 		await _pause("gare : quais 3S")
 		MeshMerge.merge(g, [], "Gare")
+		_logos_fronton(g, znez, zc)
 		return
 	await _pause("gare : carénage")
 	# poulie de demi-tour (motrice en amont, retour-tension en aval)
@@ -665,7 +670,8 @@ func _gare(aval: bool) -> void:
 		roue.name = "Poulie"
 		roue.position = cp if pivot == g else Vector3.ZERO
 		pivot.add_child(roue)
-		_poulie(roue, Vector3.ZERO, rayon_poulie(aval), aval)
+		var rf: Array = roues_fixes(aval)
+		_poulie(roue, Vector3.ZERO, rayon_poulie(aval) if rf.is_empty() else float(rf[0]), aval)
 		await _pause("gare : poulie, pièces")
 		var fixes: Array = roue.get_children().slice(_coupe_poulie)
 		for n in fixes:
@@ -680,7 +686,20 @@ func _gare(aval: bool) -> void:
 		MeshMerge.merge(roue, [], "Roue")
 		await _pause("gare : poulie")
 		# vitesse du câble en ligne, au rayon de la gorge ; sens de la boucle
-		_poulies.append([roue, signf(_x_brin(true)) * vitesse / rayon_poulie(aval)])
+		_poulies.append([roue, signf(_x_brin(true)) * vitesse / (rayon_poulie(aval) if rf.is_empty() else float(rf[0]))])
+		if not rf.is_empty() and float(rf[1]) > 0.01:
+			# deux roues de renvoi côte à côte (roues_fixes), un arbre chacune
+			roue.position.x += float(rf[1])
+			for n3 in fixes:
+				(n3 as Node3D).position.x += float(rf[1])
+				var n4: Node3D = (n3 as Node3D).duplicate() as Node3D
+				n4.position.x -= 2.0 * float(rf[1])
+				g.add_child(n4)
+			var roue3: Node3D = roue.duplicate() as Node3D
+			roue3.name = "Poulie2"
+			roue3.position.x -= 2.0 * float(rf[1])
+			pivot.add_child(roue3)
+			_poulies.append([roue3, signf(_x_brin(true)) * vitesse / float(rf[0])])
 		if funitel():
 			# deux poulies côte à côte, décalées de l'écart des câbles, la seconde un peu plus bas (_boucles_tracteur) ;
 			# arbre et bâti sur l'axe de la première
@@ -706,8 +725,8 @@ func _gare(aval: bool) -> void:
 			if gares_1975():
 				# (de même : bras court sous le longeron de la gare bâtie, la tige dépassait dans le vide)
 				var h_l: float = DY_PORTEUR_PULSE + H_SUSPENTE_1975
-				RemonteeKit.boite_en(g, Vector3(0.10, h_l - 0.10, 0.10), Vector3(xd, yd + (h_l + 0.16) * 0.5 + 0.02, zd), M_1975)
-				RemonteeKit.boite_en(g, Vector3(absf(sx * voie * 0.5 - xd), 0.08, 0.10), Vector3((sx * voie * 0.5 + xd) * 0.5, yd + h_l + 0.01, zd), M_1975)
+				RemonteeKit.boite_en(g, Vector3(0.10, h_l - 0.10, 0.10), Vector3(xd, yd + (h_l + 0.16) * 0.5 + 0.02, zd), _m_charpente_pulse())
+				RemonteeKit.boite_en(g, Vector3(absf(sx * voie * 0.5 - xd), 0.08, 0.10), Vector3((sx * voie * 0.5 + xd) * 0.5, yd + h_l + 0.01, zd), _m_charpente_pulse())
 				continue
 			RemonteeKit.boite_en(g, Vector3(0.10, 1.4, 0.10), Vector3(xd, yd + 0.86, zd), "galva_pylone")
 	# ligne d'embarquement (bande jaune) côté montée en aval, côté descente en amont
@@ -733,9 +752,13 @@ func _gare(aval: bool) -> void:
 		tournent.append(g.get_node("Poulie2"))
 	if g.has_node("ChariotAlpha"):
 		tournent.append(g.get_node("ChariotAlpha"))
+	if not deja_batie and not funitel():
+		_logos_gare(g, znez, zc, aval)
+		await _pause("gare : logos")
 	MeshMerge.merge(g, tournent, "Gare")
 	if not deja_batie:
 		GareFunitel.construire(self, g, aval)
+		_logos_fronton(g, znez, zc)
 
 
 const FosseFunitel: GDScript = preload("res://scripts/fosse_funitel.gd")          # funitels : fosse et quai
@@ -1320,6 +1343,27 @@ func _capot(g: Node3D, znez: float, zc: float, aval: bool) -> void:
 		var hcol: float = (H_CABLE_GARE - 0.35) if zcol == zc else y0
 		RemonteeKit.cylindre(g, 0.50, 0.50, hcol - 0.8, Transform3D(Basis.IDENTITY, Vector3(0, (hcol - 0.8) * 0.5, zcol)), "blanc_plaque", 24)
 		RemonteeKit.cylindre(g, 0.50, 0.95, 0.8, Transform3D(Basis.IDENTITY, Vector3(0, hcol - 0.4, zcol)), "blanc_plaque", 24)
+
+
+## Logos relevés sur les photos (LogosRemontees), sur les flancs et la face du carénage. (Pinces fixes : pas de carénage.)
+func _logos_gare(g: Node3D, znez: float, zc: float, aval: bool) -> void:
+	var l: Array = LOGOS.liste("gare", String(name), String(get("quartier")), String(get("station")))      # (déclarés par LigneRemontee)
+	# (« …_aval » : gare du bas seulement)
+	l = l.filter(func(e: Array) -> bool: return aval or not String(e[1]).ends_with("_aval")).map(func(e: Array) -> Array:
+		return [e[0], String(e[1]).trim_suffix("_aval"), e[2]])
+	if not l.is_empty() and not fixe():
+		LOGOS.habiller_gare(g, l, H_CABLE_GARE + Y_CAPOT + 0.10, H_CABLE_GARE + Y_CAPOT + 1.9, znez, zc)
+
+
+## Logos relevés sur le mur de la vraie gare : le mur le plus proche au-dessus du quai (halle de funitel : GareFunitel._fronton).
+func _logos_fronton(g: Node3D, znez: float, zc: float) -> void:
+	if fixe() or String(name) in CabineFunitel.SANS_PHOTO or not g.find_children("Logos*", "MeshInstance3D", true, false).is_empty():
+		return
+	var l: Array = LOGOS.liste("gare", String(name), String(get("quartier")), String(get("station")))
+	# (gare à carénage : seulement ce qui est relevé sur un mur)
+	l = LOGOS.en_fronton(l) if funitel() or tricable() else l
+	LOGOS.habiller_fronton(g, l,
+		Vector3(0, 0, signf(znez - zc)), H_CABLE_GARE - 1.0)
 
 
 ## Nom de la ligne sans le type (« TSD6 du Glacier (Glacier Express) » →
@@ -2534,11 +2578,14 @@ func _poulie_debrayable(g: Node3D, c: Vector3, R: float, aval: bool) -> void:
 		RemonteeKit.cylindre(g, 0.16, 0.16, 0.9, Transform3D(Basis.IDENTITY, c + Vector3(0, 0.55, 0)), "acier", 16)
 		RemonteeKit.boite_en(g, Vector3(voie + 1.6, 0.30, 0.40), c + Vector3(0, 1.10, 0), "jaune_rail_use")
 		return
+	if gares_1976():
+		_roue_1976(g, c, R, aval)
+		return
 	if not teleski() and not gares_1975():
 		_roue_ajouree(g, c, R)
 		_bati_debrayable(g, c, aval)
 		return
-	var m: String = M_1975 if gares_1975() else _couleur_poulie_tkd()      # (1975 : disque percé de trous ronds, photos)
+	var m: String = _m_charpente_pulse() if gares_1975() else _couleur_poulie_tkd()      # (1975 : disque percé de trous ronds, photos)
 	_gorge_poulie(g, c, R, m, 56)
 	for dy in [-0.10, 0.10]:
 		RemonteeKit.cylindre(g, R - 0.10, R - 0.30, 0.02, Transform3D(Basis.IDENTITY, c + Vector3(0, dy * 1.4, 0)), m, 56)
@@ -2559,6 +2606,27 @@ func _poulie_debrayable(g: Node3D, c: Vector3, R: float, aval: bool) -> void:
 		RemonteeKit.cylindre(g, 0.18, 0.18, 0.95, Transform3D(Basis.IDENTITY, c + Vector3(0, -0.45, 0)), "acier", 16)
 		return
 	_bati_debrayable(g, c, aval)
+
+
+## Roue jaune de 1976 (photos) : motrice à voile percé de grands trous ; renvoi à dix rayons et moyeu en cône, tous deux suspendus.
+func _roue_1976(g: Node3D, c: Vector3, R: float, motrice: bool) -> void:
+	var m: String = "jaune_poulie"
+	_gorge_poulie(g, c, R, "acier_noir", 48)
+	var n: int = 8 if motrice else 10
+	RemonteeKit.tube(g, RemonteeKit.arc(c + Vector3(0, -0.05, 0), Vector3.RIGHT, Vector3.BACK, R - 0.17, 0.0, TAU, 48), 0.10, m, 6)
+	for k in range(n):
+		var a: float = TAU * k / float(n)
+		var d: Vector3 = Vector3(cos(a), 0, sin(a))
+		RemonteeKit.poutre(g, c + d * 0.22 + Vector3(0, -0.10, 0), c + d * (R - 0.2) + Vector3(0, -0.04, 0), 0.34 if motrice else 0.16, 0.10, m)
+		if motrice:
+			var a1: float = TAU * (k + 0.5) / float(n)
+			var d1: Vector3 = Vector3(cos(a1), 0, sin(a1))
+			RemonteeKit.poutre(g, c + d * R * 0.62, c + Vector3(cos(a + TAU / n), 0, sin(a + TAU / n)) * R * 0.62, 0.22, 0.05, m)
+			RemonteeKit.poutre(g, c + d1 * R * 0.60, c + d1 * (R - 0.2), 0.20, 0.05, m)
+	RemonteeKit.cylindre(g, 0.30 if motrice else 0.20, 0.30, 0.34, Transform3D(Basis.IDENTITY, c + Vector3(0, -0.12 if motrice else -0.24, 0)), m, 20)
+	_coupe_poulie = g.get_child_count()
+	# (arbre : la motrice sur son massif, le renvoi pendu à son chariot ; le bâti est à la gare de l'édifice)
+	RemonteeKit.cylindre(g, 0.13, 0.13, 0.7, Transform3D(Basis.IDENTITY, c + Vector3(0, -0.5 if motrice else 0.38, 0)), "acier", 14)
 
 
 ## Arbre et bâti d'une poulie de gare débrayable : ne tournent pas (tout ce qui suit _coupe_poulie).
@@ -2704,7 +2772,7 @@ func _rail_ouverture(aval: bool) -> void:
 			RemonteeKit.barre(r_node, pts[k], Vector3(pts[k].x, y_toit, pts[k].z), 0.018, "galva_pylone", 6)
 			if gares_1975():          # console jusqu'au longeron, au-dessus de la voie
 				var au_rail: Vector3 = point(s0 + float(tr[0]) + 0.2 * k)[0]
-				RemonteeKit.barre(r_node, Vector3(pts[k].x, y_toit, pts[k].z), Vector3(au_rail.x, y_toit, au_rail.z), 0.022, M_1975, 6)
+				RemonteeKit.barre(r_node, Vector3(pts[k].x, y_toit, pts[k].z), Vector3(au_rail.x, y_toit, au_rail.z), 0.022, _m_charpente_pulse(), 6)
 		sortie = pts
 		# contrôle de serrage à la sortie (x de l à l + 0,8 : pince refermée, galet au contact)
 		if ic >= cotes_p:
@@ -3000,7 +3068,47 @@ const M_1975: String = "vert_pylone_1975"
 ## Ligne pulsée de 1975 à charpentes vertes (Charlannes, réglage « pylones » : « chevalet_1975 ») : rail et roue de la même
 ## peinture, suspentes courtes jusqu'au longeron que la gare bâtie pose au-dessus de chaque voie (photos).
 func gares_1975() -> bool:
-	return pulsee() and String(reglage("pylones", "")) == "chevalet_1975"
+	return pulsee() and (String(reglage("pylones", "")) == "chevalet_1975" or gares_1976())
+
+
+## De même pour les lignes à charpentes de treillis de 1976 (PyloneTph1976) : longerons de la teinte des pylônes, roues jaunes.
+func gares_1976() -> bool:
+	return pulsee() and PyloneTph1976.FORMES.has(String(reglage("pylones", "")))
+
+
+func _m_charpente_pulse() -> String:
+	return "brun_treillis_1976" if gares_1976() else M_1975
+
+
+## Roues de gare d'une ligne à pinces FIXES (réglage « roues_gare » : [diamètre aval, entraxe aval, diamètre amont, entraxe
+## amont], entraxe nul : une seule roue) : la cabine ne quitte pas le câble, elle en suit le tracé. Une roue : le câble se
+## resserre de la voie au diamètre sur les galets de déviation. Deux roues côte à côte : il garde la voie et tourne en deux
+## quarts de tour. Rend [rayon, demi-entraxe], ou [] sans ce réglage.
+func roues_fixes(aval: bool) -> Array:
+	var r: Array = reglage("roues_gare", [])
+	if r.size() != 4 or not pulsee():
+		return []
+	var k: int = 0 if aval else 2
+	return [float(r[k]) * 0.5, float(r[k + 1]) * 0.5]
+
+
+## Tracé du câble et des cabines dans une gare à roues_fixes, du nez au nez : [demi-écart signé (+ côté d'entrée), recul depuis le nez].
+func trace_roues_fixes(aval: bool) -> PackedVector2Array:
+	var rf: Array = roues_fixes(aval)
+	var o: PackedVector2Array = PackedVector2Array()
+	var u: float = 0.0
+	while u < l_gare - 0.001:
+		o.append(Vector2(_x_rentre(u, aval), u))
+		u += 0.25 if u < 4.0 else 1.0
+	for k in range(0, 13):
+		var a: float = PI * 0.5 * float(k) / 12.0
+		o.append(Vector2(float(rf[1]) + cos(a) * float(rf[0]), l_gare + sin(a) * float(rf[0])))
+	var n: int = o.size()
+	for i in range(n - 1, -1, -1):
+		if i == n - 1 and float(rf[1]) < 0.01:
+			continue
+		o.append(Vector2(-o[i].x, o[i].y))
+	return o
 
 
 ## Marche pulsée : en gare, les deux galets du chariot (chariot_pulse) roulent sur un rail de demi-tour jaune, dans le
@@ -3018,7 +3126,7 @@ func _rail_pulse() -> void:
 		var r_node: Node3D = Node3D.new()
 		r_node.name = "Rail" + ("Aval" if aval else "Amont")
 		_enfant(r_node)
-		var m_rail: String = M_1975 if gares_1975() else "jaune_poulie"
+		var m_rail: String = _m_charpente_pulse() if gares_1975() else "jaune_poulie"
 		RemonteeKit.tube(r_node, rail, 0.05, m_rail, 8)
 		# suspentes du rail à la charpente, tous les 3 m, côté extérieur (les cabines passent dessous, le chariot dessus)
 		var k: int = 0
@@ -3100,6 +3208,8 @@ func _batterie_gare(aval: bool) -> void:
 	var h: float = _h_nez[0] if aval else _h_nez[1]
 	if h <= 0.0:
 		return
+	if gares_1976():
+		return                    # (les rails de PyloneTph1976 partent du nez en bas ; en haut le câble arrive à plat du dernier sabot)
 	if aval and pulsee() and not funitel() and String(reglage("pylones", "")) == "chevalet_1975":
 		_poser_compression_ancienne(2.0 * h)
 		return
@@ -3208,6 +3318,8 @@ func _x_rentre(dz: float, aval: bool) -> float:
 	# cercles (retour d'utilisateur, 23/10/2026 : la courbe en S faisait le câble
 	# concave contre des galets du mauvais côté)
 	if fixe():
+		return voie * 0.5
+	if not roues_fixes(aval).is_empty() and rayon_poulie(aval) >= voie * 0.5 - 0.01:
 		return voie * 0.5
 	var t: Array = _tangente_deviation(aval)
 	var R: float = voie * 0.5

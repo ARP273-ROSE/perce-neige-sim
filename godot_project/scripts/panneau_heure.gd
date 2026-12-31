@@ -124,63 +124,31 @@ func _init() -> void:
 	relire()
 
 
-## Remontées en plusieurs versions (VersionsRemontees) : une ligne par remontée, deux boutons, l'ancienne à gauche et
-## l'actuelle à droite. Rien n'est gardé avant VALIDER, qui recharge la station (demande du 29/12/2026 : simple et clair).
+## Remontées en plusieurs versions (VersionsRemontees) : deux boutons pour toute la station, les anciennes à gauche et les
+## actuelles à droite ; toucher l'autre recharge la station (demande du 31/12/2026 : un réglage vieux, un réglage actuel).
 static func poser_versions(dans: VBoxContainer) -> void:
 	if VersionsRemontees.groupes.is_empty():
 		return
 	var en: bool = "--langue=en" in OS.get_cmdline_user_args()
-	dans.add_child(etiquette("LIFTS: OLD OR CURRENT?" if en else "REMONTÉES : ANCIENNE OU ACTUELLE ?", 22))
-	var attente: Dictionary = {}           # groupe → clé montrée, pas encore gardée
-	var valider: Button = bouton("CONFIRM AND RELOAD THE RESORT" if en else "VALIDER ET RECHARGER LA STATION", Vector2(460, 60))
-	valider.toggle_mode = false
-	valider.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var etat: Label = etiquette("", 15)
-	var maj := func() -> void:
-		var change: bool = false
-		for g in attente:
-			change = change or String(attente[g]) != String(VersionsRemontees.posees.get(g, ""))
-		valider.disabled = not change
-		valider.modulate = Color(1, 1, 1, 1.0 if change else 0.35)
-		if change:
-			etat.text = "The resort reloads with your choice." if en else "La station se recharge avec ton choix."
-		else:
-			etat.text = "In green: what is in place now." if en else "En vert : ce qui est en place maintenant."
-	for g in VersionsRemontees.groupes:
-		var gg: String = g
-		attente[gg] = String(VersionsRemontees.posees.get(gg, VersionsRemontees.choisie(gg)))
-		var liste: Array = (VersionsRemontees.groupes[gg] as Array).duplicate()
-		liste.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return not bool(x["defaut"]) and bool(y["defaut"]))
-		var lieu: String = VersionsRemontees.nom_de(liste[-1]).get_slice(":", 0).strip_edges()
-		var rv: HBoxContainer = HBoxContainer.new()
-		rv.alignment = BoxContainer.ALIGNMENT_CENTER
-		rv.add_theme_constant_override("separation", 14)
-		dans.add_child(rv)
-		var titre: Label = etiquette(lieu, 20)
-		titre.custom_minimum_size = Vector2(150, 0)
-		titre.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		rv.add_child(titre)
-		var boutons: Dictionary = {}
-		for e in liste:
-			var cle: String = e["cle"]
-			var quoi: String = VersionsRemontees.nom_de(e).trim_prefix(lieu).lstrip(" :").strip_edges()
-			var rang: String = ("CURRENT" if en else "ACTUELLE") if bool(e["defaut"]) else ("OLD" if en else "ANCIENNE")
-			var b: Button = bouton(rang + "\n" + quoi, Vector2(300, 84))
-			b.set_pressed_no_signal(cle == String(attente[gg]))
-			boutons[cle] = b
-			b.pressed.connect(func() -> void:
-				attente[gg] = cle
-				for k in boutons:
-					(boutons[k] as Button).set_pressed_no_signal(k == cle)
-				maj.call())
-			rv.add_child(b)
-	dans.add_child(etat)
-	dans.add_child(valider)
-	valider.pressed.connect(func() -> void:
-		for g in attente:
-			VersionsRemontees.choisir(g, attente[g])
-		VersionsRemontees.relancer(valider.get_tree()))
-	maj.call()
+	dans.add_child(etiquette("LIFTS: OLD OR CURRENT?" if en else "REMONTÉES : ANCIENNES OU ACTUELLES ?", 24))
+	var rv: HBoxContainer = HBoxContainer.new()
+	rv.alignment = BoxContainer.ALIGNMENT_CENTER
+	rv.add_theme_constant_override("separation", 18)
+	dans.add_child(rv)
+	for ancienne: bool in [true, false]:
+		var b: Button = bouton((("OLD" if en else "ANCIENNES") if ancienne else ("CURRENT" if en else "ACTUELLES")), Vector2(280, 110))
+		b.name = "Anciennes" if ancienne else "Actuelles"
+		var en_place: bool = VersionsRemontees.posee_partout(ancienne)
+		b.set_pressed_no_signal(en_place)
+		b.pressed.connect(func() -> void:
+			b.set_pressed_no_signal(true)
+			if en_place:
+				return
+			VersionsRemontees.choisir_epoque(ancienne)
+			VersionsRemontees.relancer(b.get_tree()))
+		rv.add_child(b)
+	dans.add_child(etiquette("In green: what is in place. Touch the other one: the resort reloads." if en \
+		else "En vert : ce qui est en place. Touche l'autre : la station se recharge.", 16))
 
 
 ## Panneau à part, ouvert par le bouton REMONTÉES D'ÉPOQUE du skieur.

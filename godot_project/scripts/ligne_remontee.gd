@@ -387,11 +387,14 @@ func _fil_fini() -> void:
 ## "" : le siège dessiné (tous les autres, dont ceux sans constructeur relevé).
 ## - siege_fixe_4b : siège fixe 4 places à grand arceau (VehiculeRemontee._siege_fixe_4b), lignes relevées en photo :
 ##   réglage « siege » = « fixe_4b » de la ligne (table REGLAGES ; outils/complements, completer_station.py).
+## - siege_fixe_2_cintre : siège de rénovation 2 places, suspente en S (_siege_fixe_2_cintre), réglage « fixe_2_cintre ».
 
 
 func _modele_siege() -> String:
 	if famille == "siege_fixe_4" and String(reglages.get("siege", "")) == "fixe_4b":
 		return "siege_fixe_4b"
+	if famille == "siege_fixe_2" and String(reglages.get("siege", "")) == "fixe_2_cintre":
+		return "siege_fixe_2_cintre"
 	var cons: String = constructeur.to_lower()
 	if famille in ["siege_fixe_2", "siege_fixe_3"]:
 		if cons.contains("poma") and annee > 0 and annee < 1995:
@@ -406,7 +409,7 @@ func _modele_siege() -> String:
 ## Câble en gare et longueur des gares : ce dont dépend le tracé du câble (construire, cable_calcule).
 func _reglages_trace() -> void:
 	H_CABLE_GARE = VehiculeRemontee.hauteur_cable_gare(famille)
-	if _modele_siege().begins_with("siege_goutte") and Modeles3D.existe(_modele_siege()):
+	if (_modele_siege().begins_with("siege_goutte") and Modeles3D.existe(_modele_siege())) or _modele_siege() == "siege_fixe_2_cintre":
 		H_CABLE_GARE += VehiculeRemontee.HS_GOUTTE - 2.05      # (siège goutte : suspente du modèle, plus courte)
 	if funitel():
 		H_CABLE_GARE += CabineFunitel.suspente(livree_ligne()) - CabineFunitel.HS_COMMUN      # (suspente de sa cabine)
@@ -2044,6 +2047,11 @@ func _construire_boucle(pauses: bool = false) -> void:
 
 func _boucle_gare_aval(xm: float, xd: float, ya: float, R: float) -> void:
 	var s0: float = 0.0
+	if not roues_fixes(true).is_empty():
+		for q in trace_roues_fixes(true):
+			_ajouter(Vector3(signf(xd) * q.x, ya, q.y))
+		_zones.append([s0, _longueur(), "gare_aval"])
+		return
 	_ajouter(Vector3(xd, ya, 0.0))
 	var Rt: float = rayon_tour(true)
 	var evase: bool = Rt > R + 0.001
@@ -2089,12 +2097,16 @@ func _boucle_ligne(pauses: bool, L: float, xm: float, xd: float, yb: float, R: f
 	var pa: float = pente_arrivee_tkd()
 	var tha: float = atan(pa)
 	var yc: float = yb + pa * l_gare
-	_ajouter(Vector3(xm, yc, -L - l_gare))
-	for k in range(1, 24):
-		var a2: float = PI * float(k) / 24.0
-		_ajouter(Vector3(cos(a2) * R * signf(xm), yc + sin(a2) * R * sin(tha), -L - l_gare - sin(a2) * R * cos(tha)))
-	_ajouter(Vector3(xd, yc, -L - l_gare))
-	_ajouter(Vector3(xd, yb, -L))
+	if not roues_fixes(false).is_empty():
+		for q in trace_roues_fixes(false).slice(1):
+			_ajouter(Vector3(signf(xm) * q.x, yb, -L - q.y))
+	else:
+		_ajouter(Vector3(xm, yc, -L - l_gare))
+		for k in range(1, 24):
+			var a2: float = PI * float(k) / 24.0
+			_ajouter(Vector3(cos(a2) * R * signf(xm), yc + sin(a2) * R * sin(tha), -L - l_gare - sin(a2) * R * cos(tha)))
+		_ajouter(Vector3(xd, yc, -L - l_gare))
+		_ajouter(Vector3(xd, yb, -L))
 	_zones.append([s1, _longueur(), "gare_amont"])
 	# 4. brin descente, jusqu'au nez de la gare aval (le point de départ)
 	d = L - _pas_ligne(L, -1.0)
@@ -2487,6 +2499,9 @@ var numeros_inverses: bool = false
 
 
 func numero_pylone(i: int) -> int:
+	var nums: Array = reglage("numeros_pylones", [])        # (numéros peints sur les vrais pylônes : réglage)
+	if i < nums.size():
+		return int(nums[i])
 	return pylones.size() - i if numeros_inverses else i + 1
 
 
@@ -3200,7 +3215,19 @@ func _poser_pylone_ancien(i: int, d: float, dx: float, t: float) -> void:
 	py.forme_ancienne = String(reglage("pylones", ""))
 	py.sol_xz = func(x: float, z: float) -> float: return _sol(dx + x, z - d) - t
 	py.sol_z = func(z: float) -> float: return terrain(clampf(d - z, 0.0, longueur_h())) - t
-	py.l_sabot = sabot_vv()
+	var p: Dictionary = pylones[i]
+	py.l_sabot = float(p.get("l_sabot", sabot_vv()))        # (longueur mesurée pylône par pylône : « sabots_batis »)
+	py.x_montee = _x_brin(true)
+	py.cable_y = func(z: float, montee: bool) -> float: return y_cable(clampf(d - z, 0.0, longueur_h()), montee) - t
+	py.set_meta("compression", _compression(p))
+	py.set_meta("nu", i in (reglage("pylones_batis", []) as Array))
+	for brin in ["montee", "descente"]:
+		var n_g: int = 0
+		for g in p.get(brin, []):
+			n_g += int(g[0]) if g[0] != null else 2
+		py.set_meta("n_" + brin, maxi(n_g, 2))
+	if _compression(p) and d < NEZ_PYLONE:
+		py.set_meta("sortie", Vector2(d, py.l_sabot * 0.5))       # (pylône de sortie de gare : ses rails partent du nez)
 	py.hauteur = y_cable(d) + DY_PORTEUR_PULSE - t - (py.hauteur_porteurs() - py.hauteur)
 	py.position = Vector3(dx, t, -d)
 	var hs: float = py.l_sabot * 0.5
@@ -3395,6 +3422,8 @@ func _cable() -> void:
 			var zc: float = st[1]
 			var dz: float = zc - znez
 			var u: float = (q.z - znez) / dz
+			if not roues_fixes(true).is_empty():
+				continue          # (pinces fixes : la boucle est déjà celle du câble)
 			if famille == "perche_debrayable":
 				continue          # TKD : la boucle suit déjà les deux poulies (amont : inclinée ; remise au rayon à plat, le câble en sortait de 9 cm)
 			if u > 0.0 and absf(q.z - znez) <= absf(dz) + 0.01:
@@ -3985,7 +4014,10 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 	v.h_susp_cabine = VehiculeRemontee.h_susp_cabine_ligne(String(name), famille, places_tc())
 	v.livree = station
 	v.lieu = quartier if quartier != station else ""
+	v.logos = VehiculeRemontee.Logos.liste("cabine" if famille.begins_with("cabine") else "siege", String(name), quartier)
 	v.teinte = livree_ligne()
+	if v.teinte == "" and famille.begins_with("cabine") and not funitel():
+		v.teinte = VehiculeRemontee.Logos.caisse(String(name))
 	if navette():
 		FunitelMarche.habiller(self, v)
 	v.sans_tige = pulsee() and not funitel()
@@ -6313,6 +6345,9 @@ var _pulse_t_arret: float = 0.0               # durée de l'arrêt en cours (pro
 ## qu'un joueur est sur le quai, au plus ARRET_PULSE_MAX s en tout. Démarrage plus doux que le freinage. ESTIMÉS.
 const ARRET_PULSE_COURT: float = 4.0
 const ARRET_PULSE_MAX: float = 45.0
+const PULSE_FIN: float = 0.15                 # m/s ajoutés à la loi de freinage : l'accostage se termine
+const PULSE_ARRET: float = 0.3                # m avant le repère : arrêt
+var _pulse_cible: float = 0.0                 # régime visé à la dernière image de marche (m/s)
 const A_DEMARRAGE_PULSE: float = 0.3          # m/s² (0 → 10 m/s en 33 s)
 
 ## Rayon (à plat, autour du milieu d'une cabine en gare) et écart de hauteur où un joueur compte « sur le quai ».
@@ -6451,12 +6486,40 @@ func pulse_attend_joueur() -> bool:
 	return pulsee() and etat == "marche" and _pulse_attente > 0.0 and _pulse_t_arret < ARRET_PULSE_MAX and _joueur_quai_pulse()
 
 
-## Marche pulsée, pour le joueur : secondes avant le prochain arrêt (trains à quai dans les deux gares), d'après la
-## durée du dernier trajet mesuré ; −1 si inconnu, à l'arrêt ou hors marche.
+## Marche pulsée, pour le joueur : secondes avant le prochain arrêt (trains à quai dans les deux gares) ; −1 à l'arrêt ou hors
+## marche. Calculé sur la loi de vitesse de _marche_pulsee (démarrage, plein régime du moment, freinage) et la distance qui
+## reste : repris du dernier trajet mesuré, il se trompait de 2 à 3 s dès que ce trajet n'avait pas eu le même régime.
 func pulse_prochain_arret() -> float:
-	if not pulsee() or etat != "marche" or _pulse_attente > 0.0 or _pulse_duree_trajet <= 0.0:
+	if not pulsee() or etat != "marche" or _pulse_attente > 0.0 or _vehicules.is_empty():
 		return -1.0
-	return maxf(0.0, _pulse_duree_trajet - _pulse_t_trajet)
+	if navette():                                    # (funitel en navette : sa marche à lui, d'après le dernier trajet)
+		return maxf(0.0, _pulse_duree_trajet - _pulse_t_trajet) if _pulse_duree_trajet > 0.0 else -1.0
+	if _pulse_cible <= 0.0:
+		return -1.0
+	var pas: float = _pas_pulse()
+	var reste: float = pas - fposmod(float(_vehicules[0][1]) - _pulse_ref, pas) if _pulse_parti else pas
+	return _duree_pulse(reste, maxf(vitesse_reelle, 0.0), _pulse_cible, minf(_pulse("acc", A_PULSE), A_DEMARRAGE_PULSE), _pulse("acc", A_PULSE))
+
+
+## Secondes pour parcourir `reste` m jusqu'à l'arrêt en gare : de `v` à `vc` à `a1` m/s², plein régime, puis freinage suivant
+## v = √(2·a2·r) + PULSE_FIN (formule exacte : ∫ dr / v).
+static func _duree_pulse(reste: float, v: float, vc: float, a1: float, a2: float) -> float:
+	var u: Callable = func(r: float) -> float: return sqrt(2.0 * a2 * maxf(r, 0.0))
+	var frein: Callable = func(r: float) -> float:
+		return maxf(0.0, (u.call(r) - u.call(PULSE_ARRET) - PULSE_FIN * log((u.call(r) + PULSE_FIN) / (u.call(PULSE_ARRET) + PULSE_FIN))) / a2)
+	if v >= u.call(reste) + PULSE_FIN:
+		return frein.call(reste)
+	# vitesse la plus haute atteinte : le plein régime, ou moins si le freinage commence avant
+	var bas: float = v
+	var haut: float = maxf(v, vc)
+	var longueur: Callable = func(vp: float) -> float: return (vp * vp - v * v) / (2.0 * a1) + pow(maxf(vp - PULSE_FIN, 0.0), 2.0) / (2.0 * a2)
+	if longueur.call(haut) > reste:
+		for _i in range(24):
+			var m: float = (bas + haut) * 0.5
+			if longueur.call(m) > reste: haut = m
+			else: bas = m
+	var r_f: float = pow(maxf(haut - PULSE_FIN, 0.0), 2.0) / (2.0 * a2)
+	return (haut - v) / a1 + maxf(0.0, reste - (haut * haut - v * v) / (2.0 * a1) - r_f) / maxf(haut, 0.1) + frein.call(r_f)
 
 
 ## Vitesse du câble en marche pulsée : la plus basse des limites (pleine vitesse, freinage jusqu'au prochain arrêt,
@@ -6474,6 +6537,7 @@ func _marche_pulsee(delta: float, cible: float) -> void:
 		vitesse_reelle = 0.0
 		return
 	_pulse_t_trajet += delta
+	_pulse_cible = cible
 	var pas: float = _pas_pulse()
 	var s0: float = float(_vehicules[0][1])
 	var reste: float = pas - fposmod(s0 - _pulse_ref, pas)
@@ -6483,7 +6547,7 @@ func _marche_pulsee(delta: float, cible: float) -> void:
 		reste = pas                              # (au départ : le prochain arrêt est à un pas)
 	elif reste > pas - 0.02:
 		reste = 0.0
-	if _pulse_parti and reste < 0.3 and vitesse_reelle < 0.8:
+	if _pulse_parti and reste < PULSE_ARRET and vitesse_reelle < 0.8:
 		# un train est en gare (et celui d'en face dans l'autre) : arrêt
 		_pulse_parti = false
 		_pulse_attente = _duree_arret_pulse()
@@ -6492,7 +6556,7 @@ func _marche_pulsee(delta: float, cible: float) -> void:
 		_pulse_duree_trajet = _pulse_t_trajet
 		_pulse_t_trajet = 0.0
 		return
-	var v: float = minf(cible, sqrt(2.0 * _pulse("acc", A_PULSE) * maxf(reste, 0.0)) + 0.15)
+	var v: float = minf(cible, sqrt(2.0 * _pulse("acc", A_PULSE) * maxf(reste, 0.0)) + PULSE_FIN)
 	# (plus de ralenti au passage des pylônes : pleine vitesse d'une gare à l'autre, on ne ralentit que pour s'arrêter
 	# en gare — retour d'essai du 15/12/2026, « pas de 10 → 5 → 10 m/s » ; le réglage « lent » est ignoré)
 	# démarrage doux (A_DEMARRAGE_PULSE), freinage au réglage « acc » (arrêt au bon endroit)

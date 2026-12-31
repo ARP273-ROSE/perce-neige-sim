@@ -35,6 +35,7 @@ extends RefCounted
 
 const Renvoi: GDScript = preload("res://scripts/renvoi_funitel.gd")          # câbles qui plongent sur des roues dressées
 const FosseFunitel: GDScript = preload("res://scripts/fosse_funitel.gd")      # fosse, quai, garde-corps, loge
+const LogosRemontees: GDScript = preload("res://scripts/logos_remontees.gd")
 const FORMES: Array = ["halle", "ouverte"]
 const FORMES_DETAIL: Array = ["porte", "porche", "descente", "garde_corps", "antenne", "triangles"]
 const MURS_DETAIL: Array = ["droite", "gauche", "salle_droite", "salle_gauche", "fond"]
@@ -771,6 +772,7 @@ static func _halle(lg: LigneRemontee, n: Node3D, f: Dictionary, aval: bool) -> v
 	if not bool(c["traverse"]):
 		_dalle(n, -xm + 0.08, xm - 0.08, zf + 0.06, zs - 0.08, "beton")       # (salle des poulies)
 	_noms(lg, n, f, c, murs)
+	_fronton(lg, n, c)
 
 
 ## Deux piles aux places où LigneRemontee pose ses collisions : au milieu du quai et sous l'arbre des poulies.
@@ -811,6 +813,13 @@ static func _noms(lg: LigneRemontee, n: Node3D, f: Dictionary, c: Dictionary, mu
 		# (au nu extérieur des montants : lisible, sans confondre deux surfaces)
 		lab.position = Vector3(sx * (float(c["W"]) + e + 0.22), y, lerpf(float(c["z0"]), float(c["zf"]), 0.55))
 		lab.rotation.y = sx * PI * 0.5
+
+
+## Logos de la vraie gare, en façade au-dessus des deux voies (LogosRemontees : redessinés), sur la tôle même, penchée ou non.
+static func _fronton(lg: LigneRemontee, n: Node3D, c: Dictionary) -> void:
+	if not String(lg.name) in CabineFunitel.SANS_PHOTO:
+		LogosRemontees.habiller_fronton(n, LogosRemontees.en_fronton(LogosRemontees.liste("gare", String(lg.name), lg.quartier, lg.station)),
+			Vector3(0, 0, -1), float(c["y_ouv"]))
 
 
 ## Parement clair à l'intérieur d'une bande de mur pleine (photos : bardages sombres dehors, murs blancs dedans).

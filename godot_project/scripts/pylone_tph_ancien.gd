@@ -2,10 +2,10 @@ class_name PyloneTphAncien
 extends RefCounted
 ## Pylônes des téléphériques bicâbles anciens à un porteur par voie, bâtis dans un PyloneTreillis (même repère : X en
 ## travers, −Z vers l'amont, y = 0 au pied ; mêmes sabots cintrés de toute la déviation et galets de tracteur mobiles).
-## Réglage de ligne « pylones » : « rivete_1936 », « chevalet_1975 ». Formes d'après photos (hors dépôt), cotes ESTIMÉES à l'échelle d'un
+## Réglage de ligne « pylones » : « rivete_1936 », « chevalet_1975 », « treillis_1976_* » (PyloneTph1976). Formes d'après photos (hors dépôt), cotes ESTIMÉES à l'échelle d'un
 ## homme et des cabines.
 
-const FORMES: Array = ["rivete_1936", "chevalet_1975"]
+const FORMES: Array = ["rivete_1936", "chevalet_1975", "treillis_1976_brun", "treillis_1976_blanc"]
 ## Ouvrage de compression devant la gare du bas (il vient avec le chevalet de 1975, jamais choisi seul).
 const COMPRESSION: String = "compression_1975"
 
@@ -14,6 +14,8 @@ static func batir(py: PyloneTreillis) -> void:
 	match py.forme_ancienne:
 		"chevalet_1975":
 			_chevalet_1975(py)
+		"treillis_1976_brun", "treillis_1976_blanc":
+			PyloneTph1976.batir(py)
 		"compression_1975":
 			_compression_1975(py)
 		_:

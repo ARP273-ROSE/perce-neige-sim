@@ -2277,7 +2277,7 @@ func _ech_siege() -> float:
 
 func _haut_suspente() -> float:
 	# pince → assise mesuré en vidéo : TSD4 3,1 m, TSD6 3,2 m, TSD8 3,9 m (±0,4)
-	if est_goutte():
+	if est_goutte() or modele_siege == "siege_fixe_2_cintre":
 		return HS_GOUTTE
 	return 2.85 if places >= 8 else (2.35 if places >= 6 else 2.05)
 
@@ -2295,6 +2295,9 @@ func _siege() -> void:
 		return
 	if modele_siege == "siege_fixe_4b":
 		_siege_fixe_4b()
+		return
+	if modele_siege == "siege_fixe_2_cintre":
+		_siege_fixe_2_cintre()
 		return
 	if famille.begins_with("siege"):
 		_siege_bmf()
@@ -2641,6 +2644,84 @@ const GC_COUDE_4B: Vector3 = Vector3(0.0, -0.50, -1.10)     # coude des tiges
 const GC_T_4B: Vector3 = Vector3(0.0, -0.76, -0.71)         # repose-skis en T (sous les skis, comme _garde_corps_bmf)
 
 
+## Siège 2 places à pinces fixes posé en rénovation sur une ancienne ligne (photo de face d'un reportage, cotes mesurées
+## dessus à l'échelle de deux places de 0,55 m : ESTIMÉ) : suspente d'un seul tube au MILIEU du siège, courbée en S sous la
+## pince ; petite traverse sombre au bas du S, plaque du numéro dessous ; deux dossiers noirs à trois fentes, deux coussins
+## gris foncé à gros bord ; garde-corps d'un seul tube clair aux coins ronds, articulé aux côtés du dossier, qui se couche
+## contre la butée noire de la suspente une fois relevé. Pas de repose-pieds.
+const X_CINTRE: float = 0.545                                   # demi-largeur (axe du garde-corps)
+const GC_AXE_CINTRE: Vector3 = Vector3(0.0, -0.685, 0.20)       # repère Siege
+const GC_BARRE_CINTRE: Vector3 = Vector3(0.0, -0.04, -0.655)    # barre baissée, repère de l'axe
+
+
+func _siege_fixe_2_cintre() -> void:
+	var m: String = "galva"
+	pivot = Vector3(0.17, 0.02, 0)
+	var y_s: float = -_haut_suspente() - 0.12
+	var z_d: float = 0.235                         # suspente derrière les dossiers
+	# le S : écarté vers l'extérieur sous la pince, ramené au milieu, puis droit jusque sous l'assise
+	var gros: PackedVector3Array = PackedVector3Array([pivot, Vector3(0.20, -0.25, 0.02), Vector3(0.30, -0.70, 0.08), Vector3(0.355, -0.98, 0.12),
+		Vector3(0.30, -1.20, 0.16), Vector3(0.13, -1.37, 0.20), Vector3(0.02, -1.52, 0.225), Vector3(0.0, -1.75, z_d), Vector3(0.0, y_s - 0.95, z_d)])
+	var fins: PackedVector3Array = PackedVector3Array([pivot])
+	for i in range(gros.size() - 1):
+		for k in range(1, 5 if i in range(1, 7) else 2):
+			var n: float = 4.0 if i in range(1, 7) else 1.0
+			fins.append(gros[i].cubic_interpolate(gros[i + 1], gros[maxi(i - 1, 0)], gros[mini(i + 2, gros.size() - 1)], k / n))
+	RemonteeKit.tube(self, fins, 0.032, m, 12)
+	RemonteeKit.barre(self, Vector3(-0.275, -1.43, 0.215), Vector3(0.275, -1.43, 0.215), 0.016, "acier_noir", 8)
+	var siege: Node3D = Node3D.new()
+	siege.name = "Siege"
+	siege.position = Vector3(0.0, y_s, 0)
+	add_child(siege)
+	# numéro sous la traverse, lisible des deux côtés ; butée du garde-corps
+	for dz in [-1.0, 1.0]:
+		RemonteeKit.boite_en(siege, Vector3(0.20, 0.075, 0.008), Vector3(-0.03, 0.245, z_d + dz * 0.040), "blanc_plaque")
+		_numero(siege, str(numero), Vector3(-0.03, 0.245, z_d + dz * 0.047), PI if dz < 0.0 else 0.0, 64, 0.0013, Color(0.05, 0.05, 0.06), 0.0, "%d")
+	RemonteeKit.cylindre(siege, 0.043, 0.043, 0.10, Transform3D(Basis.IDENTITY, Vector3(0.0, -0.02, z_d)), "caoutchouc", 12)
+	# châssis : deux longerons en travers, deux bras sous l'assise, flasques des côtés jusqu'à l'axe du garde-corps
+	for z in [-0.20, 0.12]:
+		RemonteeKit.barre(siege, Vector3(-X_CINTRE, -1.02, z), Vector3(X_CINTRE, -1.02, z), 0.017, m, 8)
+	for x in [-0.12, 0.12]:
+		RemonteeKit.tube(siege, PackedVector3Array([Vector3(x, -1.04, -0.20), Vector3(x, -1.075, 0.0), Vector3(x * 0.4, -1.06, z_d)]), 0.02, "acier_noir", 6)
+	for sx in [-1.0, 1.0]:
+		RemonteeKit.tube(siege, PackedVector3Array([Vector3(sx * X_CINTRE, GC_AXE_CINTRE.y + 0.03, GC_AXE_CINTRE.z), Vector3(sx * X_CINTRE, -0.99, 0.14),
+			Vector3(sx * X_CINTRE, -1.02, 0.10), Vector3(sx * X_CINTRE, -1.02, -0.20)]), 0.02, m, 8)
+	# assises et dossiers, un par place
+	for sx in [-1.0, 1.0]:
+		var xc: float = sx * 0.262
+		var a: MeshInstance3D = RemonteeKit.coussin(siege, Vector3(0.495, 0.07, 0.46), Transform3D(Basis(Vector3.RIGHT, 0.06), Vector3(xc, -0.970, -0.07)), "assise_noire", 0.03)
+		a.name = "Assise%d" % (0 if sx < 0.0 else 1)
+		RemonteeKit.cylindre(siege, 0.045, 0.045, 0.49, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(xc, -0.990, -0.285)), "coque_siege", 12)
+		# dossier incliné de 0,10 rad : cadre et lames, trois fentes entre elles
+		var td: Transform3D = Transform3D(Basis(Vector3.RIGHT, -0.10), Vector3(xc, -0.755, 0.185))
+		for x in [-0.215, 0.215]:
+			RemonteeKit.coussin(siege, Vector3(0.065, 0.30, 0.03), td * Transform3D(Basis.IDENTITY, Vector3(x, 0, 0)), "assise_noire", 0.008)
+		RemonteeKit.coussin(siege, Vector3(0.05, 0.30, 0.03), td, "assise_noire", 0.008)
+		for y in [-0.127, -0.045, 0.045, 0.127]:
+			RemonteeKit.coussin(siege, Vector3(0.44, 0.052, 0.028), td * Transform3D(Basis.IDENTITY, Vector3(0, y, 0)), "assise_noire", 0.008)
+		RemonteeKit.barre(siege, Vector3(sx * 0.03, -0.70, z_d - 0.02), Vector3(sx * X_CINTRE, -0.70, z_d - 0.02), 0.014, m, 6)
+	_garde_corps(siege, _largeur_siege(), m)
+
+
+func _garde_corps_2_cintre(siege: Node3D) -> void:
+	_gc.position = GC_AXE_CINTRE
+	_gc_releve = PI * 0.5 + 0.03
+	var b: Vector3 = GC_BARRE_CINTRE
+	var r: float = 0.11
+	var pts: PackedVector3Array = PackedVector3Array([Vector3(-X_CINTRE, 0, 0)])
+	var u: Vector3 = b.normalized()
+	for a in range(0, 7):
+		var t: float = PI * 0.5 * a / 6.0
+		pts.append(Vector3(-X_CINTRE + r * (1.0 - cos(t)), 0, 0) + u * (b.length() - r + r * sin(t)))
+	for a in range(6, -1, -1):
+		var t: float = PI * 0.5 * a / 6.0
+		pts.append(Vector3(X_CINTRE - r * (1.0 - cos(t)), 0, 0) + u * (b.length() - r + r * sin(t)))
+	pts.append(Vector3(X_CINTRE, 0, 0))
+	RemonteeKit.tube(_gc, pts, 0.014, "galva", 8)
+	for sx in [-1.0, 1.0]:
+		RemonteeKit.cylindre(siege, 0.024, 0.024, 0.06, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), GC_AXE_CINTRE + Vector3(sx * X_CINTRE, 0, 0)), "acier_noir", 10)
+
+
 func _garde_corps_4b(siege: Node3D, W: float, m: String) -> void:
 	var axe: Vector3 = GC_AXE_4B
 	_gc.position = axe
@@ -2825,6 +2906,9 @@ func _garde_corps(siege: Node3D, W: float, m: String) -> void:
 	var xe: float = W * 0.5 - 0.06
 	if modele_siege == "siege_fixe_4b":
 		_garde_corps_4b(siege, W, m)
+		return
+	if modele_siege == "siege_fixe_2_cintre":
+		_garde_corps_2_cintre(siege)
 		return
 	if famille.begins_with("siege"):
 		_garde_corps_bmf(siege, W, m, xe)

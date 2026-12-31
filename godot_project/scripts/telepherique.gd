@@ -813,6 +813,8 @@ func _construire_corps() -> void:
 		else:
 			_gare_tph(aval)
 		await _pause("téléphérique : gare")
+		_fronton_tph(aval)
+		await _pause("téléphérique : logos de la gare")
 	await _poser_pylones_treillis()
 	await _cables_tph()
 	await _pause("téléphérique : câbles")
@@ -864,6 +866,16 @@ func _construire_corps() -> void:
 		await _pause("téléphérique : collisions")
 		for i in range(1 if voie_unique() else 2):
 			_corps_vehicule(i)
+
+
+## Logos de la vraie gare sur son mur, au-dessus du quai (LogosRemontees : redessinés). La gare bâtie par la station, elle,
+## n'a pas de mur ici : rien.
+func _fronton_tph(aval: bool) -> void:
+	var g: Node3D = (_chantier if _chantier != null else self as Node).get_node_or_null("GareAval" if aval else "GareAmont") as Node3D
+	if g != null and places_cabine() > 6 and String(reglage("gare_batie", "")) not in ["les_deux", "aval" if aval else "amont"]:
+		# (relevé du secteur, « gare_cote » ou « gare_face » d'un carénage : ici, le mur)
+		var l: Array = VehiculeRemontee.Logos.en_fronton(VehiculeRemontee.Logos.liste("gare", String(name), quartier, station))
+		VehiculeRemontee.Logos.habiller_fronton(g, l, Vector3(0, 0, -1.0 if aval else 1.0), 2.6)
 
 
 func _finir_construction() -> void:

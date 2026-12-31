@@ -1,11 +1,11 @@
-## Remontées en plusieurs VERSIONS (l'ancienne et celle qui l'a remplacée, au même endroit) : une seule est posée, au
-## choix du joueur. Compléments de la station : `cables.<clé>.version` = {"groupe", "nom", "defaut"} — les remontées du
-## même groupe s'excluent. « nom_en » : le nom en anglais ; « sans » (et « sans_en ») : une remontée seule dans son groupe,
-## que l'on peut poser ou non, « sans » étant le nom du choix qui ne la pose pas (téléski disparu des Pradets).
+## Remontées en plusieurs VERSIONS (l'ancienne et celle qui l'a remplacée, au même endroit) : une seule est posée. Un seul
+## réglage pour toute la station, « anciennes » ou « actuelles » (31/12/2026). Compléments de la station :
+## `cables.<clé>.version` = {"groupe", "nom", "defaut"} — les remontées du même groupe s'excluent. « nom_en » : le nom en
+## anglais ; « sans » : remontée supprimée sans remplaçante, présente aux deux époques.
 ## Choix gardé dans user://versions.cfg (sur la page web, aussi dans le stockage local du navigateur, écrit aussitôt), ou
 ## --version=<clé> en ligne de commande ; il compte au chargement de la station (relief, couloirs et câbles suivent la
-## version posée), d'où le bouton RELANCER. À plusieurs, chacun charge sa version : l'invité dont la version diffère de
-## celle de l'hôte est prévenu (ReseauClient, `code` et `ecart`).
+## version posée), d'où la relance. À plusieurs, chacun charge sa version : l'invité dont la version diffère de celle de
+## l'hôte est prévenu (ReseauClient, `code` et `ecart`).
 class_name VersionsRemontees
 extends RefCounted
 
@@ -19,6 +19,9 @@ static var groupes: Dictionary = {}
 static var posees: Dictionary = {}
 ## Choix imposés le temps d'une déduction (page web : chaque version y est cuite d'avance, cuire_web.gd).
 static var forcees: Dictionary = {}
+## Station dont on lit et écrit le choix, donnée par la porte AVANT la déduction des lignes (31/12/2026 : elle n'était
+## connue qu'après, et le jeu sur PC posait toujours les remontées actuelles).
+static var station: String = ""
 
 
 static func _en() -> bool:
@@ -42,8 +45,7 @@ static func preparer(cables: Dictionary, presentes: Array) -> void:
 		if not groupes.has(g):
 			groupes[g] = []
 		(groupes[g] as Array).append({"cle": cle, "nom": v["nom"], "nom_en": v.get("nom_en", ""), "defaut": v["defaut"]})
-		if v.has("sans"):
-			(groupes[g] as Array).append({"cle": "", "nom": v["sans"], "nom_en": v.get("sans_en", ""), "defaut": not bool(v["defaut"])})
+		# (remontée supprimée sans remplaçante, « sans » : posée aux deux époques, elle n'est donc pas un choix ; 31/12/2026)
 	for g in groupes.keys():
 		if (groupes[g] as Array).size() < 2:
 			groupes.erase(g)           # (une seule version dans le paquet : rien à choisir, elle est posée)
@@ -65,58 +67,78 @@ static func poser_choix() -> void:
 		posees[g] = forcees.get(g, choix)
 
 
-## Clé choisie pour les prochains chargements (la version par défaut sans choix, ou si le choix n'existe plus).
-static func choisie(groupe: String) -> String:
+## Clé d'un groupe à une époque : la version par défaut (« actuelle »), ou la première autre (« ancienne »).
+static func _cle_epoque(groupe: String, ancienne: bool) -> String:
 	var liste: Array = groupes.get(groupe, [])
-	if liste.is_empty():
-		return ""
-	var defaut: String = String(liste[0]["cle"])
 	for e in liste:
-		if bool(e["defaut"]):
-			defaut = String(e["cle"])
+		if bool(e["defaut"]) != ancienne:
+			return String(e["cle"])
+	return "" if liste.is_empty() else String(liste[0]["cle"])
+
+
+## Époque gardée pour les prochains chargements : un seul réglage pour toutes les remontées de la station (demande du
+## 31/12/2026 : « un réglage vieux, un réglage actuel »).
+static func anciennes() -> bool:
 	# (essais sans écran et cuisson des pages web : toujours la version par défaut, sauf --version=)
-	if DisplayServer.get_name() == "headless":
-		return defaut
-	var c: ConfigFile = ConfigFile.new()
-	var gardee: String = String(c.get_value("versions", groupe, "?")) if c.load(FICHIER) == OK else "?"
+	if groupes.is_empty() or DisplayServer.get_name() == "headless":
+		return false
 	if OS.has_feature("web"):
 		# (écrit sans attendre par le navigateur, alors que user:// n'y est recopié qu'un peu plus tard)
-		var lu: Variant = JavaScriptBridge.eval("(function(){try{return localStorage.getItem(%s)}catch(e){return null}})()" % _cle_web(groupe))
+		var lu: Variant = JavaScriptBridge.eval("(function(){try{return localStorage.getItem(%s)}catch(e){return null}})()" % _cle_web())
 		if lu is String:
-			gardee = lu
-	for e in liste:
-		if String(e["cle"]) == gardee:
-			return gardee
-	return defaut
-
-
-static func choisir(groupe: String, cle: String) -> void:
+			return lu == "ancienne"
 	var c: ConfigFile = ConfigFile.new()
-	c.load(FICHIER)                    # (autres groupes gardés)
-	c.set_value("versions", groupe, cle)
+	if c.load(FICHIER) != OK:
+		return false
+	if c.has_section_key("epoque", _station()):
+		return String(c.get_value("epoque", _station(), "")) == "ancienne"
+	# (choix d'avant la 0.2.40, un par remontée : une seule ancienne choisie suffit)
+	for g in groupes:
+		var gardee: String = String(c.get_value("versions", g, ""))
+		for e in groupes[g]:
+			if String(e["cle"]) == gardee and not bool(e["defaut"]):
+				return true
+	return false
+
+
+static func _station() -> String:
+	return station if station != "" else DonneesStation.id_station
+
+
+## Clé choisie pour les prochains chargements.
+static func choisie(groupe: String) -> String:
+	return _cle_epoque(groupe, anciennes())
+
+
+static func choisir_epoque(ancienne: bool) -> void:
+	var mot: String = "ancienne" if ancienne else "actuelle"
+	var c: ConfigFile = ConfigFile.new()
+	c.load(FICHIER)                    # (autres stations gardées)
+	c.set_value("epoque", _station(), mot)
 	c.save(FICHIER)
 	if OS.has_feature("web"):
-		JavaScriptBridge.eval("try{localStorage.setItem(%s,%s)}catch(e){}" % [_cle_web(groupe), JSON.stringify(cle)])
+		JavaScriptBridge.eval("try{localStorage.setItem(%s,%s)}catch(e){}" % [_cle_web(), JSON.stringify(mot)])
 		JavaScriptBridge.force_fs_sync()
 
 
-static func _cle_web(groupe: String) -> String:
-	return JSON.stringify("cimes.version." + DonneesStation.id_station + "." + groupe)
+static func _cle_web() -> String:
+	return JSON.stringify("cimes.epoque." + _station())
 
 
-## Les choix possibles tous ensemble, le défaut compris : [{groupe: clé}, …] (page web ; 16 au plus).
-static func combinaisons() -> Array:
-	var out: Array = [{}]
+## Vrai si toutes les remontées de cette partie sont celles de l'époque demandée.
+static func posee_partout(ancienne: bool) -> bool:
 	for g in groupes:
-		var suite: Array = []
-		for d in out:
-			for e in groupes[g]:
-				var n: Dictionary = (d as Dictionary).duplicate()
-				n[g] = String(e["cle"])
-				suite.append(n)
-		out = suite
-		if out.size() > 16:
-			return []
+		if String(posees.get(g, "")) != _cle_epoque(g, ancienne):
+			return false
+	return true
+
+
+## Les deux choix possibles, l'actuel d'abord : [{groupe: clé}, …] (page web : les deux y sont cuits d'avance).
+static func combinaisons() -> Array:
+	var out: Array = [{}, {}]
+	for g in groupes:
+		out[0][g] = _cle_epoque(g, false)
+		out[1][g] = _cle_epoque(g, true)
 	return out
 
 

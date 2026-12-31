@@ -126,6 +126,8 @@ const COULEURS: Dictionary = {
 	# funiculaire ancien (voiture de bois, gares et machinerie de 1898) : teintes ESTIMÉES d'après photos d'un reportage
 	"vert_bouteille": [Color(0.11, 0.42, 0.19), 0.45, 0.0],     # caisse
 	"vert_pylone_1975": [Color(0.17, 0.29, 0.24), 0.60, 0.10],  # charpentes peintes de Charlannes (photos)
+	"brun_treillis_1976": [Color(0.36, 0.32, 0.28), 0.65, 0.10],    # charpentes de treillis de 1976, brun-gris (photos)
+	"blanc_treillis_1976": [Color(0.77, 0.76, 0.71), 0.62, 0.05],   # les mêmes, repeintes en blanc cassé
 	"vert_wagon_fonce": [Color(0.05, 0.19, 0.13), 0.55, 0.15],  # châssis, ferronneries
 	# télécabine de 1974 en fin de carrière : peintures ternies, béton usé et humide (teintes ESTIMÉES sur photos)
 	"jaune_rail_use": [Color(0.66, 0.43, 0.13), 0.88, 0.0],      # ocre sali et mat, relevé sur six photos des rails

@@ -15,6 +15,7 @@ var _cam: Camera3D = null
 var _sorties: int = 0
 var _saut: float = 0.0
 var _prec: Dictionary = {}
+var _vus: Dictionary = {}
 var _dessin_max: int = 0
 var _baisse: int = 0
 var _nb_prec: Dictionary = {}
@@ -125,13 +126,17 @@ func _tick() -> void:
 		_finir()
 		return
 	_dessin_max = maxi(_dessin_max, sp.positions.size())
+	# (d'une image à la suivante seulement : parti sur la piste puis revenu, il garde son numéro, plus loin)
+	var ici: Dictionary = {}
 	for d in sp._descendus:
 		var id: int = int(d["id"])
-		if not _prec.has(id):
+		if not _vus.has(id):
+			_vus[id] = true
 			_sorties += 1
-		else:
+		elif _prec.has(id):
 			_saut = maxf(_saut, (_prec[id] as Vector2).distance_to(d["q"]))
-		_prec[id] = d["q"]
+		ici[id] = d["q"]
+	_prec = ici
 	if _images and _t in [500, 800]:
 		_cacher(get_root())
 		RenderingServer.force_draw()
@@ -149,6 +154,7 @@ func _tick() -> void:
 		_sorties = 0
 		_saut = 0.0
 		_prec.clear()
+		_vus.clear()
 		if _cote == 0:
 			_lg = null
 			_cam.queue_free()
