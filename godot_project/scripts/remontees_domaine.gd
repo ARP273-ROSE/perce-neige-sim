@@ -2992,6 +2992,10 @@ func _prendre_perche(lg: LigneRemontee, p: Vector3) -> bool:
 	# côté — retour d'essai PC du 29/11/2026, bench_escalier_tkd)
 	if Vector2(p.x - q.x, p.z - q.z).length() > RAYON_DEPART or absf(p.y - q.y) > 1.2:
 		return false
+	# (à pied : seulement du côté de la file, derrière le point de prise ; devant, c'est le bas de l'escalier de la gare,
+	# d'où l'on était pris d'office — bench_escalier_tkd)
+	if not skieur.chausse and lg.vers_gare_aval(lg.global_transform.affine_inverse() * p).z < lg.vers_gare_aval(lg.point_depart_teleski()).z - 1.2:
+		return false
 	if lg.regime() < 0.3:
 		return false
 	if not skieur.chausse:

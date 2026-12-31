@@ -292,7 +292,8 @@ func _tick() -> void:
 			if _f - _t < 240:
 				return
 			_verif("retour du jour : voûte cachée, éclairages éteints, dameuses rentrées",
-				not _main._voute.visible and not _main.eclairages_nuit.visible and _main.dameuses.engins.is_empty()
+				not _main._voute.visible and not _main.eclairages_nuit.visible and _main.dameuses.engins.all(func(e: Dictionary) -> bool:
+						return e.has("origine") or Dameuses._en_vue(get_root().get_camera_3d(), (e["noeud"] as Node3D).global_position, (e["noeud"] as Node3D).global_position.distance_to(get_root().get_camera_3d().global_position)))
 				and LampesDecor._publiees == 0 and (_main._frontale == null or not _main._frontale.visible),
 				"%d dameuses" % _main.dameuses.engins.size())
 			_fin()

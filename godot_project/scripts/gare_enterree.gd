@@ -423,6 +423,9 @@ func _devant(s: Array, h: float) -> void:
 	_b(_dehors, "acier_noir", -o, o, h - 1.25, h - 0.36, d0, d0 + EP)
 	_b(_dehors, "peinture_anthracite", s[0] - EP - 0.04, s[2] + EP + 0.04, h - 0.75, h - 0.05, d0 - 0.06, d0, false)
 	_b(_dehors, "beton", -o, o, -4.5, -1.15, d0, d0 + EP)
+	# barrière invisible au bord du sol, là où sortent les cabines (portes battantes ouvertes) : le joueur tombait en contrebas
+	# (bench_garde_fous) ; les cabines n'en tiennent pas compte
+	_solide(Vector3(2.0 * o, 2.7, 0.12), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.35, -d0 - 0.12)))
 	# bandeau vitré sombre de part et d'autre de l'ouverture, nervures de béton côté terre (photo de la façade)
 	for r in [[-o - 4.6, -o - 0.1], [o + 0.1, float(s[2]) - 0.7]]:
 		_b(_dehors, "vitrage_sombre", r[0], r[1], h - 3.6, h - 2.1, d0 - 0.03, d0, false)

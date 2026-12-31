@@ -224,7 +224,8 @@ func _surveiller(dt: float) -> void:
 			var v: Node3D = l._vehicules[i][0]
 			if _r.cache(l, i):
 				# (une ligne éloignée n'avance qu'une image sur 2 à 4 : le siège quitté s'efface à son pas suivant)
-				var vu: int = int(_visible.get([l.name, i], 0)) + 1 if v.visible and v.position.y > -1000.0 and v.position.distance_to(l.point_vue) < 400.0 else 0
+				var vu: int = int(_visible.get([l.name, i], 0)) + 1 if v.visible and v.position.y > -1000.0 and v.position.distance_to(l.point_vue) < 400.0 \
+						and _r.garage_de(l, i) == null else 0          # (sur le rail d'un garage dessiné : il s'y voit, c'est voulu)
 				_visible[[l.name, i]] = vu
 				_visible_max = maxi(_visible_max, vu)
 				if vu > 4:
@@ -466,7 +467,8 @@ func _ph_bord() -> void:
 		_defauts["arrêt avec le joueur en ligne"] = true
 	if float(_vus["arrive"]) < 0.0 and not en_ligne:
 		_vus["arrive"] = _t
-	if _r.cache(_la, _i) and not rd.vehicule_du_skieur().is_empty():
+	# (garage dessiné, à rail : sa cabine l'y emmène avec les autres, il peut en descendre ; ailleurs, elle disparaîtrait avec lui)
+	if _r.cache(_la, _i) and _r.garage_de(_la, _i) == null and not rd.vehicule_du_skieur().is_empty():
 		_defauts["joueur au garage"] = true
 	if c.etat == Calcul.ARRETEE and _t > float(_vus["arrive"]) + 40.0 and _lg.vitesse_reelle <= 0.0:
 		var ici: Array = rd.vehicule_du_skieur()

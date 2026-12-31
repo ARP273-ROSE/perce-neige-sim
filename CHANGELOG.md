@@ -5,6 +5,35 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.93.0 — 31 décembre 2026
+
+- **Même moteur que Cimes 0.2.39**.
+- **AUTO** : pendant l'exploitation automatique, seuls les boutons d'arrêt (arrêt électrique, frein, urgence) coupent
+  AUTO et rendent la main. Les autres commandes disent pourquoi elles n'agissent pas, au lieu de rester muettes.
+- **Pause** : la vue 3D n'ouvre plus la carte, ne change plus de vue et ne chausse plus les skis toute seule ; les
+  commandes des remontées passent aussi pendant la pause.
+- **Pupitre** : boutons au repos bien visibles, textes entiers. PANNE, portes hors quai et entraînement de secours
+  disent pourquoi ils ne répondent pas.
+- **Fermeture** : plus personne ne monte dès l'ordre, une banderole « FERMÉ » barre chaque entrée, et les cabines
+  roulent sur leur rail jusqu'au garage (elles disparaissaient à l'aiguillage). À Tovière, la gare sous la terrasse
+  et son garage sont construits.
+- **Téléskis** : file d'attente et départ refaits, câble posé sur les roues des pylônes, bouton d'arrêt utilisable
+  en haut.
+- **Vent et neige** : banderoles, filets, girouettes et anémomètres suivent le vent du lieu ; la neige n'entre plus dans
+  les bâtiments fermés.
+- **Montagne** : dameuses garées le jour au pied des remontées, cris de chocards, plus d'arbre sur les voies, les toits
+  et les routes.
+- **Télésièges** : le garde-corps du siège goutte est à sa place ; Tommeuses a sa gare du haut à la bonne altitude.
+- **Langue** : l'affichage de la vue 3D suit la langue du programme, ou celle du navigateur sur la page web.
+- **Corrigé dans le moteur commun** : à pied au bas de l'escalier d'une gare de téléski, on n'est plus mis de force dans
+  la file ; huit dameuses garées sur ou contre une descente enregistrée sont déplacées ; on ne tombe plus par
+  l'ouverture des cabines de Tovière.
+- **Vérifié** : 120 bancs 3D (114 du premier coup ; trois défauts du jeu corrigés, un banc adapté, deux repassés seuls),
+  dont un reste instable : un skieur du décor parfois un peu au-delà de la distance prévue (2 passages réussis sur 5).
+  Fermeture et réouverture des télécabines de Solaise et de Tovière, essai d'AUTO, des arrêts et de la pause avec la vraie
+  vue 3D (sans affichage), 243 scripts et 29 modèles chargés, fils 67/67, empreinte du Funival inchangée, 7 chemins de
+  nuanceurs ; tests Python 334 réussis et 1 ignoré, sur 335 ; test de confidentialité.
+
 ## 1.92.10 — 29 décembre 2026
 
 - **Même moteur que Cimes 0.2.38** (les 0.2.36 et 0.2.37 sont comprises).
