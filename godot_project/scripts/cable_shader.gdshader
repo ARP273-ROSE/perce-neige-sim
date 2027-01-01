@@ -101,6 +101,12 @@ uniform float w_d = 0.0;
 // funitel : demi-écart des deux pinces d'un câble sur leur cadre rigide ; la charge se partage entre elles, le câble est
 // droit de l'une à l'autre (CadreFunitel). 0 : une seule pince.
 uniform float demi_cadre = 0.0;
+// funitel penché par le vent ou une charge de côté : sous chaque cadre, un câble monte et l'autre descend d'autant (m,
+// positif : celui du côté +x monte), même rang que charges_* ; x_brins : axe de la voie montée, descente
+uniform bool devers = false;
+uniform vec2 x_brins = vec2(0.0);
+uniform vec4 devers_m[16];
+uniform vec4 devers_d[16];
 
 // téléphérique pulsé (Panoramic) : le tracteur, bien moins tendu que le porteur, pend entre deux pinces (ou une pince et
 // un appui) d'une flèche de plus k_tracteur·(d−x1)(x2−d)/2 que la géométrie de base (celle du porteur) ; k_tracteur =
@@ -164,6 +170,8 @@ float fleche_points(float d, bool montee, float zc) {
 uniform float axe_d[8];
 uniform float axe_x[8];
 uniform int n_axe = 0;
+// 1 : un anneau qui glisse le long de la ligne suit aussi l'axe en travers (télésiège à virage : tracé en biais du repère)
+uniform float axe_suivi = 0.0;
 
 float x_axe(float d) {
 	for (int k = 1; k < n_axe; k++) {
@@ -179,6 +187,38 @@ float x_axe(float d) {
 // du câble à vide — nappe grise et chariot sous le câble, retour d'utilisateur du 30/12/2026, banc_nappe_cables).
 bool brin_montee(vec3 p) {
 	return signe_montee == 0.0 || sign(p.x - x_axe(-p.z)) == signe_montee;
+}
+
+float devers_cable(float d, bool montee, float x) {
+	float x1 = appui(0);
+	float x2 = appui(n_appuis - 1);
+	if (d <= x1 || d >= x2) {
+		return 0.0;
+	}
+	for (int i = 0; i < n_appuis - 1; i++) {
+		float a0 = appui(i);
+		float a1 = appui(i + 1);
+		if (d >= a0 && d <= a1) {
+			x1 = a0;
+			x2 = a1;
+			break;
+		}
+	}
+	int n = montee ? n_charges_m : n_charges_d;
+	float h = 0.0;
+	for (int j = 0; j < n; j++) {
+		vec4 r4 = montee ? devers_m[j / 4] : devers_d[j / 4];
+		float r = r4[j - (j / 4) * 4];
+		if (r == 0.0) {
+			continue;
+		}
+		vec4 c = montee ? charges_m[j / 2] : charges_d[j / 2];
+		float a = (j - (j / 2) * 2) == 0 ? c.x : c.z;
+		if (a > x1 && a < x2) {
+			h += r * (d < a ? (d - x1) / max(a - x1, 0.01) : (x2 - d) / max(x2 - a, 0.01));
+		}
+	}
+	return h * sign(x - (montee ? x_brins.x : x_brins.y));
 }
 
 float chute_tracteur(float d, bool montee) {
@@ -240,7 +280,10 @@ float accrocher(float d, bool montee, float h, float zc) {
 	bool locale = zone_mode && x1 >= zone_loc.x - 1e-3 && x2 <= zone_loc.y + 1e-3;
 	int n = (zone_mode && !locale) ? 0 : (montee ? n_charges_m : n_charges_d);
 	float res = d;
-	float best = h;
+	// (cadre à deux pinces : l'anneau de chaque côté de la cabine vient sous la sienne, même s'il en est à plus d'un demi-pas ;
+	// sans cela, avec des anneaux plus écartés que les pinces, une sur deux tombait entre deux anneaux et le cadre
+	// basculait de 1,7° tous les 2 m — banc_pince_glisse, 01/01/2027)
+	float best = zc > 0.0 ? max(h, 2.0 * h - zc) : h;
 	for (int j = 0; j < n; j++) {
 		vec4 c = montee ? charges_m[j / 2] : charges_d[j / 2];
 		float a = (j - (j / 2) * 2) == 0 ? c.x : c.z;
@@ -322,11 +365,17 @@ void vertex() {
 		if (dd != 0.0) {
 			VERTEX.y += UV2.x * dd;
 			VERTEX.z -= dd;
+			if (axe_suivi > 0.0) {
+				VERTEX.x += x_axe(dc + dd) - x_axe(dc);
+			}
 			// (l'abscisse des torons suit l'anneau : sinon le dessin restait collé à l'anneau et le câble semblait
 			// glisser dans la pince — retour d'essai du 03/12/2026 ; la boucle monte sur le brin montée)
 			UV.y += (montee ? 1.0 : -1.0) * dd * sqrt(1.0 + UV2.x * UV2.x) / uv_y_to_meters;
 		}
 		VERTEX.y -= fleche_points(-VERTEX.z, montee, zc) + chute_tracteur(-VERTEX.z, montee);
+		if (devers) {
+			VERTEX.y += devers_cable(-VERTEX.z, montee, VERTEX.x);
+		}
 	}
 	if (n_levees_m + n_levees_d > 0) {
 		VERTEX.y += levee(-VERTEX.z, brin_montee(VERTEX));

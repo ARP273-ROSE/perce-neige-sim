@@ -37,7 +37,7 @@ const Renvoi: GDScript = preload("res://scripts/renvoi_funitel.gd")          # c
 const FosseFunitel: GDScript = preload("res://scripts/fosse_funitel.gd")      # fosse, quai, garde-corps, loge
 const LogosRemontees: GDScript = preload("res://scripts/logos_remontees.gd")
 const FORMES: Array = ["halle", "ouverte"]
-const FORMES_DETAIL: Array = ["porte", "porche", "descente", "garde_corps", "antenne", "triangles"]
+const FORMES_DETAIL: Array = ["porte", "porche", "descente", "garde_corps", "antenne", "triangles", "casquette"]
 const MURS_DETAIL: Array = ["droite", "gauche", "salle_droite", "salle_gauche", "fond"]
 const FORMES_TOIT: Array = ["plat", "deux_pans", "voute", "deux_pans_travers"]
 const FORMES_DEVANT: Array = ["capot", "portiques"]
@@ -91,6 +91,9 @@ static func construire(lg: LigneRemontee, g: Node3D, aval: bool) -> void:
 	for a in f.get("ailes", []):
 		_aile(n, a)
 	for d in f.get("details", []):
+		if String(d["forme"]) == "casquette":
+			load("res://scripts/gare_casquette.gd").construire(n, d, cotes(lg, aval), f)
+			continue
 		_detail(n, d, cotes(lg, aval))
 	if f.has("pilotis"):
 		_pilotis(lg, n, f["pilotis"], aval)

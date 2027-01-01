@@ -29,6 +29,8 @@ const DEBOITE: float = 0.07
 const MONTANT: float = 0.085                 # largeur du montant orangé entre les portes (ou la baie) et la vitre du bout
 const COULISSE: float = 0.46
 const X_TUBE: float = 0.36                   # tube de suspente, de l'axe du câble
+const Y_PLAQUE: float = 0.24                 # haut de la plaque que prennent les chaînes des rampes, au-dessus de l'axe du câble
+const EP_PLAQUE: float = 0.012
 const Z_PINCE: float = 0.34                  # demi-écart des deux pinces
 const BANC_Z: float = 0.74
 const PAS: float = 0.44
@@ -671,16 +673,24 @@ static func _pince_fixe(p: Moderne.Pile, rouge: bool) -> void:
 	_rond(p, "acier", Vector3(0.300, 0.02, 0), Vector3.RIGHT, [[0.0, 0.030], [0.125, 0.030], [0.130, 0.022], [0.165, 0.022]], 12)
 	_rond(p, "acier_noir", Vector3(0.418, 0.02, 0), Vector3.RIGHT, [[0.0, 0.046], [0.014, 0.046], [0.016, 0.034], [0.034, 0.034]], 6)
 	p.boite(F, Vector3(0.055, 0.10, 0.11), Vector3(0.280, 0.040, 0))
-	# crochet des chaînes anti-retour : petite lame grise au-dessus de la poutre, repère (d) du reportage
-	p.profile(F, [[Vector3(0.268, 0.134, 0.030), Vector3(0.268, 0.182, 0.046), Vector3(0.268, 0.170, 0.066), Vector3(0.268, 0.134, 0.062)],
-		[Vector3(0.284, 0.134, 0.030), Vector3(0.284, 0.182, 0.046), Vector3(0.284, 0.170, 0.066), Vector3(0.284, 0.134, 0.062)]], true)
+	# plaque des chaînes, au milieu des deux pinces : tôle debout en travers de la marche, sur le haut de la suspente, deux
+	# pointes — une par lame des dents (vidéo de l'arrivée d'une cabine, repère (d) du reportage ; cotes ESTIMÉES)
+	const E: float = EP_PLAQUE * 0.5
+	var fourche: PackedVector2Array = PackedVector2Array([Vector2(-0.045, 0.105), Vector2(0.045, 0.105), Vector2(0.045, Y_PLAQUE - 0.008), Vector2(0.037, Y_PLAQUE), Vector2(0.018, Y_PLAQUE), Vector2(0.012, 0.165),
+		Vector2(-0.012, 0.165), Vector2(-0.018, Y_PLAQUE), Vector2(-0.037, Y_PLAQUE), Vector2(-0.045, Y_PLAQUE - 0.008)])
+	p.profile("blanc_plaque", [-E, E].map(func(z: float) -> Array: return Array(fourche).map(func(q: Vector2) -> Vector3: return Vector3(X_TUBE + q.x, q.y, z))), false)
+	for q in [[0, 1, 4, 5], [0, 5, 6, 9], [1, 2, 3, 4], [6, 7, 8, 9]]:
+		for z in [-E, E]:
+			var f: Array = q.map(func(k: int) -> Vector3: return Vector3(X_TUBE + fourche[k].x, fourche[k].y, z))
+			p.quad("blanc_plaque", f[0], f[1], f[2], f[3], Vector3(0, 0, z))
 	for sz in [-1.0, 1.0]:
 		_corps_pince(p, sz * Z_PINCE, rouge)
 		# tige à boule, entre la suspente et le barillet : elle porte la cabine sur le rail du contour
 		var a: Vector3 = Vector3(0.285, 0.085, sz * 0.165)
-		var b: Vector3 = Vector3(0.40, -0.095, sz * 0.24)
-		_rond(p, F, a, b - a, [[-0.02, 0.040], [0.05, 0.038], [0.10, 0.033], [a.distance_to(b) - 0.030, 0.030]], 14)
-		_rond(p, "acier", b, b - a, [[-0.034, 0.016], [-0.022, 0.030], [0.0, 0.036], [0.022, 0.030], [0.034, 0.014], [0.037, 0.0]], 16)
+		# (entre les galets et la suspente : le rail est de l'autre côté du tube — photos)
+		var b: Vector3 = Vector3(0.271, -0.097, sz * 0.24)
+		_rond(p, F, a, b - a, [[-0.02, 0.036], [0.05, 0.034], [0.10, 0.030], [a.distance_to(b) - 0.030, 0.028]], 14)
+		_rond(p, "acier", b, b - a, [[-0.034, 0.015], [-0.022, 0.028], [0.0, 0.033], [0.022, 0.028], [0.033, 0.0]], 16)
 
 
 ## Roue dentée : douze dents, une repérée en rouge ; elle tourne autour de x.
@@ -732,6 +742,61 @@ static func chariot(v: VehiculeRemontee, n: Node3D, dy: float, r_porteur: float)
 		v._numero(n, "%d" % v.numero, Vector3(X_TUBE + 0.067, -0.55, 0), PI * 0.5, 72, 0.0014, Color(0.06, 0.06, 0.07), 0.0, "%d")
 	else:
 		v._numero(n, "%d" % v.numero, Vector3(0.226, 0.275, 0), PI * 0.5, 80, 0.0014, Color(0.72, 0.08, 0.10), 0.0, "%d")
+		_balanciers(v, n, dy + r_porteur + R_GALET_CHARIOT)
+
+
+## Charlannes : à chaque bout de la platine, un balancier articulé de deux galets à gorge (le galet du moteur, joues de part
+## et d'autre du porteur) entre deux flasques blanches ; vus de très près sur les photos 47, 63 et 65 du reportage.
+const R_GALET_CHARIOT: float = 0.095       # fond de gorge — ESTIMÉ
+const Z_BALANCIER: float = 0.445
+const Z_GALET: float = 0.130               # demi-entraxe des deux galets d'un balancier — ESTIMÉ
+
+
+static func _balanciers(v: VehiculeRemontee, n: Node3D, yg: float) -> void:
+	if PyloneTreillis._maillage_galet == null:
+		PyloneTreillis._maillage_galet = RollerMesh.build_galet(true)
+	var k: float = R_GALET_CHARIOT / RollerMesh.R_BANDE
+	var liste: Array = []
+	for sz in [-1.0, 1.0]:
+		var b: Node3D = Node3D.new()
+		b.name = "Balancier%d" % int(sz)
+		b.position = Vector3(0.0, yg, sz * Z_BALANCIER)
+		n.add_child(b)
+		var fl: MeshInstance3D = MeshInstance3D.new()
+		fl.mesh = _piece("balancier_blanc", _flasques_balancier)
+		b.add_child(fl)
+		for z in [-Z_GALET, Z_GALET]:
+			var g: MeshInstance3D = MeshInstance3D.new()
+			g.name = "GaletChariot"
+			g.mesh = PyloneTreillis._maillage_galet
+			g.set_surface_override_material(0, RemonteeKit.mat("acier_noir"))      # (roues noires entre les flasques blanches, photos)
+			g.transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5).scaled(Vector3(k, k, k)), Vector3(0.0, 0.0, z))
+			b.add_child(g)
+			liste.append(g)
+	v.set_meta("galets_chariot", liste)
+	v.set_meta("balanciers", [n.get_node("Balancier-1"), n.get_node("Balancier1"), yg])
+
+
+static func _flasques_balancier(p: Moderne.Pile) -> void:
+	const M: String = "blanc_plaque"
+	for x in [-0.052, 0.052]:
+		p.boite(M, Vector3(0.012, 0.050, 0.27), Vector3(x, -0.045, 0))
+		for z in [-Z_GALET, Z_GALET]:
+			p.boite(M, Vector3(0.012, 0.085, 0.085), Vector3(x, -0.008, z))
+			_rond(p, "acier", Vector3(x - 0.012, 0.0, z), Vector3.RIGHT, [[0.0, 0.016], [0.024, 0.016]], 10)
+	_rond(p, "acier", Vector3(0.046, -0.030, 0), Vector3.RIGHT, [[0.0, 0.022], [0.062, 0.022]], 10)
+
+
+## Le chariot avance de ds (m) sur son câble ; `demi_angle` : ce dont le câble se plie sous lui de chaque côté (rad), que les
+## balanciers suivent.
+static func rouler(v: VehiculeRemontee, ds: float, demi_angle: float) -> void:
+	for g in v.get_meta("galets_chariot"):
+		(g as Node3D).rotate_object_local(Vector3.UP, ds / R_GALET_CHARIOT)
+	var b: Array = v.get_meta("balanciers")
+	for i in 2:
+		var q: Node3D = b[i]
+		q.rotation.x = demi_angle if i == 0 else -demi_angle
+		q.position.y = float(b[2]) + Z_BALANCIER * tan(demi_angle)
 
 
 static func _mors_fixe(p: Moderne.Pile, m: String, r: float) -> void:
@@ -742,11 +807,11 @@ static func _mors_fixe(p: Moderne.Pile, m: String, r: float) -> void:
 	p.boite(m, Vector3(0.10, 0.17, 0.20), Vector3(0.175, -0.005, 0))
 
 
-## Charlannes : platine blanche en T, un petit balancier à deux galets noirs à chaque bout ; en bas, la pince et l'axe de la
+## Charlannes : platine blanche en T (les balanciers à deux galets de chaque bout : _balanciers) ; en bas, la pince et l'axe de la
 ## suspente, avec sa bague et son bout d'arbre qui dépasse.
 static func _chariot_blanc(p: Moderne.Pile, dy: float, rp: float) -> void:
 	const M: String = "blanc_plaque"
-	const R: float = 0.095
+	const R: float = R_GALET_CHARIOT
 	var yg: float = dy + rp + R
 	var t: Array = [Vector2(-0.40, yg + 0.075), Vector2(-0.40, yg - 0.035), Vector2(-0.20, yg - 0.085), Vector2(-0.085, 0.16), Vector2(-0.085, -0.05), Vector2(0.085, -0.05), Vector2(0.085, 0.16), Vector2(0.20, yg - 0.085), Vector2(0.40, yg - 0.035), Vector2(0.40, yg + 0.075)]
 	# (platine penchée : contre les galets en haut, écartée du câble en bas)
@@ -757,12 +822,6 @@ static func _chariot_blanc(p: Moderne.Pile, dy: float, rp: float) -> void:
 	p.profile(M, a, true)
 	p.boite(M, Vector3(0.05, 0.05, 0.78), Vector3(0.135, yg + 0.05, 0))
 	p.barre(M, Vector3(0.150, yg - 0.06, 0), Vector3(0.235, 0.09, 0), 0.05, 0.022, Vector3.RIGHT)
-	for sz in [-1.0, 1.0]:
-		p.boite(M, Vector3(0.022, 0.055, 0.30), Vector3(0.068, yg, sz * 0.445))
-		for z in [0.345, 0.545]:
-			_rond(p, "caoutchouc", Vector3(-0.035, yg, sz * z), Vector3.RIGHT, [[0.0, R - 0.008], [0.008, R], [0.062, R], [0.070, R - 0.008]], 18)
-			_rond(p, "acier_noir", Vector3(-0.038, yg, sz * z), Vector3.RIGHT, [[0.0, 0.040], [0.076, 0.040]], 12)
-			_rond(p, "acier", Vector3(-0.044, yg, sz * z), Vector3.RIGHT, [[0.0, 0.016], [0.136, 0.016]], 8)
 	_mors_fixe(p, M, 0.0168)
 	_rond(p, M, Vector3(0.20, 0.0, 0), Vector3.RIGHT, [[0.0, 0.062], [0.215, 0.062]], 16)
 	_rond(p, M, Vector3(0.415, 0.0, 0), Vector3.RIGHT, [[0.0, 0.095], [0.045, 0.095]], 18)

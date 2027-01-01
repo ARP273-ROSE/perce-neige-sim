@@ -1640,6 +1640,7 @@ func _exit_tree() -> void:
 		(_cuites[k] as LigneCuite).liberer()
 	_cuites.clear()
 	VehiculeRemontee.vider_modeles()
+	(load("res://scripts/chaine_anti_retour.gd") as GDScript).call("vider")
 	LigneRemontee._tires_maillages = []
 	MeshMerge.vider_partages()
 	RemonteeKit.vider_primitives()

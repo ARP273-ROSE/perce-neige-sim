@@ -384,8 +384,10 @@ def test_salon_lie_a_sa_station():
     assert r.trouver(s3v.code, "les-3-vallees") is s3v
     with pytest.raises(S.Refus):
         r.trouver(s3v.code, "vallee-de-chamonix")
-    with pytest.raises(S.Refus):
-        r.trouver(s3v.code, "")
+    # station inconnue (pages web jusqu'à la 0.2.41) : admise, dans les deux sens (31/12/2026)
+    assert r.trouver(s3v.code, "") is s3v
+    web = r.creer("")
+    assert r.trouver(web.code, "les-3-vallees") is web
     assert r.ouverts()[0]["station"] == "les-3-vallees"
 
 
@@ -407,7 +409,13 @@ def test_liste_filtree_par_station():
     assert mien.code not in [e["code"] for e in r.ouverts()]
     assert [e["code"] for e in r.ouverts("praz-de-lys")] == [mien.code]
     assert len(r.ouverts("les-3-vallees")) == S.LISTE_MAX
-    assert r.ouverts("") == []
+    # station inconnue : elle voit les salons, sans leur station (le jeu écarterait un salon d'une autre que la sienne)
+    vus = r.ouverts("")
+    assert len(vus) == S.LISTE_MAX and all("station" not in e for e in vus)
+    web = r.creer("")
+    web.entrer(200, "W", [1, 0, 0], None, hote=True)
+    assert {"code": web.code, "hote": "W", "n": 1} in r.ouverts("praz-de-lys")
+    assert mien.code not in [e["code"] for e in r.ouverts("les-3-vallees")]
 
 
 def test_creations_limitees_par_origine():
@@ -421,3 +429,17 @@ def test_creations_limitees_par_origine():
     t[0] += S.CREATIONS_FENETRE_S + 1.0
     r.creer("", "a")                       # la fenêtre passée, elle peut de nouveau
     assert list(r.creations) == ["a"]      # les adresses anciennes sont oubliées
+
+
+def test_dameuse_laissee_et_treuil():
+    # la dameuse que l'on quitte reste chez les autres, son treuil se voit (01/01/2027)
+    base = {"t": "etat", "p": [1, 2, 3], "cap": 0.5, "v": [0, 0, 0], "po": 0, "tc": 1.0}
+    dg = [10.0, 1500.0, -20.0, 1.2, 0.0, 1.0, 1, -1, 1]
+    m = S.valider(json.dumps({**base, "dg": dg, "tr": [15.0, 1510.0, -80.0]}))
+    assert m["dg"] == dg and list(m["tr"]) == [15.0, 1510.0, -80.0] and "dam" not in m
+    assert "dg" not in S.valider(json.dumps(base))
+    for faux in ({"dg": dg[:8]}, {"dg": [*dg[:3], 99.0, *dg[4:]]}, {"dg": "x"}, {"tr": [1.0, 2.0]}, {"tr": [1e9, 0, 0]}):
+        with pytest.raises(S.Refus):
+            S.valider(json.dumps({**base, **faux}))
+    gros = json.dumps({**base, "dam": dg, "dg": dg, "tr": [15.0, 1510.0, -80.0], "l": "x" * 20, "i": 1, "s": 1.0, "o": [0, 0, 0]})
+    assert len(gros) < S.TAILLE_MAX

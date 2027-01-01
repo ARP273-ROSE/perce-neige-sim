@@ -17403,7 +17403,9 @@ class GameWidget(QWidget):
         p.setFont(_cached_font("Consolas", 9))
         p.setPen(_cached_pen(COLOR_TEXT_DIM))
         vent = float(d.get("vent", 0.0) or 0.0)
-        info = T("wind", "vent") + f" {vent:4.1f} m/s"
+        raf = float(d.get("rafales", vent) or 0.0)
+        info = T("wind", "vent") + f" {vent * 3.6:.0f} km/h" + (
+            T(f" (gusts {raf * 3.6:.0f})", f" (raf. {raf * 3.6:.0f})") if raf > vent else "")
         if d.get("frein_urgence"):
             info += T(" · EMERG. BRAKE", " · FREIN URG.")
         elif d.get("frein_service"):

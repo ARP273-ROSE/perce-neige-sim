@@ -419,6 +419,8 @@ func _reglages_trace() -> void:
 		if GareTcdModerne.quai_releve(self):
 			H_CABLE_GARE += GareTcdModerne.RELEVE      # (quai au-dessus de sa fosse)
 	l_gare = l_gare_pour(famille)
+	if monocable():
+		l_gare = float(reglage("longueur_gare", l_gare))      # (ni lanceur ni ralentisseur : du nez à la roue, la place d'un train)
 	# gare à tapis roulants et rampes (réglage « trainage ») : le câble passe plus bas que le rail des quais
 	if trainage == null and famille.begins_with("cabine") and reglage("trainage", null) is Dictionary:
 		trainage = GareTapis.new(self, reglage("trainage", {}))
@@ -869,7 +871,7 @@ func places_vehicule() -> int:
 		return CabineFunitel.places(livree_ligne())
 	if CAISSES.has(String(reglage("caisse", ""))):
 		return 6                              # (banquette sur trois faces, reportages)
-	if pulsee() and famille.begins_with("cabine"):
+	if pulsee() and not monocable() and famille.begins_with("cabine"):
 		return VehiculeRemontee.PLACES_PULSE          # (petite cabine du pulsé : VehiculeRemontee.petite_cabine)
 	if places_tc() > 0:
 		return places_tc()
@@ -2167,7 +2169,10 @@ func _pas_ligne(d: float, sens: float = 1.0) -> float:
 		return PouliesTk.pas(self, d, sens, p)
 	# (toujours un point au bout des batteries de nez : le câble y change de pente, une corde à cheval dessus coupait le
 	# premier galet de 10 à 32 mm selon où tombaient les points)
-	for e in [2.0 * float(_h_nez[0]), longueur_h() - 2.0 * float(_h_nez[1])]:
+	var ici: Array = [2.0 * float(_h_nez[0]), longueur_h() - 2.0 * float(_h_nez[1])]
+	if trainage != null:
+		ici.append_array(trainage.appuis_gare())          # (et sur les galets qui portent le câble dans la gare)
+	for e in ici:
 		var reste: float = (e - d) * sens
 		if reste > 0.01 and reste < p:
 			p = reste
@@ -2514,7 +2519,7 @@ var _corps: Array = []          # par véhicule : [StaticBody3D, [CollisionShape
 
 func _corps_vehicule(i: int) -> void:
 	var v: VehiculeRemontee = _vehicules[i][0]
-	var formes: Array = v.formes_collision(1.0 if sens_droite else -1.0)
+	var formes: Array = v.formes_collision(1.0 if sens_droite != quai_central() else -1.0)
 	if formes.is_empty():
 		_corps.append(null)
 		return
@@ -2689,8 +2694,8 @@ func vehicules_a_embarquer(aval: bool) -> Array:
 ## gare aval, sur le brin descente.
 ## TKD (recherche du 14/11/2026 : brevets Poma US 4 154 171 et Schippers US 3 868 907, photos de la gare
 ## du Chardonnet) : la perche qui redescend contourne la poulie motrice encore accrochée, puis, à la sortie
-## de la poulie côté montée, sa douille monte sur la glissière ; elle y glisse en pente douce vers l'avant
-## jusqu'au déclencheur, au-dessus du skieur, qui la rend au câble. Abscisses sur la boucle de la gare aval
+## de la poulie côté montée, sa douille est prise par la glissière, qui la tient dans l'axe du câble : il court DEDANS sans frotter
+## (retour d'utilisateur du 01/01/2027), jusqu'au déclencheur, au-dessus du skieur : lâchée, elle mord et part. Abscisses sur la boucle de la gare aval
 ## (montée : z = longueur_zone − s).
 func s_debrayage() -> float:
 	return longueur_zone(true) - (l_gare - 0.6)
@@ -2875,7 +2880,9 @@ func arrivee_cabine(i: int) -> Array:
 	if arret_inter(z[0]):
 		var d: Vector2 = x_descente_cabine(float(z[2]), z[0])
 		return [z[0] == "gare_aval"] if x > d.x and x < d.y else []
-	if x > L_FREIN + 2.3 and x < L_FREIN + 5.0:
+	# (l_frein() : là où s'ouvrent les portes de CETTE ligne ; les rampes de 1974 sont plus courtes que L_FREIN, le joueur restait
+	# assis jusqu'au bout du quai — retour d'utilisateur du 31/12/2026)
+	if x > l_frein() + 2.3 and x < l_frein() + 5.0:
 		return [z[0] == "gare_aval"]
 	return []
 
@@ -2918,6 +2925,8 @@ func point_debarquement(aval: bool) -> Vector3:
 	if navette():
 		x = FunitelMarche.point_quai(self, aval).x
 		z = FunitelMarche.point_quai(self, aval).z
+		if quai_central():
+			return Vector3(x - signf(x) * 1.6, terrain(0.0 if aval else L) + 0.05, z)
 	return Vector3(x + signf(x) * 1.6, terrain(0.0 if aval else L) + 0.05, z)
 
 
@@ -3111,7 +3120,7 @@ const V_EMBARQUEMENT_3S: float = 0.5
 
 ## Demi-dimensions intérieures (travers, long) d'une cabine, pour y entrer.
 func demi_interieur() -> Vector2:
-	if pulsee() and not tricable() and not funitel():
+	if pulsee_bicable() and not tricable():
 		# (petite cabine du pulsé : caisse réduite dans le plan)
 		return Vector2(1.15 * VehiculeRemontee.ECH_CAISSE_PULSE.x, 0.80 * VehiculeRemontee.ECH_CAISSE_PULSE.z)
 	if places_tc() > 0 and not tricable() and not funitel():
@@ -3154,9 +3163,7 @@ func _poser_pylones() -> void:
 		py.dessin = PyloneFunitel.fiche(reglage("dessin_pylones", {}), d)       # (funitel, ou monocâble : PyloneTripode)
 		py.compo_montee = p.get("montee", [[8, "S"]])
 		py.compo_descente = p.get("descente", [[8, "S"]])
-		if trainage != null:
-			py.compo_montee = PyloneRemontee.contre_galets_aux_bouts(py.compo_montee)
-			py.compo_descente = PyloneRemontee.contre_galets_aux_bouts(py.compo_descente)
+		py.contre_entre = trainage != null
 		var e: float = 4.0
 		py.pente = atan2(y_cable(d + e) - y_cable(d - e), 2.0 * e)
 		# (croisement : les deux lignes partagent un fût à deux étages, droit)
@@ -3170,6 +3177,8 @@ func _poser_pylones() -> void:
 		if axe_coude:
 			# tourné sur la bissectrice du coude (un pylône de déviation : la traverse d'équerre aux deux portées)
 			py.rotation.y = -(cap_axe(d - 2.0) + cap_axe(d + 2.0)) * 0.5
+			if bool(py.dessin.get("galets_inclines", false)):
+				_pencher_galets(py, i, d)
 		py.name = "P%d" % (i + 1)
 		# support dessiné par un édifice de la station (pylône suspendu, bâtiment-pylône) : le générique ne se voit pas
 		if i in (reglage("pylones_batis", []) as Array):
@@ -3202,6 +3211,22 @@ func _poser_pylones() -> void:
 	for aval in [true, false]:
 		_batterie_gare(aval)
 		await _pause("batteries des gares")
+
+
+## Galets penchés d'un pylône de virage : l'axe du train suit la résultante de la cassure en plan et de la cassure verticale
+## du câble. Le galet reste du côté intérieur du virage, sous le câble (support) ou dessus (compression).
+const PENCHE_MAXI: float = deg_to_rad(30.0)
+
+
+func _pencher_galets(py: PyloneRemontee, i: int, d: float) -> void:
+	# (cap > 0 vers +X : virage à droite quand il croît ; l'arrondi du coude tient dans ±B_COUDE)
+	var plan: float = cap_axe(d + B_COUDE + 1.0) - cap_axe(d - B_COUDE - 1.0)
+	if absf(plan) < 0.002:
+		return
+	for montee in [true, false]:
+		var dev: float = deviation_pylone(i, montee)
+		var a: float = clampf(atan2(plan, maxf(absf(dev), 0.02)), -PENCHE_MAXI, PENCHE_MAXI)
+		py.penche[montee] = -a if dev < 0.0 else a
 
 
 ## Ligne pulsée à câble porteur dont le pylône est dessiné (réglage « pylones », PyloneTphAncien) : sabots sous les
@@ -3455,7 +3480,7 @@ func _cable() -> void:
 		await _pause("câble : cavaliers 3S")
 		_poulies_3s = await m3s.construire(c, poulies_3s, _pause.bind("câble : machinerie 3S"))
 		await _pause("câble : machinerie 3S")
-	elif pulsee() and not funitel():
+	elif pulsee_bicable():
 		await _porteur_pulse(c)
 	_preparer_charges()
 	await _pause("câble : charges")
@@ -4020,7 +4045,7 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 		v.teinte = VehiculeRemontee.Logos.caisse(String(name))
 	if navette():
 		FunitelMarche.habiller(self, v)
-	v.sans_tige = pulsee() and not funitel()
+	v.sans_tige = pulsee_bicable()
 	v.sans_porte_skis = String(name) in DonneesStation.table("SANS_PORTE_SKIS")
 	v.places_cabine = places_tc()
 	v.pince_a108 = String(name) in DonneesStation.table("LIGNES_A108")
@@ -4056,8 +4081,10 @@ func _ajouter_vehicule(s: float, magasin: bool = false) -> void:
 	v.position = Vector3(0.0, -3000.0, 0.0)
 	_enfant(v)
 	await v.construire_par_tranches(_pause.bind("véhicules : fabrication"))
-	if pulsee() and not funitel():
+	if pulsee_bicable():
 		chariot_pulse(v, _sabot_bati())
+	if quai_central() and v.has_node("Caisse"):
+		(v.get_node("Caisse") as Node3D).rotate_y(PI)
 	v.tirer_charge(hash(String(name)) + _vehicules.size() * 7919)
 	_vehicules.append([v, s])
 	if rangement != null and not rangement.ouverte() and not vaetvient():
@@ -4233,6 +4260,8 @@ func _process_corps(delta: float) -> void:
 		# trains glissent encore de plusieurs mètres ; elles n'étaient reposées qu'en marche et le tracteur pendait des
 		# anciennes places, en travers des cabines — retour d'essai du 16/12/2026, page web)
 		_pinces_tracteur()
+		if details_visibles and vitesse_reelle > 0.0:
+			_rouler_chariots(vitesse_reelle * delta)
 	# (pylônes allégés : les deux chemins — avec le noyau, PC allégé, ils ne basculaient jamais)
 	_pyl_maj(delta)
 	_galets()
@@ -5027,6 +5056,11 @@ static func fusionner_pylones_loin(racine: Node, portee: float) -> void:
 			continue
 		for mi0 in (py as Node).find_children("*", "MeshInstance3D", true, false):
 			var mi: MeshInstance3D = mi0
+			if py is PyloneTreillis and mi in (py as PyloneTreillis).mobiles:
+				# (galets qui tournent avec le tracteur : fondus dans le lot lointain, ils étaient figés sur toutes les lignes à
+				# pylônes dessinés — Charlannes, retour d'utilisateur du 01/01/2027)
+				mi.visibility_range_end = RemonteesDomaine.GALETS_JUSQUA
+				continue
 			if mi.visibility_range_end != portee or not mi.visible or mi.get_child_count() > 0 \
 					or mi.has_meta(MeshMerge.SANS_FUSION):
 				continue
@@ -5357,7 +5391,7 @@ func _lod_pose(i: int) -> Transform3D:
 	if not sens_droite:
 		b = b * Basis.from_scale(Vector3(-1, 1, 1))
 	if not _au_magasin.is_empty() and _au_magasin[i] >= 0.0:
-		pt[0] = vers_ligne_aval(TeleskiGare.new(self).rail_local(s)) + Vector3(0, 0.10, 0)
+		pt[0] = vers_ligne_aval(TeleskiGare.new(self).rail_local(s))
 	return Transform3D(b, pt[0])
 
 
@@ -5563,7 +5597,8 @@ func _sabot_bati(d: float = NAN) -> bool:
 ## Demi-longueur (m, à l'horizontale) du train du pylône à cadres en d, celle de l'arc du câble ; de même pour un sabot dessiné
 ## par un édifice ; 0 pour tout autre appui.
 func _demi_train_cadres(d: float) -> float:
-	if (not _sabot_bati(d) and _fiche_cadres(d).is_empty()) or _raccords.size() < 2:
+	# (gares à tapis : à 2,5 m/s les cabines sont proches, la pince passait dans les galets des bouts du train)
+	if (trainage == null and not _sabot_bati(d) and _fiche_cadres(d).is_empty()) or _raccords.size() < 2:
 		return 0.0
 	for i in range(pylones.size()):
 		if absf(float(pylones[i]["d"]) - d) < 0.01:
@@ -5617,6 +5652,10 @@ func _preparer_charges() -> void:
 			_appuis.append(float(p[0]) + h_t)
 			continue
 		_appuis.append(float(p[0]))
+	if trainage != null:
+		for d_g in trainage.appuis_gare():
+			_appuis.append(d_g)
+		_appuis.sort()
 	if tricable() or (vaetvient() and not (self is Funival)):
 		# le porteur repose sur tout le sabot : pas de flèche sur sa longueur. Téléphériques aussi (audit
 		# du 14/11/2026 : appuyée au centre du pylône, la flèche passait le chariot 0,59 m sous le sabot et
@@ -5983,6 +6022,44 @@ func _fleche_affichee(d: float, montee: bool) -> float:
 		var ys: PackedFloat32Array = e[1]
 		return lerpf(ys[j - 1], ys[j], (d - t[j - 1]) / (t[j] - t[j - 1])) - yd
 	return lerpf(_fleche(t[j - 1], montee), _fleche(t[j], montee), (d - t[j - 1]) / (t[j] - t[j - 1]))
+
+
+## Pince double (Cabine1974 : deux mors, DEMI_ECART de part et d'autre du milieu) posée sur le câble dessiné : ses deux mors y
+## sont, elle en prend la pente. Avec la pente du tracé à vide, qui ignore la flèche sous la cabine, un mors passait au-dessus
+## du câble et l'autre dessous, d'autant plus qu'un pylône est proche (retour d'utilisateur du 31/12/2026).
+## `pt` : [point sous la charge, direction], repris sur place.
+func _poser_pince_double(pt: Array, montee: bool) -> void:
+	var p: Vector3 = pt[0]
+	var d: float = -p.z
+	if _d_sommets.is_empty():
+		return
+	var t: PackedFloat32Array = _d_sommets[0 if montee else 1][0]
+	var y: PackedFloat32Array = _d_sommets[0 if montee else 1][1]
+	var h: PackedFloat32Array = _d_sommets[0 if montee else 1][3]
+	var j: int = t.bsearch(d)
+	if j <= 0 or j >= t.size() or t[j] - t[j - 1] < 1e-4:
+		return
+	# sommet que le nuanceur fait glisser sous la cabine (_fleche_affichee) : il n'est plus à sa place
+	var jp: int = j if absf(t[j] - d) < absf(d - t[j - 1]) else j - 1
+	var pris: int = jp if charges_ponctuelles_actives() and h[jp] > 0.0 and absf(t[jp] - d) < h[jp] and _anneau_libre(t[jp], d) else -1
+	var e: float = VehiculeRemontee.Cabine1974.Z_PINCE
+	var bouts: Array = [0.0, 0.0]
+	for k in range(2):
+		var sens: int = 1 if k == 0 else -1
+		var i: int = j if k == 0 else j - 1
+		if i == pris:
+			i += sens
+		var avant: Vector2 = Vector2(d, p.y)
+		while i >= 0 and i < t.size():
+			var q: Vector2 = Vector2(t[i], y[i] - _fleche(t[i], montee))
+			if (q.x - d) * sens >= e or i + sens < 0 or i + sens >= t.size():
+				bouts[k] = lerpf(avant.y, q.y, clampf((d + e * sens - avant.x) / (q.x - avant.x), 0.0, 1.0))
+				break
+			avant = q
+			i += sens
+	pt[0] = Vector3(p.x, (bouts[0] + bouts[1]) * 0.5, p.z)
+	var v: Vector3 = Vector3((pt[1] as Vector3).x, 0.0, (pt[1] as Vector3).z).normalized()
+	pt[1] = (v + Vector3(0, (float(bouts[0]) - float(bouts[1])) / (2.0 * e) * (1.0 if v.z < 0.0 else -1.0), 0)).normalized()
 
 
 ## Téléskis : hauteur du câble tel qu'il est tracé en d (segment entre deux sommets, onde d'arrêt comprise). Le module C++
@@ -6430,6 +6507,19 @@ func _peupler_pulse() -> void:
 	_pinces_tracteur()
 
 
+## Galets des chariots (pulsé) : ils roulent sur le porteur à la vitesse de la cabine, et leurs balanciers suivent le pli du
+## câble sous elle. Près du point de vue seulement.
+func _rouler_chariots(ds: float) -> void:
+	if not (_vehicules[0][0] as Node3D).has_meta("galets_chariot"):
+		return
+	for i in _vehicules.size():
+		var v: VehiculeRemontee = _vehicules[i][0]
+		if not v.visible or vue_active and v.position.distance_squared_to(point_vue) > 3600.0:
+			continue
+		var en_ligne: bool = String(zone(s_pose(i))[0]) == "ligne" and not portee_sur_sabot(_portee_de(-v.position.z))
+		VehiculeRemontee.Cabine1974.rouler(v, ds, 0.5 * _poids_vehicule(_cote(v.position) == signf(_x_brin(true))) / _tension if en_ligne else 0.0)
+
+
 ## Tracteur du pulsé : bien moins tendu que le porteur, il pend entre deux pinces (BEA-TT, rapport 2016-007 §2.7 :
 ## trains à 825 m, flèche ≈ 36 m pour le tracteur, ≈ 19 m pour le porteur). Réglage « k_tracteur » (1/m, porte.gd) ;
 ## le nuanceur reçoit les abscisses des pinces en ligne, par brin, à chaque image où le câble bouge.
@@ -6701,9 +6791,29 @@ func depart_refuse() -> bool:
 	return _exploit != null and _exploit.refus_depart() != ""
 
 
+## Pente du câble (tangente, montée ou descente) au véhicule i ; NAN : inconnue.
+func pente_locale(i: int, _p: Vector3) -> float:
+	if i < 0 or i >= _vehicules.size():
+		return NAN
+	var tg: Vector3 = _point_cable(fposmod(float(_vehicules[i][1]), maxf(longueur_boucle, 1.0)))[1]
+	return tg.y / maxf(Vector2(tg.x, tg.z).length(), 0.001)
+
+
 ## Vent en ligne (m/s), pour le pupitre.
 func vent_ligne() -> float:
 	return _vent_local.length()
+
+
+## Vent moyen et rafales (km/h) écrits au pupitre : les mêmes que la ligne de météo, à l'altitude où l'on est, ramenée
+## entre les deux gares. (Le vent de l'instant, 6 m/s entre deux rafales, démentait 47 km/h ; 01/01/2027.)
+func vent_affiche() -> Array:
+	if not Meteo.actif or not vent_actif:
+		return [vent_ligne() * 3.6, vent_ligne() * 3.6]
+	var a: float = global_position.y + y_cable(0.0, true)
+	var b: float = global_position.y + y_cable(longueur_h(), true)
+	var alt: float = clampf(Meteo.altitude_vue, minf(a, b), maxf(a, b))
+	var m: Array = Meteo.vent_moyen(Meteo.horloge(), alt)
+	return [float(m[1]) * 3.6, (float(m[1]) + float(m[2])) * 3.6]
 
 
 ## Sonnerie de remise en route (retour d'utilisateur, 23/11/2026 : « faire retentir un buzzer dans les deux gares avant
@@ -6870,33 +6980,82 @@ func regler_cran(k: int) -> void:
 	cran = clampi(k, 0, CRANS.size() - 1)
 
 
-## Puissance mécanique au câble (kW) : remonter le surpoids du brin montée
-## (véhicules et passagers) à la vitesse du câble, plus les pertes (un
-## dixième de la puissance nominale à pleine vitesse).
+## Puissance du moteur (kW), refaite le 01/01/2027 (l'aiguille sautait à chaque véhicule compté ou décompté d'un brin, et la
+## charge était une moyenne) : v × (pesanteur + frottements + inertie), rendement compris.
+##   pesanteur : chaque véhicule EN LIGNE, à sa place, avec ses passagers du moment, sur la pente du câble sous lui
+##     (celui qui descend pousse) ; véhicules rangés : rien ;
+##   frottements : galets garnis, MU_GALETS × poids porté (câble, véhicules, passagers) ; 3S : roulement des chariots,
+##     MU_CHARIOT ; téléski : la glisse des skieurs, MU_NEIGE ;
+##   inertie : masse en mouvement × accélération du câble (démarrage : pointe ; freinage : la ligne rend).
+## Négative quand la ligne entraîne le moteur (descente chargée, arrêt).
+const MU_GALETS: float = 0.03              # ESTIMÉ, l'ordre de grandeur des calculs de ligne pour galets garnis
+const MU_CHARIOT: float = 0.01             # ESTIMÉ
+const MU_NEIGE: float = 0.06               # ESTIMÉ, neige damée
+const RENDEMENT: float = 0.9               # ESTIMÉ, réducteur et moteur
+const PAS_PENTE: float = 10.0              # m de câble entre deux pentes de la table
+const TAU_KW: float = 1.5                  # s, amortissement de l'appareil de mesure
+var _pente_s: PackedFloat32Array = PackedFloat32Array()     # sinus de la pente du câble dans le sens de la marche, par abscisse
+var _monte_s: PackedByteArray = PackedByteArray()
+var _kw: float = NAN
+var _kw_ms: int = 0
+var _kw_v: float = 0.0
+var _kw_a: float = 0.0
+
+
+func _table_pentes() -> void:
+	var n: int = maxi(int(ceil(longueur_boucle / PAS_PENTE)), 1)
+	_pente_s.resize(n)
+	_monte_s.resize(n)
+	for k in range(n):
+		var tg: Vector3 = _point_cable((k + 0.5) * PAS_PENTE)[1]
+		_pente_s[k] = tg.y / maxf(tg.length(), 0.001)
+		_monte_s[k] = 1 if tg.z < 0.0 else 0
+
+
+## [force de la pesanteur et force des frottements (N, contre la marche), masse en mouvement (kg)] du moment.
+func forces_ligne() -> Array:
+	if _pente_s.is_empty() or _pente_s.size() != maxi(int(ceil(longueur_boucle / PAS_PENTE)), 1):
+		_table_pentes()
+	var m_v: float = masse_vehicule()
+	var m_cable: float = 2.0 * longueur_h() * 0.0039 * diametre_cable * diametre_cable
+	var f_g: float = 0.0
+	var f_f: float = MU_GALETS * m_cable * 9.81
+	var m: float = m_cable
+	var tk: bool = teleski()
+	var mu: float = MU_CHARIOT if tricable() else MU_GALETS
+	for i in range(_vehicules.size()):
+		if (not _au_magasin.is_empty() and float(_au_magasin[i]) >= 0.0) or (rangement != null and rangement.cache(self, i)):
+			continue
+		var s_i: float = fposmod(float(_vehicules[i][1]), longueur_boucle)
+		if String(zone(s_i)[0]) != "ligne":
+			continue
+		var k: int = clampi(int(s_i / PAS_PENTE), 0, _pente_s.size() - 1)
+		var p: float = float(OccupationRemontees.PAX_KG * passagers(i, _monte_s[k] == 1))
+		f_g += (m_v + p) * 9.81 * _pente_s[k]
+		f_f += (mu * m_v + (MU_NEIGE if tk else mu) * p) * 9.81
+		m += m_v + p
+	return [f_g * sens_marche(), f_f, m]
+
+
 func puissance_kw() -> float:
-	var L: float = longueur_h()
-	var dh: float = terrain(L) - terrain(0.0)
-	var long_c: float = sqrt(L * L + dh * dh)
-	var pm: float = 0.0
-	var pd: float = 0.0
-	for c in _charges[0]:
-		pm += (c as Vector2).y * _tension
-	for c in _charges[1]:
-		pd += (c as Vector2).y * _tension
-	var n_brin: float = long_c / maxf(espacement, 8.0)
-	if crete != null:
-		# (les deux versants chargés montent ensemble : leurs dénivelés s'ajoutent, à la charge de leur part chargée)
-		var p_v: float = OccupationRemontees.PAX_KG * places_vehicule() * 9.81 / maxf(espacement, 8.0) * crete.denivele()
-		return (p_v * occupation_en(0.0, true) * vitesse_reelle + 0.1 * p_v * OCCUPATION * vitesse * regime()) / 1000.0
-	var p_nom: float = (_poids_vehicule(true) - _poids_vehicule(false)) * n_brin * dh / long_c * vitesse
-	# pertes : un dixième de la puissance nominale (charge de référence, OCCUPATION en montée), même à vide
-	var p_ref: float = OccupationRemontees.PAX_KG * places_vehicule() * OCCUPATION * 9.81 * n_brin * dh / long_c * vitesse
-	# (monocâbles : les charges ponctuelles ne couvrent que la zone locale, près du point de vue)
-	if zone_locale() or (_charges[0].is_empty() and _charges[1].is_empty()):
-		# monocâbles : pas de charges ponctuelles (CHARGES_PONCTUELLES faux), le poste
-		# n'affichait que les pertes — charge moyenne des deux brins à la place
-		return (p_nom * vitesse_reelle / maxf(vitesse, 0.1) + 0.1 * p_ref * regime()) / 1000.0
-	return ((pm - pd) * sens_marche() * dh / long_c * vitesse_reelle + 0.1 * p_ref * regime()) / 1000.0
+	var t: int = Time.get_ticks_msec()
+	var dt: float = (t - _kw_ms) * 0.001
+	if not is_nan(_kw) and dt < 0.1:
+		return _kw
+	var v: float = vitesse_reelle
+	var neuf: bool = is_nan(_kw) or dt > 3.0
+	_kw_ms = t
+	var a: float = 0.0 if neuf else (v - _kw_v) / dt
+	_kw_v = v
+	var k: float = 1.0 if neuf else 1.0 - exp(-dt / TAU_KW)
+	_kw_a = lerpf(_kw_a, a, k)
+	var f: Array = forces_ligne()
+	var brute: float = (float(f[0]) + float(f[1]) + float(f[2]) * _kw_a) * v / 1000.0
+	brute = brute / RENDEMENT if brute > 0.0 else brute * RENDEMENT
+	_kw = brute if neuf else lerpf(_kw, brute, k)
+	if v < 0.02 and absf(_kw) < 1.0:
+		_kw = 0.0
+	return _kw
 
 
 ## Galets mobiles : la pince qui passe sur un train de galets fait descendre
@@ -7303,6 +7462,8 @@ func _placer(i: int) -> void:
 			pt[1] = (point_porteur(s + zb) - point_porteur(s - zb)).normalized()
 		else:
 			pt[0] = p0 - Vector3(0, _fleche_affichee(-p0.z, _cote(p0) == signe_montee), 0)
+			if trainage != null:
+				_poser_pince_double(pt, _cote(p0) == signe_montee)
 	# cap : corde de 3 m centrée sur le véhicule — sur l'arc de la poulie
 	# c'est la tangente exacte, et elle tourne continûment ; la direction du
 	# segment de la boucle (polygone de 24 côtés autour de la poulie) faisait
@@ -7330,7 +7491,7 @@ func _placer(i: int) -> void:
 		# (une gare de calcul par ligne, pas une par perche et par image)
 		if _gare_rail == null:
 			_gare_rail = TeleskiGare.new(self)
-		pt[0] = vers_ligne_aval(_gare_rail.rail_local(s)) + Vector3(0, 0.10, 0)
+		pt[0] = vers_ligne_aval(_gare_rail.rail_local(s))
 	v.transform = Transform3D(bv, pt[0])
 	# (brin de montée : la place du véhicule ne change plus d'ici la fin)
 	var montee_v: bool = _cote((pt[0] as Vector3)) == signe_montee
@@ -7449,3 +7610,5 @@ func _axe_nuanceur(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("axe_d", ad)
 	m.set_shader_parameter("axe_x", ax)
 	m.set_shader_parameter("n_axe", n)
+	# (monocâbles à sièges ou cabines seulement : téléskis et va-et-vient à axe coudé pas mesurés, laissés comme ils étaient)
+	m.set_shader_parameter("axe_suivi", 1.0 if axe_coude and not (teleski() or vaetvient() or tricable() or funitel()) else 0.0)

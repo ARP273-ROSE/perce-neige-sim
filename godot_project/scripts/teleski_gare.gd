@@ -454,18 +454,12 @@ static func tube_guide(l: LigneRemontee, zc: float, niv: float) -> PackedVector3
 	return pts
 
 
-## Point de la glissière à u (0 : débrayage, à la sortie de la roue ; 1 : déclencheur), repère de la ligne. Elle
-## suit le brin montée en pente ; rampe d'entrée qui soulève la douille hors du câble, puis elle s'en rapproche
-## jusqu'au déclencheur, où la douille retombe sur le câble.
+## Point de la glissière à u (0 : débrayage, à la sortie de la roue ; 1 : déclencheur), repère de la ligne : l'axe du brin
+## montée lui-même. Les douilles du magasin y sont enfilées, tenues par le rail (_glissiere) ; le câble passe au milieu de
+## toutes sans les toucher (alésage plus large que lui).
 func _rail_glissiere(u: float, Hc: float, zc: float) -> Vector3:
-	var xm: float = lg._x_brin(true)
 	var z: float = lerpf(zc - 0.6, 1.2, u)
-	var dy: float
-	if u < 0.12:
-		dy = lerpf(0.0, 0.35, smoothstep(0.0, 1.0, u / 0.12))
-	else:
-		dy = lerpf(0.35, 0.06, (u - 0.12) / 0.88)
-	return Vector3(xm, Hc + LigneRemontee.PENTE_TKD * z + dy, z)
+	return Vector3(lg._x_brin(true), Hc + LigneRemontee.PENTE_TKD * z, z)
 
 
 ## Chalet du préposé Montaval : soubassement de pierre, bardage de mélèze, vitres, toit à deux pans enneigé.
@@ -526,9 +520,12 @@ func _arrivee_lsp(g: Node3D, zc: float) -> void:
 		RemonteeKit.poutre(g, pied, pied + Vector3(-sx3 * 0.9, 1.6, 0.5), 0.24, 0.24, "mousse_rouge")
 
 
-## Magasin des perches débrayées : rail fendu dans la longueur (deux fers plats, la tête de la perche glisse
-## dans la fente), tenu au niveau de la passerelle par des consoles horizontales ; déclencheur double au bout,
+## Magasin des perches débrayées : deux fers ronds de part et d'autre du haut des douilles, qui les tiennent dans l'axe du
+## câble (RAIL_DOUILLE), tenu au niveau de la passerelle par des consoles horizontales ; déclencheur double au bout,
 ## au-dessus du skieur.
+const RAIL_DOUILLE: float = 0.028        # m : fers à 45° au-dessus de la douille (rayon 26 mm), à 2 mm d'elle — ESTIMÉ
+
+
 func _glissiere(g: Node3D, zc: float) -> void:
 	var pts: PackedVector3Array = PackedVector3Array()
 	var s0: float = lg.s_debrayage()
@@ -536,12 +533,12 @@ func _glissiere(g: Node3D, zc: float) -> void:
 	var nb: int = 60
 	for k in range(nb + 1):
 		var s: float = lerpf(s0, s1, float(k) / nb)
-		pts.append(rail_local(s) - Vector3(0, g.position.y, 0) + Vector3(0, 0.10, 0))
-	for dx in [-0.035, 0.035]:
+		pts.append(rail_local(s) - Vector3(0, g.position.y, 0) + Vector3(0, RAIL_DOUILLE, 0))
+	for dx in [-RAIL_DOUILLE, RAIL_DOUILLE]:
 		var pts2: PackedVector3Array = PackedVector3Array()
 		for p in pts:
 			pts2.append(p + Vector3(dx, 0, 0))
-		RemonteeKit.tube(g, pts2, 0.018, "acier", 5)
+		RemonteeKit.tube(g, pts2, 0.012, "acier", 6)
 	# consoles horizontales du limon de la passerelle au rail (même niveau), une par mètre
 	var sm: float = signf(lg._x_brin(true))
 	var xl: float = lg.x_poulie(true) + sm * L_PASSERELLE * 0.5

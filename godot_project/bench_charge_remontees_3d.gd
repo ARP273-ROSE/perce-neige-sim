@@ -67,13 +67,19 @@ func _puissance(lg: LigneRemontee, h: float) -> float:
 	OccupationRemontees.heure_forcee = h
 	lg._occ_t = 1.0e9
 	lg._maj_occupation(0.0)
+	lg._kw = NAN                      # (appareil de mesure amorti, relu toutes les 0,1 s : mesure neuve)
+	lg._pax_veh.clear()               # (chacun garde ses passagers jusqu'au bout : ceux de cette heure-ci)
 	if lg is Telepherique:
 		var tp: Telepherique = lg
 		tp._tour_cab = maxi(tp._tour_cab, 0) + 1
 		tp._tirer_cabines()
 		var v0: float = tp._v
 		tp._v = tp.vitesse * (1.0 if tp._sens > 0.0 else -1.0)
+		var vr0: float = tp.vitesse_reelle
+		tp.vitesse_reelle = tp.vitesse
 		var p: float = tp.puissance_kw()
+		tp.vitesse_reelle = vr0
+		tp._kw = NAN
 		tp._v = v0
 		return p
 	lg._charges_ponctuelles()         # (3S : charges ponctuelles, recalculées à chaque image en jeu)
@@ -81,6 +87,7 @@ func _puissance(lg: LigneRemontee, h: float) -> float:
 	lg.vitesse_reelle = lg.vitesse
 	var p2: float = lg.puissance_kw()
 	lg.vitesse_reelle = vr
+	lg._kw = NAN
 	return p2
 
 

@@ -17,6 +17,11 @@ const DEMI_CAISSE: float = 1.50
 const RETRAIT_FOND: float = 0.6        # du bout du quai à la première caisse
 
 
+## (télécabine monocâble à va-et-vient : la même marche, un seul câble par voie)
+static func nom(lg: LigneRemontee) -> String:
+	return "Funitel" if lg.funitel() else "Télécabine"
+
+
 static func groupe(lg: LigneRemontee) -> int:
 	return clampi(int(lg._pulse("groupe", 1.0)), 1, 3)
 
@@ -126,7 +131,9 @@ static func marche(lg: LigneRemontee, delta: float, cible: float) -> bool:
 		return true
 	var a: float = lg._pulse("acc", A_MARCHE)
 	var v: float = minf(cible, maxf(sqrt(2.0 * a * maxf(reste - 0.02, 0.0)), V_APPROCHE))
-	lg.vitesse_reelle = move_toward(lg.vitesse_reelle, v, a * delta) if v > lg.vitesse_reelle else maxf(v, lg.vitesse_reelle - 2.0 * a * delta)
+	# (monocâble : le démarrage doux des autres trains de cabines)
+	var a_dem: float = a if lg.funitel() else minf(a, LigneRemontee.A_DEMARRAGE_PULSE)
+	lg.vitesse_reelle = move_toward(lg.vitesse_reelle, v, a_dem * delta) if v > lg.vitesse_reelle else maxf(v, lg.vitesse_reelle - 2.0 * a * delta)
 	if delta > 0.0:
 		lg.vitesse_reelle = minf(lg.vitesse_reelle, maxf(reste / delta, 0.0))
 	return true
@@ -283,15 +290,15 @@ static func texte(lg: LigneRemontee, i: int) -> String:
 	var r: float = lg.pulse_reprise()
 	if i >= 0:
 		if lg._pulse_attente > 0.0 and lg._exploit != null and lg._exploit.mode == "manuel" and not bool(lg.nav["depart"]):
-			return "Funitel à va-et-vient : à quai, départ sur commande du pupitre"
-		return "Funitel à va-et-vient : départ dans %d s" % ceili(r) if r > 0.0 else ""
+			return nom(lg) + " à va-et-vient : à quai, départ sur commande du pupitre"
+		return nom(lg) + " à va-et-vient : départ dans %d s" % ceili(r) if r > 0.0 else ""
 	if r > 0.0 and lg._exploit != null and lg._exploit.mode == "manuel" and not bool(lg.nav["depart"]):
-		return "Funitel à va-et-vient : trains à quai, départ sur commande du pupitre"
+		return nom(lg) + " à va-et-vient : trains à quai, départ sur commande du pupitre"
 	if r > 0.0:
-		return ("Funitel à va-et-vient : train à quai, il attend qu'on monte — départ au plus tard dans %d s" if lg.pulse_attend_joueur()
-			else "Funitel à va-et-vient : un train à quai en bas, l'autre en haut — départ dans %d s") % ceili(r)
+		return (nom(lg) + " à va-et-vient : train à quai, il attend qu'on monte — départ au plus tard dans %d s" if lg.pulse_attend_joueur()
+			else nom(lg) + " à va-et-vient : un train à quai en bas, l'autre en haut — départ dans %d s") % ceili(r)
 	var n: float = lg.pulse_prochain_arret()
-	return "Funitel à va-et-vient : prochain train à quai dans %d s" % ceili(n) if n >= 0.0 else ""
+	return nom(lg) + " à va-et-vient : prochain train à quai dans %d s" % ceili(n) if n >= 0.0 else ""
 
 
 ## Galets des pylônes proches recalés sur le câble (LigneRemontee._caler_galets, sans noyau C++ : 5 ms par pylône et par

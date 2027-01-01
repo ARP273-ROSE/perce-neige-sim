@@ -6,12 +6,14 @@ extends RefCounted
 ##                 deux tirants croisés ;
 ##   « portique » : poutre au-dessus des câbles sur quatre jambes en caisson (deux paires inclinées), trains pendus dessous ;
 ##   « fut » :      fût effilé de béton peint, traverse près du sommet (pylône bas devant une gare) ;
+##   « deux_futs » : pylône de compression à deux tubes d'aplomb hors des brins, poutre en I entre eux au-dessus des câbles,
+##                 passerelle et garde-corps dessus (télésiège à virage de 1983 ; écart des tubes : photo aérienne IGN) ;
 ##   « suspendu » : la poutre seule, portée par un bâtiment (sortie de gare).
 ## D'après photos (Perdrix, 1974) ; cotes ESTIMÉES, l'écart des deux brins pour étalon.
 
 const Matelas: GDScript = preload("res://scripts/matelas_pylone.gd")
 const InstrumentsVent: GDScript = preload("res://scripts/instruments_vent.gd")
-const FORMES: Array = ["tripode", "portique", "suspendu", "fut"]
+const FORMES: Array = ["tripode", "portique", "suspendu", "fut", "deux_futs"]
 const H_POUTRE: float = 1.55                 # de l'axe des câbles au milieu de la poutre
 const X_JAMBE: float = 1.75                  # de l'axe d'un brin à la jambe, en tête (passage d'une cabine qui balance)
 const EVASE_X: float = 0.15                 # écartement des jambes vers le pied (m par m)
@@ -19,6 +21,14 @@ const EVASE_Z: float = 0.19                  # (les deux : pieds lus sur la phot
 const Z_TETE: float = 0.20                   # en tête, les deux jambes d'un côté se touchent presque
 const JAMBE: Vector2 = Vector2(0.60, 0.42)   # section d'une jambe : de face, puis dans le sens de la ligne
 const H_CAISSON: float = 0.70                # hauteur de la poutre
+const X_TUBE: float = 1.95                   # « deux_futs » : de l'axe d'un brin à l'axe du tube (7,9 m entre tubes pour 4 m de voie)
+const R_TUBE: float = 0.27                   # ESTIMÉ sur photo
+const H_POUTRE_I: float = 0.42               # ESTIMÉ sur photo
+
+
+## Pieds [x, 0] des deux tubes (dessin et collisions).
+static func tubes(voie: float) -> Array:
+	return [Vector2(-voie * 0.5 - X_TUBE, 0.0), Vector2(voie * 0.5 + X_TUBE, 0.0)]
 
 
 ## Pieds [x, z] des jambes d'un portique, `h` : du sol au milieu de la poutre (dessin et collisions).
@@ -47,6 +57,8 @@ static func phases(py: PyloneRemontee) -> Array:
 			_portique(py, mat, f)
 		elif fo == "fut":
 			_fut(py, mat, f)
+		elif fo == "deux_futs":
+			_deux_futs(py, mat, f)
 		else:
 			_poutre(py, mat, f))
 	for montee in [true, false]:
@@ -236,15 +248,49 @@ static func _portique(py: PyloneRemontee, n: Node3D, f: Dictionary) -> void:
 ## Train pendu à la poutre (photos) : bras en col de cygne, qui part au-dessus du câble et s'en écarte du côté de l'axe de la
 ## ligne (la suspente des cabines passe de l'autre côté), pivots, poutre maîtresse ; à côté, une échelle pendue et sa petite
 ## passerelle ; au-dessus de la poutre, un rail de levage dans le sens de la ligne ; de part et d'autre des galets, les supports
-## des plaques antigivre, et sur le pylône « plaques » les plaques elles-mêmes (témoin : P17 seul). Cotes ESTIMÉES sur photos.
+## des plaques antigivre, et sur le pylône « plaques » les plaques elles-mêmes, de part et d'autre du train (témoins : P17 seul). Cotes ESTIMÉES sur photos.
+## Deux tubes galvanisés un peu plus hauts que la poutre, sur massifs ; poutre en I, goussets en biais ; passerelle au milieu
+## de la poutre, garde-corps et numéro ; échelle au dos du tube côté montée. Matelas au pied sur demande (« matelas »).
+static func _deux_futs(py: PyloneRemontee, n: Node3D, f: Dictionary) -> void:
+	var m: String = f["matiere"]
+	var y: float = py.hauteur_cable() + H_POUTRE
+	var x: float = py.voie * 0.5 + X_TUBE
+	var yt: float = y + 0.45
+	py._n = n
+	py._poutre_i(Vector3(-x, y, 0), Vector3(x, y, 0), H_POUTRE_I, 0.30)
+	for p in tubes(py.voie):
+		var sx: float = signf(p.x)
+		RemonteeKit.cylindre(n, R_TUBE + 0.02, R_TUBE, yt + 1.2, Transform3D(Basis.IDENTITY, Vector3(p.x, (yt - 1.2) * 0.5, 0)), m, 20)
+		RemonteeKit.cylindre(n, R_TUBE + 0.03, R_TUBE + 0.03, 0.03, Transform3D(Basis.IDENTITY, Vector3(p.x, yt, 0)), m, 20)
+		RemonteeKit.boite_en(n, Vector3(1.2, 2.4, 1.2), Vector3(p.x, -1.05, 0), "beton")
+		RemonteeKit.cylindre(n, R_TUBE + 0.20, R_TUBE + 0.20, 0.05, Transform3D(Basis.IDENTITY, Vector3(p.x, 0.18, 0)), m, 20)
+		# gousset en biais entre le tube et la poutre
+		RemonteeKit.poutre(n, Vector3(p.x - sx * R_TUBE, y - 1.05, 0), Vector3(p.x - sx * 1.15, y - H_POUTRE_I * 0.5, 0), 0.10, 0.10, m, Vector3.BACK)
+		if bool(f.get("matelas", false)) or py.matelas:
+			Matelas.poser(n, Vector3(p.x, 0.0, 0), R_TUBE + 0.16, 2.0, "mousse_orange")
+	# passerelle sur la poutre, entre les deux brins et un peu au-delà ; garde-corps des deux côtés
+	var xp: float = py.voie * 0.5 + 0.2
+	var yp: float = y + H_POUTRE_I * 0.5 + 0.03
+	for sz in [-1.0, 1.0]:
+		py._passerelle(Vector3(0, yp, sz * 0.32), Vector3(2.0 * xp, 0.0, 0.5))
+		py._rambarde(Vector3(-xp, yp, sz * 0.58), Vector3(xp, yp, sz * 0.58))
+	RemonteeKit.boite_en(n, Vector3(0.80, 0.42, 1.16), Vector3(0, yp + 0.80, 0), "blanc_plaque")
+	_numero(py, n, Vector3(0, yp + 0.80, 0.585), Color(0.10, 0.35, 0.62), 0.0036)
+	# échelle le long du tube côté montée, à l'extérieur du passage
+	var xe: float = signf(py._x_brin(true)) * x
+	_echelle(py, n, Vector3(xe, 0.4, R_TUBE + 0.02), Vector3(xe, 2.4, R_TUBE + 0.02), Vector3(xe, yt - 0.1, R_TUBE + 0.02), "galva")
+	py._n = py
+
+
 static func _pendu(c: Array, py: PyloneRemontee, m: String) -> void:
 	var tete: Node3D = c[1]
 	var dy: float = c[4]
 	var ext: float = c[5]
 	var l: float = maxf(1.2, float(c[6]) + 0.3)
 	var xs: float = -ext * 0.46
-	var suspendu: bool = forme(py.dessin) == "suspendu"
-	var y_p: float = H_POUTRE - (0.23 if suspendu else H_CAISSON * 0.5)       # sous la poutre
+	var fo: String = forme(py.dessin)
+	var suspendu: bool = fo in ["suspendu", "deux_futs"]
+	var y_p: float = H_POUTRE - (0.23 if fo == "suspendu" else H_POUTRE_I * 0.5 if fo == "deux_futs" else H_CAISSON * 0.5)       # sous la poutre
 	var bas: float = dy + 0.36
 	if not (c[2] as Array).is_empty():
 		bas = -dy - 0.36
@@ -254,8 +300,9 @@ static func _pendu(c: Array, py: PyloneRemontee, m: String) -> void:
 	for q in [[c[2], -dy - 0.36], [c[3], dy + 0.36]]:
 		if (q[0] as Array).is_empty():
 			continue
-		RemonteeKit.poutre(tete, Vector3(xs, q[1], 0), Vector3(ext * 0.05, q[1], 0), 0.20, 0.24, m, Vector3.UP)
-		RemonteeKit.cylindre(tete, 0.07, 0.07, 0.36, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0, q[1], 0)), "acier_noir", 12)
+		var pen: Basis = Basis(Vector3.BACK, py.penche_galets(x_montee(py, c)))
+		RemonteeKit.poutre(tete, Vector3(xs, q[1], 0), pen * Vector3(ext * 0.05, q[1], 0), 0.20, 0.24, m, Vector3.UP)
+		RemonteeKit.cylindre(tete, 0.07, 0.07, 0.36, Transform3D(pen * Basis(Vector3.FORWARD, PI * 0.5), pen * Vector3(0, q[1], 0)), "acier_noir", 12)
 		RemonteeKit.boite_en(tete, Vector3(0.09, 0.20, l), Vector3(xs * 0.55, q[1], 0), m)
 	if suspendu:
 		return
@@ -283,15 +330,35 @@ static func _pendu(c: Array, py: PyloneRemontee, m: String) -> void:
 	for cote in [-1.0, 1.0]:
 		var x: float = cote * ext * 0.19
 		var y: float = -0.70 if cote > 0.0 else -0.42
+		if bool(py.dessin.get("plaques", false)):
+			# à la hauteur des galets, des deux côtés ; celle du dehors au-delà de la pince entière (galets et ergots de la
+			# cabine de 1974 : 0,60 m du câble), pendue à la poutre par une lisse et trois montants qui passent au-dessus
+			_plaques_du_vent(tete, m, lg, ext, cote, y_p)
+			continue
 		RemonteeKit.boite_en(tete, Vector3(0.04, 0.06, lg * 0.92), Vector3(x, y, 0), m)
 		for z in [-0.42, 0.0, 0.42]:
 			RemonteeKit.boite_en(tete, Vector3(0.035, 0.42, 0.05), Vector3(x, y, z * lg), m)
-		if bool(py.dessin.get("plaques", false)):
-			_plaque(tete, Vector3(x + cote * ext * 0.03, y, 0), lg, 0.95 if cote > 0.0 else 1.30)
 	if (c[2] as Array).is_empty():
 		return
 	for z in [-0.42, 0.42]:
 		RemonteeKit.boite_en(tete, Vector3(0.40, 0.05, 0.05), Vector3(0, -dy - 0.44, z * lg), m)
+
+
+const X_PLAQUE: Array = [0.31, 0.88]           # m du câble : plaque du côté du fût, plaque du dehors (jeu de 28 cm à la pince) — ESTIMÉ
+const H_PLAQUE: float = 1.10                 # ESTIMÉ
+
+
+static func _plaques_du_vent(n: Node3D, m: String, l: float, ext: float, cote: float, y_p: float) -> void:
+	var x: float = cote * ext * (X_PLAQUE[1] if cote > 0.0 else X_PLAQUE[0])
+	_plaque(n, Vector3(x, 0.0, 0), l, H_PLAQUE)
+	if cote < 0.0:
+		for z in [-0.30, 0.30]:                   # tenue au train par deux équerres, du côté du fût
+			RemonteeKit.boite_en(n, Vector3(0.05, 0.70, 0.06), Vector3(x - ext * 0.03, -0.10, z * l), m)
+			RemonteeKit.boite_en(n, Vector3(0.14, 0.05, 0.06), Vector3(x + ext * 0.03, -0.45, z * l), m)
+		return
+	RemonteeKit.boite_en(n, Vector3(0.10, 0.12, l * 0.86), Vector3(x + ext * 0.05, y_p - 0.04, 0), m)
+	for z in [-0.40, 0.0, 0.40]:
+		RemonteeKit.boite_en(n, Vector3(0.05, y_p + 0.35, 0.06), Vector3(x + ext * 0.03, (y_p - 0.35) * 0.5, z * l), m)
 
 
 static var _tole_percee: StandardMaterial3D = null
@@ -336,3 +403,8 @@ static func _plaque(n: Node3D, o: Vector3, l: float, h: float) -> void:
 		var a: Vector2 = bord[k]
 		var b: Vector2 = bord[(k + 1) % bord.size()]
 		RemonteeKit.barre(n, o + Vector3(0, a.y, a.x), o + Vector3(0, b.y, b.x), 0.018, "acier_noir", 5)
+
+
+## Vrai si ce train est celui du brin montant.
+static func x_montee(py: PyloneRemontee, c: Array) -> bool:
+	return signf(float(c[0])) == signf(py._x_brin(true))

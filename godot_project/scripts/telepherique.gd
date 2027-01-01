@@ -760,6 +760,7 @@ func construire() -> void:
 	_poulies.clear()
 	_terrassements.clear()
 	_mat_porteurs = null
+	_mat_retour = null
 	pret = false
 	_t_tranche = Time.get_ticks_usec()
 	set_process(false)
@@ -1010,8 +1011,12 @@ func _process_corps(delta: float) -> void:
 	_caler_cavaliers()
 	_tourner_cavaliers(delta)
 	if _mat_cable != null:
-		_phase_cable = fposmod(_phase_cable + _v * delta, 0.45)
+		# (reboucle sur le pas de CE câble : sur 0,45 m, celui du 52 mm, les torons sautaient à chaque tour)
+		_phase_cable = fposmod(_phase_cable + _v * delta, float(_mat_cable.get_shader_parameter("strand_pitch")))
 		_mat_cable.set_shader_parameter("cable_phase", _phase_cable)
+	if _mat_retour != null:
+		_phase_retour = fposmod(_phase_retour - _v * delta, float(_mat_retour.get_shader_parameter("strand_pitch")))
+		_mat_retour.set_shader_parameter("cable_phase", _phase_retour)
 	_dt = 0.0
 
 
@@ -2033,6 +2038,10 @@ const H_RETOUR: float = 1.1e6
 const PAS_CAVALIERS_RETOUR: float = 60.0
 
 
+var _mat_retour: ShaderMaterial = null
+var _phase_retour: float = 0.0
+
+
 ## Hauteur du brin de retour (ses deux porteurs) en d, gares comprises (à plat derrière les nez).
 func y_retour(d: float) -> float:
 	var L: float = longueur_h()
@@ -2070,7 +2079,9 @@ func _brin_retour(c: Node3D) -> void:
 	var tr: PackedVector3Array = PackedVector3Array()
 	for q2 in haut:
 		tr.append(Vector3(x, q2.y - dy, q2.z))
-	RemonteeKit.tube(c, tr, clampf(diametre_cable, 20.0, 80.0) / 2000.0, "cable", 6)
+	# (le tracteur montre ses torons, comme celui de la voie, et défile en sens inverse ; les deux porteurs, clos, restent lisses)
+	_mat_retour = RemonteeKit.materiau_cable_tracteur(clampf(diametre_cable, 20.0, 80.0))
+	RemonteeKit.tube(c, tr, clampf(diametre_cable, 20.0, 80.0) / 2000.0, "cable", 8, _mat_retour)
 	# cavaliers : une traverse sur les deux porteurs, un étrier qui tient le tracteur
 	var n: int = maxi(int(L / PAS_CAVALIERS_RETOUR), 1)
 	for k in range(n):
@@ -3019,15 +3030,41 @@ func _collisions_grande_motte(corps: StaticBody3D, aval: bool) -> void:
 
 
 
-## Puissance au câble (kW) : la cabine qui monte contre celle qui descend — l'écart de leurs charges
-## (passagers) remonté à la vitesse du câble, plus les pertes (15 % de la puissance à pleine charge).
-func puissance_kw() -> float:
+## Forces du moment (LigneRemontee.puissance_kw) : chaque cabine, avec ses passagers, sur la pente du câble où elle est
+## (l'une retient, l'autre pousse) ; frottements des chariots, des cavaliers et des poulies : 15 % de la retenue d'une
+## cabine pleine (ESTIMÉ, comme avant) ; masse : cabines et câble tracteur (2,5 kg/m ESTIMÉ, une boucle).
+func forces_ligne() -> Array:
 	var L: float = longueur_h()
-	var dh: float = terrain(L) - terrain(0.0)
-	var p_nom: float = (masse_vehicule() + 115.0 * 80.0) * 9.81 * dh / L * vitesse
-	var i_m: int = 0 if _sens > 0.0 else 1
-	var p_g: float = (masse_cabine(i_m) - masse_cabine(1 - i_m)) * 9.81 * dh / L * absf(_v)
-	return (p_g + 0.15 * p_nom * absf(_v) / maxf(vitesse, 0.1)) / 1000.0
+	var dh: float = absf(terrain(L) - terrain(0.0))
+	var f_g: float = 0.0
+	var m: float = 2.0 * L * 2.5
+	for i in range(mini(_vehicules.size(), 2)):
+		var d: float = clampf(float(_vehicules[i][1]), 2.0, L - 2.0)
+		var montee: bool = i == 0
+		var p: float = (y_cable(d + 2.0, montee) - y_cable(d - 2.0, montee)) * 0.25
+		var va: float = _sens if montee else -_sens
+		f_g += masse_cabine(i) * 9.81 * p / sqrt(1.0 + p * p) * va
+		m += masse_cabine(i)
+	return [f_g, 0.15 * (masse_vehicule() + OccupationRemontees.PAX_KG * places_vehicule()) * 9.81 * dh / sqrt(L * L + dh * dh), m]
+
+
+func pente_locale(i: int, _p: Vector3) -> float:
+	if i < 0 or i >= _vehicules.size():
+		return NAN
+	var d: float = clampf(float(_vehicules[i][1]), 2.0, longueur_h() - 2.0)
+	return (y_cable(d + 2.0, i == 0) - y_cable(d - 2.0, i == 0)) * 0.25
+
+
+## INVERSER du pupitre (demande du 01/01/2027) : cabines arrêtées en ligne, elles repartent d'où elles viennent.
+## Refus, "" si fait.
+func inverser_sens() -> String:
+	var en: bool = ExploitationRemontee.lang_pc == "en"
+	if absf(_v) > 0.01:
+		return "Stop first" if en else "Inverser : à l'arrêt seulement"
+	if _phase == "quai":
+		return "Already at the platform" if en else "Inverser : en ligne seulement (à quai, le sens est imposé)"
+	_sens = -_sens
+	return ""
 
 
 ## Vitesse du câble tracteur (m/s) vers l'amont, sur le brin du côté `cote` (signe de x dans le repère de la ligne ;

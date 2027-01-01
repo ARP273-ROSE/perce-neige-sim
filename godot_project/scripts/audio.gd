@@ -156,7 +156,10 @@ func _create_player(path: String, vol_db: float, loop: bool, bus: String = "Mast
 		add_child(player)
 		return player
 	if stream is AudioStreamWAV and loop:
-		var wav: AudioStreamWAV = stream
+		# (copie : load() rend le MÊME son à tout le monde ; le klaxon mis en boucle ici sonnait sans fin au Capucin et au
+		# Funival, qui le jouent d'un coup ; retour d'utilisateur du 01/01/2027)
+		var wav: AudioStreamWAV = stream.duplicate()
+		stream = wav
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		wav.loop_begin = 0
 		# loop_end en FRAMES, calculé depuis la durée × mix_rate (robuste
@@ -184,6 +187,15 @@ func set_horn(on: bool) -> void:
 		_player_horn.play()
 	elif not on and _player_horn.playing:
 		_player_horn.stop()
+
+
+## La station a ce funiculaire (posé par Funiculaire._build_audio).
+var present: bool = true
+
+
+## Portes et avertisseur de la rame : dans la rame, ou dans une gare le long d'elle — nulle part ailleurs.
+func _portes_audibles() -> bool:
+	return ecoute == 0 or quai_rame
 
 
 func set_physics(p: TrainPhysics) -> void:
@@ -231,6 +243,11 @@ func _process_corps(_delta: float) -> void:
 
 	# Après un accident, plus rien ne tourne : ni moteur, ni ventilation.
 	if _crash_muted:
+		return
+
+	# Station sans ce funiculaire : la physique et l'automate du Perce-Neige y tournent quand même, et l'on entendait
+	# partout ses portes et leur avertisseur à chaque trajet (retour d'utilisateur du 01/01/2027). Rien ici.
+	if not present:
 		return
 
 	# Buzzer de départ : déclenché au DÉBUT de la séquence (portes qui se
@@ -293,16 +310,16 @@ func _process_corps(_delta: float) -> void:
 	# ensemble). Les vantaux (cabin.gd) partent 1,3 s après le début du clip.
 	var ouvertes: bool = _portes_ouvertes()
 	if not ouvertes and _doors_were_open:
-		if _player_door.stream:
+		if _player_door.stream and _portes_audibles():
 			_player_door.play()
 		_door_motion_delay = PNConstants.DOOR_BUZZER_S
 	if _door_motion_delay > 0.0:
 		_door_motion_delay -= _delta
-		if _door_motion_delay <= 0.0 and _player_door_motion.stream:
+		if _door_motion_delay <= 0.0 and _player_door_motion.stream and _portes_audibles():
 			_player_door_motion.play()
 	# Animation portes (ouverture)
 	if ouvertes and not _doors_were_open:
-		if _player_door_motion.stream:
+		if _player_door_motion.stream and _portes_audibles():
 			_player_door_motion.play()
 	_doors_were_open = ouvertes
 

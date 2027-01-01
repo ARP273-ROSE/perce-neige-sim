@@ -854,6 +854,9 @@ func _fixe(g: Node3D, znez: float, zc: float) -> void:
 		else:
 			_fixe_estacade(g, znez, zc)
 		return
+	if not aval and LigneRemontee.GareDelta.voulue(lg):
+		LigneRemontee.GareDelta.construire(lg, g, znez, zc)
+		return
 	if LigneRemontee.GareAlpha.ici(lg, aval):
 		lg.alpha = LigneRemontee.GareAlpha.new(lg, aval)
 		lg.alpha.construire(g, znez, zc)

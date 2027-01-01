@@ -392,7 +392,21 @@ func monter(en: Dictionary = {}) -> bool:
 		return false
 	# conduite par un autre joueur : on monte à côté de lui (places passagers)
 	if en.has("distant"):
-		return monter_passager(en, int(en["distant"]))
+		var de: int = int(en["distant"])
+		if not bool(en.get("laissee", false)):
+			return monter_passager(en, de)
+		# laissée par un autre joueur : elle devient la nôtre
+		var dg: Variant = _dernier(de).get("dg")
+		_ignorer[de] = IGNORER_S
+		_distantes.erase(de)
+		en.erase("distant")
+		en.erase("laissee")
+		if _dam_ok(dg):
+			en["lame_h"] = clampf(float(dg[4]), 0.0, 1.0)
+			en["fraise_h"] = clampf(float(dg[5]), 0.0, 1.0)
+			if int(dg[7]) >= 0:
+				en["garee"] = int(dg[7])
+				_adopter(en)
 	var dm0: Dameuses = _dm()
 	if dm0 != null and not _reprise and en in dm0.engins and not bool(en.get("pilote", false)) and not Dameuses.arretee(en):
 		if bool(en.get("treuil", false)):
@@ -801,6 +815,7 @@ func ancrage_proche() -> Vector3:
 # --- conduite -----------------------------------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	CartePistes.cap_dameuse = _yaw if a_bord else (_yaw_de(_p_xf) if passager else INF)
 	_maj_boutons(delta)
 	_maj_pieton()
 	_maj_garees(delta)
@@ -1942,6 +1957,26 @@ func etat_reseau() -> Array:
 		snappedf(_lame_h, 0.01), snappedf(_fraise_h, 0.01), 1 if gyro else 0, int(e.get("garee", -1)), 1 if phares else 0]
 
 
+## La dameuse que l'on vient de quitter reste là où elle est chez les autres aussi (champ « dg », même forme que « dam » :
+## elle disparaissait dès qu'on en descendait ; retour d'utilisateur du 01/01/2027). [] : aucune.
+func etat_laissee() -> Array:
+	if a_bord or passager or e.is_empty() or not is_instance_valid(e.get("noeud")):
+		return []
+	var n: Node3D = e["noeud"]
+	var p: Vector3 = n.global_position
+	return [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01), snappedf(_yaw_de(n.global_transform), 0.001),
+		snappedf(clampf(float(e.get("lame_h", _lame_h)), 0.0, 1.0), 0.01), snappedf(clampf(float(e.get("fraise_h", _fraise_h)), 0.0, 1.0), 0.01),
+		1 if gyro else 0, int(e.get("garee", -1)), 1 if phares else 0]
+
+
+## Ancrage du treuil de notre dameuse, conduite ou laissée (champ « tr ») ; [] : pas de treuil.
+func etat_treuil() -> Array:
+	if passager or e.is_empty() or not bool(e.get("treuil", false)) or not (e.get("ancre") is Vector3):
+		return []
+	var a: Vector3 = e["ancre"]
+	return [snappedf(a.x, 0.01), snappedf(a.y, 0.01), snappedf(a.z, 0.01)]
+
+
 static func _dam_ok(x: Variant) -> bool:
 	if not (x is Array) or (x as Array).size() < 9:
 		return false
@@ -1968,12 +2003,62 @@ func _pilotes_distants() -> Dictionary:
 	return out
 
 
-## Nom d'un autre joueur qui pilote une dameuse à moins de 8 m de p ("" sinon) : un seul pilote à la fois.
+## Dameuses que les autres ont laissées en descendant : {id: [nom, état]}. Pas celle qu'un joueur a reprise.
+func _laissees_distantes(pd: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	var rc: Node = _rc()
+	if rc == null:
+		return out
+	var pairs: Dictionary = rc.get("pairs")
+	for id in pairs:
+		if pd.has(id) or _ignorer.has(id):
+			continue
+		var dg: Variant = _dernier(int(id)).get("dg")
+		if not _dam_ok(dg):
+			continue
+		var p: Vector3 = Vector3(float(dg[0]), float(dg[1]), float(dg[2]))
+		var reprise: bool = not e.is_empty() and is_instance_valid(e.get("noeud")) \
+			and (e["noeud"] as Node3D).global_position.distance_to(p) < MEME_M
+		for id2 in pd:
+			var d: Array = pd[id2][1]
+			reprise = reprise or Vector3(float(d[0]), float(d[1]), float(d[2])).distance_to(p) < MEME_M
+		if not reprise:
+			out[id] = [String(pairs[id].get("nom", "?")), dg]
+	return out
+
+
+## Treuil de la dameuse d'un autre : flèche tournée vers l'ancrage, câble tendu.
+func _treuil_distant(en: Dictionary, tr: Variant, delta: float) -> void:
+	var dm: Dameuses = _dm()
+	if not (tr is Array) or (tr as Array).size() != 3 or not is_finite(float(tr[0]) + float(tr[1]) + float(tr[2])):
+		if bool(en.get("treuil", false)):
+			dm._lacher(en)
+		return
+	var a: Vector3 = Vector3(float(tr[0]), float(tr[1]), float(tr[2]))
+	var piv: Node3D = en["fleche"]
+	if a.distance_to(piv.global_position) > Dameuses.CABLE_MAX * 1.2:
+		return
+	if not bool(en.get("treuil", false)) or en.get("ancre") != a:
+		en["ancre"] = a
+		en["treuil"] = true
+		en["t_cable"] = 0.0
+		var am: MeshInstance3D = en["ancre_mi"]
+		am.global_transform = Transform3D(Basis.IDENTITY, a - Vector3(0.0, 1.25, 0.0))
+		am.visible = true
+	if piv.global_position.distance_to(a) > 0.5:
+		piv.look_at(a, Vector3.UP)
+	en["t_cable"] = float(en.get("t_cable", 0.0)) - delta
+	if float(en["t_cable"]) <= 0.0:
+		en["t_cable"] = 0.08
+		dm._tendre(en)
+
+
+## Nom d'un autre joueur qui pilote une dameuse à moins de MEME_M de p ("" sinon) : un seul pilote à la fois.
 func pilote_distant_pres(p: Vector3) -> String:
 	var pd: Dictionary = _pilotes_distants()
 	for id in pd:
 		var d: Array = pd[id][1]
-		if Vector2(float(d[0]) - p.x, float(d[2]) - p.z).length() < 8.0:
+		if Vector2(float(d[0]) - p.x, float(d[2]) - p.z).length() < MEME_M:
 			return pd[id][0]
 	return ""
 
@@ -1984,7 +2069,11 @@ func _maj_distantes(delta: float) -> void:
 	if dm == null or not dm._prete:
 		return
 	var pd: Dictionary = _pilotes_distants()
+	var pl: Dictionary = _laissees_distantes(pd)
 	for id in _distantes.keys():
+		# (laissée, et nous n'y sommes pas assis : elle reste, à l'arrêt)
+		if pl.has(id) and not (passager and int(id) == _p_cond):
+			continue
 		if not pd.has(id):
 			# conducteur parti, déconnecté ou qui nous cède le volant : le premier passager prend le poste
 			if passager and int(id) == _p_cond and _successeur() < 0 and _je_reprends(int(id)):
@@ -1995,7 +2084,10 @@ func _maj_distantes(delta: float) -> void:
 				n0.queue_free()
 			_distantes.erase(id)
 	var prises: Dictionary = {}
+	pd.merge(pl)
 	for id2 in pd:
+		if pl.has(id2) and passager and int(id2) == _p_cond:
+			continue
 		var d: Array = pd[id2][1]
 		prises[int(d[7])] = true
 		var en: Dictionary = _distantes.get(id2, {})
@@ -2024,6 +2116,8 @@ func _maj_distantes(delta: float) -> void:
 			et["av_d"] = float(et.get("av_d", 0.0)) + dl
 			et["en_marche"] = absf(dl) > 0.2 * delta
 			et["dt"] = delta
+		en["laissee"] = pl.has(id2)
+		_treuil_distant(en, _dernier(int(id2)).get("tr"), delta)
 		_poser_outils(en, clampf(float(d[4]), 0.0, 1.0), clampf(float(d[5]), 0.0, 1.0))
 		if bool(en.get("gyro", true)) != (int(d[6]) != 0) or bool(en.get("phares_off", false)) != (int(d[8]) == 0):
 			_feux(en, int(d[6]) != 0, int(d[8]) != 0)
@@ -2379,6 +2473,7 @@ const DEMANDE_S: float = 10.0               # s : demande du volant sans répons
 const OFFRE_S: float = 8.0                  # s : volant cédé mais pas pris, repris
 const ATTENTE_SUCCESSEUR: float = 2.0       # s : conducteur parti, on attend que le premier passager prenne le poste
 const IGNORER_S: float = 8.0
+const MEME_M: float = 2.5                   # m : deux dameuses plus proches que cela n'en font qu'une (garées côte à côte : ~5 m)
 const PRES_M: float = 8.0                   # m : la même dameuse vue des deux côtés (retard du réseau compris)
 var _demande_t: float = -1.0                # (passager) temps restant de sa demande ; < 0 : aucune
 var _offre_a: int = -1                      # (conducteur) passager à qui l'on cède le volant
@@ -2613,7 +2708,7 @@ func _maj_volant_conducteur(dt: float) -> void:
 	var moi: int = _mon_id()
 	for id in _ignorer.keys():
 		_ignorer[id] = float(_ignorer[id]) - dt
-		if float(_ignorer[id]) <= 0.0 or not _dam_ok(_dernier(int(id)).get("dam")):
+		if float(_ignorer[id]) <= 0.0 or not (_dam_ok(_dernier(int(id)).get("dam")) or _dam_ok(_dernier(int(id)).get("dg"))):
 			_ignorer.erase(id)
 	if moi < 0 or e.is_empty() or not is_instance_valid(e.get("noeud")):
 		return

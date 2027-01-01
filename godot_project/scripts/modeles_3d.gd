@@ -19,10 +19,29 @@ static var _verrou: Mutex = Mutex.new()
 static var sans_modeles: bool = false
 
 
+## Chemins déjà cherchés (nom et variante) : sur PC, chercher un modèle absent coûte près d'une milliseconde, et un skieur au
+## bord d'une cabine le demandait une vingtaine de fois par image (place_assise : 20 ms par image à la Télébuffette).
+static var _chemins: Dictionary = {}
+
+
 static func chemin(nom: String) -> String:
 	if sans_modeles:
 		return ""
 	var leger_seul: bool = OS.has_feature("web") or PerfManager.allege
+	var q: String = nom + ("|leger" if leger_seul else "|complet")
+	_verrou.lock()
+	var connu: Variant = _chemins.get(q)
+	_verrou.unlock()
+	if connu != null:
+		return connu
+	var c: String = _chercher(nom, leger_seul)
+	_verrou.lock()
+	_chemins[q] = c
+	_verrou.unlock()
+	return c
+
+
+static func _chercher(nom: String, leger_seul: bool) -> String:
 	for base in ["res://modeles_prives/", "res://modeles/"]:
 		var l: Array = [base + "leger/%s.glb" % nom, base + "%s.glb" % nom]
 		if not leger_seul:

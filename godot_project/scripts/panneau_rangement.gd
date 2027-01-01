@@ -13,6 +13,7 @@ var _etat: Label
 var _b_fermer: Button
 var _b_rallumer: Button
 var _b_une: Button
+var _b_vide: Button
 var _etat_st: Label
 var _b_auto: Button
 var _t: float = 0.0
@@ -93,6 +94,8 @@ func _enter_tree() -> void:
 	_b_une.pressed.connect(_sur.bind("sortir_une"))
 	_b_fermer = _b(r, _dit("FERMER CETTE REMONTÉE", "CLOSE THIS LIFT") if station else _dit("FERMER", "CLOSE"), l)
 	_b_fermer.pressed.connect(_sur.bind("fermer"))
+	_b_vide = _b(_rang(), "", 420 if station else 270)
+	_b_vide.pressed.connect(_sur.bind("tourner_a_vide"))
 	relire()
 
 
@@ -155,7 +158,7 @@ func relire() -> void:
 		_etat_st.text = (_dit("Fermeture en cours : ", "Closing: ") if Station.actif.fermee and fermees < n else "") + fait
 	var lg: LigneRemontee = _ligne()
 	_titre.visible = station
-	for c in [_etat, _b_rallumer, _b_une, _b_fermer]:
+	for c in [_etat, _b_rallumer, _b_une, _b_fermer, _b_vide]:
 		c.visible = lg != null
 	if lg == null:
 		_titre.text = _dit("Approchez-vous d'une remontée pour la commander seule", "Get close to a lift to control it alone")
@@ -170,6 +173,9 @@ func relire() -> void:
 	# (une seule cabine : seulement là où les autres sont rangées)
 	_b_une.visible = r.fine and r.c.sait_ranger()
 	_b_une.disabled = r.etat() != Calcul.ARRETEE
+	# (fermée : le câble peut tourner seul, sans ressortir les véhicules)
+	_b_vide.visible = r.etat() == Calcul.ARRETEE and r.sait_tourner_a_vide()
+	_b_vide.text = _dit("ARRÊTER LE CÂBLE", "STOP THE CABLE") if r.vide and lg.etat == "marche" else _dit("CÂBLE À VIDE", "RUN THE CABLE EMPTY")
 	_b_rallumer.disabled = r.etat() in [Calcul.OUVERTE, Calcul.REMET]
 	_b_fermer.disabled = r.etat() in [Calcul.DERNIERE, Calcul.SE_VIDE, Calcul.RANGE, Calcul.ARRETEE]
 
@@ -187,6 +193,8 @@ static func dire_etat(r: RefCounted) -> String:
 		Calcul.RANGE:
 			return _dit("En fermeture, elle se range", "Closing, putting vehicles away") + compte if sans == "" else _dit("En fermeture", "Closing") + sans
 		Calcul.ARRETEE:
+			if r.vide and r.lg.etat == "marche":
+				return _dit("Fermée, le câble tourne à vide", "Closed, the cable runs empty") + sans
 			return _dit("Fermée, à l'arrêt", "Closed, stopped") + sans
 		Calcul.SORT_UN:
 			return _dit("Fermée au public, elle tourne pour vous", "Closed to the public, running for you")

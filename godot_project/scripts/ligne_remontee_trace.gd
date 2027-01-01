@@ -338,6 +338,9 @@ func _calculer_tetes() -> void:
 		var dp: float = float(p["d"])
 		var gm: float = _garde_mesuree(dp)
 		_tetes.append(terrain(dp) + (maxf(gm + 1.0, 6.5) if gm > 0.0 else 9.0))
+	if tricable() and not vaetvient():
+		await _tetes_tricable()
+		return
 	_garde_au_sol()
 	await _pause("têtes des pylônes")     # (Leissières : 0,15 s d'un bloc)
 	for i in range(_tetes.size()):
@@ -1017,7 +1020,9 @@ var _garde_fine: bool = false             # (dernière passe de la construction 
 func _garde_au_sol(proteger_c: bool = false) -> bool:
 	# (téléskis : leur garde et leur plafond sont ceux de _tetes_teleski ; celle des sièges relevait les pylônes des lignes
 	# déduites des cartes jusqu'à 9 m, hors de portée des perches — essai du 21/12/2026)
-	if teleski():
+	# (tricâble : _tetes_tricable, qui compte la cabine et sa flèche ; cette passe-ci repassait derrière et remontait le P3
+	# de Jandri II de 74 à 90 m)
+	if teleski() or (tricable() and not vaetvient() and _tetes_3s_faites):
 		return false
 	var a_bouge: bool = false
 	# (sol et garde exigée aux points d'échantillonnage : ils ne dépendent que des abscisses des appuis, pas des
@@ -1123,6 +1128,100 @@ func _garde_au_sol(proteger_c: bool = false) -> bool:
 		if not change:
 			break
 	return a_bouge
+
+
+## Tricâble (3S) sans hauteurs connues : les pylônes les plus bas qui laissent passer une cabine pleine. La garde des autres
+## lignes ne regardait que les porteurs nus ; or la caisse pend à H_CABLE_GARE + CAISSE_3S sous eux, et la cabine les fait
+## fléchir de P·a·b / (H·L) dans sa portée, 14 m au milieu de 1 200 m : au 3S des Grands Montets elle passait jusqu'à 8 m sous
+## la neige (retour d'utilisateur du 01/01/2027). Contrôle : cimes/banc_garde_3s.gd.
+const CAISSE_3S: float = 0.45          # du plancher au-dessous de la caisse — ESTIMÉ
+const GARDE_3S: float = 4.0            # m sous la caisse en ligne : skieur debout, neige et balancement — ESTIMÉ
+const GARDE_3S_GARE: Vector2 = Vector2(1.3, 1.5)      # m à 40 puis 100 m d'un quai, d'où la cabine part au ras du sol — ESTIMÉ
+const TETE_3S: Vector2 = Vector2(12.0, 90.0)          # m, tête au-dessus du sol (la cabine doit passer le pied) — ESTIMÉ
+
+
+var _tetes_3s_faites: bool = false
+
+
+func _tetes_tricable() -> void:
+	_tetes_3s_faites = true
+	var n: int = pylones.size()
+	var places: int = int(VehiculeRemontee.DESCRIPTIONS.get(famille, ["", 26, ""])[1])
+	var poids: float = (masse_vehicule() + 80.0 * places) * 9.81
+	# sol sous les deux voies et garde demandée, tous les 10 m (ne dépendent pas des têtes)
+	var bas: PackedFloat64Array = PackedFloat64Array()
+	var L: float = longueur_h()
+	for k in range(int(L / 10.0) + 1):
+		var d: float = float(k) * 10.0
+		var q: float = _d_quai(d)
+		var xa: float = decalage_axe(d)
+		var sol: float = maxf(_sol_ligne(voie * 0.5 + xa, -d), _sol_ligne(-voie * 0.5 + xa, -d))
+		# (près du quai, sol affiché seul et garde qui croît : 1 m de trop à 40 m de la gare d'arrivée levait de 7 m le dernier
+		# pylône, 290 m plus bas, qui n'y peut presque rien — Jandri II montait à 87 m)
+		if q > 100.0:
+			sol = maxf(sol, terrain(d)) + GARDE_3S
+		else:
+			sol += lerpf(GARDE_3S_GARE.x, GARDE_3S_GARE.y, clampf((minf(q, minf(d, L - d)) - 40.0) / 60.0, 0.0, 1.0))
+		# (à moins de 40 m d'un bout, la cabine est à la hauteur de la gare : aucun pylône n'y change rien)
+		bas.append(-INF if minf(q, minf(d, L - d)) < 40.0 else sol + H_CABLE_GARE + CAISSE_3S)
+	await _pause("têtes du tricâble : sol")
+	# manque le plus fort de la portée i, et sa place (0 à son début, 1 à sa fin)
+	var manque: Callable = func(i: int) -> Vector2:
+		var pts: Array = _points_appui()
+		var a: Array = pts[i]
+		var b: Array = pts[i + 1]
+		var ap: float = _a_portee(a[0], a[1], b[0], b[1], true)
+		var xc: Array = chainette_xm_c(a[0], a[1], b[0], b[1], ap)
+		var lp: float = maxf(float(b[0]) - float(a[0]), 1.0)
+		var pire: Vector2 = Vector2(-INF, 0.5)
+		for k in range(maxi(0, int(ceil(float(a[0]) / 10.0))), mini(bas.size() - 1, int(float(b[0]) / 10.0)) + 1):
+			var d: float = float(k) * 10.0
+			var m: float = bas[k] - (ap * cosh((d - float(xc[0])) / ap) + float(xc[1])) \
+				+ poids * (d - float(a[0])) * (float(b[0]) - d) / (tension_h() * lp)
+			if m > pire.x:
+				pire = Vector2(m, (d - float(a[0])) / lp)
+		return pire
+	var borner: Callable = func(j: int, y: float) -> float:
+		var t: float = terrain(float(pylones[j]["d"]))
+		return clampf(y, t + TETE_3S.x, t + TETE_3S.y)
+	for j in range(n):
+		_tetes[j] = borner.call(j, _tetes[j])
+	# relever les deux appuis de chaque portée trop basse, le plus proche du point bas davantage
+	for _tour in range(120):
+		var change: bool = false
+		for i in range(n + 1):
+			var m: Vector2 = manque.call(i)
+			if m.x <= 0.05:
+				continue
+			for e in [[i - 1, 1.0 - m.y], [i, m.y]]:
+				var j: int = e[0]
+				if j < 0 or j >= n:
+					continue
+				var y: float = borner.call(j, _tetes[j] + m.x * maxf(float(e[1]), 0.15))
+				if y > _tetes[j] + 0.01:
+					_tetes[j] = y
+					change = true
+		if not change:
+			break
+	await _pause("têtes du tricâble : garde")
+	# puis rabaisser chacun tant que ses deux portées passent : le plus bas possible
+	for pas in [4.0, 1.0, 0.25]:
+		for _tour in range(40):
+			var change: bool = false
+			for j in range(n):
+				var avant: float = _tetes[j]
+				var m0: float = maxf(maxf((manque.call(j) as Vector2).x, (manque.call(j + 1) as Vector2).x), 0.05)
+				var y: float = borner.call(j, avant - float(pas))
+				if y > avant - 0.01:
+					continue
+				_tetes[j] = y
+				if maxf((manque.call(j) as Vector2).x, (manque.call(j + 1) as Vector2).x) > m0 + 1e-6:
+					_tetes[j] = avant
+				else:
+					change = true
+			if not change:
+				break
+	_bornes_tetes()
 
 
 ## Plus grand angle par galet (rad) des deux brins d'un pylône, comme l'audit le compte (cimes/banc_audit_pylones.gd).
@@ -1857,6 +1956,7 @@ func _equilibrer_galets() -> void:
 		# (hauteur donnée, galets à composer : la hauteur est la donnée, elle ne bouge pas pour des galets estimés)
 		fige.append(imp.has(int(p.get("k", -1))) or p.has("alt_cable") or bool(p.get("croisement", false))
 			or (p.has("h") and bool(p.get("compo_estimee", false)) and not bool(p.get("h_calcul", false)))
+			or (get("trainage") != null and hauteur_mesuree(i))        # (1974 : relevées sur photos et vidéo)
 			or (i == 0 and _nez_par_pylone[0] and not _seulement_support(i))
 			or (i == n - 1 and _nez_par_pylone[1] and not _seulement_support(i)))
 	var ex: Array = []
@@ -2503,8 +2603,11 @@ func y_cable(d: float, montee: bool = true) -> float:
 			# (droit du premier pylône jusque sous la grande poulie de renvoi : le coude est sur la poulie, pas devant
 			# la gare — retour d'utilisateur du 18/11/2026)
 			var d1: float = d_appui(i1, false)
+			# (tangente au bas de la poulie, puis la chaînette : sur une longue portée — le Redon — ce retour était droit
+			# comme une règle ; 01/01/2027)
 			var rt: Vector2 = _retour_tkd()
-			return lerpf(rt.x, _y_cable_brut(d1, false) + surhausse_retour_tkd(d1), clampf(maxf(d, 0.0) / d1, 0.0, 1.0))
+			var u: float = clampf(d, 0.0, d1)
+			return rt.x - rt.y * u + pow(u + _retour_tkd_f.y, 2.0) * _retour_tkd_f.x
 		return _y_cable_brut(d, false) + surhausse_retour_tkd(d)
 	return _y_cable_brut(d, montee)
 
@@ -2704,7 +2807,10 @@ func _preparer_raccords() -> void:
 				continue
 			var p: Dictionary = pylones[i]
 			var n_pos: int = 0
-			for g in p.get("montee" if montee else "descente", []):
+			var groupes: Array = p.get("montee" if montee else "descente", [])
+			for g in groupes:
+				if get("trainage") != null and groupes.size() > 1 and String(g[1]) == "C":
+					continue                          # (contre-galets au-dessus des supports : ils n'allongent pas le train)
 				var ng: int = int(g[0]) if g[0] != null else 2
 				n_pos += ng / 2 if String(g[1]) == "SC" else ng
 			if n_pos < 2:
@@ -3006,16 +3112,34 @@ func _retour_tkd() -> Vector2:
 	var pc: Vector3 = poulie_retour_tkd()
 	if d1 <= 1.0:
 		_retour_tkd_c = Vector2(pc.y - R_POULIE_TKD, 0.0)
+		_retour_tkd_f = Vector2.ZERO
 		return _retour_tkd_c
 	var y1: float = _y_cable_brut(d1, false) + surhausse_retour_tkd(d1)
 	# repère (z vers la gare, y) : tête en (−d1, y1), centre de la poulie en (pc.z, pc.y) ; la tangente passe
 	# SOUS la poulie (le centre à gauche du sens de marche vers +z)
 	var zl: float = vers_ligne_aval(Vector3(pc.x, 0.0, pc.z)).z
-	var v: Vector2 = Vector2(zl + d1, pc.y - y1)
-	var D: float = v.length()
-	var a: float = atan2(v.y, v.x) - asin(clampf(R_POULIE_TKD / maxf(D, 1e-3), -1.0, 1.0))
-	_retour_tkd_c = Vector2(y1 + tan(a) * d1, tan(a))
+	var x1: float = zl + d1
+	# flèche : la même tension que les autres portées du retour ; un câble vide ne descend pas sous GARDE_PORTEE_RETOUR du sol
+	# tant qu'il y est plus haut quand il est droit (tendu davantage : ESTIMÉ)
+	var k: float = 0.5 / maxf(_a_portee(0.0, pc.y - R_POULIE_TKD, d1, y1, false), 50.0)
+	for essai in range(7):
+		var bas: float = y1 - k * x1 * x1
+		var v: Vector2 = Vector2(x1, pc.y - bas)
+		var a: float = atan2(v.y, v.x) - asin(clampf(R_POULIE_TKD / maxf(v.length(), 1e-3), -1.0, 1.0))
+		_retour_tkd_c = Vector2(bas + tan(a) * d1, tan(a))
+		_retour_tkd_f = Vector2(k, zl)
+		var garde: float = INF
+		for j in range(1, 20):
+			var d: float = d1 * float(j) / 20.0
+			garde = minf(garde, _retour_tkd_c.x - _retour_tkd_c.y * d + pow(d + zl, 2.0) * k - terrain(d))
+		if garde >= GARDE_PORTEE_RETOUR:
+			break
+		k *= 0.6 if essai < 5 else 0.0
 	return _retour_tkd_c
+
+
+const GARDE_PORTEE_RETOUR: float = 3.0     # m ESTIMÉ : un skieur passe dessous
+var _retour_tkd_f: Vector2 = Vector2.ZERO  # [courbure/2 (1/m), recul de la poulie derrière le nez (m)]
 
 
 ## Brin retour d'un TKD plus haut que celui de montée sur toute la ligne (retour d'utilisateur du 16/11/2026 :
@@ -3114,9 +3238,27 @@ const FunitelMarche: GDScript = preload("res://scripts/funitel_marche.gd")
 var nav: Dictionary = {}
 
 
-## Funitel à va-et-vient : deux trains à pinces serrées, un par voie (les autres funitels sont débrayables, en boucle).
+## Va-et-vient à câble continu : deux trains à pinces serrées, un par voie, funitel ou télécabine monocâble (les autres
+## funitels sont débrayables, en boucle).
 func navette() -> bool:
-	return famille == "cabine_funitel" and bool((reglage("pulse", {}) as Dictionary).get("va_et_vient", false))
+	return (famille == "cabine_funitel" or monocable()) and bool((reglage("pulse", {}) as Dictionary).get("va_et_vient", false))
+
+
+## Trains de cabines à pinces serrées sur l'UNIQUE câble, porteur et tracteur à la fois (réglage « pulse.monocable ») : ni
+## câble porteur, ni chariot à galets, ni rail de demi-tour ; cabines à la taille de la fiche.
+func monocable() -> bool:
+	return famille.begins_with("cabine") and famille != "cabine_funitel" and bool((reglage("pulse", {}) as Dictionary).get("monocable", false))
+
+
+## Quai entre les deux voies d'un va-et-vient (réglage « quai_central ») : caisses tournées d'un demi-tour sous leur suspente,
+## portes vers l'intérieur de la boucle.
+func quai_central() -> bool:
+	return navette() and monocable() and bool(reglage("quai_central", false))
+
+
+## Du point d'embarquement à la place d'attente sur le quai (m, vers l'extérieur de la voie) : déjà dessus au quai central.
+func ecart_quai() -> float:
+	return 0.0 if quai_central() else 1.8
 
 
 ## Sens du câble : −1 quand un va-et-vient à câble continu revient, +1 partout ailleurs.

@@ -21,6 +21,8 @@ const CABANON: Vector3 = Vector3(2.1, 2.0, 2.3)     # m : largeur, hauteur des m
 ## Renvoi fixe du haut : télésièges fixes des constructeurs dont la gare suit le dessin commun (GareCarenage._fixe),
 ## hors Tignes – Val d'Isère (ses gares gardent leur dessin), hors gares alpha, delta et retours en potence.
 static func ici(l: LigneRemontee, aval: bool) -> bool:
+	if aval and LigneRemontee.GareDelta.voulue(l):
+		return true                              # (motrice et tension en haut : le renvoi fixe est en bas)
 	if aval or not l.famille.begins_with("siege_fixe") or l.retour_en_potence():
 		return false
 	if String(l.reglage("modele_gares", "")) != "" or LigneRemontee.GareAlpha.cote(l) != "":
@@ -80,7 +82,7 @@ static func roue(l: LigneRemontee, g: Node3D, c: Vector3, R: float) -> void:
 	RemonteeKit.boite_en(g, Vector3(C_FUT + 0.24, 0.05, C_FUT + 0.24), c + Vector3(0, -0.515, 0), m)
 	# axe au-dessus de la roue, bras incliné vers l'arrière, tirants fins (ils s'arrêtent avant la jante : les
 	# suspentes des sièges montent au-dessus du câble)
-	var sg: float = -1.0                      # gare amont : l'arrière est vers −Z
+	var sg: float = 1.0 if LigneRemontee.GareDelta.voulue(l) else -1.0       # l'arrière : −Z à la gare amont, +Z en bas
 	var haut: Vector3 = c + Vector3(0, 0.62, 0)
 	RemonteeKit.barre(g, c + Vector3(0, 0.10, 0), haut, 0.07, m, 10)
 	RemonteeKit.barre(g, c + Vector3(0, 0.22, 0), c + Vector3(0, 1.05, sg * (R * 0.55 + 0.9)), 0.085, m, 10)
@@ -106,7 +108,7 @@ static func structure(l: LigneRemontee, g: Node3D, znez: float, zc: float) -> vo
 	var sg: float = signf(zc - znez)
 	var R: float = l.voie * 0.5
 	var H: float = l.H_CABLE_GARE
-	var xp: float = l.x_poulie(false)
+	var xp: float = l.x_poulie(sg > 0.0)
 	var m: String = MATIERE
 	var yt: float = H - 0.54                  # tête du fût, sous la platine du palier
 	var zf: float = z_jambe(znez, zc)

@@ -104,6 +104,12 @@ def station_propre(v) -> str:
     return v
 
 
+def stations_compatibles(a: str, b: str) -> bool:
+    """Même station, ou l'une des deux inconnue : jusqu'à la 0.2.41, les pages web ne disaient pas la leur, et un joueur
+    en page web ne voyait pas les salons du PC (retour d'utilisateur du 31/12/2026). Deux stations connues : jamais mêlées."""
+    return a == b or "" in (a, b)
+
+
 def valider(brut: str | bytes) -> dict:
     """Message d'un client → dictionnaire reconstruit (seuls les champs connus, bornés), ou Refus."""
     if isinstance(brut, (bytes, bytearray)):
@@ -146,6 +152,18 @@ def valider(brut: str | bytes) -> dict:
                         _nombre(dam[2], -BORNE_XZ, BORNE_XZ), _nombre(dam[3], -10.0, 10.0), _nombre(dam[4], 0.0, 1.0),
                         _nombre(dam[5], 0.0, 1.0), int(_nombre(dam[6], 0, 1)), int(_nombre(dam[7], -1, 10000)),
                         int(_nombre(dam[8], 0, 1))]
+        dg = m.get("dg")
+        if dg is not None:
+            # la dameuse qu'il vient de quitter, restée sur la neige : même forme (01/01/2027)
+            if not isinstance(dg, list) or len(dg) != 9:
+                raise Refus("dameuse invalide")
+            o["dg"] = [_nombre(dg[0], -BORNE_XZ, BORNE_XZ), _nombre(dg[1], BORNE_Y[0], BORNE_Y[1]),
+                       _nombre(dg[2], -BORNE_XZ, BORNE_XZ), _nombre(dg[3], -10.0, 10.0), _nombre(dg[4], 0.0, 1.0),
+                       _nombre(dg[5], 0.0, 1.0), int(_nombre(dg[6], 0, 1)), int(_nombre(dg[7], -1, 10000)),
+                       int(_nombre(dg[8], 0, 1))]
+        if m.get("tr") is not None:
+            # ancrage de son treuil
+            o["tr"] = _vec3(m.get("tr"), (-BORNE_XZ, BORNE_Y[0], -BORNE_XZ), (BORNE_XZ, BORNE_Y[1], BORNE_XZ))
         return o
     if t == "horloge":
         return {"t": "horloge", "c": _nombre(m.get("c"), 0.0, 1e11)}
@@ -345,7 +363,7 @@ class Registre:
         s = self.salons.get(code)
         if s is None:
             raise Refus("salon inconnu")
-        if station is not None and s.station != station:
+        if station is not None and not stations_compatibles(s.station, station):
             raise Refus("autre station")
         return s
 
@@ -354,10 +372,16 @@ class Registre:
         l'hôte, nombre de joueurs — rien d'autre. Station donnée : ceux de cette station seulement."""
         self.purger()
         out = [s for s in self.salons.values() if s.membres and len(s.membres) < JOUEURS_MAX
-               and (station is None or s.station == station)]
+               and (station is None or stations_compatibles(s.station, station))]
         out.sort(key=lambda s: s.cree, reverse=True)
-        return [{"code": s.code, "hote": s.membres[s.hote]["nom"] if s.hote in s.membres else "?",
-                 "n": len(s.membres), "station": s.station} for s in out[:LISTE_MAX]]
+        sortie = []
+        for s in out[:LISTE_MAX]:
+            e = {"code": s.code, "hote": s.membres[s.hote]["nom"] if s.hote in s.membres else "?",
+                 "n": len(s.membres), "station": s.station}
+            if station is not None and s.station != station:
+                del e["station"]           # (le jeu écarte un salon d'une autre station que la sienne, pas un salon qui n'en dit rien)
+            sortie.append(e)
+        return sortie
 
     def purger(self) -> int:
         now = self.h()

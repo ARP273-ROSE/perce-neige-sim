@@ -12,6 +12,37 @@ func _verif(l: String, c: bool, d: String = "") -> void:
 	_ok = _ok and c
 
 
+## Une cabine sur deux au garage du haut : au milieu du rangement, un autre joueur reprend la même répartition des seuls nombres
+## qui passent par le relais (huit au plus, 100 000 au plus, trois décimales).
+func _places_une_par_une() -> bool:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 7
+	var ok: bool = true
+	for t in [60.0, 150.0, 300.0, 600.0]:
+		var a: C = _faire(111, [74, 24], [0, 0], 3.0)
+		a.une_sur_deux = [false, true]
+		a.garde = [8, 5]
+		_v = 1.0
+		a.fermer()
+		a.aller(C.RANGE)
+		_tourner(a, -1, t, rng)
+		var l: Array = a.places().map(func(x: float) -> float: return snappedf(x, 0.001))
+		var b: C = _faire(111, [74, 24], [0, 0], 11.0)
+		b.une_sur_deux = [false, true]
+		b.garde = [8, 5]
+		var s: Array = [a.suites()[0]] + b.suites_de_places(l)
+		var haut: int = (a.au_garage[1] as Array).size() * 2 + int(a._laisse[1])
+		var rep: bool = b.reprendre(a.etat, s, [a.files[0].size(), a.files[1].size()], haut)
+		var bon: bool = rep and l.size() <= 5 and l.all(func(x: float) -> bool: return x < 0.0 and x > -100000.0) and b.suites() == a.suites() and b.etat == a.etat \
+			and b.au_garage.map(func(x: Array) -> int: return x.size()) == a.au_garage.map(func(x: Array) -> int: return x.size()) and b._laisse[1] == a._laisse[1]
+		_verif("une sur deux, repris à %.0f s" % t, bon, "%d suites, garages %s, %d nombres" % [a.suites().size() - 1,
+			str(b.au_garage.map(func(x: Array) -> int: return x.size())), l.size()])
+		ok = ok and bon
+	_v = 1.0
+	_arret = false
+	return ok
+
+
 ## Boucle de n véhicules : tour de 700 s, gares à 0–45 s et 350–395 s ; contour de `c` places par gare.
 ## inter : aiguillages de gares intermédiaires, [places (s), véhicules admis].
 func _faire(n: int, gar: Array, cont: Array, decale: float, inter: Array = [[], []]) -> C:
@@ -248,6 +279,7 @@ func _initialize() -> void:
 			if essai == 0:
 				_verif("%s, d'un coup et réseau" % nom, bon, "%d en ligne, quais %d/%d, %d suites %s %s" % [c2.en_ligne(), c2.a_quai(0),
 					c2.a_quai(1), c2.suites().size() - 1, c2.controle(), c3.controle()])
+	_ok = _places_une_par_une() and _ok
 	# gares en mètres : tout tient dans les voies, embarqués à la montée ; pleine vitesse, un véhicule par intervalle
 	_ok = _voies(rng) and _ok
 	# joueur resté dans une cabine : jamais au garage, à quai, et tout le reste rentre

@@ -7,18 +7,18 @@ extends RefCounted
 ##    "aval" / "amont": {"montee": [longueurs des tapis, du nez vers le fond], "descente": [...], "massif": "moteur" | "contrepoids"}}
 ## Hauteur de la rampe : celle que la gravité demande de « convoyage » à « bas_lanceur », sans frottement (calculée).
 ## Tapis : bandes lisses posées sur des galets blancs montés sur ressorts, qui les plaquent sous la caisse. Un tronçon à deux
-## bandes écartées, puis un tronçon à une seule, dans l'axe, qui s'engage entre les deux autres ; à la jonction son tambour
-## est plus bas que le reste (témoignage d'un habitué, photo de l'arrivée en haut ; seconde photo : une seule file au bout du
-## côté départ). À vide une bande est plus haute de COURSE ; la cabine enfonce les galets, ils remontent derrière.
+## bandes écartées, puis un tronçon à une seule, dans l'axe ; à la jonction les trois bandes tournent sur le même tambour
+## blanc, plus bas que le reste (témoignage d'un habitué, photo de l'arrivée en haut ; seconde photo : une seule file au bout
+## du côté départ). À vide une bande est plus haute de COURSE ; la cabine enfonce les galets, ils remontent derrière.
 ## Course, effort, forme des ressorts, arbre du tambour central, et tronçons doubles ou simples de la gare du bas : ESTIMÉS.
 ## Longueurs d'après les plans d'époque, l'écart des deux voies pour échelle ; autres cotes ESTIMÉES sur photos.
 
 const CabineModerne: GDScript = preload("res://scripts/cabine_moderne.gd")
+const ChaineAntiRetour: GDScript = preload("res://scripts/chaine_anti_retour.gd")
 const G: float = 9.81
 const X_PLAT: float = 1.5              # m de plat au nez : la crémaillère y ouvre ou ferme les pinces
 const X_RAMPE: float = 10.0            # haut de la rampe, compté du nez
 const X_TAPIS: float = 10.6            # début des tapis
-const CROISEMENT: float = 0.45         # m, entre les tambours de deux tronçons engagés l'un dans l'autre (photo : un pas de galet)
 const ECART: float = 0.115             # m, de l'axe à chacune des deux bandes d'un tronçon double : juste la place de celle du milieu (ESTIMÉ)
 const X_CHASSIS: float = ECART + 0.065         # m, longerons du châssis, bas, d'un seul trait sous tous les tronçons (photo)
 const Y_CHASSIS: float = 0.25          # m, leur dessus sous le dessous des caisses
@@ -31,8 +31,6 @@ const COURSE: float = 0.030            # m, bande à vide au-dessus du dessous d
 const CREUX: float = 0.005             # m, la bande pend un peu entre deux galets quand rien ne la charge
 const ENTREE: float = 0.52             # m, montée du tambour (plus bas que la caisse) aux galets : la caisse entre sans choc
 const SOUS_TAMBOUR: float = 0.012
-const SOUS_MILIEU: float = 0.045       # m, tambour de la bande du milieu à la jonction, plus bas que les autres (photo)
-const ENTREE_MILIEU: float = 0.85
 const RACCORD: float = 0.45            # m, la bande quitte la caisse et retrouve sa hauteur libre
 const DEMI_FOND: float = 0.58          # Cabine1974 : demi-longueur du plat sous la caisse
 ## Ressorts d'un rang de galets (un, ou deux côte à côte) : 200 N pour la course entière. Deux ou trois rangs sous la caisse : 0,5 kN, un septième d'une cabine
@@ -40,8 +38,12 @@ const DEMI_FOND: float = 0.58          # Cabine1974 : demi-longueur du plat sous
 ## Un galet de 2 kg sur ce ressort répond en 20 ms (1 cm de marche) : il suit la caisse, son enfoncement est géométrique.
 const RAIDEUR: float = 200.0 / COURSE
 const DESSOUS_CAISSE: float = 0.10 + 2.17        # sous le bas de la suspente (Cabine1974 : repère de la caisse, bas du profil)
-const X_RAIL: float = 0.22             # galets de la pince (Cabine1974.pince)
-const X_ERGOT: float = 0.43            # ergots : second rail, dans le contour
+const X_RAIL: float = 0.20             # galets de la pince (Cabine1974.pince)
+const X_ERGOT: float = 0.267           # ergots : second rail, dans le contour et au garage, entre les galets et la suspente
+const RAIL_GALETS: Array = [X_RAIL, -0.095, 0.064, 0.16]     # [en travers, milieu, largeur, hauteur], de l'axe de la pince
+const RAIL_ERGOTS: Array = [X_ERGOT, -0.20, 0.055, 0.14]
+const X_POTENCE: float = -0.20         # les deux rails sont tenus par le dedans, de l'autre côté du câble : la suspente passe dehors (photos)
+const Y_BRAS: float = -0.13
 ## Tapis et quais au-dessus du béton de la halle (photo : les blocs dépassent de leurs longerons, le caoutchouc du quai
 ## affleure le tapis, le reste du sol est plus bas) ; hauteur ESTIMÉE, sous le pas que le skieur franchit.
 const RELEVE: float = 0.32
@@ -55,9 +57,9 @@ var v_tapis: float = 0.6
 var v_contour: float = 1.0
 var v_bas: float = 2.9
 var rampe: float = 0.4
-var _rubans: Array = []                # [MultiMeshInstance3D, repère, longueur, pas, rayon, n, d, aval, "chaine" | "lanceur"]
+var chaines: Array = []                # ChaineAntiRetour : les deux d'arrivée, puis les deux des lanceurs
 var _bandes: Array = []                # [bandes, galets, repère, longueur, pas, s du premier tambour, avance, aval, caisses, matières (2), tambours, files]
-var _t_chaine: Array = [0.0, 0.0]      # [aval, amont]
+var _prises: Dictionary = {}           # V → [u où la cabine ne va plus que la vitesse des tapis, u de la prise]
 
 
 func _init(l: LigneRemontee, f: Dictionary) -> void:
@@ -84,8 +86,33 @@ func pente(u: float) -> float:
 	return rampe * 6.0 * t * (1.0 - t) / (X_RAMPE - X_PLAT)
 
 
+## Où la chaîne prend une cabine arrivée à V : l'élan ne suffit pas, elle a ralenti sous la vitesse de la chaîne jusqu'à
+## V_PRISE, une dent la rattrape. [u de la vitesse des tapis, u de la prise] ; INF : l'élan suffit, les dents ne font que se
+## replier au passage. (Trop lente pour atteindre la chaîne, elle y arrive à la vitesse des tapis.)
+const V_PRISE: float = 0.12            # m/s, à la rencontre de la dent (ESTIMÉE)
+
+
+func prise(V: float) -> Array:
+	if not _prises.has(V):
+		var r: Array = [INF, INF]
+		if V * V - 2.0 * G * rampe < v_tapis * v_tapis:
+			for k in range(2):
+				var h: float = (V * V - [v_tapis * v_tapis, V_PRISE * V_PRISE][k]) / (2.0 * G)
+				var a: float = X_PLAT
+				var b: float = X_RAMPE
+				for i in range(30):
+					var m: float = (a + b) * 0.5
+					if hauteur(m) < h:
+						a = m
+					else:
+						b = m
+				r[k] = clampf(a, ChaineAntiRetour.U0 + 0.3, ChaineAntiRetour.U1 - 0.6)
+		_prises[V] = r
+	return _prises[V]
+
+
 ## Vitesse à l'abscisse x d'une gare de longueur l. À l'arrivée, l'élan se perd dans la montée (v² = V² − 2 g h) ; s'il ne
-## suffit pas, la chaîne finit la rampe à la vitesse des tapis. Au départ, la descente rend « bas_lanceur », puis le
+## suffit pas, la chaîne prend la cabine et finit la rampe à la vitesse des tapis. Au départ, la descente rend « bas_lanceur », puis le
 ## petit câble du bout du lanceur met la cabine à la vitesse du câble.
 func vitesse(x: float, l: float, V: float) -> float:
 	var u: float = minf(x, l - x)
@@ -97,9 +124,21 @@ func vitesse(x: float, l: float, V: float) -> float:
 			return lerpf(v_haut, v_tapis, smoothstep(X_RAMPE, X_TAPIS + 2.0, u))
 		return v_tapis
 	if x < l * 0.5:
-		return sqrt(maxf(V * V - 2.0 * G * hauteur(u), v_tapis * v_tapis))
+		var p: Array = prise(V)
+		return sqrt(maxf(V * V - 2.0 * G * hauteur(u), pow(V_PRISE if u >= float(p[0]) and u < float(p[1]) else v_tapis, 2.0)))
 	var v: float = sqrt(v_tapis * v_tapis + 2.0 * G * (rampe - hauteur(u)))
 	return lerpf(V, v, smoothstep(0.0, X_PLAT, u))
+
+
+## Abscisses (le long de la ligne) des galets qui portent le câble entre le dernier pylône et le nez (réglage « galets ») : il y
+## est tenu, il ne fléchit pas dessous.
+func appuis_gare() -> PackedFloat64Array:
+	var r: PackedFloat64Array = PackedFloat64Array()
+	for aval in [true, false]:
+		var f: Dictionary = fiche(aval)
+		if f.has("galets"):
+			r.append(float(f["galets"][0]) if aval else lg.longueur_h() - float(f["galets"][0]))
+	return r
 
 
 func sur_tapis(x: float, l: float) -> bool:
@@ -210,7 +249,7 @@ func obstacles(aval: bool) -> Array:
 # --- dessin -------------------------------------------------------------------------------------------------------
 
 func construire() -> void:
-	_rubans.clear()
+	chaines.clear()
 	_bandes.clear()
 	for aval in [true, false]:
 		var n: Node3D = Node3D.new()
@@ -248,9 +287,9 @@ func construire() -> void:
 				for u in [7.0, 12.0, 17.0, 22.0]:
 					GareGarage.neon(n, _axe(aval)[0] * Vector3(1, 1, 0) + Vector3(sx * 4.7, lg.h_rail_gare() + LigneRemontee.Y_CAPOT + 0.02, -lg.longueur_h() - u))
 		var garder: Array = []
-		for r in _rubans:
-			if bool(r[7]) == aval:
-				garder.append(r[0])
+		for c in chaines:
+			if c.aval == aval:
+				garder.append_array(c.pieces)
 		for r in _bandes:
 			if bool(r[7]) == aval:
 				garder.append_array([r[0], r[1]])
@@ -269,8 +308,8 @@ func _rails(n: Node3D, aval: bool) -> void:
 	var s0: float = lg.s_gare(aval, 0.0)
 	var l: float = lg.longueur_zone(aval)
 	# rail des galets, en ligne droite ; rail des ergots, plus bas et plus dehors, dans le contour
-	for z in [[0.4, lg.l_gare + 0.9, X_RAIL, -0.095, 0.10, 0.16], [l - lg.l_gare - 0.9, l - 0.4, X_RAIL, -0.095, 0.10, 0.16],
-			[lg.l_gare - 0.9, l - lg.l_gare + 0.9, X_ERGOT, -0.20, 0.08, 0.14]]:
+	for z in [[0.4, lg.l_gare + 0.9] + RAIL_GALETS, [l - lg.l_gare - 0.9, l - 0.4] + RAIL_GALETS,
+			[lg.l_gare - 0.9, l - lg.l_gare + 0.9] + RAIL_ERGOTS]:
 		var x: float = z[0]
 		while x < float(z[1]) - 0.05:
 			var x1: float = minf(x + 0.45, z[1])
@@ -279,27 +318,32 @@ func _rails(n: Node3D, aval: bool) -> void:
 			RemonteeKit.poutre(n, (lg.point(s0 + x)[0] as Vector3) + d0 * float(z[2]) + Vector3(0, z[3], 0),
 				(lg.point(s0 + x1)[0] as Vector3) + d1 * float(z[2]) + Vector3(0, z[3], 0), z[4], z[5], M)
 			x = x1
-	# suspentes en équerre : du rail vers le dehors, puis à la poutre du plafond ; écharpe une fois sur deux
+	# potences : du flanc du rail vers le dedans, au-dessus ou au-dessous du câble, puis à la poutre du plafond ; écharpe une
+	# fois sur deux. (Elles partaient vers le dehors : la suspente de chaque cabine les traversait.)
 	var y_haut: float = lg.terrain(0.0 if aval else lg.longueur_h()) + lg.h_rail_gare() + LigneRemontee.Y_CAPOT + 0.12
 	var k: int = 0
 	var xs: float = 1.2
 	while xs < l - 1.0:
 		var o: Vector3 = lg._dehors(s0 + xs)
-		var p: Vector3 = (lg.point(s0 + xs)[0] as Vector3) + o * (X_RAIL + 0.02) + Vector3(0, -0.12, 0)
-		var q: Vector3 = p + o * 0.44
+		var c: Vector3 = lg.point(s0 + xs)[0]
+		if absf(lg.y_cable(-c.z, c.x > 0.0) - c.y - Y_BRAS) < 0.09 and absf(xs - l * 0.5) > l * 0.5 - lg.l_gare:
+			xs += 0.4                            # (là, c'est le câble qui descend sous les galets)
+			continue
+		var p: Vector3 = c + o * X_RAIL + Vector3(0, Y_BRAS, 0)
+		var q: Vector3 = c + o * X_POTENCE + Vector3(0, Y_BRAS, 0)
 		var h: Vector3 = Vector3(q.x, y_haut, q.z)
-		RemonteeKit.poutre(n, p, q, 0.10, 0.12, M)
-		RemonteeKit.poutre(n, q - Vector3(0, 0.06, 0), h, 0.12, 0.12, M, o)
+		RemonteeKit.poutre(n, p, q, 0.10, 0.10, M)
+		RemonteeKit.poutre(n, q - Vector3(0, 0.05, 0), h, 0.12, 0.12, M, o)
 		if k % 2 == 0:
-			RemonteeKit.poutre(n, h - Vector3(0, 0.10, 0), Vector3(p.x, y_haut, p.z) - o * 0.55 + Vector3(0, -0.02, 0), 0.10, 0.10, M)
+			RemonteeKit.poutre(n, Vector3(q.x, y_haut - 0.60, q.z), Vector3(q.x, y_haut - 0.02, q.z) - o * 0.60, 0.10, 0.10, M)
 		k += 1
 		xs += 2.4
-	# poutre de tête, au-dessus du dehors de la voie
+	# poutre de tête, au-dessus du dedans de la voie
 	xs = 1.2
 	while xs < l - 1.3:
 		var xe: float = minf(xs + 0.8, l - 1.2)
-		var a: Vector3 = (lg.point(s0 + xs)[0] as Vector3) + lg._dehors(s0 + xs) * (X_RAIL + 0.46)
-		var b: Vector3 = (lg.point(s0 + xe)[0] as Vector3) + lg._dehors(s0 + xe) * (X_RAIL + 0.46)
+		var a: Vector3 = (lg.point(s0 + xs)[0] as Vector3) + lg._dehors(s0 + xs) * X_POTENCE
+		var b: Vector3 = (lg.point(s0 + xe)[0] as Vector3) + lg._dehors(s0 + xe) * X_POTENCE
 		RemonteeKit.poutre(n, Vector3(a.x, y_haut, a.z), Vector3(b.x, y_haut, b.z), 0.14, 0.20, M)
 		xs = xe
 
@@ -329,7 +373,6 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector
 	_tri(st, a, c, d, nr)
 
 
-static var _crochet: ArrayMesh = null
 static var _galet: ArrayMesh = null
 
 
@@ -345,7 +388,7 @@ static func hauteur_bande(z: float, l: float, pas: float, caisses: Vector4, sous
 
 static func hauteur_libre(z: float, l: float, pas: float, sous: Vector2) -> float:
 	var s: float = sous.x if z < l * 0.5 else sous.y
-	var e: float = smoothstep(0.0, ENTREE_MILIEU if s > SOUS_TAMBOUR + 0.001 else ENTREE, minf(z, l - z))
+	var e: float = smoothstep(0.0, ENTREE, minf(z, l - z))
 	return lerpf(-s, COURSE, e) - CREUX * e * (0.5 - 0.5 * cos(TAU * (z - PAS) / pas))
 
 
@@ -357,7 +400,7 @@ uniform float avance = 0.0;
 uniform vec2 sous = vec2(0.012);
 float libre(float z) {
 	float s = z < l * 0.5 ? sous.x : sous.y;
-	float e = smoothstep(0.0, s > %f ? %f : %f, min(z, l - z));
+	float e = smoothstep(0.0, %f, min(z, l - z));
 	return mix(-s, %f, e) - %f * e * (0.5 - 0.5 * cos(6.2831853 * (z - %f) / pas));
 }
 float bande(float z) {
@@ -440,7 +483,7 @@ static var _nuanceurs: Dictionary = {}
 
 
 static func _code(galet: bool) -> String:
-	var h: String = CODE_HAUTEUR % [SOUS_TAMBOUR + 0.001, ENTREE_MILIEU, ENTREE, COURSE, CREUX, PAS, COURSE, DEMI_FOND, DEMI_FOND + RACCORD]
+	var h: String = CODE_HAUTEUR % [ENTREE, COURSE, CREUX, PAS, COURSE, DEMI_FOND, DEMI_FOND + RACCORD]
 	if galet:
 		return "shader_type spatial;\nrender_mode cull_disabled;\n" + h + CODE_GALET % (R_GALET)
 	return "shader_type spatial;\n" + h + CODE_BANDE % (TAU * R_TAMBOUR)
@@ -540,80 +583,18 @@ static func _rouleau(st: SurfaceTool, r: float, x0: float, x1: float, n: int, c:
 		_tri(st, y, y + a * r, y + b * r, Vector3.RIGHT)
 
 
-static func _maillage_crochet() -> ArrayMesh:
-	if _crochet == null:
-		var st: SurfaceTool = SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_prisme(st, PackedVector2Array([Vector2(-0.05, -0.04), Vector2(0.03, -0.04), Vector2(0.09, 0.09), Vector2(0.05, 0.09)]), -0.03, 0.03)
-		_prisme(st, PackedVector2Array([Vector2(-0.22, -0.05), Vector2(0.22, -0.05), Vector2(0.22, -0.02), Vector2(-0.22, -0.02)]), -0.02, 0.02)
-		var m: ArrayMesh = st.commit()
-		m.surface_set_material(0, RemonteeKit.mat("acier_noir"))
-		_crochet = m
-	return _crochet
-
-
-## Ruban sans fin de a à b (dessus), dans le sens de la marche : les pièces du brin du dessus, celles qui tournent sur les
-## tambours. Le brin du dessous est caché par le bâti. `envers` : les pièces travaillent sous la chaîne.
-func _ruban(n: Node3D, aval: bool, genre: String, a: Vector3, b: Vector3, m: ArrayMesh, pas: float, r: float, envers: bool = false) -> void:
-	var t: Vector3 = (b - a).normalized()
-	var haut: Vector3 = (Vector3.UP - t * t.y).normalized() * (-1.0 if envers else 1.0)
-	var l: float = a.distance_to(b)
-	var nb: int = int(floor(l / pas)) + 2
-	var mm: MultiMesh = MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = m
-	mm.instance_count = nb
-	var mi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mi.name = genre.capitalize()
-	mi.multimesh = mm
-	mi.transform = Transform3D(Basis(haut.cross(t), haut, t), a)
-	mi.custom_aabb = AABB(Vector3(-0.5, -0.5, -0.5), Vector3(1.0, 0.8, l + 1.0))
-	mi.visibility_range_end = 120.0
-	n.add_child(mi)
-	var e: Array = [mi, mi.transform, l, pas, r, nb, 0.0, aval, genre]
-	_rubans.append(e)
-	_poser(e)
-
-
-static func _poser(e: Array) -> void:
-	var mm: MultiMesh = (e[0] as MultiMeshInstance3D).multimesh
-	var l: float = e[2]
-	var r: float = e[4]
-	for k in range(int(e[5])):
-		var p: float = float(e[6]) + (k - 1) * float(e[3])
-		var x: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0, 0, p))
-		if p < 0.0:
-			var a: float = minf(-p / r, PI)
-			x = Transform3D(Basis(Vector3.RIGHT, -a), Vector3(0, -r * (1.0 - cos(a)), -r * sin(a)))
-		elif p > l:
-			var a2: float = minf((p - l) / r, PI)
-			x = Transform3D(Basis(Vector3.RIGHT, a2), Vector3(0, -r * (1.0 - cos(a2)), l + r * sin(a2)))
-		mm.set_instance_transform(k, x)
-
-
 ## Tapis et chaînes en marche (par LigneRemontee._tourner_pneus) : le tapis va à la vitesse de la cabine qu'il porte.
 func avancer(delta: float, reg: float, pres_aval: bool, pres_amont: bool) -> void:
 	_bouger_tension(delta, reg)
-	for g in [0, 1]:
-		_t_chaine[g] = maxf(float(_t_chaine[g]) - delta, 0.0)
-		var s1: float = lg.s_gare(g == 0, X_PLAT)
-		for v in lg._vehicules:
-			if float(v[1]) >= s1 and float(v[1]) < s1 + 1.0:
-				_t_chaine[g] = T_CHAINE
-				break
 	if reg <= 0.001:
 		return
 	for b in _bandes:
 		if pres_aval if b[7] else pres_amont:
 			b[6] = fposmod(float(b[6]) + v_tapis * reg * delta, 2.0 * float(b[3]) + TAU * R_TAMBOUR)
 			_presser(b)
-	for e in _rubans:
-		if not (pres_aval if e[7] else pres_amont) or e[8] == "lanceur":
-			continue
-		if e[8] == "chaine" and float(_t_chaine[0 if e[7] else 1]) <= 0.0:
-			continue
-		e[6] = fposmod(float(e[6]) + v_tapis * reg * delta, float(e[3]))
-		_poser(e)
+	for c in chaines:
+		if c.arrivee:
+			c.avancer(reg * delta, pres_aval if c.aval else pres_amont)
 
 
 ## Caisses posées sur une bande (milieux, comptés de son premier tambour), et ce que le dessin en reçoit.
@@ -647,17 +628,15 @@ func _tapis(n: Node3D, aval: bool, arrivee: bool) -> void:
 		var u1: float = minf(u + float(lgs[i]), lg.l_gare + 0.3)
 		var joint0: bool = i > 0
 		var joint1: bool = i < lgs.size() - 1
-		var ua: float = u - CROISEMENT * 0.5 if joint0 else u + R_TAMBOUR + EP_BANDE
-		var ub: float = u1 + CROISEMENT * 0.5 if joint1 else u1 - R_TAMBOUR - EP_BANDE
-		var sa: float = SOUS_MILIEU if joint0 and not double else SOUS_TAMBOUR
-		var sb: float = SOUS_MILIEU if joint1 and not double else SOUS_TAMBOUR
+		var ua: float = u if joint0 else u + R_TAMBOUR + EP_BANDE
+		var ub: float = u1 if joint1 else u1 - R_TAMBOUR - EP_BANDE
 		var a: Array = _lieu(aval, arrivee, ua)
 		var b: Array = _lieu(aval, arrivee, ub)
 		var pa: Vector3 = (a[0] as Vector3) + Vector3(0, y, 0)
 		var pb: Vector3 = (b[0] as Vector3) + Vector3(0, y, 0)
 		var lz: float = lg.longueur_zone(aval)
 		var xs: Array = [-ECART, ECART] if double else [0.0]
-		_bande(n, aval, pa if arrivee else pb, pb if arrivee else pa, lg.s_gare(aval, ua if arrivee else lz - ub), y_sol, xs, Vector2(sa, sb) if arrivee else Vector2(sb, sa))
+		_bande(n, aval, pa if arrivee else pb, pb if arrivee else pa, lg.s_gare(aval, ua if arrivee else lz - ub), y_sol, xs, Vector2(SOUS_TAMBOUR, SOUS_TAMBOUR))
 		var o: Vector3 = a[1]
 		var t: Vector3 = (pb - pa).normalized()
 		var bo: Basis = Basis(Quaternion(Vector3.UP, o))
@@ -671,12 +650,16 @@ func _tapis(n: Node3D, aval: bool, arrivee: bool) -> void:
 		var fo: Vector3 = o * 0.455 + Vector3(0, y_sol + 0.060 - pa.y, 0)
 		RemonteeKit.poutre(n, (_lieu(aval, arrivee, u)[0] as Vector3) + Vector3(0, y, 0) + fo - t * (0.0 if joint0 else 0.2),
 			(_lieu(aval, arrivee, u1)[0] as Vector3) + Vector3(0, y, 0) + fo + t * (0.0 if joint1 else 0.2), 1.27, 0.02, "beton_gras")
-		for e in [[pa, sa], [pb, sb]]:
-			var c: Vector3 = (e[0] as Vector3) - Vector3(0, float(e[1]) + R_TAMBOUR, 0)
+		for e in [[pa, joint0], [pb, joint1]]:
+			var c: Vector3 = (e[0] as Vector3) - Vector3(0, SOUS_TAMBOUR + R_TAMBOUR, 0)
+			if bool(e[1]):
+				if e[0] == pb:                # (un seul tambour pour les deux tronçons, d'un longeron à l'autre)
+					RemonteeKit.cylindre(n, R_TAMBOUR - EP_BANDE, R_TAMBOUR - EP_BANDE, 2.0 * (ECART + DEMI_BANDE) + 0.01, Transform3D(bo, c), "blanc_use", 24)
+					RemonteeKit.cylindre(n, 0.02, 0.02, 0.38, Transform3D(bo, c), "acier", 8)
+				continue
 			for x in xs:
 				RemonteeKit.cylindre(n, R_TAMBOUR - EP_BANDE, R_TAMBOUR - EP_BANDE, DEMI_BANDE * 2.0 + 0.02, Transform3D(bo, c + o * float(x)), "acier", 16)
-			# arbre ; celui du tambour central passe sous les deux autres bandes, entre leurs brins, et les entraînerait (ESTIMÉ)
-			RemonteeKit.cylindre(n, 0.02, 0.02, 0.36 if double or float(e[1]) > SOUS_TAMBOUR else 0.14, Transform3D(bo, c), "acier", 8)
+			RemonteeKit.cylindre(n, 0.02, 0.02, 0.36 if double else 0.14, Transform3D(bo, c), "acier", 8)
 		RemonteeKit.boite_en(n, Vector3(0.30, 0.26, 0.42), Vector3(pb.x, y_sol + 0.19, pb.z) - o * (X_CHASSIS + 0.19) - t * 0.9, "vert_bouteille")
 		u = u1
 
@@ -730,26 +713,11 @@ func _bande(n: Node3D, aval: bool, a: Vector3, b: Vector3, s0: float, y_sol: flo
 	_bandes.append(e)
 
 
-## Rampe : chaîne à crochets au-dessus du rail (anti-retour à l'arrivée ; au départ, la chaîne de lancement arrêtée).
+## Rampe : chaîne à dents pivotantes au-dessus du rail, à l'aplomb des plaques des pinces (anti-retour à l'arrivée ; au
+## départ, la chaîne de lancement, arrêtée et relevée : elle n'a jamais servi).
 func _rampe(n: Node3D, aval: bool, arrivee: bool) -> void:
-	var a: Array = _lieu(aval, arrivee, 5.4 if arrivee else 3.0)
-	var b: Array = _lieu(aval, arrivee, X_RAMPE - 0.4)
-	var o: Vector3 = a[1]
-	var pa: Vector3 = (a[0] as Vector3) + o * 0.14 + Vector3(0, 0.42, 0)
-	var pb: Vector3 = (b[0] as Vector3) + o * 0.14 + Vector3(0, 0.42, 0)
-	if arrivee:
-		_ruban(n, aval, "chaine", pa, pb, _maillage_crochet(), 0.44, 0.10, true)
-	else:
-		_ruban(n, aval, "lanceur", pb, pa, _maillage_crochet(), 0.44, 0.10, true)
-	var m: String = "rouge_carmin" if arrivee else "vert_bouteille"
-	for s in [-0.09, 0.09]:
-		RemonteeKit.poutre(n, pa + o * s + Vector3(0, 0.12, 0), pb + o * s + Vector3(0, 0.12, 0), 0.03, 0.16, m)
-	for e in [pa, pb]:
-		RemonteeKit.cylindre(n, 0.09, 0.09, 0.05, Transform3D(Basis(Quaternion(Vector3.UP, o)), (e as Vector3) + Vector3(0, 0.10, 0)), "acier", 14)
-	RemonteeKit.boite_en(n, Vector3(0.26, 0.24, 0.40), pb + o * 0.26 + Vector3(0, 0.22, 0), "vert_bouteille")
-	for q in [0.1, 0.5, 0.9]:
-		var c: Vector3 = pa.lerp(pb, q)
-		RemonteeKit.barre(n, c + Vector3(0, 0.18, 0), Vector3(c.x, lg.terrain(0.0 if aval else lg.longueur_h()) + lg.h_rail_gare() + LigneRemontee.Y_CAPOT + 0.1, c.z), 0.03, "jaune_rail_use", 6)
+	var o: Vector3 = _lieu(aval, arrivee, X_RAMPE - 0.4)[1]
+	chaines.append(ChaineAntiRetour.new(self, n, aval, arrivee))
 	if not arrivee:
 		# petit câble du bout du lanceur : deux poulies, il met la cabine à la vitesse du câble porteur
 		var c0: Array = _lieu(aval, false, 0.5)
@@ -796,15 +764,15 @@ func _pneu(n: Node3D, aval: bool) -> void:
 	var t: Vector3 = (lg.point(s)[1] as Vector3)
 	t.y = 0.0
 	t = t.normalized()
-	var c: Vector3 = p + o * 0.312 + Vector3(0, 0.138 + LigneRemontee.R_PNEU, 0)      # (sur le tube qui relie les deux pinces)
+	var c: Vector3 = p + o * 0.280 + Vector3(0, 0.138 + LigneRemontee.R_PNEU, 0)      # (sur la poutre qui relie les deux pinces, à côté de la plaque des chaînes)
 	var pn: Node3D = Node3D.new()
 	var base: Basis = Basis(t, o, t.cross(o)).orthonormalized()
 	pn.transform = Transform3D(base, c)
 	lg._enfant(pn)
-	RemonteeKit.cylindre(pn, LigneRemontee.R_PNEU, LigneRemontee.R_PNEU, 0.10, Transform3D.IDENTITY, "caoutchouc", 20)
-	RemonteeKit.cylindre(pn, 0.12, 0.12, 0.14, Transform3D.IDENTITY, "vert_bouteille", 12)
+	RemonteeKit.cylindre(pn, LigneRemontee.R_PNEU, LigneRemontee.R_PNEU, 0.06, Transform3D.IDENTITY, "caoutchouc", 20)
+	RemonteeKit.cylindre(pn, 0.12, 0.12, 0.09, Transform3D.IDENTITY, "vert_bouteille", 12)
 	for b in range(5):
-		RemonteeKit.cylindre(pn, 0.012, 0.012, 0.16, Transform3D(Basis.IDENTITY, Vector3(cos(TAU * b / 5.0) * 0.08, 0, sin(TAU * b / 5.0) * 0.08)), "acier_noir", 6)
+		RemonteeKit.cylindre(pn, 0.012, 0.012, 0.11, Transform3D(Basis.IDENTITY, Vector3(cos(TAU * b / 5.0) * 0.08, 0, sin(TAU * b / 5.0) * 0.08)), "acier_noir", 6)
 	MeshMerge.fusion_partagee(pn, "PneuContour")
 	pn.set_meta("pneu_tourne", true)
 	lg._pneus.append([pn, s, base, 0.0])
@@ -1237,7 +1205,8 @@ func _galets(n: Node3D, aval: bool, d: Array) -> void:
 		RemonteeKit.boite_en(n, Vector3(0.44, 0.12, 0.14), Vector3(x - ext * 0.28, y + bas - 0.05, z), "tole_brune")
 		RemonteeKit.boite_en(n, Vector3(0.06, 0.16, 0.50 * k), Vector3(x - ext * 0.13, y + bas - 0.05, z), "tole_brune")
 		for i in range(k):
-			RemonteeKit.galet(n, Vector3(x, y + bas, z + (float(i) - 0.5 * (k - 1)) * 0.50), r, 0.10, "moyeu", "garniture", true)
+			var zg: float = z + (float(i) - 0.5 * (k - 1)) * 0.50
+			RemonteeKit.galet(n, Vector3(x, lg.y_cable(-zg, montee) + bas, zg), r, 0.10, "moyeu", "garniture", true)
 
 
 ## Barre anti-balancement : sur ressort, entre les deux voies, elle arrête la ligne si une cabine la heurte.
@@ -1255,9 +1224,10 @@ func _barre(n: Node3D, aval: bool, d: Array) -> void:
 
 
 ## Poulie de ligne en tôle pleine (photos des deux gares) : voile rouge presque plat, trous ronds à bord roulé et fond sombre,
-## cercle clair en retrait du bord, jante sombre épaisse, câble au fond de la gorge. Nombre et place des trous mesurés sur la
-## photo du contrepoids redressée (trois trous à 0,77 rayon, un tous les 16 à 17°) ; ceux de la roue du bas : ESTIMÉS pareils.
-const TROUS: int = 22
+## cercle clair en retrait du bord, jante sombre épaisse, câble au fond de la gorge. Trous relevés sur une image de vidéo (huit
+## trous, la roue de dessous) et une photo de la roue motrice (cinq), redressées : quatorze à 0,72 rayon, et entre eux, un sur
+## deux, sept plus grands à 0,43 rayon ; mêmes roues en bas et en haut.
+const TROUS: int = 14
 static var _roues: Dictionary = {}
 
 
@@ -1298,15 +1268,13 @@ static func _maillages_roue(R: float) -> Array:
 	for m in ["rouge_roue", "cercle_roue", "jante_roue", "noir_mat"]:
 		st[m] = SurfaceTool.new()
 		(st[m] as SurfaceTool).begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rt: float = 0.77 * R                 # cercle des trous
-	var ra: float = 0.67 * R
-	var rb: float = 0.87 * R
-	var r0: float = 0.050 * R                # trou ; bord roulé jusqu'à r1
-	var r1: float = 0.070 * R
+	# couronnes percées : [nombre, rayon du cercle, trou, bord roulé, bords de la couronne, angle du premier]
+	var couronnes: Array = [[TROUS, 0.72 * R, 0.057 * R, 0.073 * R, 0.58 * R, 0.84 * R, 0.0],
+		[TROUS / 2, 0.43 * R, 0.080 * R, 0.100 * R, 0.28 * R, 0.58 * R, PI / TROUS]]
 	var y: float = -0.115                    # dessous du voile
 	# moyeu, voile presque plat, puis le rouge au-delà du cercle clair
-	_tour(st["rouge_roue"], [Vector2(0.0, y - 0.09), Vector2(0.30, y - 0.09), Vector2(0.34, y - 0.05), Vector2(0.36, y - 0.012), Vector2(ra, y)], N)
-	_tour(st["rouge_roue"], [Vector2(rb, y), Vector2(0.938 * R, y), Vector2(0.944 * R, y - 0.010)], N)
+	_tour(st["rouge_roue"], [Vector2(0.0, y - 0.09), Vector2(0.30, y - 0.09), Vector2(0.34, y - 0.05), Vector2(0.36, y - 0.012), Vector2(0.28 * R, y)], N)
+	_tour(st["rouge_roue"], [Vector2(0.84 * R, y), Vector2(0.938 * R, y), Vector2(0.944 * R, y - 0.010)], N)
 	_tour(st["cercle_roue"], [Vector2(0.944 * R, y - 0.010), Vector2(0.950 * R, y - 0.022), Vector2(0.957 * R, y - 0.016), Vector2(0.962 * R, y + 0.004)], N)
 	_tour(st["rouge_roue"], [Vector2(0.962 * R, y + 0.004), Vector2(R - 0.075, y + 0.018)], N)
 	# jante : flasque du bas, gorge au câble, flasque du haut
@@ -1314,39 +1282,44 @@ static func _maillages_roue(R: float) -> Array:
 		Vector2(R - 0.020, -0.024), Vector2(R - 0.026, 0.0), Vector2(R - 0.020, 0.024), Vector2(R + 0.045, 0.060), Vector2(R + 0.055, 0.105), Vector2(R + 0.035, 0.127), Vector2(R - 0.070, 0.127), Vector2(R - 0.075, 0.097)], N)
 	# dessus du voile, uni
 	_tour(st["rouge_roue"], [Vector2(R - 0.075, 0.097), Vector2(0.36, 0.105), Vector2(0.30, 0.20), Vector2(0.0, 0.20)], N)
-	# couronne percée
 	var sr: SurfaceTool = st["rouge_roue"]
-	for k in TROUS:
-		var a: float = TAU * k / TROUS
-		var ca: Vector2 = Vector2.from_angle(a) * rt
-		var bord: Array = []
-		for j in 4:                                       # secteur de la couronne, par le tour : bas, droite, haut, gauche
-			for i in 6:
-				var f: float = float(i) / 6.0
-				var h: float = PI / TROUS
-				var p: Vector2 = [Vector2(ra, lerpf(-h, h, f)), Vector2(lerpf(ra, rb, f), h), Vector2(rb, lerpf(h, -h, f)), Vector2(lerpf(rb, ra, f), -h)][j]
-				bord.append(Vector2.from_angle(a + p.y) * p.x)
-		var cercle: Array = []
-		for p in bord:
-			cercle.append(ca + ((p as Vector2) - ca).normalized() * r1)
-		for i in bord.size():
-			var i2: int = (i + 1) % bord.size()
-			# (sens relevé sur l'aire : la face regarde en bas)
-			for tri in [[bord[i], cercle[i], cercle[i2]], [bord[i], cercle[i2], bord[i2]]]:
-				var t0: Vector2 = tri[0]
-				var t1: Vector2 = tri[1]
-				var t2: Vector2 = tri[2]
-				if (t1 - t0).cross(t2 - t0) < 0.0:
-					var z: Vector2 = t1
-					t1 = t2
-					t2 = z
-				for p in [t0, t2, t1]:
-					sr.set_normal(Vector3.DOWN)
-					sr.add_vertex(Vector3((p as Vector2).x, y, (p as Vector2).y))
-		# bord roulé vers le dedans, puis fond noir ; `_tour` va vers l'axe : le profil est lu du fond au bord
-		var oc: Vector3 = Vector3(ca.x, 0, ca.y)
-		_tour(sr, [Vector2(r0, y + 0.070), Vector2(r0 * 1.02, y + 0.030), Vector2(lerpf(r0, r1, 0.35), y + 0.008), Vector2(r1, y)], 18, oc)
-		_tour(st["noir_mat"], [Vector2(0.0, y + 0.070), Vector2(r0, y + 0.070)], 14, oc)
+	for co in couronnes:
+		var rt: float = co[1]
+		var r0: float = co[2]
+		var r1: float = co[3]
+		var ra: float = co[4]
+		var rb: float = co[5]
+		for k in int(co[0]):
+			var a: float = float(co[6]) + TAU * k / int(co[0])
+			var ca: Vector2 = Vector2.from_angle(a) * rt
+			var bord: Array = []
+			for j in 4:                                       # secteur de la couronne, par le tour : bas, droite, haut, gauche
+				for i in 6:
+					var f: float = float(i) / 6.0
+					var h: float = PI / int(co[0])
+					var p: Vector2 = [Vector2(ra, lerpf(-h, h, f)), Vector2(lerpf(ra, rb, f), h), Vector2(rb, lerpf(h, -h, f)), Vector2(lerpf(rb, ra, f), -h)][j]
+					bord.append(Vector2.from_angle(a + p.y) * p.x)
+			var cercle: Array = []
+			for p in bord:
+				cercle.append(ca + ((p as Vector2) - ca).normalized() * r1)
+			for i in bord.size():
+				var i2: int = (i + 1) % bord.size()
+				# (sens relevé sur l'aire : la face regarde en bas)
+				for tri in [[bord[i], cercle[i], cercle[i2]], [bord[i], cercle[i2], bord[i2]]]:
+					var t0: Vector2 = tri[0]
+					var t1: Vector2 = tri[1]
+					var t2: Vector2 = tri[2]
+					if (t1 - t0).cross(t2 - t0) < 0.0:
+						var z: Vector2 = t1
+						t1 = t2
+						t2 = z
+					for p in [t0, t2, t1]:
+						sr.set_normal(Vector3.DOWN)
+						sr.add_vertex(Vector3((p as Vector2).x, y, (p as Vector2).y))
+			# bord roulé vers le dedans, puis fond noir ; `_tour` va vers l'axe : le profil est lu du fond au bord
+			var oc: Vector3 = Vector3(ca.x, 0, ca.y)
+			_tour(sr, [Vector2(r0, y + 0.070), Vector2(r0 * 1.02, y + 0.030), Vector2(lerpf(r0, r1, 0.35), y + 0.008), Vector2(r1, y)], 18, oc)
+			_tour(st["noir_mat"], [Vector2(0.0, y + 0.070), Vector2(r0, y + 0.070)], 14, oc)
 	RemonteeKit.mat("rouge_roue").metallic_specular = 0.22      # (peinture mate : le ciel la délavait en rose)
 	for m in st:
 		o.append([(st[m] as SurfaceTool).commit(), m])

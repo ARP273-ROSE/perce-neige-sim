@@ -17,7 +17,7 @@
 ##   appliquer_reseau) ; pour le funiculaire, la position de la rame, son sens, ses portes, l'urgence (Main.
 ##   pn_reseau). Chacun ne retient que l'état publié par le pilote de la remontée.
 ## - Pilotage : celui qui agit sur une remontée (poste, pupitre, arrêt d'urgence ; mener le funiculaire) en demande
-##   la main ; l'hôte l'accorde si personne d'autre n'y a touché depuis BAIL_S et publie les pilotes. Un seul
+##   la main ; l'hôte l'accorde au dernier geste (01/01/2027) et publie les pilotes. Un seul
 ##   pilote par remontée ; en attendant la réponse, son geste n'est pas défait par l'état de l'ancien pilote.
 ## Hors réseau, ce nœud n'existe pas (créé à la première ouverture du panneau RÉSEAU).
 class_name ReseauClient
@@ -35,6 +35,7 @@ const MESSAGES_LIGNES: int = 2            # messages d'état des remontées par 
 const BAIL_S: float = 60.0                # la main sur une remontée, sans geste, se perd après une minute
 const ATTENTE_PRISE: float = 1.5          # geste local protégé le temps que l'hôte réponde
 const PN: String = "perce_neige"
+const PN_GESTE: String = "perce_neige_geste"   # (geste au pupitre du funiculaire, pour l'arbitrage de l'hôte)
 const DELAI_RENDU: float = 0.12
 const EXTRAPOLATION_MAX: float = 0.3
 const PORTEE_CALAGE: float = 900.0
@@ -329,6 +330,9 @@ func _fin() -> void:
 	RemonteesDomaine.perche_libre = Callable()
 	SkieurJoueur.pres_d_un_joueur = Callable()
 	_rendre_monde()
+	_monde_seq = 0
+	_monde_attente = -1.0
+	_monde_ref = []
 	RemonteesDomaine.compagnons = Callable()
 	RemonteesDomaine.autres_joueurs = Callable()
 	if RemonteesDomaine.corde_reseau == self:
@@ -680,6 +684,15 @@ func _envoyer(delta: float) -> void:
 		# relais coupe au-delà de 20 messages par seconde)
 		_t_etat = 0.5 if not _ma_corde.is_empty() and int(_ma_corde["ph"]) == 1 else PERIODE_ETAT
 		var e: Dictionary = etat_local()
+		# (la dameuse que l'on a laissée, le treuil : quoi que l'on fasse, à bord d'un train ou d'une remontée aussi)
+		var dpe: Node = main.get("dameuse_pilote")
+		if not e.is_empty() and dpe != null:
+			var dg: Array = dpe.call("etat_laissee")
+			if not dg.is_empty():
+				e["dg"] = dg
+			var tr: Array = dpe.call("etat_treuil")
+			if not tr.is_empty():
+				e["tr"] = tr
 		if not e.is_empty():
 			_envoyer_txt(JSON.stringify(e), false)
 	_t_vu -= delta
@@ -688,6 +701,7 @@ func _envoyer(delta: float) -> void:
 		_gestes_locaux()
 		_places_perche()
 		_suivre_drapeaux()
+		_suivre_monde()
 		_suivre_trains()
 	_t_lignes -= delta
 	if _t_lignes <= 0.0:
@@ -894,8 +908,8 @@ func _lignes_a_publier() -> Array:
 			if (not xp.is_empty() or _a_eu_pannes.has(n)) and n.length() + SUITE_PANNES.length() <= 40:
 				_a_eu_pannes[n] = true
 				out.push_front([n + SUITE_PANNES, 0.0, 0.0, 0.0, 0, 0, 0.0, xp])
-	if hote_id == mon_id:
-		out.push_front([NOM_MONDE, 0.0, 0.0, 0.0, 0, 0, 0.0, _monde_local()])
+	if hote_id == mon_id or _monde_attente >= 0.0:
+		out.push_front([NOM_MONDE, float(_monde_seq), 0.0, 0.0, 0, 0, 0.0, _monde_local()])
 	var xs: Array = _rangement.entree_station()
 	if not xs.is_empty():
 		out.push_front(xs)
@@ -910,7 +924,8 @@ func _lignes_a_publier() -> Array:
 			var nt: String = nom_train(String(l["cle"]))
 			if pilote_de(nt) == mon_id:
 				out.append([nt, clampf(float(l["retard"]), 0.0, 99999.0), 0.0, clampf(float(l["regime"]), 0.0, 1.0),
-					0 if bool(l["marche"]) else 2, clampi(int(l["cran"]), 0, 9), 1.0, []])
+					0 if bool(l["marche"]) else 2, clampi(int(l["cran"]), 0, 9), 1.0,
+					[1.0 if bool(l.get("portes_voie", false)) else 0.0]])
 	var ph: Variant = main.get("physics") if main != null else null
 	if ph != null and pilote_de(PN) == mon_id:
 		var c: Array = _pn_commun(float(ph.s), float(ph.v), int(ph.direction))
@@ -921,12 +936,54 @@ func _lignes_a_publier() -> Array:
 
 const SUITE_PANNES: String = "_pannes"
 const NOM_SOL: String = "joueur_sol"
-## Heure de jeu et météo : celles de l'hôte pour tout le salon (affluence, horaires, courses, nuit et vent en dépendent ;
+## Heure de jeu et météo : les mêmes pour tout le salon, publiées par l'hôte, réglables par chacun (_suivre_monde) (affluence, horaires, courses, nuit et vent en dépendent ;
 ## chacun avait les siennes). Reprises à la sortie. [jours, secondes du jour (UTC), accélération, rang du mode météo,
 ## versions des remontées (VersionsRemontees.code)]
 const NOM_MONDE: String = "monde_jeu"
 var _monde_avant: Array = []
 var _versions_dites: float = -1.0       # versions de l'hôte déjà annoncées (une fois par changement)
+
+
+## N'importe quel joueur règle l'heure ou la météo de tout le salon (01/01/2027 : l'invité les réglait chez lui, l'hôte les
+## remettait une demi-seconde après). Son réglage porte le rang suivant ; l'hôte le reprend et le publie à tous. Deux
+## réglages au même rang : celui de l'hôte.
+const ATTENTE_MONDE: float = 3.0         # s : sans reprise par l'hôte (version d'avant, message perdu), on rend la main
+var _monde_seq: int = 0
+var _monde_attente: float = -1.0         # instant de notre réglage que l'hôte n'a pas encore repris (−1 : aucun)
+var _monde_ref: Array = []               # [heure de jeu, accélération, mode météo, temps local] au dernier passage
+
+
+func _suivre_monde() -> void:
+	var t: float = HeureJeu.unix_utc()
+	var tl: float = temps_local()
+	var acc: float = HeureJeu.acceleration
+	if _monde_attente >= 0.0 and tl - _monde_attente > ATTENTE_MONDE:
+		_monde_attente = -1.0
+	if not _monde_ref.is_empty():
+		var prevu: float = float(_monde_ref[0]) + (tl - float(_monde_ref[3])) * float(_monde_ref[1])
+		if String(_monde_ref[2]) != Meteo.mode or absf(acc - float(_monde_ref[1])) > 0.01 or absf(t - prevu) > 2.0 + 2.0 * acc:
+			_monde_seq += 1
+			_monde_attente = tl if hote_id != mon_id else -1.0
+			_monde_avant = []                  # (notre choix : gardé à la sortie du salon)
+			_t_lignes = 0.0                    # (publié tout de suite)
+	_monde_ref = [t, acc, Meteo.mode, tl]
+
+
+func _arbitrer_monde(id: int, seq: int, x: Array, age: float) -> void:
+	if hote_id == mon_id:
+		if seq <= _monde_seq or seq > _monde_seq + 1000:
+			return
+		x = x.slice(0, 4)                      # (les versions des remontées restent celles de l'hôte)
+	elif id != hote_id or (_monde_attente >= 0.0 and seq < _monde_seq):
+		return
+	var m_av: String = Meteo.mode
+	_monde_seq = seq
+	_monde_attente = -1.0
+	_recevoir_monde(x, age)
+	_monde_ref = [HeureJeu.unix_utc(), HeureJeu.acceleration, Meteo.mode, temps_local()]
+	var cs: Node = main.get("commandes_skieur") if main != null else null
+	if hote_id == mon_id and cs != null and cs.has_method("message"):
+		cs.message("%s a changé %s" % [_nom_de(id), "la météo" if Meteo.mode != m_av else "l'heure"], 3.0)
 
 
 func _monde_local() -> Array:
@@ -1014,6 +1071,7 @@ func place_pres_d_un_joueur(p: Vector3) -> Vector3:
 var _a_eu_pannes: Dictionary = {}
 ## Fermeture et rangement (rangement_station.gd) : entrées à part, ignorées des versions d'avant.
 var _rangement: GDScript = load("res://scripts/rangement_station.gd")
+const K_VIDE: int = 7                     # « demarrer » de ce cran : le câble seul, remontée fermée (versions d'avant : simple départ)
 const K_UNE: int = 9                      # « demarrer » de ce cran : sortir une seule cabine (avant : simple départ)
 # (14,3 m mesurés au sommet de Leissières entre le relief fin et la maille à 50 m)
 const ECART_SOL_MAX: float = 30.0
@@ -1064,8 +1122,7 @@ func _caler(d: Dictionary, id: int) -> void:
 			_recevoir_drapeaux(id, int(e[1]), int(e[5]))
 			continue
 		if n == NOM_MONDE:
-			if id == hote_id:
-				_recevoir_monde(e[7], age)
+			_arbitrer_monde(id, int(e[1]), e[7], age)
 			continue
 		if n == NOM_SOL:
 			_recevoir_sol(id, e[7])
@@ -1227,7 +1284,7 @@ func _geste_ligne(lg: LigneRemontee, ordre: String = "", arg: Variant = null) ->
 		if ordre == "urgence" and arg is String and arg == "usager":
 			k = K_USAGER
 		elif ordre == "demarrer":
-			k = K_UNE if arg is String and arg == "une" else 0
+			k = K_UNE if arg is String and arg == "une" else (K_VIDE if arg is String and arg == "vide" else 0)
 		_envoyer_txt(JSON.stringify({"t": "cmd", "l": String(lg.name), "a": 2, "o": ordre, "k": k, "tc": maintenant()}), true)
 
 
@@ -1237,7 +1294,7 @@ func _executer_ordre(d: Dictionary) -> void:
 	var lt: Dictionary = _ligne_train(String(d.get("l", "")))
 	if not lt.is_empty() and o in ["demarrer", "arreter", "cran"]:
 		_trains().call("commander", lt, o, int(d.get("k", lt["cran"])))
-		_trains_vus[String(d["l"])] = [bool(lt["marche"]), int(lt["cran"])]
+		_trains_vus[String(d["l"])] = [bool(lt["marche"]), int(lt["cran"]), bool(lt.get("portes_voie", false))]
 		return
 	var rd: Node = main.get("remontees") if main != null else null
 	if not (o in ORDRES) or rd == null:
@@ -1249,7 +1306,7 @@ func _executer_ordre(d: Dictionary) -> void:
 	var k: int = int(d.get("k", lg.cran))
 	var usager: bool = o == "urgence" and k == K_USAGER
 	var une: bool = o == "demarrer" and k == K_UNE
-	lg.exploitation().commande(o, k if o == "cran" else ("usager_distant" if usager else ("une" if une else null)))
+	lg.exploitation().commande(o, k if o == "cran" else ("usager_distant" if usager else ("une" if une else ("vide" if o == "demarrer" and k == K_VIDE else null))))
 	_ordre_distant = false
 
 
@@ -1267,7 +1324,13 @@ func _gestes_locaux() -> void:
 ## Geste au pupitre du PC (client_mode) : on demande la main sur le funiculaire.
 func demander_pn() -> void:
 	if connecte:
-		_demander(PN)
+		if pilote_de(PN) != mon_id:
+			_prise[PN] = temps_local()
+		if hote_id == mon_id:
+			_arbitrer(PN_GESTE, mon_id)
+		else:
+			_demander(PN)                      # (hôte d'une version d'avant : il ne connaît que ce nom)
+			_envoyer_txt(JSON.stringify({"t": "cmd", "l": PN_GESTE, "a": 0}), true)
 		# (invité : l'état reçu juste avant le geste était encore rejoué et effaçait l'arrêt d'urgence avant la réponse)
 		if hote_id != mon_id and pilote_de(PN) != mon_id and main != null:
 			main.set("pn_reseau", {})
@@ -1282,14 +1345,20 @@ func _demander(n: String) -> void:
 	_envoyer_txt(JSON.stringify({"t": "cmd", "l": n, "a": 0}), true)
 
 
-## (hôte) Demande de la main sur une remontée : accordée si le demandeur l'a déjà, ou si personne n'y a touché
-## depuis BAIL_S (ou que son pilote est parti). Les pilotes sont republiés dans tous les cas.
+## (hôte) Demande de la main sur une remontée : accordée au dernier geste ; funiculaire sans geste : si le demandeur l'a
+## déjà, ou si personne n'y a touché depuis BAIL_S. Les pilotes sont republiés dans tous les cas.
 func _arbitrer(n: String, id: int) -> void:
 	if _re.search(n) == null:
 		return
+	# (le dernier qui touche au poste commande : refusée pendant une minute, la main laissait sans effet les portes, le sens
+	# ou la consigne de l'autre joueur, effacés par l'état du premier. Sauf le funiculaire, dont la main se redemande
+	# toutes les 10 s sans geste ; un vrai geste à son pupitre arrive sous PN_GESTE)
+	var geste: bool = n != PN
+	if n == PN_GESTE:
+		n = PN
 	var t: float = maintenant()
 	var cur: int = pilote_de(n)
-	if cur == id or t - float(_bail.get(n, -1e9)) > BAIL_S:
+	if geste or cur == id or t - float(_bail.get(n, -1e9)) > BAIL_S:
 		if id == hote_id:
 			pilotes.erase(n)
 		else:
@@ -1327,7 +1396,9 @@ func _recevoir_pilotes(d: Array) -> void:
 		pilotes[String(e[0])] = int(e[1])
 	for n in _prise.keys():
 		_maj_pilote_local(n)
-	_prise.clear()
+		# (réponse à une autre demande, partie avant la nôtre : notre geste reste protégé jusqu'à ATTENTE_PRISE)
+		if pilote_de(n) == mon_id or temps_local() - float(_prise[n]) >= ATTENTE_PRISE:
+			_prise.erase(n)
 	for n2 in pilotes:
 		_maj_pilote_local(n2)
 
@@ -2191,7 +2262,7 @@ func _suivre_trains() -> void:
 		return
 	for l in tr.get("lignes"):
 		var n: String = nom_train(String(l["cle"]))
-		var vu: Array = [bool(l["marche"]), int(l["cran"])]
+		var vu: Array = [bool(l["marche"]), int(l["cran"]), bool(l.get("portes_voie", false))]
 		if not _trains_vus.has(n):
 			_trains_vus[n] = vu
 			continue
@@ -2214,15 +2285,16 @@ func _recevoir_train(n: String, e: Array, age: float) -> void:
 	# (geste au pupitre d'ici pas encore relevé par _suivre_trains : l'état du pilote l'effaçait avant qu'il parte —
 	# arrêt perdu une fois sur cinq, essai du 15/12/2026 ; il part au prochain tour, la main demandée)
 	var n_vus: Array = _trains_vus.get(n, [])
-	if not n_vus.is_empty() and [bool(l["marche"]), int(l["cran"])] != n_vus:
+	if not n_vus.is_empty() and [bool(l["marche"]), int(l["cran"]), bool(l.get("portes_voie", false))] != n_vus:
 		return
 	l["marche"] = int(e[4]) == 0
 	l["cran"] = clampi(int(e[5]), 0, LigneRemontee.CRANS.size() - 1)
+	l["portes_voie"] = not bool(l["marche"]) and (e[7] as Array).size() > 0 and float(e[7][0]) > 0.5
 	var reg: float = clampf(float(e[3]), 0.0, 1.0)
 	l["regime"] = reg
 	var retard: float = float(e[1]) + (1.0 - reg) * clampf(age, 0.0, 2.0)
 	l["retard"] = retard if absf(float(l["retard"]) - retard) > 2.0 else lerpf(float(l["retard"]), retard, 0.5)
-	_trains_vus[n] = [bool(l["marche"]), int(l["cran"])]
+	_trains_vus[n] = [bool(l["marche"]), int(l["cran"]), bool(l.get("portes_voie", false))]
 	calages += 1
 
 

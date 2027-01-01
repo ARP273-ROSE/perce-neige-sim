@@ -78,7 +78,7 @@ const NOMS: Array = ["gare_debrayable", "gare_fixe", "lanceur", "ligne_siege", "
 	"tcdm_gare", "tcdm_ligne", "tcdm_gare_dehors", "tcdm_gare_effort", "tcdm_cabine_a", "tcdm_cabine_b",
 	"tcdm_lanceur_acc", "tcdm_lanceur_dec", "tcdm_portes_ouvre", "tcdm_portes_ferme",
 	# Télécabine de la Perdrix, 1974 : prises réelles à 2,5 m/s (outils/sons_perdrix.py)
-	"p74_gare", "p74_convoyage", "p74_lanceur_acc", "p74_lanceur_dec",
+	"p74_gare", "p74_convoyage", "p74_lanceur_acc", "p74_lanceur_dec", "p74_dent", "p74_prise",
 	# 3S : la gare depuis le quai et une cabine qui arrive (outils/sons_gare_3s.py)
 	"3s_gare_dehors", "3s_cabine_a", "3s_cabine_b",
 	# Télésiège fixe à tapis : prises réelles, portillons adaptés (outils/sons_tapis_tsf.py)
@@ -624,6 +624,7 @@ func _cabines_en_gare(sk: Vector3, delta: float) -> void:
 		if p.playing and is_instance_valid(e[1]) and int(e[2]) < (e[1] as LigneRemontee).nombre_vehicules():
 			var lge: LigneRemontee = e[1]
 			p.global_position = lge.global_transform * (lge.point(lge._vehicules[int(e[2])][1])[0] as Vector3)
+	_chaines_1974(sk)
 	_t_cab -= delta
 	if _t_cab > 0.0:
 		return
@@ -679,6 +680,42 @@ func _cabines_en_gare(sk: Vector3, delta: float) -> void:
 	for lg3 in _cab_x.keys():
 		if not vues.has(lg3):
 			_cab_x.erase(lg3)
+
+
+## Chaînes anti-retour de 1974 (ChaineAntiRetour) : rien sans cabine qui arrive ; un clac par dent, à l'instant où elle passe
+## ou retombe, un coup sourd quand une dent prend la cabine. Niveaux ESTIMÉS.
+const V_CHAINE: Array = [-5.0, -1.0, -13.0]        # dB : dent repliée par la cabine, prise, dent qui bascule au pignon du haut
+
+
+func _chaines_1974(sk: Vector3) -> void:
+	for eg in _gares:
+		var lg: LigneRemontee = eg[1] if is_instance_valid(eg[1]) else null
+		if lg == null or lg.trainage == null:
+			continue
+		for c in lg.trainage.chaines:
+			for ev in c.evenements:
+				var p: Vector3 = lg.global_transform * (ev[1] as Vector3)
+				if int(ev[2]) + 3 >= Engine.get_process_frames() and p.distance_to(sk) < PORTEE_CABINES:
+					_dire_en(p, "p74_prise" if int(ev[0]) == 1 else "p74_dent", V_CHAINE[ev[0]], randf_range(0.94, 1.06))
+			c.evenements.clear()
+
+
+func _dire_en(p: Vector3, son: String, vol: float, hauteur: float) -> void:
+	var libre: int = 0                        # (toutes prises : la plus ancienne cède la place)
+	for k in _cab3d.size():
+		if not (_cab3d[k][0] as AudioStreamPlayer3D).playing:
+			libre = k
+			break
+	var e: Array = _cab3d.pop_at(libre)
+	_cab3d.append(e)
+	e[1] = null
+	e[2] = -1
+	var j: AudioStreamPlayer3D = e[0]
+	j.stream = _sons[son]
+	j.volume_db = vol
+	j.pitch_scale = hauteur
+	j.global_position = p
+	j.play()
 
 
 ## Funitel à va-et-vient : portes des deux trains, ensemble, à quai (FunitelMarche.son_portes) — une prise par train à
@@ -1065,7 +1102,7 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 	# boucle d'ambiance : changement de prise en fondu ; abaissée pendant les coups
 	var son: String = (pg if zone != "ligne" else pref) + "_" + zone
 	if pref == "p74" and zone != "ligne":
-		son = "p74_convoyage"             # (à bord : le claquement régulier des tapis)
+		son = "p74_convoyage"             # (à bord, sur les tapis)
 	if pref in PREFS_QUAI and zone != "ligne" and _portes_bord > 0.5:
 		# portes ouvertes : on entend la gare elle-même (son 3D, le même qu'à pied : pas de saut à l'assise)
 		_sans_ambiance(delta)
@@ -1104,6 +1141,7 @@ func _a_bord_3s(delta: float, lg: LigneRemontee, s: float, z: Array, v: float, p
 	var monte: bool = lg._cote(p) == signf(lg._x_brin(true))
 	# (va-et-vient : un train garde sa voie dans les deux sens)
 	var va_haut: bool = LigneRemontee.FunitelMarche.monte(lg, int(_a_bord_ou_funival()[1])) if lg.navette() else monte
+	_galets_du_nez(lg, s, pref)
 	_approche = 0.0
 	for k in range(lg.pylones.size()):
 		var dp: float = float(lg.pylones[k]["d"])
@@ -1457,6 +1495,7 @@ func _pylones_reels(lg: LigneRemontee, s: float, v: float, pref: String, en_lign
 	_approche = 0.0
 	if not en_ligne or v < 0.5:
 		return
+	_galets_du_nez(lg, s, pref)
 	var p: Vector3 = lg.point(s)[0]
 	var d: float = -p.z
 	var monte: bool = lg._cote(p) == signf(lg._x_brin(true))
@@ -1493,6 +1532,41 @@ func _pylones_reels(lg: LigneRemontee, s: float, v: float, pref: String, en_lign
 			if not _pyl3s.has(cle) or _t - float(_pyl3s[cle]) > 20.0:
 				_pyl3s[cle] = _t
 				_coup(lg, pr[0], hp)
+
+
+## Galets de la sortie de gare (la batterie du nez, qui tient le câble avant le premier pylône) : ils ne sont pas dans la
+## liste des pylônes et ne s'entendaient sur aucune remontée (retour d'utilisateur du 01/01/2027). Même prise que les
+## pylônes de la ligne, compression ou support selon le sens où elle dévie le câble.
+func _galets_du_nez(lg: LigneRemontee, s: float, pref: String) -> void:
+	if lg.teleski() or lg.vaetvient() or lg.tricable() or lg.navette() or lg.pulsee():
+		return
+	var p: Vector3 = lg.point(s)[0]
+	var monte: bool = lg._cote(p) == signf(lg._x_brin(true))
+	var lo: float = lg.longueur_h()
+	for aval in [true, false]:
+		var h: float = float(lg._h_nez[0 if aval else 1])
+		if h <= 0.0:
+			continue
+		var dn: float = h if aval else lo - h
+		var ecart: float = (dn + p.z) if monte else (-p.z - dn)
+		if ecart <= 0.0 or ecart > 60.0:
+			continue
+		var q: float = lg._pente_chainette(2.0 * h + 0.25, true) if aval else -lg._pente_chainette(lo - 2.0 * h - 0.25, true)
+		var pr: Array = _prise_nez(pref, q > 0.0)
+		var cle: String = "%s_nez%d%d" % [lg.name, int(aval), int(monte)]
+		var hp: float = clampf(lg.regime(), 0.5, 1.0)
+		if _temps_avant(lg, s, ecart) < float(pr[1]) / hp and (not _pyl3s.has(cle) or _t - float(_pyl3s[cle]) > 20.0):
+			_pyl3s[cle] = _t
+			_coup(lg, pr[0], hp)
+
+
+static func _prise_nez(pref: String, compression: bool) -> Array:
+	match pref:
+		"tsd":
+			return ["tsd_pyl_c", 0.9] if compression else ["tsd_pyl_s", 0.8]
+		"tsf":
+			return ["tsf_pyl_c", T_PYL_C_TSF] if compression else ["tsf_pyl_s", 1.65]
+	return ["tcd_pyl_c1", 0.6] if compression else ["tcd_pyl_s", 0.4]
 
 
 ## Chocs de galets réels d'un pylône, dans l'ordre de passage : un par galet de chaque balancier du brin (porteur,

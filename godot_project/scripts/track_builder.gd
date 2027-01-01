@@ -1590,7 +1590,7 @@ func _build_walkway() -> void:
 	while s < minf(trace.longueur, trace.tube_fin) - 12.0:
 		# pas dans les salles des gares : le boîtier y flottait loin de
 		# tout mur (retour d'un utilisateur du 06/10/2026, gare du bas)
-		if s < tunnel.station_low_end + 1.0 or s > tunnel.station_high_start - 1.0:
+		if s < tunnel.station_low_end + 1.0 or s > tunnel.station_high_start - 1.0 or not _en_tube(s):
 			s += 24.0
 			continue
 		var xf3: Transform3D = tunnel.transform_at(s)
@@ -1627,6 +1627,11 @@ func _build_walkway() -> void:
 ## Rayon de la chambre unique d'évitement (deux_tubes faux), comme TunnelBuilder.
 func _rayon_chambre(s: float) -> float:
 	return tunnel.tunnel_radius + absf(tunnel.passing_loop_offset(s, 1.0)) * trace.elargissement_chambre
+
+
+## Cette abscisse est-elle sous terre ? (TraceFuni.tube_debut / tube_fin : dehors, rien ne se fixe à une paroi.)
+func _en_tube(s: float) -> bool:
+	return s >= trace.tube_debut and s <= trace.tube_fin
 
 
 func _in_loop_zone(s: float) -> bool:
@@ -1748,6 +1753,10 @@ func _build_tunnel_details() -> void:
 	var lamps: Array = []
 	s = trace.evit_debut - 40.0
 	while s < trace.evit_fin + 40.0:
+		if not _en_tube(s):
+			# (voie à l'air libre : pas de paroi où les fixer, elles flottaient au Capucin — utilisateur, 01/01/2027)
+			s += 8.0
+			continue
 		var xf6: Transform3D = tunnel.transform_at(s)
 		for side in [-1.0, 1.0]:
 			var off: float = _track_center_x(s, side)

@@ -12,6 +12,7 @@ const COULEURS: Dictionary = {
 	"peinture_gris": [Color(0.62, 0.64, 0.66), 0.55, 0.30],      # pylônes Doppelmayr / Poma
 	"peinture_anthracite": [Color(0.20, 0.21, 0.23), 0.55, 0.30],
 	"acier": [Color(0.48, 0.50, 0.52), 0.35, 0.90],
+	"acier_delta": [Color(0.36, 0.42, 0.43), 0.55, 0.25],      # charpente des gares « Delta », gris-vert (photos)
 	"acier_noir": [Color(0.09, 0.09, 0.10), 0.45, 0.60],
 	"caoutchouc": [Color(0.05, 0.05, 0.05), 0.85, 0.0],
 	"beton": [Color(0.66, 0.65, 0.62), 0.95, 0.0],
@@ -1025,6 +1026,40 @@ static func arc(c: Vector3, u: Vector3, v: Vector3, r: float, a0: float, a1: flo
 	for i in range(n + 1):
 		var a: float = lerpf(a0, a1, float(i) / n)
 		out.append(c + (u * cos(a) + v * sin(a)) * r)
+	return out
+
+
+## Câble tendu sur une suite de poulies de même plan (u, v) : [[a, b, rayon, sens, x], …], (a, b) le centre dans ce plan,
+## sens +1 de u vers v, −1 l'inverse, rayon 0 pour un point de passage, x le décalage le long de `w` (gorge). Entre deux
+## poulies le câble suit leur tangente commune et ne touche chacune que d'un point de tangence à l'autre (les angles
+## d'enroulement écrits à la main le laissaient collé trop loin — retour d'utilisateur du 01/01/2027).
+static func chemin_poulies(o: Vector3, u: Vector3, v: Vector3, w: Vector3, etapes: Array) -> PackedVector3Array:
+	var out: PackedVector3Array = PackedVector3Array()
+	var arrivee: float = 0.0
+	for i in range(etapes.size()):
+		var e: Array = etapes[i]
+		var c: Vector2 = Vector2(e[0], e[1])
+		var r: float = e[2]
+		var sens: float = e[3]
+		var depart: float = arrivee
+		if i + 1 < etapes.size():
+			var f: Array = etapes[i + 1]
+			var d: Vector2 = Vector2(f[0], f[1]) - c
+			var phi: float = d.angle() + asin(clampf((sens * r - float(f[3]) * float(f[2])) / maxf(d.length(), 0.001), -1.0, 1.0))
+			# (point de contact : le rayon perpendiculaire à la marche, du côté opposé au sens de rotation)
+			depart = phi - PI * 0.5 * sens
+			if r > 0.0:
+				var a0: float = arrivee if i > 0 else depart
+				var tour: float = fposmod((depart - a0) * sens, TAU)
+				var n: int = maxi(1, int(ceil(tour / 0.08)))
+				for k in range(n + 1):
+					var a: float = a0 + sens * tour * float(k) / float(n)
+					out.append(o + u * (c.x + cos(a) * r) + v * (c.y + sin(a) * r) + w * float(e[4]))
+			arrivee = phi - PI * 0.5 * float(f[3])
+		elif r > 0.0:
+			out.append(o + u * (c.x + cos(arrivee) * r) + v * (c.y + sin(arrivee) * r) + w * float(e[4]))
+		if r <= 0.0:
+			out.append(o + u * c.x + v * c.y + w * float(e[4]))
 	return out
 
 

@@ -5,6 +5,26 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## 1.94.0 — 1er janvier 2027
+
+- **Même moteur que Cimes 0.2.42**.
+- **Jeu à plusieurs** : sur une remontée, la main va à celui qui a touché le pupitre en dernier (elle pouvait être refusée
+  pendant une minute). Chaque joueur règle l'heure et la météo de tout le salon. La dameuse qu'un joueur vient de
+  quitter et le câble de son treuil restent visibles chez les autres.
+- **Arrêt d'urgence d'une remontée** : plus rien ne la relance toute seule, ni AUTO ni une panne levée. Il faut réarmer
+  puis démarrer, ou dépanner.
+- **Remontée fermée** : le câble peut tourner à vide (panneau de fermeture de la vue 3D), sauf sur les va-et-vient.
+- **Puissance** : calculée véhicule par véhicule, avec les passagers à bord, la pente, les frottements et les
+  accélérations ; l'aiguille ne saute plus.
+- **Affichage** : pente sous soi dans le bandeau de la vue 3D ; vent et rafales en km/h aux pupitres des remontées.
+- **Sons** : le klaxon du Funival s'arrête ; les portes du Perce-Neige ne s'entendent plus loin de la rame.
+- **Dameuse** : sur la carte, la flèche suit la machine.
+- **Neige** : autour des gares, le terrain remodelé a la même neige que les pistes.
+
+Contrôles : 120 bancs 3D sur 121 réussis du premier coup ; celui des charges mesurait la puissance à l'ancienne
+manière, il est corrigé. Deux bancs restent instables d'un essai à l'autre : le jeu à plusieurs (position de l'autre skieur)
+et les charges (un skieur du décor trop loin).
+
 ## 1.93.0 — 31 décembre 2026
 
 - **Même moteur que Cimes 0.2.39**.

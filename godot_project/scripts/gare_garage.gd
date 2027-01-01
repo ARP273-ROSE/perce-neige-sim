@@ -12,6 +12,7 @@ extends RefCounted
 ## Repère : celui de l'aile (x en travers, z le long). La halle est du côté cote_halle, sa voie d'arrivée la plus proche.
 
 const Cabine: GDScript = preload("res://scripts/cabine_1974.gd")
+const GareTapis: GDScript = preload("res://scripts/gare_tapis.gd")
 const Y_RAIL: float = 3.86                 # rail au-dessus du plancher : la hauteur du second rail, au contour
 const HS: float = 1.50                     # pince → bas de la suspente, comme en ligne
 const PORTEE: float = 170.0                # m : au-delà, l'intérieur ne se voit plus derrière les vitres
@@ -177,7 +178,9 @@ static func construire(w: Node3D, a: Dictionary, acier: String, livree: String) 
 	for i in range(np + 1):
 		var z: float = lerpf(-hz + 0.5, hz - 0.5, float(i) / np)
 		RemonteeKit.boite_en(n, Vector3(2.0 * hx - 0.4, 0.34, 0.22), Vector3(0, H - 0.22, z), "acier_noir")
-	# rails, suspentes en équerre (dans la halle, elles montent à sa charpente)
+	# rail des ergots, comme dans le contour (reportage), et ses potences du côté opposé aux suspentes (dans la halle, elles
+	# montent à sa charpente) ; les galets, 5 cm plus haut, ne touchent rien
+	var re: Array = GareTapis.RAIL_ERGOTS
 	var li: Dictionary = chemin(a)
 	for v in [li["pts"]]:
 		var reste: float = 0.6
@@ -186,13 +189,14 @@ static func construire(w: Node3D, a: Dictionary, acier: String, livree: String) 
 			var q: Vector3 = v[i + 1]
 			var d: Vector3 = (q - p).normalized()
 			var o: Vector3 = d.cross(Vector3.UP).normalized()
-			RemonteeKit.poutre(n, p + o * 0.22 - d * 0.03, q + o * 0.22 + d * 0.03, 0.10, 0.16, acier)
+			var dy: Vector3 = Vector3(0, re[1], 0)
+			RemonteeKit.poutre(n, p + o * float(re[0]) + dy - d * 0.03, q + o * float(re[0]) + dy + d * 0.03, re[2], re[3], acier)
 			var l: float = p.distance_to(q)
 			while reste < l:
-				var c: Vector3 = p + d * reste + o * 0.40
-				var haut: float = H + 0.02 if absf(c.x) < hx else c.y + 2.20
+				var c: Vector3 = p + d * reste + o * GareTapis.X_POTENCE + Vector3(0, GareTapis.Y_BRAS, 0)
+				var haut: float = H + 0.02 if absf(c.x) < hx else p.y + 2.20
 				RemonteeKit.boite_en(n, Vector3(0.12, haut - c.y + 0.05, 0.12), Vector3(c.x, (haut + c.y) * 0.5, c.z), acier)
-				RemonteeKit.poutre(n, c - o * 0.20, c + o * 0.04, 0.10, 0.12, acier)
+				RemonteeKit.poutre(n, c - o * 0.04, c + o * (float(re[0]) - GareTapis.X_POTENCE), 0.10, 0.10, acier)
 				reste += 3.0
 			reste -= l
 	for q in li["aiguillages"]:

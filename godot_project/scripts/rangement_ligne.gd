@@ -462,6 +462,8 @@ func _geometrie(garder: bool = false) -> void:
 			if lg.places_vehicule() <= int(e[0]):
 				enc = [e[1], e[2]]
 				break
+		if lg.trainage != null:
+			enc = [2.24, 1.90]             # (cabine de 1974, pare-chocs compris, comme au garage ; à 1,90 m elles se télescopaient au contour)
 	# (répartition lue dans un reportage : places du garage du bas et du haut, véhicules laissés dans chaque contour)
 	var repart: Array = donnees.get("repartition", [])
 	var laisses: Array = donnees.get("contour", [])
@@ -471,6 +473,8 @@ func _geometrie(garder: bool = false) -> void:
 	c.garde = [1, 1]
 	c.garage = [0, 0]
 	c.contour = [0, 0]
+	# (télécabine de 1974 : en haut une cabine sur deux, jusqu'à ce que ce garage soit plein ; tout le reste en bas)
+	c.une_sur_deux = [false, lg.trainage != null]
 	c.tout_en_gare = type == "contour" and lg.trainage == null
 	c.t_charges = T_CHARGES
 	c.cabines = cabine
@@ -496,7 +500,7 @@ func _geometrie(garder: bool = false) -> void:
 			var x: float = l - BOUT_LANCEUR
 			while x >= court:
 				voies[g].append(x)
-				x -= _pas_au_rail(li, l, x, enc)
+				x -= _pas_au_rail(li, l, x, enc, g == 0)
 			c.x_depart[g] = l - court
 			c.au_quai[g] = voies[g].filter(func(y: float) -> bool: return y > _frein(li) + 1.0).size()
 	if c.tout_en_gare:
@@ -520,7 +524,7 @@ func _geometrie(garder: bool = false) -> void:
 		while x >= x_min:
 			f.append(t.call(x))
 			# (jamais plus large que l'intervalle d'exploitation : le suivant, déjà plus près, ne pourrait pas s'arrêter)
-			x -= maxf(minf(_pas_au_rail(li, l, x, enc), c.pas * float(c.vq[g]) * 0.97), minf(enc[0], c.pas * float(c.vq[g]) * 0.97))
+			x -= maxf(minf(_pas_au_rail(li, l, x, enc, g == 0), c.pas * float(c.vq[g]) * 0.97), minf(enc[0], c.pas * float(c.vq[g]) * 0.97))
 		if f.is_empty():
 			f.append(t.call(l * 0.5))
 		if c.tout_en_gare and not voies[g].is_empty():
@@ -674,11 +678,25 @@ func _x_pres(aval: bool, p: Vector3) -> float:
 
 ## Mètres de rail entre deux véhicules qui se touchent : leur encombrement, davantage dans le demi-tour, où ils se serrent
 ## du côté de la poulie.
-func _pas_au_rail(li: LigneRemontee, l: float, x: float, enc: Array) -> float:
+func _pas_au_rail(li: LigneRemontee, l: float, x: float, enc: Array, aval: bool) -> float:
+	if li.trainage != null:
+		# (à l'entrée et à la sortie du virage aussi : l'une droite, l'autre tournée, leurs coins se prenaient)
+		var p: float = enc[0]
+		while p < 4.0 and load("res://scripts/garage_rail.gd").touchent(_vu_de_dessus(li, aval, x), _vu_de_dessus(li, aval, x - p), Vector2(enc[0], enc[1]) - COINS_1974, 0.0):
+			p += 0.02
+		return p
 	var r: float = maxf(li.voie * 0.5, 0.5)
 	if absf(x - l * 0.5) >= PI * r * 0.5:
 		return enc[0]
 	return float(enc[0]) * r / maxf(r - float(enc[1]) * 0.5, 0.35)
+
+
+const COINS_1974: Vector2 = Vector2(0.08, 0.08)   # (coins arrondis des pare-chocs)
+
+
+func _vu_de_dessus(li: LigneRemontee, aval: bool, x: float) -> Transform3D:
+	var q: Array = li.point(li.s_gare(aval, x))
+	return Transform3D(Basis.looking_at(Vector3((q[1] as Vector3).x, 0.0, (q[1] as Vector3).z).normalized()), q[0])
 
 
 func _temps(q: int, s: float) -> float:
@@ -748,7 +766,15 @@ func fermer() -> void:
 
 
 ## Départ demandé (bouton, pupitre, autre joueur, ancienne version) : la ligne rouvre, ou sort une seule cabine.
-func ordre_demarrer(une: bool) -> void:
+func ordre_demarrer(une: bool, a_vide: bool = false) -> void:
+	# (RALLUMER ou MARCHE pendant qu'elle tourne à vide : elle rouvre)
+	vide = a_vide and c.etat == Calcul.ARRETEE
+	if vide:
+		if lg.jumele():
+			for l in lignes():
+				if l.etat == "arret" and not l.exploitation().miroir and l.exploitation().refus_depart() == "":
+					l.demarrer()
+		return
 	if une and c.etat == Calcul.ARRETEE:
 		c.sortir_un()
 	elif not une:
@@ -758,6 +784,30 @@ func ordre_demarrer(une: bool) -> void:
 			if l.etat == "arret" and not l.exploitation().miroir and l.exploitation().refus_depart() == "":
 				l.demarrer()
 	_changer()
+
+
+## Fermée et rangée, le câble tourne sans ressortir les véhicules (entretien, dégivrage) : demande d'utilisateur du
+## 01/01/2027. Toutes les lignes sauf les va-et-vient, dont les cabines tiennent au câble ; à pinces fixes, les sièges vides
+## tournent avec lui. Elle reste fermée au public.
+var vide: bool = false
+
+
+func sait_tourner_a_vide() -> bool:
+	return not lg.vaetvient() and not lg.navette() and not lg.pulsee()
+
+
+func tourner_a_vide(oui: bool) -> void:
+	if c.etat != Calcul.ARRETEE or not sait_tourner_a_vide():
+		return
+	for l in lignes():
+		var ex: ExploitationRemontee = l.exploitation()
+		var auto: bool = ex.mode == "auto"
+		if oui:
+			ex.commande("demarrer", "vide")
+		else:
+			ex.commande("arreter")
+		if auto and oui:
+			ex._regler_mode("auto")
 
 
 func allumer(une: bool = false) -> void:
@@ -933,7 +983,11 @@ func avancer(delta: float, simple: bool = false, par: LigneRemontee = null) -> v
 		c.plus_personne = not _un_joueur_dans_la_file()
 	var v: float = maxf(lg.vitesse_reelle, 0.0)
 	var frein: float = v * v / (2.0 * maxf(lg.a_arret(), 0.05) * maxf(lg.vitesse, 0.1)) if fine else 0.0
-	if not miroir and c.etat == Calcul.ARRETEE and lg.etat == "marche":
+	if c.etat != Calcul.ARRETEE or vide and lg.etat == "arret" and lg.sonnerie_t < 0.0 and lg.vitesse_reelle <= 0.0:
+		vide = false
+	elif miroir and lg.etat == "marche":
+		vide = true                           # (un autre joueur la fait tourner à vide : elle le reste si la main nous revient)
+	if not miroir and c.etat == Calcul.ARRETEE and lg.etat == "marche" and not vide:
 		_rallumer()                           # (remise en marche au poste, ou par une version sans rangement)
 	# (réseau : un autre joueur mène la ligne, les changements d'état viennent de lui — recevoir)
 	# (va-et-vient : regime() y vaut toujours 1)
@@ -1394,12 +1448,18 @@ func _appliquer_places() -> void:
 
 
 # --- réseau ----------------------------------------------------------------------------------------------
-## Huit nombres au plus (relais) : [état, files aval × 1000 + amont, première dent (s), suites deux par deux × 300].
+## Huit nombres au plus (relais) : [état, files aval × 1000 + amont, première dent (s), suites deux par deux × 300] ;
+## trop de suites (une cabine sur deux au garage) : files + garage du haut en millièmes, et les places une par une (négatifs).
 func etat_reseau() -> Array:
 	var x: Array = [float(c.etat)]
 	if not fine:
 		return x
 	var s: Array = c.suites()
+	if s.size() > 11 and c.nombre() <= 5 * Calcul.PAR_NOMBRE and c.garage.size() == 2:
+		x.append(float((c.files[0] as Array).size() * 1000 + (c.files[1] as Array).size())
+			+ float((c.au_garage[1] as Array).size() * 2 + int(c._laisse[1])) / 1000.0)
+		x.append(snappedf(float(s[0]), 0.001))
+		return x + c.places()
 	if s.size() > 11 or c.nombre() > 299:
 		return x
 	x.append(float((c.files[0] as Array).size() * 1000 + (c.files[1] as Array).size()))
@@ -1420,13 +1480,19 @@ func recevoir(x: Array, regime: float, age: float) -> void:
 	if fine and x.size() >= 4 and _a_bord().is_empty():
 		var s: Array = [float(x[2]) + regime * age]
 		var pris: int = 0
-		for j in range(3, x.size()):
+		var haut: int = -1
+		if float(x[3]) < 0.0:
+			haut = roundi(fposmod(float(x[1]), 1.0) * 1000.0)
+			s.append_array(c.suites_de_places(x.slice(3)))
+			for j in range(1, s.size(), 2):
+				pris += int(s[j])
+		for j in range(3, x.size() if haut < 0 else 0):
 			s.append(int(x[j]) / 300)
 			s.append(int(x[j]) % 300)
 			pris += int(x[j]) / 300
 		var ecart: int = absi(pris - c.en_ligne())
 		if ecart > (0 if e == Calcul.ARRETEE and lg.vitesse_reelle <= 0.0 else 2):
-			if c.reprendre(e, s, [int(x[1]) / 1000, int(x[1]) % 1000]):
+			if c.reprendre(e, s, [int(x[1]) / 1000, int(x[1]) % 1000], haut):
 				_appliquer_places()
 	if change:
 		if e == Calcul.ARRETEE:

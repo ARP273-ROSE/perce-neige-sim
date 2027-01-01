@@ -3012,17 +3012,6 @@ static func eclairer_tunnel(on: bool) -> void:
 		_mat_cuit.set_shader_parameter("allume", 1.0 if on else 0.04)
 
 
-## INVERSER du pupitre : véhicules arrêtés en ligne, ils repartent vers l'autre gare. Refus, "" si fait.
-func inverser_sens() -> String:
-	var en: bool = ExploitationRemontee.lang_pc == "en"
-	if absf(_v) > 0.01:
-		return "Stop first" if en else "Inverser : à l'arrêt seulement"
-	if _phase == "quai":
-		return "Already at the platform" if en else "Inverser : en ligne seulement (à quai, le sens est imposé)"
-	_sens = -_sens
-	return ""
-
-
 ## Phares allumés (au moins un véhicule) : état du bouton PHARES du pupitre.
 func phares_allumes() -> bool:
 	for e in _vehicules:
@@ -3059,6 +3048,12 @@ func klaxonner() -> void:
 			_klaxon.get_parent().remove_child(_klaxon)
 		meilleur.add_child(_klaxon)
 	_klaxon.play()
+
+
+## Pente de la voie (tangente) sous le véhicule où l'on est.
+func pente_locale(i: int, p: Vector3) -> float:
+	var k: int = i if i >= 0 else vehicule_contenant(p)
+	return pente_voie(float(_vehicules[k][1])) if k >= 0 and k < _vehicules.size() else NAN
 
 
 ## Indice du véhicule qui contient le point p (monde), −1 sinon.

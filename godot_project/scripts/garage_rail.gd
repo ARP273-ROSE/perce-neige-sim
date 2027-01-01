@@ -14,6 +14,7 @@ const V_RAIL: float = 1.0                  # m/s (pneus de contour : 1 m/s, repo
 const T_GUET: float = 14.0                 # s : au-delà, le premier attend au guet
 const A_RAIL: float = 0.35                 # m/s², arrêt contre le précédent — ESTIMÉ
 const JEU: float = 0.03
+var portes_ouvertes: bool = false          # télécabine de 1974 : les cabines sont rangées portes ouvertes (témoignage d'un habitué)
 const PAS: float = 0.25                    # m, table de la courbe
 const N_BLOCS: int = 10
 
@@ -55,6 +56,7 @@ static func poser(l: LigneRemontee, calcul: RefCounted, garage: int, en_bas: boo
 	n.g = garage
 	n.aval = en_bas
 	n.enc = encombrement
+	n.portes_ouvertes = l.trainage != null
 	n._tracer(chemin)
 	l.add_child(n)
 	return n
@@ -144,7 +146,9 @@ static func touchent(a: Transform3D, b: Transform3D, e: Vector2, jeu: float) -> 
 
 # --- véhicules -------------------------------------------------------------------------------------------
 func _modeles() -> void:
-	var v0: Node3D = lg._vehicules[0][0]
+	var v0: VehiculeRemontee = lg._vehicules[0][0]
+	if portes_ouvertes:
+		v0.portes(1.0)                         # (la ligne lui redonne son ouverture à l'image suivante)
 	for loin in [false, true]:
 		var groupes: Dictionary = {}
 		for mi in v0.find_children("*", "MeshInstance3D", true, false):
@@ -344,17 +348,17 @@ func _vrais(delta: float) -> bool:
 			var assis_ou_pres: bool = i == _occupe or i == pres and m < 9.0
 			if not (vu and (s < L_AIG or s > longueur - L_AIG or i == _occupe or i == pres) or i == _occupe):
 				# (portes encore ouvertes : il ne repasse en lot qu'une fois refermé)
-				if not (_reels.has(i) and vu and float(_reels[i]) > 0.0):
+				if not (_reels.has(i) and vu and float(_reels[i]) > 0.0 and not portes_ouvertes):
 					if _reels.erase(i):
 						(lg._vehicules[i][0] as Node3D).position = Vector3(0.0, -2000.0, 0.0)
 						lg._corps_actif(i, false)
 					continue
 			if not _reels.has(i):
-				_reels[i] = 1.0 if s < 1.0 else 0.0
+				_reels[i] = 1.0 if s < 1.0 or portes_ouvertes else 0.0
 				lg._cacher_loin(i, false)
 				if lg._lod_mm.size() == 2:
 					lg._lod_niveau(i, 0, 0.0)
-			var ouvert: bool = s < 0.5 or s > longueur - 3.0 or assis_ou_pres and absf(float(file[k][1])) < 0.02 and s >= debut - 0.1
+			var ouvert: bool = portes_ouvertes or s < 0.5 or s > longueur - 3.0 or assis_ou_pres and absf(float(file[k][1])) < 0.02 and s >= debut - 0.1
 			_reels[i] = move_toward(float(_reels[i]), 1.0 if ouvert else 0.0, V_PORTES * delta)
 			_poser_vrai(i, ici(s), _reels[i], delta)
 		for i in _reels.keys():

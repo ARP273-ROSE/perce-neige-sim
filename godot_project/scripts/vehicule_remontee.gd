@@ -1274,7 +1274,7 @@ func inclinaison(a: float) -> void:
 	if _pince != null:
 		_pince.rotation.x = a
 		if ecart_funitel > 0.0 and _susp != null:
-			_susp.position = Vector3(0, pivot.y * cos(a), pivot.y * sin(a))      # (l'axe de la cabine est porté par le cadre)
+			_susp.position = Basis.from_euler(Vector3(a, 0.0, _pince.rotation.z)) * pivot      # (l'axe de la cabine est porté par le cadre)
 	elif _levier_tkd != null and not is_equal_approx(a, _pente_tkd):
 		_pente_tkd = a
 		poser_attache_tkd()
@@ -1290,7 +1290,7 @@ func pendule_repos() -> void:
 	_gare_prec = -1
 	_rx_prec = NAN
 	if _susp != null:
-		_susp.rotation = Vector3.ZERO
+		_poser_suspente()
 
 
 ## Un pas du pendule. L'accélération de la pince est mesurée sur sa
@@ -1384,7 +1384,7 @@ func balancer(dt: float, en_gare: bool, libre: bool = false) -> void:
 	if absf(psi) > limite_psi:
 		psi = clampf(psi, -limite_psi, limite_psi)
 		_dpsi = 0.0
-	_susp.rotation = Vector3(phi, 0.0, psi)
+	_poser_suspente()
 
 
 ## Dessous de la caisse posé sur un tapis roulant (GareTapis) : l'appui arrête le balancement en un quart de seconde.
@@ -1395,7 +1395,17 @@ func caler_sur_tapis(dt: float) -> void:
 	phi *= k
 	psi *= k
 	if _susp != null:
-		_susp.rotation = Vector3(phi, 0.0, psi)
+		_poser_suspente()
+
+
+## Funitel : la cabine n'est articulée sur son cadre que dans le sens de la marche. En travers, cadre et cabine penchent
+## d'un bloc autour du plan des câbles, et ce sont les deux câbles qui cèdent (raideur_psi, CadreFunitel.devers) — retour
+## d'utilisateur du 01/01/2027.
+func _poser_suspente() -> void:
+	_susp.rotation = Vector3(phi, 0.0, psi)
+	if ecart_funitel > 0.0 and _pince != null:
+		_pince.rotation.z = psi
+		_susp.position = Basis.from_euler(Vector3(_pince.rotation.x, 0.0, psi)) * pivot
 
 
 ## Décalage d'équilibre (rad) posé par PhysiquePannes : rafale locale ou passagers qui se balancent.

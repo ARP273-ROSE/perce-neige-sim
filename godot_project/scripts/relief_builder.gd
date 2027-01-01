@@ -63,6 +63,7 @@ uniform vec2 limite_neige = vec2(1750.0, 1950.0);    // altitudes entre lesquell
 uniform float leger = 0.0;          // crans ≥ 3 : sans grain ni détail de près
 uniform sampler2D pistes : filter_linear, repeat_disable;
 uniform float avec_pistes = 0.0;
+uniform float talus_neige = 0.0;    // terrain modelé autour d'une gare (materiau_neige_edifice) : ses talus gardent la neige
 global uniform vec3 pn_soleil;      // vers la lumière du décor : Soleil ou Lune (main._maj_jour)
 global uniform vec3 pn_jour;
 global uniform vec4 pn_meteo;      // brume du temps (Meteo) : x densité (1/m), yzw couleur        // teinte du jour, de l'aube, du crépuscule et de la nuit (CycleJour)
@@ -91,6 +92,7 @@ vec3 en_hiver(vec3 c, vec2 uv, vec3 cam) {
 	float dam = masques.r;
 	float neige = smoothstep(0.62, 0.80, n.y) * smoothstep(limite_neige.x, limite_neige.y, pw.y);
 	neige = max(neige, max(dam, 0.94 * (1.0 - masques.g)));
+	neige = max(neige, talus_neige * smoothstep(0.20, 0.45, n.y));
 	// ombrage marqué (la neige ne se lit que par ses ombres)
 	float l = 0.36 + 0.74 * max(dot(n, normalize(soleil)), 0.0);
 	// hors-piste : gris bleuté, avec le grain de la photo (bosses, rochers
@@ -2061,6 +2063,16 @@ func _creuser_gares() -> void:
 		_plafonner_grille()
 
 
+## Gare d'un pulsé à un seul câble, bâtie par la station avec son terrain relevé et le niveau de son quai : ni déblai ni
+## plate-forme du moteur. Le déblai général visait le sol au nez, souvent au-dessus d'une pente : 9,6 m sous le quai pour une
+## gare en porte-à-faux, et la gare restait perchée sur une butte (31/12/2026).
+func _sol_a_elle(cle: String, aval: bool) -> bool:
+	var r: Dictionary = (DonneesStation.table("REGLAGES") as Dictionary).get(cle, {})
+	var bout: String = "aval" if aval else "amont"
+	return r.get("pulse") is Dictionary and bool((r["pulse"] as Dictionary).get("monocable", false)) \
+		and String(r.get("gare_batie", "")) in ["les_deux", bout] and (r.get("quai_" + bout) is float or r.get("quai_" + bout) is int)
+
+
 func _creuser_gares_corps() -> void:
 	var liste: bool = "--liste-deblais" in OS.get_cmdline_user_args()
 	var faits: Array = []
@@ -2087,6 +2099,8 @@ func _creuser_gares_corps() -> void:
 				# gare accrochée au versant : son rabot suffit. Le déblai à 25 m éteignait le relevé au mètre (lidar) sur
 				# deux mailles autour (fusion_relief, mailles « tenues ») — jusqu'au quai du train du Montenvers, 09/12/2026
 				if "%s:%s" % [cle, "aval" if bool(bout[0]) else "amont"] in DonneesStation.table("GARES_ACCROCHEES"):
+					continue
+				if _sol_a_elle(cle, bool(bout[0])):
 					continue
 				chantier.append([cle, bool(bout[0]), bout[1], bout[2], demi, lg, SORTIE_FOSSE if _a_fosse(String(D["famille"])) else 0.0, String(D["famille"])])
 	# (quai au relevé : niveaux visés par toutes les gares pris sur le relief d'origine, avant le premier déblai)
@@ -2382,7 +2396,7 @@ func _amenagements_gares_plain_pied() -> Dictionary:
 			cands.append({"rect": bb_s, "plat": [rs[0], rs[1], FONDU_CRETE], "seul": true, "y_gare": rs[1], "replat": true, "rabot": [], "r_seule": bb_s,
 				"emprise": PackedVector2Array(), "point": rs[2], "nom": "%-26s sommet → %.1f m, raccord %.0f m" % [cle, rs[1], FONDU_CRETE]})
 		for aval in [true, false]:
-			if hors.has([cle, aval]):
+			if hors.has([cle, aval]) or _sol_a_elle(cle, aval):
 				continue
 			var o: Vector2 = a if aval else b
 			var vers: Vector2 = -u if aval else u
@@ -3260,6 +3274,8 @@ func volumes_sans_sol() -> Array:
 
 
 func _poser_volumes_sur(m: ShaderMaterial) -> void:
+	if m.has_meta("sans_volumes"):
+		return
 	var lignes: Array = []
 	# (salles d'abord : ce sont elles qu'on voit de l'intérieur)
 	var cles: Array = _volumes.keys()
@@ -3670,6 +3686,38 @@ func _materiau_piece(r: Rect2, img: Image) -> ShaderMaterial:
 	mat.set_shader_parameter("emprise", Vector4(r.position.x, r.position.y, r.end.x, r.end.y))
 	_hiver_mat(mat, true)
 	return mat
+
+
+## Neige de la station pour le terrain modelé d'un édifice (EdificesDomaine, pièce « relief » en neige) : la même loi que le
+## relief alentour — photo, piste, grain, traces, lampes de la nuit — ; avec la matière des rochers, ces terrains faisaient
+## des plaques trop lisses, aux bords nets, et des talus bruns (gares pulsées, 01/01/2027). Les volumes percés n'y
+## comptent pas : il est posé DANS le sien. Normales du maillage : celles du décor fin décrivent le terrain d'avant.
+## Coordonnées de texture : uv_terrain.
+func materiau_neige_edifice() -> ShaderMaterial:
+	var hd: bool = _tex_normales != null and ((fin != null and fin.hd) or _normales_seules != null)
+	# (mêmes photo au mètre et détail de neige que le sol voisin : sans eux, le bord de la plaque se voyait)
+	var code: String = SHADER_TERRAIN
+	if hd:
+		code = ReliefAnneaux.code_hd(SHADER_TERRAIN).replace("vec3 n = normale_hd(pw.xz);", "vec3 n = normalize(nw);")
+	elif _detail_seul:
+		code = ReliefAnneaux.code_detail(SHADER_TERRAIN)
+	var mat: ShaderMaterial = _shader(code)
+	if hd:
+		ReliefAnneaux.regler_hd(mat, _tex_normales, _tex_ortho_hd)
+	elif _detail_seul:
+		ReliefAnneaux.regler_detail_seul(mat)
+	mat.set_meta("sans_volumes", true)
+	mat.set_shader_parameter("ortho", _tex_ortho)
+	mat.set_shader_parameter("piece", 1.0)
+	mat.set_shader_parameter("trous", ImageTexture.create_from_image(Image.create_empty(1, 1, false, Image.FORMAT_R8)))
+	mat.set_shader_parameter("talus_neige", 1.0)
+	_hiver_mat(mat, true)
+	return mat
+
+
+static func uv_terrain(x: float, z: float) -> Vector2:
+	return Vector2((x - ReliefDonnees.X_OUEST) / (ReliefDonnees.X_EST - ReliefDonnees.X_OUEST),
+		(z - ReliefDonnees.Z_NORD) / (ReliefDonnees.Z_SUD - ReliefDonnees.Z_NORD))
 
 
 ## Pièces fines qui touchent la case de (x, z), dans l'ordre de _pieces : hauteur_sol en testait les ~65

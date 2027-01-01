@@ -438,14 +438,14 @@ func _process_corps(delta: float) -> void:
 	var cle: String = String(ligne.name)
 	_kw_max[cle] = maxf(float(_kw_max.get(cle, 100.0)), absf(kw) * 1.25)
 	_cad_v.regler(v, maxf(ligne.vitesse, 0.1) * 1.2, ligne.vitesse_cran(ligne.cran) * ex.consigne)
-	_cad_kw.regler(absf(kw), _rond(float(_kw_max[cle])), -1.0)
+	_cad_kw.regler(absf(kw), _rond(float(_kw_max[cle])), -1.0, kw < -1.0)
 	var etats: Dictionary = {"marche": [_dit("EN MARCHE", "RUNNING"), Color(0.55, 1.0, 0.65)],
 		"arret_normal": [_dit("ARRÊT EN COURS", "STOPPING"), Color(1.0, 0.78, 0.30)],
 		"arret": [_dit("ARRÊTÉE", "STOPPED"), Color(0.90, 0.92, 0.95)],
 		"urgence": [_dit("ARRÊT D'URGENCE", "EMERGENCY STOP"), Color(1.0, 0.45, 0.42)]}
 	var e: Array = etats.get(ligne.etat, ["?", Color.WHITE])
 	var refus: String = ex.refus_depart()
-	_ecrire(_etat, String(e[0]) + (_dit(" · vent %.0f m/s", " · wind %.0f m/s") % _fini(ligne.vent_ligne()))
+	_ecrire(_etat, String(e[0]) + (_dit(" · vent %.0f km/h (raf. %.0f)", " · wind %.0f km/h (gusts %.0f)") % ligne.vent_affiche())
 		+ (_dit(" · départ impossible : ", " · cannot start: ") + refus if refus != "" and ligne.etat != "marche" else ""))
 	_etat.add_theme_color_override("font_color", e[1])
 	var fs: bool = ligne.etat != "marche" and v <= 0.0
@@ -488,7 +488,7 @@ func _process_corps(delta: float) -> void:
 	(_b_veh["eclairage"] as Button).set_pressed_no_signal(ex.eclairage_effectif(EclairagesNuit.niveau_courant) > 0.02)
 	(_b_veh["phares"] as Button).set_pressed_no_signal(ligne.has_method("phares_allumes") and bool(ligne.call("phares_allumes")))
 	(_b_veh["ecl_tunnel"] as Button).set_pressed_no_signal(Funival.tunnel_allume)
-	_l_funi.visible = ex.groupe == "funival"
+	_l_funi.visible = ex.groupe == "funival" or ligne.has_method("inverser_sens")      # (téléphériques : 01/01/2027)
 	_consigne.text = " %d %% " % roundi(ex.consigne * 100.0)
 	_b_evac.visible = ex.evacuable()
 	if _pannes_de != ex.groupe:
@@ -555,7 +555,12 @@ class Cadran extends Control:
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	func regler(v: float, maxi_: float, but: float) -> void:
+	var _rend: bool = false                   # (puissance négative : la ligne entraîne le moteur, qui la retient)
+
+	func regler(v: float, maxi_: float, but: float, rend: bool = false) -> void:
+		if rend != _rend:
+			_rend = rend
+			queue_redraw()
 		if absf(v - _v) < maxi_ * 0.002 and maxi_ == _max and absf(but - _but) < 0.005:
 			return
 		_v = v
@@ -572,7 +577,7 @@ class Cadran extends Control:
 		draw_circle(c, r, Color(0.05, 0.07, 0.10), true, -1.0, true)
 		draw_arc(c, r - 3.0, _angle(0.0), _angle(_max), 48, Color(0.30, 0.38, 0.50), 6.0, true)
 		if _v > 0.0:
-			draw_arc(c, r - 3.0, _angle(0.0), _angle(_v), 48, Color(0.35, 0.85, 0.50), 6.0, true)
+			draw_arc(c, r - 3.0, _angle(0.0), _angle(_v), 48, Color(0.35, 0.65, 1.0) if _rend else Color(0.35, 0.85, 0.50), 6.0, true)
 		for k in range(11):
 			var d: Vector2 = Vector2.from_angle(_angle(_max * float(k) / 10.0))
 			draw_line(c + d * (r - 8.0), c + d * (r - (16.0 if k % 5 == 0 else 12.0)), Color(0.75, 0.83, 0.93), 2.0, true)
@@ -663,7 +668,8 @@ func _arrivee(reste: float, d: float, montee: bool) -> String:
 	if ligne is Funival:
 		var fu: Funival = ligne
 		var but: float = fu.longueur_h() if montee else 0.0
-		if absf(float(fu._sens)) > 0.0 and not ((fu._sens > 0.0) == montee):
+		# (deux rames — Capucin : la seconde va à l'inverse de _sens, son temps restant ne s'affichait jamais)
+		if fu._vehicules.size() < 2 and absf(float(fu._sens)) > 0.0 and not ((fu._sens > 0.0) == montee):
 			return ""
 		t = 0.0
 		var sr: float = fu.s_de_d(d)

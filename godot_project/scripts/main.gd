@@ -1597,7 +1597,7 @@ func _deposer_quai_pulse(lg: LigneRemontee) -> void:
 	if not (lg.pulsee() and lg.famille.begins_with("cabine") and not lg.vaetvient()) or skieur.embarque:
 		return
 	var pe: Vector3 = lg.point_embarquement(true)
-	var q: Vector3 = lg.global_transform * (pe + Vector3(signf(pe.x) * 1.8 if absf(pe.x) > 0.05 else 1.8, 0.0, 0.0))
+	var q: Vector3 = lg.global_transform * (pe + Vector3(signf(pe.x) * lg.ecart_quai() if absf(pe.x) > 0.05 else 1.8, 0.0, 0.0))
 	if collisions != null:
 		collisions.assurer_autour(q)
 	q = _sol_d_arrivee(q, q.y)
@@ -2122,6 +2122,27 @@ func _creer_skieur() -> void:
 	vues_remontee.main = self
 	vues_remontee.skieur = skieur
 	add_child(vues_remontee)
+
+
+## Pente écrite au bandeau (demande du 01/01/2027), sans signe : train, celle de la voie en degrés (une décimale) et ‰ ;
+## remontée, celle du câble (funiculaire : de la voie) là où l'on est, en degrés et % ; à ski, celle de la neige sous soi.
+func _texte_pente(ligne: LigneRemontee, pente_train: float) -> String:
+	if not is_nan(pente_train):
+		return (" · %.1f° (%d ‰)" % [rad_to_deg(atan(absf(pente_train))), roundi(absf(pente_train) * 1000.0)]).replace(".", ",")
+	var t: float = NAN
+	if ligne != null:
+		var i: int = int(remontees.a_bord[1]) if not remontees.a_bord.is_empty() else -1
+		t = ligne.pente_locale(i, skieur.global_position)
+	elif skieur.support != null and _rame_du_skieur() != null:
+		# (funiculaire du Perce-Neige : la caisse suit la voie)
+		var z: Vector3 = skieur.support.global_basis.z.normalized()
+		t = z.y / maxf(Vector2(z.x, z.z).length(), 0.001)
+	elif skieur.chausse and relief != null and relief.pret:
+		var n: Vector3 = relief.normale_sol(skieur.global_position.x, skieur.global_position.z, 1.0)
+		t = Vector2(n.x, n.z).length() / maxf(n.y, 0.001)
+	if not is_finite(t):
+		return ""
+	return " · %d° (%d %%)" % [roundi(rad_to_deg(atan(absf(t)))), roundi(absf(t) * 100.0)]
 
 
 ## Piques de physique, au moment qui convient (demande du 03/12/2026) : grande vitesse, saut, tunnel, sommet d'une
@@ -2765,13 +2786,16 @@ func _maj_skieur() -> void:
 			# dans une rame de train (on y monte à pied, elle le porte) : la vitesse de la rame, pas celle de ses pas dans
 			# la voiture — « quand le train avance, en haut il y a marqué 0 km/h » (retour d'essai du 13/12/2026)
 			var nom_train: String = ""
+			var pente_train: float = NAN
 			var trains: Node = get_node_or_null("Trains")
 			if ligne == null and trains != null and trains.has_method("rame_de"):
 				var rame: Dictionary = trains.call("rame_de", skieur)
 				if not rame.is_empty():
 					v_ms = absf(float((rame["etat"] as Dictionary).get("v", 0.0)))
 					nom_train = String(rame["ligne"]["nom"])
+					pente_train = trains.call("pente_rame", rame)
 			var info: String = "%d km/h · %d m" % [roundi(v_ms * 3.6), roundi(skieur.global_position.y)]
+			info += _texte_pente(ligne, pente_train)
 			# (charge en virage, à ski au-delà de 1,3 g : « je n'arrive pas à prendre 4 g en géant », 01/12/2026)
 			if ligne == null and skieur.chausse and skieur.charge_g > 1.3:
 				info += " · %.1f g" % skieur.charge_g

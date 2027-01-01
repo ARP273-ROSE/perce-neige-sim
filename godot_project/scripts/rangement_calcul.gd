@@ -27,6 +27,9 @@ var quai: Array = [[0.0, 0.0], [0.0, 0.0]]     # [centre, demi-durée] à quai, 
 var garage: Array = [0, 0]              # places au garage de chaque gare
 var t_sortie: Array = [-1.0, -1.0]      # aiguillage par où l'on ressort, s'il n'est pas celui de l'entrée (garage en boucle)
 var sortie_prete: Array = [true, true]  # le premier de la file du garage est à l'aiguillage (GarageRail ; vrai sans dessin)
+var une_sur_deux: Array = [false, false]   # garage qui ne prend qu'un véhicule sur deux, jusqu'à être plein ; l'autre range le reste
+var _laisse: Array = [false, false]     # … le dernier est entré, le suivant passe
+var _donne: Array = [true, true]        # remise en ligne par deux garages : celui-ci met ses véhicules sur le câble (_partager)
 var contour: Array = [0, 0]             # places du contour utilisées pour ranger (0 : pas de rangement au contour)
 
 # Gares en mètres (vides : une place à t secondes est à t mètres, et la vitesse vaut 1 — bancs)
@@ -216,6 +219,9 @@ func aller(e: int) -> void:
 		_tenir.clear()
 	if e != RANGE:
 		_en_file = false
+	_laisse = [false, false]
+	_donne = [false, false]
+	_partager()
 	if e == SORT_UN:
 		for g in 2:
 			_a_lacher[g] = 1 if not (files[g] as Array).is_empty() else 0
@@ -452,6 +458,7 @@ func _tourner(avance: float, occupes: Array) -> void:
 	var range_: bool = etat == RANGE or etat == SE_VIDE
 	if tout_en_gare and range_ and not _en_file:
 		_en_file = _peut_commencer()
+	_partager()
 	var arrivants: Array = []
 	for k in dents.size():
 		var t0: float = dents[k]
@@ -498,10 +505,18 @@ func _t_sort(g: int) -> float:
 	return float(t_sortie[g]) if float(t_sortie[g]) >= 0.0 else float(t_aig[g])
 
 
+## Le séparateur de l'aiguillage : tant que des véhicules sont rangés au contour (gares où il en reste plusieurs), ils partent
+## d'abord, et le premier du garage attend derrière l'aiguillage, hors de leur passage.
+func _contour_vide(g: int) -> bool:
+	return int(garde[g]) <= 1 or (files[g] as Array).is_empty()
+
+
 ## Rien d'arrêté sur le rail de la gare devant l'aiguillage de sortie (le contour se vide d'abord), et un véhicule prêt.
 func _sortie_libre(g: int) -> bool:
 	if float(t_sortie[g]) < 0.0:
 		return true
+	if not bool(_donne[g]) or not _contour_vide(g):
+		return false
 	var x: float = _x(g, _t_sort(g))
 	for i in files[g]:
 		if not is_nan(x) and float(_px[i]) > x - 3.0:
@@ -509,9 +524,32 @@ func _sortie_libre(g: int) -> bool:
 	return bool(sortie_prete[g])
 
 
+## Deux garages à vider : chaque place vide du câble sert une fois, et celle qu'un garage remplit manque à l'autre quand elle
+## y arrive. Un garage attend donc, pour commencer, que les places vides déjà en route vers l'autre lui suffisent : celui qui a
+## le plus de véhicules n'est jamais arrêté, l'autre finit avant lui, et la remise en ligne dure le moins possible.
+func _partager() -> void:
+	if etat != REMET:
+		return
+	for g in 2:
+		var h: int = 1 - g
+		if bool(_donne[g]):
+			continue
+		_donne[g] = true
+		if garage.size() > 2 or not dessine(g) or not dessine(h):
+			continue
+		var l: float = fposmod(_t_sort(h) - _t_sort(g), T)
+		var vides: int = 0
+		for k in dents.size():
+			vides += int(sur_dent[k] < 0 and fposmod(dents[k] - _t_sort(g), T) < l)
+		# (deux de marge : le temps que son premier véhicule vienne à l'aiguillage)
+		_donne[g] = vides + 2 >= (au_garage[h] as Array).size() + (files[h] as Array).size()
+
+
 ## Temps de marche (s) avant que la prochaine place vide du câble passe à l'aiguillage de sortie.
 func attente_sortie(g: int) -> float:
 	var m: float = INF
+	if not bool(_donne[g]) or not _contour_vide(g):
+		return m
 	for k in dents.size():
 		if sur_dent[k] < 0:
 			m = minf(m, fposmod(_t_sort(g) - dents[k], T))
@@ -607,6 +645,11 @@ func _aiguiller(k: int, g: int, occupes: Array) -> void:
 		_tenir[i] = g
 		return
 	if (au_garage[g] as Array).size() < garage[g]:
+		if bool(une_sur_deux[g]):
+			# (quand il n'en vient plus que de quoi finir de remplir, tous)
+			_laisse[g] = not bool(_laisse[g])
+			if not bool(_laisse[g]) and viennent >= garage[g] - (au_garage[g] as Array).size() + _manque(g):
+				return
 		_rentrer(k, g)
 
 
@@ -743,7 +786,7 @@ func copie() -> RefCounted:
 	for p in ["T", "pas", "etat", "t_etat", "arret_demande", "_reste", "v_cable", "t_charges", "cabines", "tout_en_gare", "_en_file"]:
 		c.set(p, get(p))
 	for p in ["t_aig", "t_sortie", "fente", "quai", "garage", "contour", "dents", "sur_dent", "files", "au_garage", "garde", "_pos", "_tenir", "_a_lacher",
-			"geo", "vq", "x_libre", "x_depart", "au_quai", "_px", "_vx", "_elan", "_parti", "_pleins"]:
+			"geo", "vq", "x_libre", "x_depart", "au_quai", "_px", "_vx", "_elan", "_parti", "_pleins", "une_sur_deux", "_laisse", "_donne"]:
 		c.set(p, get(p).duplicate(true) if not get(p) is PackedFloat64Array and not get(p) is PackedInt32Array else get(p).duplicate())
 	return c
 
@@ -864,8 +907,39 @@ func suites() -> Array:
 	return out
 
 
-## Reprend la répartition d'un autre joueur ; faux si elle ne va pas avec cette ligne (rien n'est changé).
-func reprendre(e: int, s: Array, n_files: Array) -> bool:
+const PAR_NOMBRE: int = 26               # places par nombre de places() : le relais garde trois décimales et 100 000 au plus
+
+
+## Les mêmes dents une par une, 26 par nombre, tous négatifs : pour les rangements qui laissent trop de suites (une cabine sur deux).
+func places() -> Array:
+	var out: Array = []
+	var ordre: Array = range(dents.size())
+	ordre.sort_custom(func(a: int, b: int) -> bool: return dents[a] < dents[b])
+	for d in range(0, ordre.size(), PAR_NOMBRE):
+		var n: int = 0
+		for j in mini(PAR_NOMBRE, ordre.size() - d):
+			n |= int(sur_dent[ordre[d + j]] >= 0) << j
+		out.append(-float(n + 1) / 1000.0)
+	return out
+
+
+## Suites (sans leur première place) lues dans ces nombres.
+func suites_de_places(l: Array) -> Array:
+	var out: Array = []
+	var pris: bool = true
+	var n: int = 0
+	for k in mini(nombre(), l.size() * PAR_NOMBRE):
+		if (((roundi(-float(l[k / PAR_NOMBRE]) * 1000.0) - 1) >> (k % PAR_NOMBRE)) & 1 == 1) != pris:
+			out.append(n)
+			n = 0
+			pris = not pris
+		n += 1
+	out.append(n)
+	return out
+
+
+## Reprend la répartition d'un autre joueur (haut : véhicules au garage du haut × 2, + 1 si le dernier venu y est entré ; -1 : inconnu) ; faux si elle ne va pas avec cette ligne (rien n'est changé).
+func reprendre(e: int, s: Array, n_files: Array, haut: int = -1) -> bool:
 	var total: int = 0
 	var pris: int = 0
 	for j in range(1, s.size()):
@@ -897,6 +971,12 @@ func reprendre(e: int, s: Array, n_files: Array) -> bool:
 	var ordre: Array = range(garage.size()).filter(func(g: int) -> bool: return garage[g] > 0)
 	ordre.sort_custom(func(a: int, b: int) -> bool: return garage[a] < garage[b])
 	var r1: int = 0
+	if haut >= 0 and garage.size() == 2:
+		for _r in mini(haut / 2, mini(total - i, int(garage[1]))):
+			(au_garage[1] as Array).append(i)
+			i += 1
+		if int(garage[0]) > 0:
+			ordre = [0]
 	while i < total:
 		while r1 < ordre.size() - 1 and (au_garage[ordre[r1]] as Array).size() >= garage[ordre[r1]]:
 			r1 += 1
@@ -905,6 +985,8 @@ func reprendre(e: int, s: Array, n_files: Array) -> bool:
 		i += 1
 	if e != etat:
 		aller(e)
+	if haut >= 0:
+		_laisse[1] = haut % 2 == 1
 	return true
 
 

@@ -49,6 +49,10 @@ var _avis: String = ""                   # « Piste … fermée » / « rouverte
 var _t_avis: int = 0
 
 
+## Cap de la dameuse où l'on est, conducteur ou passager (DameusePilote) ; INF : aucune.
+static var cap_dameuse: float = INF
+
+
 func _ready() -> void:
 	custom_minimum_size = TAILLE
 	size = TAILLE
@@ -832,6 +836,9 @@ func _draw() -> void:
 	# le skieur : flèche dans sa direction (avant = −z local), à sa place sur
 	# la carte déplacée ; hors cadre, un repère sur le bord montre où il est
 	var cap: float = skieur._visuel.global_rotation.y if skieur.get("_visuel") != null else 0.0
+	# (dans une dameuse : celui de la machine, pas du skieur resté comme il est monté ; 01/01/2027)
+	if cap_dameuse != INF:
+		cap = cap_dameuse
 	var av: Vector2 = Vector2(-sin(cap), -cos(cap))
 	var dr: Vector2 = Vector2(-av.y, av.x)
 	var ps: Vector2 = _carte(Vector2(p.x, p.z), c, o)

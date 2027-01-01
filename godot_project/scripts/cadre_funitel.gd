@@ -35,7 +35,7 @@ static func _anneau(lg: LigneRemontee, e: Array, j: int, montee: bool, milieu: f
 	var charges: Array = lg._charges[0 if montee else 1] if lg._charges.size() == 2 else []
 	var xs: PackedFloat32Array = _portee(lg, x)
 	if not xs.is_empty():
-		var h: float = float(e[3][j])
+		var h: float = maxf(float(e[3][j]), 2.0 * float(e[3][j]) - z)      # (un anneau sous chacune des deux pinces)
 		var c: float = x
 		for q in charges:
 			var a: float = (q as Vector2).x
@@ -82,6 +82,9 @@ static func suivre(lg: LigneRemontee) -> void:
 		return
 	var xm: float = signf(lg._x_brin(true))
 	var l: float = lg.longueur_h()
+	var zeros: PackedFloat32Array = PackedFloat32Array()
+	zeros.resize(64)
+	var dv: Array = [zeros, zeros.duplicate()]
 	for e in lg._vehicules:
 		var v: VehiculeRemontee = e[0]
 		if v == null or not v.visible or v._pince == null:
@@ -101,3 +104,34 @@ static func suivre(lg: LigneRemontee) -> void:
 		var k: float = smoothstep(0.0, 3.0, minf(d, l - d))
 		v.position.y = lerpf(p.y, (y0 + y1) * 0.5, k)
 		v.inclinaison(lerpf(a, atan2(y1 - y0 if m else y0 - y1, 2.0 * z), k))
+		# (le noyau pose la suspente seule : le cadre prend le même roulis)
+		v.phi = v._susp.rotation.x
+		v.psi = v._susp.rotation.z
+		v._poser_suspente()
+		if v.psi != 0.0 and lg._charges.size() == 2:
+			var ch: Array = lg._charges[0 if m else 1]
+			for j in mini(ch.size(), 64):
+				if absf((ch[j] as Vector2).x - d) < 0.5:
+					var t: PackedFloat32Array = dv[0 if m else 1]
+					t[j] = devers(v)
+					dv[0 if m else 1] = t
+					break
+	_poser_devers(lg, dv)
+
+
+## Ce dont monte (m) le câble du côté +x de la ligne sous le cadre penché du véhicule ; l'autre descend d'autant.
+static func devers(v: VehiculeRemontee) -> float:
+	return signf(v.transform.basis.x.x) * sin(v.psi) * v.ecart_funitel * 0.5
+
+
+static func _poser_devers(lg: LigneRemontee, dv: Array) -> void:
+	for mat in lg._mats_charges():
+		if mat == null:
+			continue
+		mat.set_shader_parameter("devers", true)
+		mat.set_shader_parameter("x_brins", Vector2(lg._x_brin(true), lg._x_brin(false)))
+		for k in 2:
+			var packs: PackedVector4Array = PackedVector4Array()
+			for j in 16:
+				packs.append(Vector4(dv[k][j * 4], dv[k][j * 4 + 1], dv[k][j * 4 + 2], dv[k][j * 4 + 3]))
+			mat.set_shader_parameter("devers_m" if k == 0 else "devers_d", packs)

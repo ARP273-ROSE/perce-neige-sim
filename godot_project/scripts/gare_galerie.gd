@@ -6,7 +6,7 @@ extends RefCounted
 ## aérienne IGN de 2004, hauteurs ESTIMÉES.
 ##   {"cotes": [longueur, demi-largeur, hauteur, plancher sous le quai],
 ##    "mur", "bout" (tôles d'âge différent, en rayures : "bandes": [[de, à], …], parts de la longueur depuis la halle),
-##    "ouvert": longueur sans plancher au bout (poutres seules), "dessous", "charpente", "jambes": matières,
+##    "ouvert": longueur sans plancher au bout (rien en travers, seules les deux poutres de rive restent sous les murs), "dessous", "charpente", "jambes": matières,
 ##    "etais": [[z du pied, z en haut], …] (facultatif), "chevalets": [[z du pied, z haut avant, z haut arrière], …], "piles": [[z, largeur, longueur], …]}   z : m devant la halle
 ## Repère : celui de l'enveloppe ; le couloir va de z = 0 à z = −longueur.
 
@@ -41,18 +41,13 @@ static func construire(lg: LigneRemontee, n: Node3D, f: Dictionary) -> void:
 	RemonteeKit.boite_en(n, Vector3(2.0 * w - 0.2, 0.02, l + z1 - 0.1), Vector3(0, y0 + h - 0.02, (z1 - l) * 0.5), "tole_ondulee")
 	# plancher, longerons et traverses du dessous
 	RemonteeKit.boite_en(n, Vector3(2.0 * w, 0.14, l - ouv + z1), Vector3(0, y0 - 0.07, (z1 - l + ouv) * 0.5), ds)
-	if ouv > 0.0:
-		# bout sans plancher : passerelle de service et main courante en travers du nez
-		RemonteeKit.boite_en(n, Vector3(2.0 * w, 0.05, 0.7), Vector3(0, y0 - 0.9, -l - 0.35), "galva_sombre")
-		for yy in [-0.45, 0.10]:
-			RemonteeKit.boite_en(n, Vector3(2.0 * w, 0.05, 0.05), Vector3(0, y0 + yy, -l - 0.68), "galva_sombre")
-		for x in [-w, -w * 0.33, w * 0.33, w]:
-			RemonteeKit.boite_en(n, Vector3(0.05, 1.0, 0.05), Vector3(x, y0 - 0.4, -l - 0.68), "galva_sombre")
+	# (bout sans plancher : la cabine finit d'y monter, rien ne passe sous elle — témoignage d'un habitué, 31/12/2026)
 	for x in [-w + 0.2, -w * 0.35, w * 0.35, w - 0.2]:
-		RemonteeKit.boite_en(n, Vector3(0.26, 0.75, l), Vector3(x, y0 - 0.50, -l * 0.5), ds)
-	var nt: int = int(l / 3.0)
+		var lx: float = l if absf(x) > w * 0.5 else l - ouv
+		RemonteeKit.boite_en(n, Vector3(0.26, 0.75, lx), Vector3(x, y0 - 0.50, -lx * 0.5), ds)
+	var nt: int = int((l - ouv) / 3.0)
 	for i in range(nt + 1):
-		RemonteeKit.boite_en(n, Vector3(2.0 * w, 0.34, 0.18), Vector3(0, y0 - 0.30, -lerpf(0.2, l - 0.1, float(i) / nt)), ds)
+		RemonteeKit.boite_en(n, Vector3(2.0 * w, 0.34, 0.18), Vector3(0, y0 - 0.30, -lerpf(0.2, l - ouv - 0.1, float(i) / nt)), ds)
 	# (marche entre le quai et le plancher du couloir)
 	RemonteeKit.boite_en(n, Vector3(2.0 * w, -y0, 0.10), Vector3(0, y0 * 0.5 - 0.02, z1), "beton")
 	# seuil de béton de la halle au plancher, par-dessus le terrassement : la neige du dehors n'entre pas ici (ESTIMÉ)
@@ -87,7 +82,8 @@ static func construire(lg: LigneRemontee, n: Node3D, f: Dictionary) -> void:
 	for sx in [-1.0, 1.0]:
 		RemonteeKit.boite_en(n, Vector3(0.34, h + 0.5, 0.30), Vector3(sx * (w - 0.05), y0 + h * 0.5 - 0.1, -l), ch)
 	RemonteeKit.boite_en(n, Vector3(2.0 * w + 0.3, 0.45, 0.30), Vector3(0, yt - 0.05, -l), ch)
-	RemonteeKit.boite_en(n, Vector3(2.0 * w, 0.5, 0.30), Vector3(0, y0 - 0.2, -l), ds)
+	if ouv <= 0.0:
+		RemonteeKit.boite_en(n, Vector3(2.0 * w, 0.5, 0.30), Vector3(0, y0 - 0.2, -l), ds)
 	# chevalets : deux jambes par côté, en V dans le sens de la ligne, resserrées au pied
 	var m: String = f["jambes"]
 	for q in f["chevalets"]:
@@ -187,7 +183,8 @@ static func boites(lg: LigneRemontee, f: Dictionary, aval: bool) -> Array:
 	var o: Array = []
 	for sx in [-1.0, 1.0]:
 		o.append([Vector3(0.25, h, l), Vector3(sx * w, y0 + h * 0.5, -l * 0.5)])
-	o.append([Vector3(2.0 * w, 0.8, l), Vector3(0, y0 - 0.42, -l * 0.5)])
+	var lp: float = l - float(f.get("ouvert", 0.0))
+	o.append([Vector3(2.0 * w, 0.8, lp), Vector3(0, y0 - 0.42, -lp * 0.5)])
 	var xf: Transform3D = Transform3D(Basis.IDENTITY if aval else Basis(Vector3.UP, PI), Vector3(0, 0, 0.0 if aval else -lg.longueur_h()))
 	var yg: float = lg.terrain(0.0 if aval else lg.longueur_h())
 	for q in f["chevalets"]:

@@ -151,6 +151,10 @@ func sortir_une(lg: LigneRemontee) -> void:
 	de(lg).allumer(true)
 
 
+func tourner_a_vide(lg: LigneRemontee) -> void:
+	de(lg).tourner_a_vide(not (de(lg).vide and lg.etat == "marche"))
+
+
 ## Pupitre du programme PC (télémesure de la remontée, StateReceiver) : état et ordres.
 static func telemesure(lg: LigneRemontee) -> Dictionary:
 	if actif == null:
