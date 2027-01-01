@@ -5,12 +5,13 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
-## À venir
+## 1.94.1 — 1er janvier 2027
 
 - **Logos** : ceux de Tignes, de Val d'Isère et de la STGM, redessinés, sont posés sur les cabines, les sièges et les gares
   du domaine, comme en vrai.
 - **Jeu à plusieurs** : pendant la mise en vitesse, le Funival et les téléphériques roulent à la même vitesse chez tous les
-  joueurs (jusqu'à 1,1 m/s et près de 1 m d'écart au Funival).
+  joueurs (il y avait jusqu'à 1,1 m/s et près de 1 m d'écart au Funival).
+- **Pupitre** : plus d'erreur quand on lit la puissance d'une remontée pas encore construite.
 
 ## 1.94.0 — 1er janvier 2027
 

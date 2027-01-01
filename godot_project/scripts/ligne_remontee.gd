@@ -7014,6 +7014,8 @@ func _table_pentes() -> void:
 
 ## [force de la pesanteur et force des frottements (N, contre la marche), masse en mouvement (kg)] du moment.
 func forces_ligne() -> Array:
+	if _boucle.is_empty():
+		return [0.0, 0.0, 1.0]              # (câble pas encore construit : le pupitre se lit déjà)
 	if _pente_s.is_empty() or _pente_s.size() != maxi(int(ceil(longueur_boucle / PAS_PENTE)), 1):
 		_table_pentes()
 	var m_v: float = masse_vehicule()
