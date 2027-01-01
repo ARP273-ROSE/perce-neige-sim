@@ -9,6 +9,8 @@ projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
 - **Logos** : ceux de Tignes, de Val d'Isère et de la STGM, redessinés, sont posés sur les cabines, les sièges et les gares
   du domaine, comme en vrai.
+- **Jeu à plusieurs** : pendant la mise en vitesse, le Funival et les téléphériques roulent à la même vitesse chez tous les
+  joueurs (jusqu'à 1,1 m/s et près de 1 m d'écart au Funival).
 
 ## 1.94.0 — 1er janvier 2027
 

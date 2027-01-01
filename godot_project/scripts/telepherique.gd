@@ -1050,6 +1050,13 @@ func appliquer_reseau(x: Array, age: float) -> void:
 		_v_prec = v
 	else:
 		_s += (s_h - _s) * 0.5
+		# (la vitesse aussi : parti une demi-seconde après, le véhicule gardait chez l'autre joueur le même retard de vitesse
+		# pendant toute la mise en vitesse, 1,1 m/s et près de 1 m au Funival ; banc à deux joueurs du 01/01/2027)
+		if ph == "route":
+			var a_ici: Variant = get("_a")      # (Funival : l'accélération du moment, le long de sa marche)
+			var dv: float = (v + (float(a_ici) * _sens if a_ici is float else 0.0) * clampf(age, 0.0, 0.5) - _v) * 0.5
+			_v += dv
+			_v_prec += dv                       # (une correction, pas un à-coup du câble)
 		if not (self is Funival):
 			_s_cab1 = _en_face(_s)
 	_t_quai = float(x[4]) - (age if ph == "quai" else 0.0)

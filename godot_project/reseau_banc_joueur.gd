@@ -161,13 +161,20 @@ func _tick() -> void:
 			_t = 0.0
 			if _role == "A":
 				_p0 = sk.global_position
-				_dir = Vector3(1, 0, 0.3).normalized()
+				# (plein est : à 13 m au moins de toute remontée ; l'ancien cap passait à 5 m du bas du télésiège du Col des Vés)
+				_dir = Vector3(1, 0, 0)
 				sk.set_physics_process(false)
 				_phase = "ski"
 			else:
 				_phase = "regarde"
 		"ski":
 			_t += dt
+			# (un siège qui passait au bon moment l'asseyait : B le dessinait à bord, à juste titre, 12 m derrière la position
+			# notée ici ; 01/01/2027)
+			if not _main.remontees.a_bord.is_empty():
+				print("RESEAU_JOUEUR A embarqué pendant le ski, à %.1f s : %s" % [_t, str(_main.remontees.a_bord)])
+				_fin(false)
+				return
 			var p: Vector3 = _p0 + _dir * 10.0 * _t
 			p.y = relief.hauteur_sol(p.x, p.z)
 			sk.global_position = p
