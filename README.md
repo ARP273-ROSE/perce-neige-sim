@@ -400,6 +400,9 @@ portage PyQt6 et Godot 2026).
   (`godot_project/sounds/remontees/3s_annonce_eiger.ogg`) : extrait de la piste son d'une vidéo du trajet en cabine,
   chaîne AKSense - Zurich (<https://youtu.be/rExb4ZwZ77A>), utilisé avec l'autorisation de l'auteur (découpé, filtré
   ; même outil).
+- **Logos de Tignes, de Val d'Isère et de la STGM** (`godot_project/logos/`) : redessinés d'après photos pour ressembler aux
+  vraies remontées. Ces marques restent la propriété de leurs titulaires et ne sont pas couvertes par la licence MIT ;
+  ce simulateur est indépendant, sans lien avec eux ni approbation de leur part.
 - **Police des textes 3D** : Liberation Sans (© Red Hat, Google, SIL Open
   Font License 1.1), dans `godot_project/fonts/` avec sa licence.
 - **Police des panneaux de piste** : Nunito (© The Nunito Project Authors, SIL Open Font License 1.1),

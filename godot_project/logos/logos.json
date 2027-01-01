@@ -1,0 +1,413 @@
+{
+ "images": {
+  "tignes-val-disere": [
+   1024,
+   840
+  ]
+ },
+ "logos": {
+  "valdisere_aigle_blanc": [
+   "tignes-val-disere",
+   8,
+   8,
+   300,
+   300
+  ],
+  "valdisere_aigle_noir": [
+   "tignes-val-disere",
+   316,
+   8,
+   300,
+   300
+  ],
+  "valdisere_blanc": [
+   "tignes-val-disere",
+   624,
+   8,
+   363,
+   242
+  ],
+  "tignes_killy": [
+   "tignes-val-disere",
+   8,
+   316,
+   380,
+   165
+  ],
+  "valdisere_telepheriques": [
+   "tignes-val-disere",
+   396,
+   316,
+   168,
+   150
+  ],
+  "tignes_carre": [
+   "tignes-val-disere",
+   572,
+   316,
+   144,
+   144
+  ],
+  "valdisere_ligne_blanc": [
+   "tignes-val-disere",
+   8,
+   489,
+   508,
+   127
+  ],
+  "valdisere_ligne_noir": [
+   "tignes-val-disere",
+   8,
+   624,
+   508,
+   127
+  ],
+  "stgm": [
+   "tignes-val-disere",
+   524,
+   624,
+   96,
+   96
+  ],
+  "tignes": [
+   "tignes-val-disere",
+   628,
+   624,
+   231,
+   70
+  ],
+  "tignes_blanc": [
+   "tignes-val-disere",
+   8,
+   759,
+   231,
+   70
+  ],
+  "valdisere_ligne": [
+   "tignes-val-disere",
+   247,
+   759,
+   264,
+   66
+  ],
+  "stgm_ligne": [
+   "tignes-val-disere",
+   519,
+   759,
+   97,
+   51
+  ]
+ },
+ "encres": {
+  "valdisere_aigle_blanc": [
+   0.96,
+   0.96,
+   0.96
+  ],
+  "valdisere_aigle_noir": [
+   0.09,
+   0.09,
+   0.11
+  ],
+  "valdisere_blanc": [
+   0.96,
+   0.96,
+   0.96
+  ],
+  "tignes_killy": [
+   0.87,
+   0.33,
+   0.35
+  ],
+  "valdisere_telepheriques": [
+   0.72,
+   0.21,
+   0.25
+  ],
+  "tignes_carre": [
+   0.42,
+   0.38,
+   0.46
+  ],
+  "valdisere_ligne_blanc": [
+   0.96,
+   0.96,
+   0.96
+  ],
+  "valdisere_ligne_noir": [
+   0.09,
+   0.09,
+   0.11
+  ],
+  "stgm": [
+   0.67,
+   0.64,
+   0.75
+  ],
+  "tignes": [
+   0.85,
+   0.14,
+   0.16
+  ],
+  "tignes_blanc": [
+   0.96,
+   0.96,
+   0.96
+  ],
+  "valdisere_ligne": [
+   0.78,
+   0.13,
+   0.18
+  ],
+  "stgm_ligne": [
+   0.29,
+   0.34,
+   0.42
+  ]
+ },
+ "variantes": {
+  "valdisere_ligne": [
+   "valdisere_ligne_noir",
+   "valdisere_ligne_blanc"
+  ],
+  "valdisere_ligne_noir": [
+   "valdisere_ligne",
+   "valdisere_ligne_blanc"
+  ],
+  "valdisere_ligne_blanc": [
+   "valdisere_ligne",
+   "valdisere_ligne_noir"
+  ],
+  "tignes": [
+   "tignes_blanc"
+  ],
+  "tignes_blanc": [
+   "tignes"
+  ],
+  "valdisere_aigle_noir": [
+   "valdisere_aigle_blanc"
+  ],
+  "valdisere_aigle_blanc": [
+   "valdisere_aigle_noir"
+  ]
+ },
+ "stations": {
+  "tignes-val-disere": {
+   "secteurs": {
+    "Val d'Isère": {
+     "gare": [
+      [
+       "valdisere_ligne",
+       "gare_face",
+       2.2
+      ],
+      [
+       "valdisere_ligne",
+       "gare_cote",
+       2.2
+      ]
+     ],
+     "panneau": [
+      [
+       "valdisere_ligne_blanc",
+       "panneau",
+       0.7
+      ]
+     ]
+    },
+    "Tignes": {
+     "gare": [
+      [
+       "tignes",
+       "gare_face",
+       1.5
+      ]
+     ],
+     "panneau": [
+      [
+       "tignes",
+       "panneau",
+       0.7
+      ]
+     ]
+    }
+   },
+   "lignes": {
+    "tcd10_solaise": {
+     "cabine": [
+      [
+       "valdisere_blanc",
+       "bout",
+       1.1
+      ]
+     ]
+    },
+    "tcd10_daille": {
+     "cabine": [
+      [
+       "valdisere_blanc",
+       "bout",
+       1.1
+      ]
+     ]
+    },
+    "tcd10_vallon_iseran": {
+     "cabine": [
+      [
+       "valdisere_blanc",
+       "bout",
+       1.1
+      ]
+     ]
+    },
+    "olympique": {
+     "cabine": [
+      [
+       "valdisere_ligne_noir",
+       "bout",
+       1.9
+      ],
+      [
+       "valdisere_aigle_noir",
+       "sous",
+       1.1
+      ]
+     ],
+     "gare": [
+      [
+       "valdisere_telepheriques",
+       "fronton",
+       1.4
+      ]
+     ]
+    },
+    "tcd10_boisses": {
+     "cabine": [
+      [
+       "tignes_killy",
+       "bout",
+       1.15
+      ]
+     ]
+    },
+    "tcd8_brevieres": {
+     "cabine": [
+      [
+       "tignes_killy",
+       "bout",
+       1.15
+      ]
+     ]
+    },
+    "tcd10_toviere": {
+     "cabine": [
+      [
+       "tignes_killy",
+       "bout",
+       1.15
+      ]
+     ],
+     "gare": [
+      [
+       "tignes",
+       "gare_face_aval",
+       1.5
+      ]
+     ]
+    },
+    "tsd4_lanches": {
+     "siege": [
+      [
+       "tignes",
+       "bulle",
+       0.55
+      ],
+      [
+       "stgm",
+       "bulle",
+       0.26
+      ]
+     ],
+     "gare": [
+      [
+       "tignes",
+       "gare_face",
+       1.3
+      ],
+      [
+       "stgm_ligne",
+       "gare_face",
+       0.8
+      ]
+     ]
+    },
+    "tph_grande_motte": {
+     "gare": [
+      [
+       "tignes_carre",
+       "fronton",
+       1.2
+      ]
+     ]
+    },
+    "funi_perce_neige": {
+     "gare": [
+      [
+       "tignes_carre",
+       "fronton",
+       1.2
+      ]
+     ]
+    },
+    "funival": {
+     "cabine": [
+      [
+       "valdisere_aigle_blanc",
+       "bout",
+       1.5
+      ],
+      [
+       "valdisere_ligne_blanc",
+       "flanc",
+       1.6
+      ]
+     ],
+     "gare": [
+      [
+       "valdisere_telepheriques",
+       "fronton",
+       1.4
+      ]
+     ]
+    },
+    "tph_fornet": {
+     "cabine": [
+      [
+       "valdisere_ligne_noir",
+       "flanc",
+       1.8
+      ],
+      [
+       "valdisere_aigle_noir",
+       "sous",
+       1.4
+      ]
+     ],
+     "gare": [
+      [
+       "valdisere_telepheriques",
+       "fronton",
+       1.4
+      ]
+     ]
+    }
+   }
+  }
+ },
+ "a_part": [
+  "funival"
+ ],
+ "caisses": {
+  "tcd10_boisses": "#26272b#26272b#b9bcc0"
+ }
+}

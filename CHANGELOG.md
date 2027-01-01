@@ -5,6 +5,11 @@ Chaque entrée dit ce qui a changé, pourquoi (souvent un retour d'essai),
 et comment ça a été vérifié. Le README ne garde que la présentation du
 projet ; les versions antérieures à la 1.12 sont résumées dans le manuel.
 
+## À venir
+
+- **Logos** : ceux de Tignes, de Val d'Isère et de la STGM, redessinés, sont posés sur les cabines, les sièges et les gares
+  du domaine, comme en vrai.
+
 ## 1.94.0 — 1er janvier 2027
 
 - **Même moteur que Cimes 0.2.42**.

@@ -18,6 +18,7 @@ Usage : python tools_synchro_moteur.py CHEMIN_DU_DEPOT_CIMES [révision, défaut
 (défaut : Cimes-modeles à côté du dépôt Cimes ; s'il manque, modeles_prives/ n'est pas touché)
 """
 import io
+import json
 import shutil
 import subprocess
 import sys
@@ -29,8 +30,10 @@ PROJET = RACINE / "godot_project"
 CPP = RACINE / "gdextension" / "src"
 
 # chemins de moteur/ jamais recopiés (relatifs à moteur/)
-# (logos/ : marques des stations et des exploitants, pas dans ce depot public ; le moteur s'en passe sans rien dessiner)
-EXCLUS_DOSSIERS = ("cimes/", "modeles_prives/", "logos/")
+EXCLUS_DOSSIERS = ("cimes/", "modeles_prives/")
+# logos/ : seulement la feuille de ce domaine (Tignes, Val d'Isère, STGM) ; ni les autres stations, ni les constructeurs
+STATION = "tignes-val-disere"
+LOGOS = {f"logos/{STATION}.png", f"logos/{STATION}.png.import", "logos/logos.json"}
 PRIVES = PROJET / "modeles_prives"
 DOSSIERS_PRIVES = ("complet/", "leger/", "sons/")
 EXCLUS_FICHIERS = {"ORIGINE", "cimes.gdextension", "export_presets.cfg"}
@@ -38,7 +41,30 @@ EXCLUS_FICHIERS = {"ORIGINE", "cimes.gdextension", "export_presets.cfg"}
 
 def _exclu(rel: str) -> bool:
     nom = rel.rsplit("/", 1)[-1]
+    if rel.startswith("logos/"):
+        return rel not in LOGOS
     return rel.startswith(EXCLUS_DOSSIERS) or rel in EXCLUS_FICHIERS or nom.startswith("x_")
+
+
+def _logos_du_domaine(texte: str) -> str:
+    """logos.json de Cimes, réduit aux logos de la feuille du domaine et à ses lignes."""
+    j = json.loads(texte)
+    logos = {k: v for k, v in j["logos"].items() if v[0] == STATION}
+    st = j["stations"][STATION]
+    poses = {p[0] for groupe in (st.get("lignes", {}), st.get("secteurs", {})) for g in groupe.values()
+             for liste in g.values() for p in liste}
+    if poses - set(logos):
+        raise SystemExit(f"logos posés mais absents de la feuille du domaine : {sorted(poses - set(logos))}")
+    lignes = set(st.get("lignes", {}))
+    return json.dumps({
+        "images": {STATION: j["images"][STATION]},
+        "logos": logos,
+        "encres": {k: v for k, v in j.get("encres", {}).items() if k in logos},
+        "variantes": {k: w for k, v in j.get("variantes", {}).items() if k in logos and (w := [x for x in v if x in logos])},
+        "stations": {STATION: st},
+        "a_part": [x for x in j.get("a_part", []) if x in lignes],
+        "caisses": {k: v for k, v in j.get("caisses", {}).items() if k in lignes},
+    }, ensure_ascii=False, indent=1) + "\n"
 
 
 def _projet_godot(texte: str) -> str:
@@ -142,6 +168,8 @@ def main() -> int:
                 cible = PROJET / rel
                 if rel == "project.godot":
                     donnees = _projet_godot(donnees.decode("utf-8")).encode("utf-8")
+                if rel == "logos/logos.json":
+                    donnees = _logos_du_domaine(donnees.decode("utf-8")).encode("utf-8")
                 copies += 1
             cible.parent.mkdir(parents=True, exist_ok=True)
             if not cible.exists() or cible.read_bytes().replace(b"\r\n", b"\n") != donnees.replace(b"\r\n", b"\n"):
